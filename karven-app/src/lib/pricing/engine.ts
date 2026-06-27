@@ -125,13 +125,20 @@ export function childCost(c: Child, t: Tier, i: PricingInput): number {
 
 export const marginPct = (sellPrice: number, net: number): number => ((sellPrice - net) / sellPrice) * 100;
 
-/** Validation warnings (missing nights, zero price, sell<cost, pax+TL>vehicle, markup conflict). */
+/** Validation warnings (missing nights, zero price, sell<cost, pax+TL>vehicle,
+ *  markup conflict, pax<=0, currency missing from FX). */
 export function warnings(i: PricingInput): string[] {
   const w: string[] = [];
   const H = hotelAgg(i.hotels, i.fx);
   if (H.nights === 0) w.push("no hotel nights");
   for (const l of i.lines) if (l.price === 0) w.push(`${l.name}: price 0`);
+
+  // any cost currency not in the FX table would be silently treated as USD
+  const used = new Set<Cur>([...i.hotels.map((h) => h.cur), ...i.lines.map((l) => l.cur), i.veh.cur]);
+  for (const c of used) if (i.fx[c] == null) w.push(`currency ${c} missing from FX — treated as USD`);
+
   i.tiers.forEach((t, idx) => {
+    if (t.pax <= 0) { w.push(`tier ${idx}: pax must be > 0`); return; }
     if (sell(idx, i) < netCost(t, i)) w.push(`tier ${idx}: sell<cost`);
     if (t.pax + i.leaders.length > VEH_CAP[t.veh]) w.push(`tier ${idx}: pax+TL>vehicle`);
   });

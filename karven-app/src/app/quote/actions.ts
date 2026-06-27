@@ -22,6 +22,12 @@ export interface SaveQuotationInput {
 
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
   const { supabase, userId, tenantId, officeId } = await actionContext();
+  // A partner may only be linked if it belongs to this office (no cross-office attach).
+  if (input.partnerId) {
+    const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
+    if (!p) throw new Error("Partner not found or not visible.");
+    if (p.office_id !== officeId) throw new Error("That partner belongs to another office.");
+  }
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
