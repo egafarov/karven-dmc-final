@@ -34,6 +34,10 @@ export default async function Dashboard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <a href="/hotels"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">
+              Hotels &amp; Rates
+            </a>
             <a href="/pricing"
               className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">
               Pricing Engine →
