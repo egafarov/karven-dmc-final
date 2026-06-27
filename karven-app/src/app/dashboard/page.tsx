@@ -34,6 +34,10 @@ export default async function Dashboard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <a href="/partners"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">
+              Partners
+            </a>
             <a href="/hotels"
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">
               Hotels &amp; Rates

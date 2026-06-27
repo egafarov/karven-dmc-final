@@ -9,6 +9,7 @@ import {
 } from "@/lib/quote/status";
 
 export interface SaveQuotationInput {
+  partnerId?: string | null;
   partnerName?: string;
   title?: string;
   market: "group" | "individual";
@@ -38,6 +39,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
   const { supabase, userId, tenantId, officeId } = await context();
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
+    partner_id: input.partnerId || null,
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market,
@@ -77,7 +79,7 @@ export async function convertToReservation(quotationId: string): Promise<string>
 
   const { data: res, error: er } = await supabase.from("reservation").insert({
     tenant_id: tenantId, office_id: officeId, code,
-    quotation_id: q.id, partner_name: q.partner_name, title: q.title, market: q.market,
+    quotation_id: q.id, partner_id: q.partner_id, partner_name: q.partner_name, title: q.title, market: q.market,
     start_date: q.start_date, end_date: q.end_date, status: reservationStatus,
     snapshot: q.snapshot, created_by: userId,
   }).select("id").single();

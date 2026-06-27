@@ -70,7 +70,9 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 
 type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[] }) {
+type PartnerOpt = { id: string; name: string; default_commission_pct: number };
+
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[] }) {
   const ratesByHotel = useMemo(() => {
     const m: Record<string, RateRow[]> = {};
     for (const r of props.rates) (m[r.supplier_id] ??= []).push(toRate(r));
@@ -100,6 +102,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [overrides, setOverrides] = useState<Record<string, number>>({});
 
   // save panel
+  const [partnerId, setPartnerId] = useState("");
   const [partnerName, setPartnerName] = useState("");
   const [title, setTitle] = useState("");
   const [qStatus, setQStatus] = useState<QuotationStatus>("draft");
@@ -146,7 +149,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         savedAt: new Date().toISOString(),
       };
       const id = await saveQuotation({
-        partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
+        partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: tourEnd, status: qStatus, snapshot,
       });
       setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
@@ -323,7 +326,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         <Card title="Save quotation" accent sub="Freezes this calculation (itinerary + prices + results) under the partner. A quotation is not a reservation until confirmed.">
           <div className="flex flex-wrap items-end gap-4">
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
-              <TxtIn w="w-48" value={partnerName} onChange={setPartnerName} /></label>
+              <select value={partnerId} onChange={(e) => { const v = e.target.value; setPartnerId(v); const found = props.partners.find((x) => x.id === v); if (found) setPartnerName(found.name); }}
+                className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">
+                <option value="">— free text / none —</option>
+                {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select></label>
+            {!partnerId && <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner name (free)</div>
+              <TxtIn w="w-44" value={partnerName} onChange={setPartnerName} /></label>}
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Title</div>
               <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>

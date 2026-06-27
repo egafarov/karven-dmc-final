@@ -9,11 +9,12 @@ export default async function QuotePage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: hotels }, { data: rates }, { data: stops }] = await Promise.all([
+  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }] = await Promise.all([
     supabase.from("supplier").select("id,name,city,country,currency,stars").eq("category", "hotel").order("name"),
     supabase.from("hotel_rate").select("*"),
     supabase.from("stop_sale").select("*"),
+    supabase.from("partner").select("id,name,default_commission_pct").eq("status", "active").order("name"),
   ]);
 
-  return <QuoteClient hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} />;
+  return <QuoteClient hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} />;
 }
