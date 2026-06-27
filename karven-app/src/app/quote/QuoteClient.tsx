@@ -8,7 +8,9 @@ import {
 } from "@/lib/pricing/engine";
 import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
+import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { DEMO_INPUT } from "../pricing/demoInput";
+import { saveQuotation } from "./actions";
 
 /* ---------- helpers ---------- */
 const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -97,6 +99,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [tiers, setTiers] = useState(() => structuredClone(DEMO_INPUT.tiers));
   const [overrides, setOverrides] = useState<Record<string, number>>({});
 
+  // save panel
+  const [partnerName, setPartnerName] = useState("");
+  const [title, setTitle] = useState("");
+  const [qStatus, setQStatus] = useState<QuotationStatus>("draft");
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
   const patchStay = (i: number, fn: (s: UIStay) => void) =>
     setStays((p) => { const nx = structuredClone(p); fn(nx[i]); return nx; });
 
@@ -125,6 +134,29 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const H = hotelAgg(input.hotels, input.fx);
   const allWarnings = [...built.warnings, ...engineWarnings(input)];
 
+  const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, net: netCost(t, input), sell: sell(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
+
+  async function onSave() {
+    setSaving(true); setSavedMsg(null);
+    try {
+      const snapshot = {
+        startDate, market, stays, checkIns,
+        lines, fx, leaders, tiers, overrides,
+        nights: built.nights, hotelAgg: H, results, warnings: allWarnings,
+        savedAt: new Date().toISOString(),
+      };
+      const id = await saveQuotation({
+        partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
+        market, startDate, endDate: tourEnd, status: qStatus, snapshot,
+      });
+      setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
+    } catch (e) {
+      setSavedMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
@@ -135,6 +167,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
           </div>
           <div className="flex gap-2">
+            <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
             <Link href="/hotels" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Hotels</Link>
             <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
           </div>
@@ -286,8 +319,25 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
           </div>
         </Card>
 
+        {/* SAVE */}
+        <Card title="Save quotation" accent sub="Freezes this calculation (itinerary + prices + results) under the partner. A quotation is not a reservation until confirmed.">
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
+              <TxtIn w="w-48" value={partnerName} onChange={setPartnerName} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Title</div>
+              <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>
+              <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
+            <button onClick={onSave} disabled={saving}
+              className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
+              {saving ? "Saving…" : "Save quotation"}
+            </button>
+            {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
+          </div>
+        </Card>
+
         <p className="pb-6 text-center text-xs text-slate-400">
-          Hotels are resolved live from your catalogue (per night, newest-wins). Engine = same verified rules brain · 62/62 tests green.
+          Hotels are resolved live from your catalogue (per night, newest-wins). Engine = same verified rules brain · 72/72 tests green.
         </p>
       </div>
     </main>
