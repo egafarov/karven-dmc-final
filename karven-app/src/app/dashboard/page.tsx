@@ -26,7 +26,7 @@ export default async function Dashboard() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <div className="text-xl font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-slate-600">
               Signed in as <b>{profile?.full_name ?? user.email}</b> · role{" "}
               <span className="rounded bg-[#e7f6f9] px-2 py-0.5 text-xs font-bold text-[#0c6f84]">
                 {profile?.role ?? "—"}
@@ -34,7 +34,7 @@ export default async function Dashboard() {
             </p>
           </div>
           <form action={signout}>
-            <button className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold">
+            <button className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">
               Sign out
             </button>
           </form>
@@ -46,7 +46,7 @@ export default async function Dashboard() {
           </h2>
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase text-slate-400">
+              <tr className="text-left text-xs uppercase text-slate-600">
                 <th className="py-2">Code</th>
                 <th>Name</th>
                 <th>Kind</th>
@@ -55,7 +55,7 @@ export default async function Dashboard() {
             </thead>
             <tbody>
               {(offices ?? []).map((o) => (
-                <tr key={o.code} className="border-t border-slate-100">
+                <tr key={o.code} className="border-t border-slate-100 text-slate-800">
                   <td className="py-2 font-semibold text-[#1b2c46]">{o.code}</td>
                   <td>{o.name}</td>
                   <td>{o.kind}</td>
@@ -72,7 +72,7 @@ export default async function Dashboard() {
             </tbody>
           </table>
         </div>
-        <p className="mt-4 text-xs text-slate-400">
+        <p className="mt-4 text-xs text-slate-500">
           M3 demo: real Supabase Auth + RLS. This list comes live from your database — you only see your tenant&apos;s rows.
         </p>
       </div>
