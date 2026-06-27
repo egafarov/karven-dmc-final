@@ -39,8 +39,12 @@ export default async function Dashboard() {
               Hotels &amp; Rates
             </a>
             <a href="/pricing"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">
+              Pricing
+            </a>
+            <a href="/quote"
               className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">
-              Pricing Engine →
+              Quotation →
             </a>
             <form action={signout}>
               <button className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">

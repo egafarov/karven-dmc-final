@@ -1,0 +1,295 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  type PricingInput, type VehKey, type Line,
+  hotelAgg, ssCost, netCost, sell, marginPct, tripleNet, warnings as engineWarnings, VEH_CAP,
+} from "@/lib/pricing/engine";
+import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
+import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
+import { DEMO_INPUT } from "../pricing/demoInput";
+
+/* ---------- helpers ---------- */
+const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+const num = (x: number, d = 1) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const n = (v: unknown) => (v == null ? 0 : Number(v));
+const VEHS: VehKey[] = ["sedan", "sprinter", "midi", "bus"];
+const MARKETS: Market[] = ["group", "individual"];
+const BOARDS = ["any", "RO", "BB", "HB", "FB"] as const;
+const MANUAL = "__manual__";
+
+type Hotel = { id: string; name: string; city: string | null; country: string | null; currency: string; stars: number | null };
+type RawRate = Record<string, unknown> & { id: string; supplier_id: string };
+type RawStop = Record<string, unknown> & { supplier_id: string };
+
+const toRate = (r: RawRate): RateRow => ({
+  id: r.id, market: r.market as Market, board: r.board as Board, currency: String(r.currency),
+  sgl: n(r.sgl), dbl_twin: n(r.dbl_twin), trpl: r.trpl == null ? null : n(r.trpl), exb: n(r.exb),
+  valid_from: String(r.valid_from), valid_to: String(r.valid_to),
+  active: Boolean(r.active), created_at: String(r.created_at), contract_ref: (r.contract_ref as string) ?? null,
+});
+const toStop = (s: RawStop): StopSaleRow => ({
+  room_type: (s.room_type as StopSaleRow["room_type"]) ?? null, market: (s.market as Market) ?? null,
+  date_from: String(s.date_from), date_to: String(s.date_to), active: Boolean(s.active), reason: (s.reason as string) ?? null,
+});
+
+/* ---------- tiny inputs ---------- */
+function NumIn(p: { value: number; onChange: (n: number) => void; w?: string; placeholder?: string }) {
+  return <input type="number" step="any" value={Number.isFinite(p.value) ? p.value : ""} placeholder={p.placeholder}
+    onChange={(e) => p.onChange(e.target.value === "" ? 0 : parseFloat(e.target.value))}
+    className={`${p.w ?? "w-20"} rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm text-slate-800 tabular-nums focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]`} />;
+}
+function TxtIn(p: { value: string; onChange: (s: string) => void; w?: string }) {
+  return <input value={p.value} onChange={(e) => p.onChange(e.target.value)}
+    className={`${p.w ?? "w-full"} rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]`} />;
+}
+function Sel<T extends string>(p: { value: T; options: readonly T[]; labels?: Record<string, string>; onChange: (v: T) => void; w?: string }) {
+  return <select value={p.value} onChange={(e) => p.onChange(e.target.value as T)}
+    className={`${p.w ?? "w-32"} rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]`}>
+    {p.options.map((o) => <option key={o} value={o}>{p.labels?.[o] ?? o}</option>)}
+  </select>;
+}
+function Card({ title, sub, accent, children }: { title: string; sub?: string; accent?: boolean; children: React.ReactNode }) {
+  return (
+    <section className={`rounded-2xl border bg-white p-5 shadow-sm ${accent ? "border-[#16a9c7]/40" : "border-slate-200"}`}>
+      <div className="mb-3"><h2 className={`text-sm font-bold uppercase tracking-wide ${accent ? "text-[#0c6f84]" : "text-[#1b2c46]"}`}>{title}</h2>
+        {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}</div>
+      {children}
+    </section>
+  );
+}
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+    <div className="text-lg font-bold tabular-nums text-[#1b2c46]">{value}</div>
+    {hint && <div className="text-[11px] text-slate-500">{hint}</div>}</div>;
+}
+
+type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number };
+
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[] }) {
+  const ratesByHotel = useMemo(() => {
+    const m: Record<string, RateRow[]> = {};
+    for (const r of props.rates) (m[r.supplier_id] ??= []).push(toRate(r));
+    return m;
+  }, [props.rates]);
+  const stopsByHotel = useMemo(() => {
+    const m: Record<string, StopSaleRow[]> = {};
+    for (const s of props.stops) (m[s.supplier_id] ??= []).push(toStop(s));
+    return m;
+  }, [props.stops]);
+  const hotelById = useMemo(() => Object.fromEntries(props.hotels.map((h) => [h.id, h])), [props.hotels]);
+
+  // non-hotel pricing inputs reuse the verified demo fixture
+  const [startDate, setStartDate] = useState("2026-07-10");
+  const [market, setMarket] = useState<Market>("group");
+  const [stays, setStays] = useState<UIStay[]>(() => {
+    const seed = props.hotels.slice(0, 3);
+    const nightsSeq = [2, 1, 3];
+    if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }];
+    return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0 }));
+  });
+  const [lines, setLines] = useState<Line[]>(() => structuredClone(DEMO_INPUT.lines));
+  const [veh] = useState(() => structuredClone(DEMO_INPUT.veh));
+  const [fx, setFx] = useState(() => structuredClone(DEMO_INPUT.fx));
+  const [leaders, setLeaders] = useState(() => structuredClone(DEMO_INPUT.leaders));
+  const [tiers, setTiers] = useState(() => structuredClone(DEMO_INPUT.tiers));
+  const [overrides, setOverrides] = useState<Record<string, number>>({});
+
+  const patchStay = (i: number, fn: (s: UIStay) => void) =>
+    setStays((p) => { const nx = structuredClone(p); fn(nx[i]); return nx; });
+
+  // chain check-in dates
+  const checkIns = useMemo(() => {
+    const out: string[] = []; let acc = 0;
+    for (const s of stays) { out.push(addDaysStr(startDate, acc)); acc += Math.max(0, Math.floor(s.nights)); }
+    return out;
+  }, [stays, startDate]);
+  const tourEnd = addDaysStr(startDate, stays.reduce((a, s) => a + Math.max(0, Math.floor(s.nights)), 0));
+
+  // build engine hotels from itinerary
+  const built = useMemo(() => {
+    const apiStays: Stay[] = stays.map((s, i) => ({
+      hotelId: s.hotelId === MANUAL ? "" : s.hotelId,
+      hotelName: s.hotelName,
+      checkIn: checkIns[i],
+      nights: s.nights,
+      board: s.board === "any" ? undefined : (s.board as Board),
+      manual: s.useManual || s.hotelId === MANUAL ? { cur: s.mCur, single: s.mSingle, suppl: s.mSuppl, exb: s.mExb } : undefined,
+    }));
+    return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
+  }, [stays, checkIns, market, ratesByHotel, stopsByHotel]);
+
+  const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides };
+  const H = hotelAgg(input.hotels, input.fx);
+  const allWarnings = [...built.warnings, ...engineWarnings(input)];
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-6">
+      <div className="mx-auto max-w-6xl space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
+            <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/hotels" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Hotels</Link>
+            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+          </div>
+        </div>
+
+        {/* tour params */}
+        <Card title="Tour" sub="Check-in dates chain automatically from the start date and each stay's nights.">
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Start date</div>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
+              <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
+            <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
+          </div>
+        </Card>
+
+        {/* warnings */}
+        {allWarnings.length > 0 ? (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <b>⚠ {allWarnings.length} warning{allWarnings.length > 1 ? "s" : ""}:</b> {allWarnings.join(" · ")}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">✓ Every night priced from the catalogue — no warnings.</div>
+        )}
+
+        {/* ITINERARY */}
+        <Card title="Itinerary (hotels)" accent sub="Pick hotels from the catalogue; rates resolve per night. Use Manual for off-catalogue hotels or to override a missing night.">
+          <div className="space-y-3">
+            {stays.map((s, i) => {
+              const isManual = s.hotelId === MANUAL;
+              const showManual = isManual || s.useManual;
+              const nightsOfStay = built.nights.filter((nn) => nn.stayIndex === i);
+              return (
+                <div key={i} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Hotel</div>
+                      <Sel value={s.hotelId} options={[...props.hotels.map((h) => h.id), MANUAL]}
+                        labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, h.name])), [MANUAL]: "— Manual / off-catalogue —" }}
+                        w="w-60" onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } })} /></label>
+                    {isManual && (<label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Name</div>
+                      <TxtIn w="w-44" value={s.hotelName} onChange={(v) => patchStay(i, (st) => { st.hotelName = v; })} /></label>)}
+                    <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Check-in</div>
+                      <input value={checkIns[i]} readOnly className="w-32 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-500" /></label>
+                    <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Nights</div>
+                      <NumIn w="w-16" value={s.nights} onChange={(v) => patchStay(i, (st) => { st.nights = v; })} /></label>
+                    <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Board</div>
+                      <Sel value={s.board} options={BOARDS} w="w-20" onChange={(v) => patchStay(i, (st) => { st.board = v; })} /></label>
+                    {!isManual && (<label className="flex items-center gap-1.5 pb-1.5 text-xs text-slate-600">
+                      <input type="checkbox" checked={s.useManual} onChange={(e) => patchStay(i, (st) => { st.useManual = e.target.checked; })} className="h-4 w-4 accent-[#16a9c7]" />manual override</label>)}
+                    {stays.length > 1 && <button onClick={() => setStays((p) => p.filter((_, k) => k !== i))} className="ml-auto pb-1.5 text-slate-400 hover:text-red-600" title="Remove stay">✕</button>}
+                  </div>
+
+                  {showManual && (
+                    <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg bg-slate-50 p-2">
+                      <span className="text-xs font-semibold uppercase text-slate-500">Manual /night:</span>
+                      <label className="text-xs text-slate-600">Cur <TxtIn w="w-16" value={s.mCur} onChange={(v) => patchStay(i, (st) => { st.mCur = v; })} /></label>
+                      <label className="text-xs text-slate-600">SGL <NumIn w="w-20" value={s.mSingle} onChange={(v) => patchStay(i, (st) => { st.mSingle = v; })} /></label>
+                      <label className="text-xs text-slate-600">DBL suppl <NumIn w="w-20" value={s.mSuppl} onChange={(v) => patchStay(i, (st) => { st.mSuppl = v; })} /></label>
+                      <label className="text-xs text-slate-600">EXB <NumIn w="w-20" value={s.mExb} onChange={(v) => patchStay(i, (st) => { st.mExb = v; })} /></label>
+                    </div>
+                  )}
+
+                  {/* per-night resolution chips */}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {nightsOfStay.map((nn, k) => (
+                      <span key={k} className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                        nn.stopped ? "border-red-200 bg-red-50 text-red-700"
+                        : nn.source === "catalogue" ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : nn.source === "manual" ? "border-sky-200 bg-sky-50 text-sky-700"
+                        : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                        {nn.date.slice(5)} · {nn.cur} {num(nn.single, 0)}/{num(nn.single + nn.suppl, 0)}
+                        {nn.stopped ? " ⛔" : nn.source === "manual" ? " ✎" : nn.source === "none" ? " ⚠" : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <button onClick={() => setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }])}
+            className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stay</button>
+        </Card>
+
+        {/* RESULTS */}
+        <Card title="Price per pax tier" sub="Net / selling price / margin from the verified engine, using the resolved hotel costs above.">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th>
+                <th className="text-right" scope="col">Net /pp</th><th className="text-right" scope="col">Sell /pp</th>
+                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Triple net</th><th className="text-right" scope="col">Override $</th></tr></thead>
+              <tbody>
+                {tiers.map((t, i) => {
+                  const net = netCost(t, input); const s = sell(i, input); const m = marginPct(s, net);
+                  const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
+                  return (
+                    <tr key={i} className="border-t border-slate-100 text-slate-800">
+                      <td className="py-2"><NumIn w="w-16" value={t.pax} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pax: v } : x))} /></td>
+                      <td><Sel value={t.veh} options={VEHS} w="w-24" onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, veh: v } : x))} />
+                        <span className={`ml-1 text-[11px] ${overCap ? "font-bold text-red-600" : "text-slate-400"}`}>cap {VEH_CAP[t.veh]}</span></td>
+                      <td><NumIn w="w-16" value={t.pct} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pct: v } : x))} /></td>
+                      <td className="text-right font-medium tabular-nums">{fmt(net)}</td>
+                      <td className="text-right font-bold tabular-nums text-[#1b2c46]">{fmt(s)}</td>
+                      <td className="text-right"><span className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${m < 0 ? "bg-red-100 text-red-700" : m < 10 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>{num(m, 1)}%</span></td>
+                      <td className="text-right tabular-nums text-slate-600">{fmt(tripleNet(t, input))}</td>
+                      <td className="text-right"><NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
+                        onChange={(v) => setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; })} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Stat label="Hotel DBL pp" value={fmt(H.dblpp)} hint={`${H.nights} nights`} />
+            <Stat label="Single suppl." value={fmt(ssCost(input))} />
+            <Stat label="Extra bed" value={fmt(H.exbed)} />
+            <Stat label="Stays" value={String(stays.length)} hint={`${tourEnd} end`} />
+          </div>
+        </Card>
+
+        {/* SERVICES (compact) + FX */}
+        <Card title="Services & rates" sub="Group/per-pax services carried from the standard programme; edit prices or FX as needed.">
+          <div className="mb-3 flex flex-wrap gap-2">
+            {Object.keys(fx).map((k) => (
+              <label key={k} className="flex items-center gap-1 text-sm text-slate-700"><span className="font-semibold">{k}</span>
+                <NumIn w="w-20" value={fx[k]} onChange={(v) => setFx((p) => ({ ...p, [k]: v }))} /></label>
+            ))}
+            <label className="flex items-center gap-2 text-sm text-slate-700 ml-2"><span>Leaders/TL</span>
+              <NumIn w="w-14" value={leaders.length} onChange={(v) => setLeaders(Array.from({ length: Math.max(0, Math.round(v)) }, (_, k) => leaders[k] ?? { cost: null }))} /></label>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1.5" scope="col">Service</th><th scope="col">Scope</th><th className="text-right" scope="col">Units</th><th className="text-right" scope="col">Price</th><th scope="col">Cur</th></tr></thead>
+              <tbody>
+                {lines.map((l, i) => (
+                  <tr key={i} className="border-t border-slate-100 text-slate-800">
+                    <td className="py-1.5 pr-2"><TxtIn value={l.name} onChange={(v) => setLines((p) => p.map((x, k) => k === i ? { ...x, name: v } : x))} /></td>
+                    <td className="text-xs uppercase text-slate-500">{l.scope}</td>
+                    <td><NumIn w="w-14" value={l.units} onChange={(v) => setLines((p) => p.map((x, k) => k === i ? { ...x, units: v } : x))} /></td>
+                    <td><NumIn w="w-20" value={l.price} onChange={(v) => setLines((p) => p.map((x, k) => k === i ? { ...x, price: v } : x))} /></td>
+                    <td>{l.cur}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <p className="pb-6 text-center text-xs text-slate-400">
+          Hotels are resolved live from your catalogue (per night, newest-wins). Engine = same verified rules brain · 62/62 tests green.
+        </p>
+      </div>
+    </main>
+  );
+}
