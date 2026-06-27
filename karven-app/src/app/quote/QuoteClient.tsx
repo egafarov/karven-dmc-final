@@ -9,8 +9,10 @@ import {
 import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
+import { parseSnapshot } from "@/lib/quote/snapshot";
 import { DEMO_INPUT } from "../pricing/demoInput";
-import { saveQuotation } from "./actions";
+import { saveQuotation, saveQuotationVersion } from "./actions";
+import { useRouter } from "next/navigation";
 
 /* ---------- helpers ---------- */
 const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -71,8 +73,16 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number };
 
 type PartnerOpt = { id: string; name: string; default_commission_pct: number };
+type Loaded = {
+  id: string; parent_quotation_id: string | null; version: number; title: string | null;
+  partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; snapshot: unknown;
+} | null;
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[] }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded }) {
+  const router = useRouter();
+  const loaded = props.loaded ?? null;
+  const init = loaded ? parseSnapshot(loaded.snapshot) : null;
+  const boardOf = (b: string): typeof BOARDS[number] => (BOARDS as readonly string[]).includes(b) ? (b as typeof BOARDS[number]) : "any";
   const ratesByHotel = useMemo(() => {
     const m: Record<string, RateRow[]> = {};
     for (const r of props.rates) (m[r.supplier_id] ??= []).push(toRate(r));
@@ -85,26 +95,27 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   }, [props.stops]);
   const hotelById = useMemo(() => Object.fromEntries(props.hotels.map((h) => [h.id, h])), [props.hotels]);
 
-  // non-hotel pricing inputs reuse the verified demo fixture
-  const [startDate, setStartDate] = useState("2026-07-10");
-  const [market, setMarket] = useState<Market>("group");
+  // non-hotel pricing inputs reuse the verified demo fixture (or the loaded snapshot)
+  const [startDate, setStartDate] = useState(init?.startDate ?? "2026-07-10");
+  const [market, setMarket] = useState<Market>(init?.market ?? "group");
   const [stays, setStays] = useState<UIStay[]>(() => {
+    if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb }));
     const seed = props.hotels.slice(0, 3);
     const nightsSeq = [2, 1, 3];
     if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }];
     return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0 }));
   });
-  const [lines, setLines] = useState<Line[]>(() => structuredClone(DEMO_INPUT.lines));
+  const [lines, setLines] = useState<Line[]>(() => (init?.lines.length ? structuredClone(init.lines) : structuredClone(DEMO_INPUT.lines)));
   const [veh] = useState(() => structuredClone(DEMO_INPUT.veh));
-  const [fx, setFx] = useState(() => structuredClone(DEMO_INPUT.fx));
-  const [leaders, setLeaders] = useState(() => structuredClone(DEMO_INPUT.leaders));
-  const [tiers, setTiers] = useState(() => structuredClone(DEMO_INPUT.tiers));
-  const [overrides, setOverrides] = useState<Record<string, number>>({});
+  const [fx, setFx] = useState(() => (init ? structuredClone(init.fx) : structuredClone(DEMO_INPUT.fx)));
+  const [leaders, setLeaders] = useState(() => (init ? structuredClone(init.leaders) : structuredClone(DEMO_INPUT.leaders)));
+  const [tiers, setTiers] = useState(() => (init?.tiers.length ? structuredClone(init.tiers) : structuredClone(DEMO_INPUT.tiers)));
+  const [overrides, setOverrides] = useState<Record<string, number>>(() => init?.overrides ?? {});
 
   // save panel
-  const [partnerId, setPartnerId] = useState("");
-  const [partnerName, setPartnerName] = useState("");
-  const [title, setTitle] = useState("");
+  const [partnerId, setPartnerId] = useState(loaded?.partner_id ?? "");
+  const [partnerName, setPartnerName] = useState(loaded?.partner_name ?? "");
+  const [title, setTitle] = useState(loaded?.title ?? "");
   const [qStatus, setQStatus] = useState<QuotationStatus>("draft");
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -148,11 +159,18 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings,
         savedAt: new Date().toISOString(),
       };
-      const id = await saveQuotation({
+      const payload = {
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: tourEnd, status: qStatus, snapshot,
-      });
-      setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
+      };
+      if (loaded) {
+        const id = await saveQuotationVersion(loaded.id, payload);
+        setSavedMsg(`Saved new version ✓ (id ${id.slice(0, 8)}…). Opening Quotations…`);
+        router.push("/quotations");
+      } else {
+        const id = await saveQuotation(payload);
+        setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
+      }
     } catch (e) {
       setSavedMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -168,6 +186,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
             <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
             <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
+            {loaded && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
           </div>
           <div className="flex gap-2">
             <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
@@ -339,7 +358,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
             <button onClick={onSave} disabled={saving}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
-              {saving ? "Saving…" : "Save quotation"}
+              {saving ? "Saving…" : loaded ? "Save new version" : "Save quotation"}
             </button>
             {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
           </div>

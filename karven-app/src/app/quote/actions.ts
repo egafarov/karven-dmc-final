@@ -7,6 +7,7 @@ import {
   isValidQuotationTransition, isValidReservationTransition,
   canConvert, convertQuotation, makeReservationCode,
 } from "@/lib/quote/status";
+import { nextVersion } from "@/lib/quote/snapshot";
 
 export interface SaveQuotationInput {
   partnerId?: string | null;
@@ -48,6 +49,31 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     status: input.status ?? "draft",
     snapshot: input.snapshot as object,
     created_by: userId,
+  }).select("id").single();
+  if (error) throw new Error(error.message);
+  revalidatePath("/quotations");
+  return data.id as string;
+}
+
+/** Recalculate: save the edited calc as a NEW version in the same chain; keeps the old one. */
+export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
+  const { supabase, userId, tenantId, officeId } = await context();
+  const { data: orig, error: e0 } = await supabase
+    .from("quotation").select("id, parent_quotation_id").eq("id", parentId).single();
+  if (e0) throw new Error(e0.message);
+  const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
+  const { data: chain } = await supabase
+    .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
+  const version = nextVersion((chain ?? []).map((r) => Number(r.version)));
+
+  const { data, error } = await supabase.from("quotation").insert({
+    tenant_id: tenantId, office_id: officeId,
+    parent_quotation_id: rootId, version,
+    partner_id: input.partnerId || null,
+    partner_name: input.partnerName?.trim() || null,
+    title: input.title?.trim() || "Untitled quotation",
+    market: input.market, start_date: input.startDate ?? null, end_date: input.endDate ?? null,
+    status: input.status ?? "draft", snapshot: input.snapshot as object, created_by: userId,
   }).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/quotations");

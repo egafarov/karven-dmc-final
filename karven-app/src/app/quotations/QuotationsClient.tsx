@@ -70,7 +70,10 @@ export default function QuotationsClient({ rows }: { rows: Row[] }) {
                   const nexts = nextQuotationStatuses(r.status);
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">
-                      <td className="py-2 font-medium text-[#1b2c46]">{r.title}{r.version > 1 ? <span className="ml-1 text-xs text-slate-400">v{r.version}</span> : null}</td>
+                      <td className="py-2 font-medium text-[#1b2c46]">
+                        <Link href={`/quote?from=${r.id}`} className="text-[#0c6f84] hover:underline">{r.title}</Link>
+                        <span className="ml-1 text-xs text-slate-400">v{r.version}</span>
+                      </td>
                       <td>{r.partner_name ?? "—"}</td>
                       <td className="text-xs">{r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""}</td>
                       <td className="capitalize">{r.market}</td>
