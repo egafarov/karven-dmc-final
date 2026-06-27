@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Finance</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1120px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn.sm{padding:4px 9px;font-size:11.5px}.btn.ghost{background:transparent}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600}
+.help{font-size:11px;color:var(--muted)}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:16px;display:block;margin-top:2px}
+.pos{color:#0d7a52}.neg{color:#b4332b}.amber{color:#a5640d}
+.segwrap{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.seg{border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.seg .sh{padding:9px 12px;display:flex;align-items:center;gap:8px;background:#fafbfd;border-bottom:1px solid var(--line)}
+.seg .sb{padding:10px 12px}
+.priv{background:var(--purple-bg);color:var(--purple);border-radius:6px;padding:1px 7px;font-size:10px;font-weight:700}
+.hqbox{border:1px solid #ecd9b0;background:#fffdf6}
+.hqbox .hd{border-bottom-color:#f0e3c4}
+.banner{background:var(--purple-bg);border:1px solid #d9cef2;color:var(--purple);border-radius:10px;padding:12px 15px;font-size:13px;font-weight:600}
+.rowflex{display:flex;justify-content:space-between;padding:3px 0;font-size:12.5px}
+.rowflex.tot{border-top:1px solid var(--line);margin-top:5px;padding-top:6px;font-weight:700}
+@media(max-width:760px){.segwrap{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Finance · <span id="rcode"></span></h1><div class="crumb">Reservation finance on the co-work model — partner billing, inter-office settlement, supplier payments &amp; P/L. Consolidation in USD.</div></div>
+    <div class="spacer"></div>
+    <span class="role">View as <select id="viewer" onchange="applyView()">
+      <option value="admin">Admin — all offices (full financials)</option>
+      <option value="az">Azerbaijan office — Master/Finance (lead)</option>
+      <option value="ge">Georgia office — Master/Finance (operates AM)</option>
+      <option value="regular">Regular / Supervisor</option>
+    </select></span>
+    <span class="role" id="entWrap" style="display:none">Entity <select id="entity" onchange="applyView()">
+      <option value="all">Georgia + Armenia (combined)</option>
+      <option value="GE">Georgia only</option>
+      <option value="AM">Armenia only</option>
+    </select></span>
+  </div>
+
+  <div class="banner" data-see="regular" style="display:none">🔒 Finance is restricted for your role. Payments, costs and profit are visible to the office that owns the segment (its Master/Finance), and to Admin for all offices.</div>
+
+  <div class="card" data-see="admin az ge"><div class="hd"><h3 id="dealh"></h3><div class="spacer"></div><span id="statusPill"></span></div>
+    <div class="bd"><div class="kpis">
+      <div class="kpi"><label>Partner total (sell)</label><b id="k-total"></b><span class="help" id="k-total-h"></span></div>
+      <div class="kpi" data-see="admin az"><label>Collected / balance</label><b id="k-coll"></b><span class="help" id="k-coll-h"></span></div>
+      <div class="kpi hq-only" data-see="admin"><label>Group net profit (USD)</label><b id="k-net" class="pos"></b><span class="help">consolidated — Admin only</span></div>
+      <div class="kpi" data-see="admin"><label>Group margin %</label><b id="k-marg" class="pos"></b><span class="help">net ÷ sell</span></div>
+    </div></div>
+  </div>
+
+  <div class="card" data-see="admin az"><div class="hd"><h3>① Partner billing &amp; client payments</h3><span class="sub">lead office (AZ) invoices the partner &amp; collects</span><div class="spacer"></div><button class="btn sm" style="background:var(--primary);color:#fff;border-color:var(--primary)">+ Record payment</button></div>
+    <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Date</th><th>Type</th><th class="num">Amount</th><th>Method</th><th>Status</th></tr></thead><tbody id="cliPay"></tbody></table></div>
+    <div class="bd" style="border-top:1px solid var(--line)"><div class="rowflex"><span>Invoiced</span><b id="cp-inv"></b></div><div class="rowflex"><span>Collected</span><b id="cp-paid" class="pos"></b></div><div class="rowflex tot"><span>Balance due from partner</span><b id="cp-bal"></b></div></div>
+  </div>
+
+  <div class="card" data-see="admin az ge"><div class="hd"><h3>② Inter-office settlement</h3><span class="sub">lead owes each REAL office its segment price; a virtual office (Armenia) has no own bank → billed via its parent (Georgia)</span></div>
+    <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>From → To</th><th class="num">Segment price</th><th class="num">Settled</th><th class="num">Outstanding</th><th>Status</th></tr></thead><tbody id="ioBody"></tbody></table></div>
+    <div class="bd" style="border-top:1px solid var(--line)"><span class="help">Each operating office sees the full tour price for the partner, but only its own costs &amp; margin. The lead office (AZ) keeps its own segment price + its coordination markup.</span></div>
+  </div>
+
+  <h3 style="margin:4px 2px 8px;font-size:14px" data-see="admin az ge">③ Per-office segments <span class="help" style="font-weight:400">— costs &amp; margin are private to each office (+ HQ)</span></h3>
+  <div class="segwrap" id="segs" data-see="admin az ge"></div>
+
+  <div class="card hqbox" data-see="admin"><div class="hd"><h3>④ Consolidated P/L (USD) — Admin only</h3><span class="sub">the full picture across all offices</span></div>
+    <div class="bd">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <div class="rowflex"><span>Partner revenue (sell)</span><b id="c-rev"></b></div>
+          <div class="rowflex"><span>– All offices' real costs</span><b id="c-cost" class="neg"></b></div>
+          <div class="rowflex"><span>+ Commissions &amp; optional profit</span><b id="c-comm" class="pos"></b></div>
+          <div class="rowflex"><span>± Penalties &amp; retained FOC</span><b id="c-op"></b></div>
+          <div class="rowflex tot"><span>Group net profit</span><b id="c-net" class="pos"></b></div>
+        </div>
+        <div>
+          <div class="help" style="font-weight:700;text-transform:uppercase;margin-bottom:4px">Margin by office (private)</div>
+          <div id="c-byoffice"></div>
+          <div class="rowflex tot"><span>Total = group net</span><b id="c-check" class="pos"></b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" data-see="admin az"><div class="hd"><h3>⑤ Cancellations, penalties &amp; adjustments</h3><span class="sub">supplier-side &amp; partner-side are INDEPENDENT — either can be 0; cancelled items never deleted</span></div>
+    <div class="bd">
+      <div style="overflow:auto"><table><thead><tr><th>Scope</th><th>Event</th><th>Off</th><th>Supplier side (we pay)</th><th>Partner side (we charge)</th><th class="num">Operational P/L</th><th></th></tr></thead><tbody id="penBody"></tbody></table></div>
+      <button class="btn sm ghost" onclick="addPen()">+ Add penalty / cancellation</button>
+      <div class="help" style="margin-top:6px">Supplier penalty can be <b>waived</b> (we pay 0) while we still <b>charge the partner</b> — the gap is operational profit. Works at whole-reservation, partial, or single-service level. Partner side and supplier side are entered independently.</div>
+      <h4 style="margin:15px 0 6px;font-size:12.5px">Complimentary (FOC) rooms — received vs passed to partner</h4>
+      <div style="overflow:auto"><table><thead><tr><th>Hotel</th><th>Off</th><th class="num">Free received</th><th class="num">Granted to partner</th><th class="num">Retained</th><th class="num">Room value</th><th class="num">Margin</th></tr></thead><tbody id="freeBody"></tbody></table></div>
+      <button class="btn sm ghost" onclick="addFree()">+ Add free-room line</button>
+      <div class="rowflex tot" style="margin-top:10px"><span>Total operational adjustment → reservation P/L</span><b id="opTot" class="pos"></b></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const FX={USD:1,EUR:1.08,AZN:0.588,GEL:0.37,AMD:0.00257};
+const OFF={AZ:"Azerbaijan",GE:"Georgia",AM:"Armenia",TR:"Türkiye"};
+const segViewer={AZ:["admin","az"],GE:["admin","ge"],AM:["admin","ge"]}; // AM operated by GE
+const res={
+ code:"WGN030726-3C",partner:"Wingon Travel 🇭🇰",lead:"AZ",status:"Confirmed",route:"AZ → GE → AM",leadMarkup:1500,
+ segments:[
+  {office:"AZ",country:"AZ",price:9000,
+   costs:[{sup:"Winter Park Hotel (4N)",ccy:"AZN",amt:6630,usd:3900,paid:3900},{sup:"Baku transport + guide",ccy:"AZN",amt:4420,usd:2600,paid:1300}],
+   commissions:[{type:"Shop commission",usd:150}]},
+  {office:"GE",country:"GE",price:11000,
+   costs:[{sup:"Tbilisi Marriott (3N)",ccy:"GEL",amt:13514,usd:5000,paid:2500},{sup:"GE transport + guide",ccy:"GEL",amt:8649,usd:3200,paid:3200}],
+   commissions:[{type:"Restaurant commission",usd:200},{type:"Optional tour profit",usd:300}]},
+  {office:"AM",country:"AM",price:4000,
+   costs:[{sup:"Yerevan Grand (2N)",ccy:"AMD",amt:778210,usd:2000,paid:0},{sup:"AM transport + guide",ccy:"AMD",amt:350195,usd:900,paid:0}],
+   commissions:[]},
+ ],
+ clientPayments:[
+  {date:"10 May 2026",type:"Deposit 40%",amt:10200,method:"Bank transfer",status:"Paid"},
+  {date:"18 Jun 2026",type:"Part payment",amt:8000,method:"Bank transfer",status:"Paid"},
+  {date:"20 Jun 2026",type:"Balance",amt:7300,method:"—",status:"Due"},
+ ],
+ interoffice:[{from:"AZ",to:"GE",amt:15000,paid:6000,incl:[["Georgia segment",11000],["Armenia (virtual) \u2014 via Georgia, no own bank",4000]]}],
+ penalties:[
+  {scope:"Service",label:"Restaurant — Tbilisi (Day 4, partner cancelled)",office:"GE",supAmt:0,supStatus:"none",partAmt:150,partCharged:true},
+  {scope:"Partial",label:"Yerevan hotel — 1 room (cancelled inside release)",office:"AM",supAmt:260,supStatus:"waived",partAmt:300,partCharged:true},
+ ],
+ freeRooms:[
+  {hotel:"Winter Park Baku",office:"AZ",received:2,granted:1,roomValue:390},
+ ],
+};
+
+function usd(n){return "$"+Math.round(n).toLocaleString("en-US");}
+function segCost(s){return s.costs.reduce((a,c)=>a+c.usd,0);}
+function segComm(s){return s.commissions.reduce((a,c)=>a+c.usd,0);}
+function segPaid(s){return s.costs.reduce((a,c)=>a+c.paid,0);}
+function segMargin(s){return s.price-segCost(s)+segComm(s);}
+function partnerTotal(){return res.segments.reduce((a,s)=>a+s.price,0)+res.leadMarkup;}
+function collected(){return res.clientPayments.filter(p=>p.status==="Paid").reduce((a,p)=>a+p.amt,0);}
+
+function compute(){
+ const total=partnerTotal(),paid=collected(),bal=total-paid;
+ const cost=res.segments.reduce((a,s)=>a+segCost(s),0);
+ const comm=res.segments.reduce((a,s)=>a+segComm(s),0);
+ const net=total-cost+comm+opAdjust();
+ // KPIs
+ document.getElementById("rcode").textContent=res.code;
+ document.getElementById("dealh").textContent=res.partner+"  ·  "+res.route+"  ·  lead "+res.lead;
+ document.getElementById("statusPill").innerHTML='<span class="pill green">'+res.status+'</span>';
+ document.getElementById("k-total").textContent=usd(total);
+ document.getElementById("k-total-h").textContent="Σ segments "+usd(total-res.leadMarkup)+" + lead markup "+usd(res.leadMarkup);
+ document.getElementById("k-coll").textContent=usd(paid);
+ document.getElementById("k-coll-h").innerHTML="balance "+usd(bal)+" due";
+ document.getElementById("k-net").textContent=usd(net);
+ document.getElementById("k-marg").textContent=(net/total*100).toFixed(1)+"%";
+ // partner billing
+ document.getElementById("cliPay").innerHTML=res.clientPayments.map(p=>`<tr><td>${p.date}</td><td>${p.type}</td><td class="num">${usd(p.amt)}</td><td>${p.method}</td><td><span class="pill ${p.status==="Paid"?"green":"amber"}">${p.status}</span></td></tr>`).join("");
+ const dueP=res.clientPayments.find(p=>p.status!=="Paid");const overdue=dueP&&new Date(dueP.date)<new Date()&&bal>0;document.getElementById("cp-inv").textContent=usd(total);document.getElementById("cp-paid").textContent=usd(paid);const cb=document.getElementById("cp-bal");cb.innerHTML=usd(bal)+(overdue?' <span class="pill red">⚠ overdue</span>':'');cb.className=bal>0?(overdue?"neg":"amber"):"pos";document.getElementById("k-coll-h").innerHTML="balance "+usd(bal)+" due"+(overdue?' · <b style="color:#b4332b">overdue</b>':'');
+ // inter-office
+ document.getElementById("ioBody").innerHTML=res.interoffice.map(o=>{const out=o.amt-o.paid;const st=out===0?["green","settled"]:o.paid>0?["amber","partial"]:["red","unpaid"];const see=[...new Set(["admin","az",...segViewer[o.to]])].join(" ");var sub=o.incl?'<div class="help">'+o.incl.map(x=>{var ent=/armenia/i.test(x[0])?"AM":"GE";return '<div data-ent="'+ent+'">• '+x[0]+" "+usd(x[1])+'</div>';}).join("")+'</div>':"";return `<tr data-see="${see}"><td><b>${o.from}</b> → <b>${o.to}</b> <span class="help">(parent office)</span>${sub}</td><td class="num">${usd(o.amt)}</td><td class="num">${usd(o.paid)}</td><td class="num">${usd(out)}</td><td><span class="pill ${st[0]}">${st[1]}</span></td></tr>`;}).join("");
+ // segments
+ document.getElementById("segs").innerHTML=res.segments.map(s=>{
+   const cst=segCost(s),cm=segComm(s),mg=segMargin(s),pd=segPaid(s),supOut=cst-pd;
+   const isLead=s.office===res.lead;
+   const see=segViewer[s.office].join(" ");
+   return `<div class="seg" data-see="${see}" data-ent="${s.office}">
+     <div class="sh"><span class="tag">${s.office}</span><b>${OFF[s.office]} segment</b>${isLead?'<span class="pill blue">lead</span>':''}<div class="spacer"></div><span class="priv">office-only</span></div>
+     <div class="sb">
+       <div class="rowflex"><span>Segment price (revenue)</span><b>${usd(s.price)}</b></div>
+       <div class="help" style="margin:6px 0 2px;font-weight:700;text-transform:uppercase">Supplier costs &amp; payments</div>
+       <table><tbody>${s.costs.map(c=>{const o=c.usd-c.paid;return `<tr><td>${c.sup}</td><td class="num help" title="@ FX ${FX[c.ccy]} → USD">${c.amt.toLocaleString("en-US")} ${c.ccy} <span style="opacity:.7">@${FX[c.ccy]}</span></td><td class="num">${usd(c.usd)}</td><td><span class="pill ${o===0?"green":c.paid>0?"amber":"red"}">${o===0?"paid":c.paid>0?"part":"unpaid"}</span></td></tr>`;}).join("")}</tbody></table>
+       ${s.commissions.length?'<div class="help" style="margin:6px 0 2px;font-weight:700;text-transform:uppercase">Commissions / extras</div>'+s.commissions.map(c=>`<div class="rowflex"><span>${c.type}</span><b class="pos">+${usd(c.usd)}</b></div>`).join(""):""}
+       ${isLead?`<div class="rowflex"><span>Lead coordination markup</span><b class="pos">+${usd(res.leadMarkup)}</b></div>`:""}
+       <div class="rowflex tot"><span>Segment margin ${isLead?"(+ lead markup)":""}</span><b class="${(mg+(isLead?res.leadMarkup:0))>=0?"pos":"neg"}">${usd(mg+(isLead?res.leadMarkup:0))}</b></div>
+       <div class="rowflex"><span class="help">Supplier balance to pay</span><b class="help">${usd(supOut)}</b></div>
+     </div></div>`;
+ }).join("");
+ // consolidated
+ document.getElementById("c-rev").textContent=usd(total);
+ document.getElementById("c-cost").textContent="−"+usd(cost);
+ document.getElementById("c-comm").textContent="+"+usd(comm);
+ document.getElementById("c-net").textContent=usd(net);
+ document.getElementById("c-op").innerHTML=(opAdjust()>=0?"+":"")+usd(opAdjust());
+ let chk=res.leadMarkup+opAdjust();
+ let rows='<div class="rowflex"><span>AZ — lead markup</span><b class="pos">'+usd(res.leadMarkup)+'</b></div>';
+ res.segments.forEach(s=>{const m=segMargin(s);chk+=m;rows+=`<div class="rowflex"><span>${OFF[s.office]} segment</span><b class="${m>=0?"pos":"neg"}">${usd(m)}</b></div>`;});
+ rows+='<div class="rowflex"><span>\u00b1 Penalties &amp; retained FOC</span><b class="'+(opAdjust()>=0?"pos":"neg")+'">'+(opAdjust()>=0?"+":"")+usd(opAdjust())+'</b></div>';
+ document.getElementById("c-byoffice").innerHTML=rows;
+ const recOK=Math.round(chk)===Math.round(net);document.getElementById("c-check").innerHTML=usd(chk)+(recOK?'':' <span class="pill red">⚠ does not reconcile</span>');
+ // penalties
+ renderAdjust();
+}
+function supCost(p){return (p.supStatus==="waived"||p.supStatus==="none")?0:p.supAmt;}
+function penNet(p){return (p.partCharged?p.partAmt:0)-supCost(p);}
+function freeMargin(fr){return Math.max(0,fr.received-fr.granted)*fr.roomValue;}
+function opAdjust(){return res.penalties.reduce((a,p)=>a+penNet(p),0)+res.freeRooms.reduce((a,fr)=>a+freeMargin(fr),0);}
+function updatePen(i,fld,v){res.penalties[i][fld]=(fld==="supAmt"||fld==="partAmt")?(+v||0):v;compute();}
+function updateFree(i,fld,v){res.freeRooms[i][fld]=+v||0;compute();}
+function addPen(){res.penalties.push({scope:"Service",label:"New cancellation",office:res.lead,supAmt:0,supStatus:"none",partAmt:0,partCharged:true});compute();}
+function addFree(){res.freeRooms.push({hotel:"New hotel",office:res.lead,received:0,granted:0,roomValue:0});compute();}
+function delPen(i){res.penalties.splice(i,1);compute();}
+function renderAdjust(){
+ const ST=["owed","paid","waived","none"];
+ document.getElementById("penBody").innerHTML=res.penalties.map((p,i)=>{const net=penNet(p);
+  return `<tr>
+   <td><span class="pill grey">${p.scope}</span></td>
+   <td><b>${p.label}</b></td>
+   <td><span class="tag">${p.office}</span></td>
+   <td style="white-space:nowrap"><input type="number" value="${p.supAmt}" onchange="updatePen(${i},'supAmt',this.value)" style="width:70px"> <select onchange="updatePen(${i},'supStatus',this.value)">${ST.map(x=>`<option ${x===p.supStatus?"selected":""}>${x}</option>`).join("")}</select><div class="help">effective cost ${usd(supCost(p))}</div></td>
+   <td style="white-space:nowrap"><input type="number" value="${p.partAmt}" onchange="updatePen(${i},'partAmt',this.value)" style="width:70px"> <label class="help" style="cursor:pointer"><input type="checkbox" ${p.partCharged?"checked":""} onchange="updatePen(${i},'partCharged',this.checked)"> charged</label></td>
+   <td class="num"><b class="${net>=0?"pos":"neg"}">${net>=0?"+":""}${usd(net)}</b></td>
+   <td><button class="btn sm ghost" title="remove" onclick="delPen(${i})">\u2715</button></td></tr>`;}).join("")||'<tr><td colspan="7" class="help">No penalties recorded.</td></tr>';
+ document.getElementById("freeBody").innerHTML=res.freeRooms.map((fr,i)=>{const ret=Math.max(0,fr.received-fr.granted),mg=freeMargin(fr);
+  return `<tr><td><b>${fr.hotel}</b></td><td><span class="tag">${fr.office}</span></td>
+   <td class="num"><input type="number" value="${fr.received}" onchange="updateFree(${i},'received',this.value)" style="width:52px"></td>
+   <td class="num"><input type="number" value="${fr.granted}" onchange="updateFree(${i},'granted',this.value)" style="width:52px"></td>
+   <td class="num">${ret}</td>
+   <td class="num"><input type="number" value="${fr.roomValue}" onchange="updateFree(${i},'roomValue',this.value)" style="width:62px"></td>
+   <td class="num"><b class="pos">+${usd(mg)}</b></td></tr>`;}).join("")||'<tr><td colspan="7" class="help">No complimentary rooms.</td></tr>';
+ document.getElementById("opTot").innerHTML=(opAdjust()>=0?"+":"")+usd(opAdjust());
+}
+function applyView(){
+ const v=document.getElementById("viewer").value;
+ const isParent=(v==="ge");
+ document.getElementById("entWrap").style.display=isParent?"inline-flex":"none";
+ const e=isParent?document.getElementById("entity").value:"all";
+ document.querySelectorAll("[data-see]").forEach(el=>{el.style.display=el.dataset.see.split(" ").includes(v)?"":"none";});
+ if(isParent&&e!=="all"){document.querySelectorAll("[data-ent]").forEach(el=>{if(el.dataset.ent!==e)el.style.display="none";});}
+}
+compute();applyView();
+</script>
+</body>
+</html>

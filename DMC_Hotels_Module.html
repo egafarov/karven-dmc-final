@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Suppliers — Hotels</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.search{border:1px solid var(--line);border-radius:9px;padding:7px 11px;width:230px;font-size:12.5px;font-family:inherit}
+.search:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:14px 16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th[title]{cursor:help;border-bottom:1px dotted var(--muted)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+tbody tr.flag td{background:#fff8f6}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%}
+.dot.g{background:var(--green)}.dot.a{background:var(--amber)}.dot.r{background:var(--red)}
+.stars{color:#d9a521;font-weight:700}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:600;margin:1px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.view{display:none}.view.on{display:block}
+.tabview{display:none}.tabview.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+.fld{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.fld label{color:var(--muted);font-weight:600}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+input.cell{border:1px solid var(--primary-2);border-radius:6px;padding:4px 6px;font-size:12px;width:62px;text-align:right;font-family:inherit;background:#f7faff}
+select.cell{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px;font-family:inherit}
+.derive{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:10px;padding:12px 14px;margin-top:12px}
+.derive b{color:var(--primary)}
+.dgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center;margin-top:8px}
+.dgrid .v{font-size:18px;font-weight:800;color:var(--primary)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;margin:2px;background:#fcfdff}
+.chip.on{background:var(--green-bg);border-color:#bfe6d3;color:#0d7a52}
+.season-h{color:#a5640d;font-weight:700}.season-l{color:#2d4a7c;font-weight:700}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Suppliers · Hotels</h1><div class="crumb" id="crumb">Azerbaijan — rate catalog feeding the pricing engine · today 24 Jun 2026</div></div>
+    <div class="spacer"></div><input class="search" id="q" placeholder="⌕ Search hotels…" oninput="renderList()"><button class="btn primary" onclick="alert('Prototype: new hotel form')">+ New Hotel</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="hd"><h3>Hotels</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <select id="fCity" onchange="renderList()"><option value="">City: all</option><option>Baku</option><option>Sheki</option></select>
+        <select id="fStar" onchange="renderList()"><option value="">★: all</option><option value="5">5★</option><option value="4">4★</option><option value="3">3★</option></select>
+        <select id="fContract" onchange="renderList()"><option value="">Contract: all</option><option value="ok">Valid</option><option value="soon">Expiring</option><option value="bad">Expired/none</option></select>
+        <select id="fRates" onchange="renderList()"><option value="">Rates: all</option><option value="active">Active</option><option value="expiring">Expiring</option><option value="missing">Missing/expired</option></select>
+        <select id="fMarket" onchange="renderList()"><option value="">Market: all</option><option>All</option><option>China</option></select>
+        <select id="fActive" onchange="renderList()"><option value="">Status: all</option><option value="1">Active</option><option value="0">Passive</option></select>
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="listTable"><thead><tr>
+        <th>Code</th><th>Hotel</th><th>City</th><th>★</th><th class="num">Rooms</th><th>Contract</th><th>Rates</th><th>Market</th><th>Status</th><th></th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+    <p class="help">Rates: <span class="pill green">active</span> valid now · <span class="pill amber">expiring</span> ends &lt;30 days · <span class="pill red">missing/expired</span> — engine warns &amp; asks for a manual price. Rows with a problem are tinted and marked ⚠.</p>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <button class="btn" onclick="showList()">← Hotels</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dStars" class="stars"></span>
+      <span id="dActive" class="pill green">Active</span><div class="spacer"></div>
+      <button class="btn sm" onclick="alert('Prototype: edit')">Edit</button>
+    </div>
+    <div class="tabs">
+      <button class="on" onclick="tab('main',this)">Main data</button>
+      <button onclick="tab('contacts',this)">Contacts</button>
+      <button onclick="tab('rooms',this)">Rooms &amp; occupancy</button>
+      <button onclick="tab('rates',this)">Rates</button>
+      <button onclick="tab('policy',this)">Policies &amp; stop-sale</button>
+    </div>
+
+    <div class="tabview on" id="t-main"><div class="card"><div class="bd">
+      <div class="grid2">
+        <div class="fld"><label>Hotel name</label><span id="m-name"></span></div>
+        <div class="fld"><label>Category</label><span id="m-star"></span></div>
+        <div class="fld"><label>Country / City</label><span id="m-loc"></span></div>
+        <div class="fld"><label>Room count</label><span id="m-rooms"></span></div>
+        <div class="fld"><label>Website</label><span id="m-web"></span></div>
+        <div class="fld"><label>Phone</label><span id="m-phone"></span></div>
+        <div class="fld"><label>Address</label><span id="m-addr"></span></div>
+        <div class="fld"><label>Contract until</label><span id="m-contract"></span></div>
+      </div>
+      <div class="fld" style="border:none"><label>Notes</label><span id="m-note" style="text-align:right"></span></div>
+      <p class="help">Category options: 2★ · 3★ · 4★ · 5★ · Boutique · Hostel · Apart · HV · Homestay. Active/passive is set by the pill in the header (single source of truth). (Future: Google Maps coordinates.)</p>
+    </div></div></div>
+
+    <div class="tabview" id="t-contacts"><div class="card"><div class="hd"><h3>Contacts</h3><span class="sub">up to 15 · reusable, with org history</span><div class="spacer"></div><button class="btn sm ghost">+ contact</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>First name</th><th>Last name</th><th>Position</th><th>Mobile</th><th>Email</th><th title="Date of birth">DOB</th><th title="Send a birthday reminder">Remind</th><th>Note</th></tr></thead><tbody id="contactBody"></tbody></table></div></div></div>
+
+    <div class="tabview" id="t-rooms"><div class="card"><div class="bd">
+      <h4 style="margin:0 0 6px">Room types <span class="help">(global types — only Admin creates; office staff assign &amp; price)</span></h4>
+      <div id="roomTypes"></div>
+      <h4 style="margin:14px 0 6px">Allowed occupancy</h4>
+      <div id="occ"></div>
+      <p class="help">Occupancy drives pricing: SGL → single rate · DBL/TWN → DBL PP · DBL+EXB → triple cost (single+suppl+extra bed, internal). TRPL (full beds for all three) not used this version.</p>
+    </div></div></div>
+
+    <div class="tabview" id="t-rates"><div class="card"><div class="hd"><h3>Rates</h3><span class="sub">Single rate + Double Supplement + Extra Bed, per night</span><div class="spacer"></div><span id="rateWarn"></span><button class="btn sm ghost" onclick="addRate()">+ rate</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="rateTable"><thead><tr>
+        <th title="This rate is valid now (green), expiring <30 days (amber), or expired (red)">●</th><th>Valid from</th><th>Valid to</th><th>Season</th><th>Room</th><th title="Occupancy">Occup.</th><th title="Meal plan (BB = bed & breakfast)">Meal</th><th title="Market / nationality this rate applies to; 'All' = every market">Market</th><th title="Group rate (10+ rooms) vs Individual">Grp/Ind</th><th title="Regular = per night · Check-in based = check-in rate for whole stay · ROH = Run of House (any room type)">Type</th><th class="num" title="Single room rate per night">Single</th><th class="num" title="Double Supplement per night (added to single for 2nd person)">Dbl Suppl</th><th class="num" title="Extra Bed per night (for the 3rd person, DBL+EXB)">Extra Bed</th><th>Cur</th><th></th>
+      </tr></thead><tbody id="rateBody"></tbody></table></div>
+      <div class="bd">
+        <div class="derive"><b>→ How these rates feed the Pricing Engine</b> <span class="help">(uses the first active STD rate)</span>
+          <div class="dgrid">
+            <div><div class="help">DBL PP per person<br>(Single+DblSuppl)/2 × nights</div><div class="v" id="d-dblpp">—</div></div>
+            <div><div class="help">Single Supplement<br>Single − DBL PP</div><div class="v" id="d-ss">—</div></div>
+            <div><div class="help">DBL+EXB per pax (internal)<br>(Single+DblSuppl+ExtraBed)/3 × nights</div><div class="v" id="d-exb">—</div></div>
+          </div>
+          <p class="help" style="margin-top:8px">Preview only — does not save. Nights for this stay: <input type="number" id="d-nts" value="2" style="width:48px;border:1px solid var(--line);border-radius:6px;padding:2px 5px;text-align:right" onchange="derive()"> · triple room total (3 pax) = <span id="d-room">—</span>.</p>
+        </div>
+      </div>
+      <div class="bd" style="border-top:1px solid var(--line)"><b style="font-size:12px">Rate logic:</b>
+        <ul class="help" style="margin:6px 0 0;padding-left:18px;line-height:1.7">
+          <li><b>Regular</b> — billed per night using the rate valid each night (multi-period stays split correctly).</li>
+          <li><b>Check-in based</b> — the rate on check-in date applies to the whole stay.</li>
+          <li><b>ROH</b> (Run of House) — applies to any room type (special offers).</li>
+          <li>If several rates overlap a date → the <b>most recently entered</b> wins (manual override allowed); overlaps are flagged.</li>
+          <li><b>Group rate</b> auto-applies from 10 rooms; under 10 → individual (manual override possible).</li>
+          <li>Rates can be <b>market/nationality</b>-specific; no market = applies to all.</li>
+        </ul></div>
+    </div></div></div>
+
+    <div class="tabview" id="t-policy"><div class="card"><div class="bd">
+      <div class="grid2">
+        <div class="fld"><label>Cancellation policy</label><span>Free until 7 days before check-in; then 1 night penalty</span></div>
+        <div class="fld"><label>Payment deadline</label><span>On check-out / per contract</span></div>
+        <div class="fld"><label>Child discount (this hotel)</label><span>0–2 free · 3–11 −10% w/ extra bed · −20% w/o · adult 11+ <span class="help">(editable; default)</span></span></div>
+        <div class="fld"><label>Stop-sale / availability</label><span class="pill amber">none entered — engine warns "availability unknown"</span></div>
+      </div>
+      <p class="help">Child policy default matches the system setting (10% / 20%, adult 11) and is editable per hotel/quotation. If stop-sale data exists, the engine blocks/warns per settings; if absent, it does NOT block work — it warns that availability is unknown.</p>
+    </div></div></div>
+  </section>
+</div>
+<script>
+const TODAY=new Date(2026,5,24); // 24 Jun 2026 (demo)
+function parseDMY(s){const p=s.split('.');return new Date(+p[2],+p[1]-1,+p[0]);}
+function contractStatus(s){if(!s||s==='—')return {cls:'r',txt:'none',bad:true};const d=parseDMY(s),days=(d-TODAY)/864e5;if(days<0)return {cls:'r',txt:s+' (expired)',bad:true};if(days<30)return {cls:'a',txt:s,bad:false,soon:true};return {cls:'g',txt:s,bad:false};}
+const hotels=[
+ {code:"WYB",name:"Wyndham Baku",city:"Baku",star:4,rooms:200,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"WYG",name:"Wyndham Garden Baku",city:"Baku",star:4,rooms:160,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"SBA",name:"Sapphire Bayil",city:"Baku",star:4,rooms:110,contract:"30.06.2026",rates:"expiring",market:"All",active:true},
+ {code:"SCT",name:"Sapphire City",city:"Baku",star:4,rooms:90,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"CYB",name:"Courtyard by Marriott",city:"Baku",star:4,rooms:180,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"MRB",name:"Marriott Boulevard",city:"Baku",star:5,rooms:243,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"HIL",name:"Hilton Baku",city:"Baku",star:5,rooms:360,contract:"—",rates:"missing",market:"All",active:true},
+ {code:"HYT",name:"Hyatt Regency Baku",city:"Baku",star:5,rooms:160,contract:"31.12.2026",rates:"active",market:"China",active:true},
+ {code:"MCS",name:"Macara Sheki",city:"Sheki",star:4,rooms:60,contract:"31.12.2026",rates:"active",market:"All",active:true},
+ {code:"MXL",name:"Marxal Resort & SPA",city:"Sheki",star:5,rooms:120,contract:"31.12.2026",rates:"active",market:"All",active:false},
+];
+const detail={
+ WYB:{name:"Wyndham Baku",star:4,city:"Baku",country:"Azerbaijan",rooms:200,web:"wyndhambaku.com",phone:"+994 12 …",addr:"Baku, Azerbaijan",active:"Active",contract:"31.12.2026",note:"Group-friendly, central. Prefer high floors for groups.",
+   contacts:[["Leyla","Mammadova","Sales Manager","+994 50 …","leyla@…","12 Mar","on","Best for group quotes"],["Rauf","Aliyev","Reservations","+994 51 …","res@…","—","off","Confirms within 24h"]],
+   roomTypes:["STD","Deluxe","Family","Suite"],occ:["SGL","DBL","TWN","DBL+EXB"],
+   rates:[
+     {from:"01.04.2026",to:"31.10.2026",season:"High",room:"STD",occ:"DBL",meal:"BB",market:"All",grp:"Group 10+",type:"Regular",single:110,suppl:20,exb:35,cur:"USD"},
+     {from:"06.01.2026",to:"31.03.2026",season:"Low",room:"STD",occ:"DBL",meal:"BB",market:"All",grp:"Group 10+",type:"Regular",single:100,suppl:18,exb:30,cur:"USD"},
+     {from:"01.04.2026",to:"31.10.2026",season:"High",room:"Deluxe",occ:"DBL",meal:"BB",market:"All",grp:"Group 10+",type:"Regular",single:140,suppl:25,exb:40,cur:"USD"},
+     {from:"22.09.2026",to:"28.09.2026",season:"High",room:"STD",occ:"DBL",meal:"BB",market:"All",grp:"Group 10+",type:"Check-in based",single:0,suppl:0,exb:0,cur:"USD"},
+   ]},
+};
+let cur=null;
+function stars(n){return '★'.repeat(n)+'<span style="color:#dfe3ea">'+'★'.repeat(5-n)+'</span>';}
+function ratePill(r){const m={active:['green','active'],expiring:['amber','expiring'],missing:['red','missing/expired']}[r];return '<span class="pill '+m[0]+'">'+m[1]+'</span>';}
+function renderList(){
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const fCity=document.getElementById('fCity').value,fStar=document.getElementById('fStar').value,fContract=document.getElementById('fContract').value,fRates=document.getElementById('fRates').value,fMarket=document.getElementById('fMarket').value,fActive=document.getElementById('fActive').value;
+ const rows=hotels.filter(h=>{
+   const cs=contractStatus(h.contract);
+   if(q&&!(h.name.toLowerCase().includes(q)||h.code.toLowerCase().includes(q)||h.city.toLowerCase().includes(q)))return false;
+   if(fCity&&h.city!==fCity)return false;
+   if(fStar&&h.star!=+fStar)return false;
+   if(fMarket&&h.market!==fMarket)return false;
+   if(fActive!==''&&(h.active?'1':'0')!==fActive)return false;
+   if(fRates&&h.rates!==fRates)return false;
+   if(fContract==='ok'&&cs.cls!=='g')return false;
+   if(fContract==='soon'&&!cs.soon)return false;
+   if(fContract==='bad'&&!cs.bad)return false;
+   return true;
+ });
+ document.getElementById('count').textContent=rows.length+' of '+hotels.length+' hotels';
+ document.getElementById('listBody').innerHTML=rows.map(h=>{const cs=contractStatus(h.contract);const flag=cs.bad||h.rates==='missing';
+   return '<tr class="clk '+(flag?'flag':'')+'" onclick="openHotel(\''+h.code+'\')"><td>'+(flag?'⚠ ':'')+'<span class="tag">'+h.code+'</span></td><td><b>'+h.name+'</b></td><td>'+h.city+'</td><td class="stars">'+h.star+'★</td><td class="num">'+h.rooms+'</td><td><span class="pill '+(cs.cls==='g'?'grey':cs.cls==='a'?'amber':'red')+'">'+cs.txt+'</span></td><td>'+ratePill(h.rates)+'</td><td>'+h.market+'</td><td>'+(h.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td><td>›</td></tr>';}).join('')
+   ||'<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">No hotels match these filters.</td></tr>';
+}
+function rateStatus(r){if(r.single===0&&r.type==='Check-in based')return {cls:'a',t:'on request'};const f=parseDMY(r.from),t=parseDMY(r.to);if(TODAY>t)return {cls:'r',t:'expired'};if((t-TODAY)/864e5<30&&TODAY<=t&&TODAY>=f)return {cls:'a',t:'expiring'};if(TODAY>=f&&TODAY<=t)return {cls:'g',t:'active'};if(TODAY<f)return {cls:'g',t:'future'};return {cls:'g',t:'ok'};}
+function openHotel(code){const d=detail[code];if(!d){alert('Prototype: the full card is built for Wyndham Baku (WYB). Other hotels share the same structure.');return;}cur=code;
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-detail').classList.add('on');
+ document.getElementById('title').textContent='Suppliers · Hotels · '+d.name;
+ document.getElementById('dName').textContent=d.name;document.getElementById('dStars').innerHTML=stars(d.star);
+ document.getElementById('dActive').className='pill '+(d.active==='Active'?'green':'grey');document.getElementById('dActive').textContent=d.active;
+ document.getElementById('m-name').textContent=d.name;document.getElementById('m-star').innerHTML=stars(d.star)+' '+d.star+'★';
+ document.getElementById('m-loc').textContent=d.country+' / '+d.city;document.getElementById('m-rooms').textContent=d.rooms;
+ document.getElementById('m-web').innerHTML='<a href="#" onclick="return false">'+d.web+'</a>';document.getElementById('m-phone').textContent=d.phone;
+ document.getElementById('m-addr').textContent=d.addr;const cs=contractStatus(d.contract);document.getElementById('m-contract').innerHTML='<span class="pill '+(cs.cls==='g'?'grey':cs.cls==='a'?'amber':'red')+'">'+cs.txt+'</span>';document.getElementById('m-note').textContent=d.note;
+ document.getElementById('contactBody').innerHTML=d.contacts.map(c=>'<tr><td>'+c[0]+'</td><td>'+c[1]+'</td><td>'+c[2]+'</td><td>'+c[3]+'</td><td>'+c[4]+'</td><td>'+c[5]+'</td><td>'+(c[6]==='on'?'🔔':'—')+'</td><td>'+c[7]+'</td></tr>').join('');
+ document.getElementById('roomTypes').innerHTML=d.roomTypes.map(r=>'<span class="chip on">'+r+'</span>').join('');
+ document.getElementById('occ').innerHTML=['SGL','DBL','TWN','DBL+EXB','TRPL'].map(o=>'<span class="chip '+(d.occ.includes(o)?'on':'')+'">'+o+(d.occ.includes(o)?' ✓':'')+'</span>').join('');
+ renderRates();window.scrollTo(0,0);
+}
+function showList(){document.getElementById('v-detail').classList.remove('on');document.getElementById('v-list').classList.add('on');document.getElementById('title').textContent='Suppliers · Hotels';window.scrollTo(0,0);}
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabview').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+function renderRates(){const d=detail[cur];let zero=0;
+ document.getElementById('rateBody').innerHTML=d.rates.map((r,i)=>{const st=rateStatus(r);if(r.single===0&&r.type!=='Check-in based')zero++;
+   return '<tr><td title="'+st.t+'"><span class="dot '+st.cls+'"></span></td><td>'+r.from+'</td><td>'+r.to+'</td><td><span class="season-'+(r.season==='High'?'h':'l')+'">'+r.season+'</span></td><td>'+r.room+'</td><td>'+r.occ+'</td><td>'+r.meal+'</td><td>'+r.market+'</td><td>'+r.grp+'</td><td>'+r.type+(r.type==='Check-in based'&&r.single===0?' <span class="pill amber">on request</span>':'')+'</td><td class="num"><input class="cell" type="number" value="'+r.single+'" onchange="detail[\''+cur+'\'].rates['+i+'].single=+this.value;renderRates()"></td><td class="num"><input class="cell" type="number" value="'+r.suppl+'" onchange="detail[\''+cur+'\'].rates['+i+'].suppl=+this.value;derive()"></td><td class="num"><input class="cell" type="number" value="'+r.exb+'" onchange="detail[\''+cur+'\'].rates['+i+'].exb=+this.value;derive()"></td><td>'+r.cur+'</td><td><button class="btn sm ghost" onclick="if(confirm(\'Delete this rate?\')){detail[\''+cur+'\'].rates.splice('+i+',1);renderRates();}">✕</button></td></tr>';}).join('');
+ document.getElementById('rateWarn').innerHTML=zero?'<span class="pill amber">⚠ '+zero+' rate(s) with price 0</span>':'';
+ derive();
+}
+function addRate(){detail[cur].rates.push({from:"01.01.2027",to:"31.12.2027",season:"High",room:"STD",occ:"DBL",meal:"BB",market:"All",grp:"Group 10+",type:"Regular",single:0,suppl:0,exb:0,cur:"USD"});renderRates();}
+function derive(){const d=detail[cur];const r=d.rates.find(x=>x.room==='STD'&&x.single>0)||d.rates[0];const nts=+document.getElementById('d-nts').value||1;
+ const dblpp=nts*(r.single+r.suppl)/2, ss=nts*r.single-dblpp, exb=nts*(r.single+r.suppl+r.exb)/3, room=nts*(r.single+r.suppl+r.exb);
+ document.getElementById('d-dblpp').textContent='$'+Math.round(dblpp);
+ document.getElementById('d-ss').textContent='$'+Math.round(ss);
+ document.getElementById('d-exb').textContent='$'+Math.round(exb);
+ document.getElementById('d-room').textContent='$'+Math.round(room);
+}
+renderList();
+</script>
+</body>
+</html>

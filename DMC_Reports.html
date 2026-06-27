@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Reports</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}
+.layout{display:flex;gap:14px;align-items:flex-start}
+.side{flex:0 0 215px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:8px}
+.grp{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.4px;padding:9px 9px 4px}
+.ritem{padding:7px 9px;border-radius:8px;font-size:12.5px;cursor:pointer;font-weight:600;color:var(--ink)}
+.ritem:hover{background:#fafbfd}.ritem.on{background:#eaf0fb;color:var(--primary)}
+.main{flex:1;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.filters{display:flex;gap:7px;flex-wrap:wrap;padding:10px 15px;border-bottom:1px solid var(--line)}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;padding:12px 15px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:120px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:16px;display:block;margin-top:2px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:7px 10px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:none}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{font-weight:800;border-top:2px solid var(--navy);background:#f7f9fc}
+.pos{color:#0d7a52}.neg{color:#b4332b}
+.pill{display:inline-flex;padding:2px 8px;border-radius:20px;font-size:10.5px;font-weight:700}.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.grey{background:var(--grey-bg);color:#56607a}
+.help{font-size:11px;color:var(--muted);padding:10px 15px}
+body.noprofit .pcol{display:none!important}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Reports</h1><div class="crumb">Management &amp; operational reports — office-scoped, consolidated in USD. Export to CSV/Excel.</div></div>
+    <div class="spacer"></div>
+    <span class="role">View as <select id="viewer" onchange="applyRole()">
+      <option value="admin">Admin — all offices</option>
+      <option value="AZ">Azerbaijan office</option>
+      <option value="GE">Georgia office</option>
+      <option value="reg">Regular / Supervisor</option>
+    </select></span>
+    <span class="role" id="entityWrap" style="display:none">Entity <select id="entity" onchange="render()"></select></span>
+    <button class="btn primary" onclick="exportCSV()">⬇ Export CSV</button>
+  </div>
+
+  <div class="layout">
+    <div class="side" id="side"></div>
+    <div class="main">
+      <div class="card"><div class="hd"><h3 id="rTitle"></h3><span class="sub" id="rSub"></span></div>
+        <div class="filters" id="filters"></div>
+        <div class="kpis" id="kpis"></div>
+        <div style="overflow:auto"><table id="rtable"></table></div>
+        <div class="help" id="rnote"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function $(n){return Math.round(n).toLocaleString("en-US");}
+function usd(n){return "$"+$(n);}
+// column: k key, l label, num right-align, p profit-sensitive, f filterable dimension, money $ format, pct
+const REPORTS={
+ resPL:{name:"Reservation P/L",grp:"Finance",sub:"profit by reservation · office · partner · period (USD)",
+  cols:[{k:"code",l:"Reservation"},{k:"partner",l:"Partner",f:1},{k:"office",l:"Office",f:1},{k:"order",l:"Type",f:1},{k:"country",l:"Countries",f:1},{k:"month",l:"Month",f:1},{k:"rev",l:"Revenue",num:1,money:1},{k:"cost",l:"Cost",num:1,money:1,p:1},{k:"comm",l:"Comm.",num:1,money:1,p:1},{k:"opadj",l:"± Pen/FOC",num:1,money:1,p:1},{k:"net",l:"Net",num:1,money:1,p:1},{k:"margin",l:"Margin%",num:1,pct:1,p:1}],
+  rows:[
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AZ",order:"Cultural",country:"AZ",month:"Jul 2026",rev:10500,cost:6500,comm:150,opadj:390,net:4540,margin:43.2},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"GE",order:"Cultural",country:"GE",month:"Jul 2026",rev:11000,cost:8200,comm:500,opadj:150,net:3450,margin:31.4},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AM",order:"Cultural",country:"AM",month:"Jul 2026",rev:4000,cost:2900,comm:0,opadj:300,net:1400,margin:35.0},
+   {code:"GEZ120526-1C",partner:"Gezi Tours",office:"GE",order:"Cultural",country:"GE",month:"May 2026",rev:7100,cost:5200,comm:120,opadj:0,net:2020,margin:28.5},
+   {code:"SIA140626-1C",partner:"Siam Travel",office:"AZ",order:"Cultural",country:"AZ",month:"Jun 2026",rev:9100,cost:6300,comm:180,opadj:0,net:2980,margin:32.7},
+   {code:"BST100626-1C",partner:"Black Sea Tours",office:"GE",order:"Individual",country:"GE",month:"Jun 2026",rev:6400,cost:4500,comm:90,opadj:0,net:1990,margin:31.1},
+   {code:"APC230426-1C",partner:"Asia Pacific",office:"AZ",order:"MICE",country:"AZ",month:"Apr 2026",rev:4800,cost:3600,comm:60,opadj:0,net:1260,margin:26.3},
+  ]},
+ arage:{name:"AR ageing (partners)",grp:"Finance",sub:"client receivables by ageing bucket",
+  cols:[{k:"partner",l:"Partner",f:1},{k:"office",l:"Owner office",f:1},{k:"inv",l:"Invoiced",num:1,money:1},{k:"paid",l:"Collected",num:1,money:1},{k:"out",l:"Outstanding",num:1,money:1},{k:"cur",l:"Current",num:1,money:1},{k:"d30",l:"31–60",num:1,money:1},{k:"d60",l:"61–90",num:1,money:1},{k:"d90",l:"90+",num:1,money:1}],
+  rows:[
+   {partner:"Wingon Travel",office:"AZ",inv:25500,paid:18200,out:7300,cur:7300,d30:0,d60:0,d90:0},
+   {partner:"Gezi Tours",office:"AZ",inv:7100,paid:3000,out:4100,cur:0,d30:4100,d60:0,d90:0},
+   {partner:"Asia Pacific",office:"AZ",inv:4800,paid:2000,out:2800,cur:0,d30:0,d60:2800,d90:0},
+   {partner:"Black Sea Tours",office:"GE",inv:6400,paid:6400,out:0,cur:0,d30:0,d60:0,d90:0},
+  ]},
+ apage:{name:"AP ageing (suppliers)",grp:"Finance",sub:"supplier payables by office &amp; bucket",
+  cols:[{k:"sup",l:"Supplier",f:1},{k:"office",l:"Office",f:1},{k:"country",l:"Country",f:1},{k:"pay",l:"Payable",num:1,money:1},{k:"paid",l:"Paid",num:1,money:1},{k:"out",l:"Outstanding",num:1,money:1},{k:"cur",l:"Current",num:1,money:1},{k:"d30",l:"31–60",num:1,money:1},{k:"d60",l:"61+",num:1,money:1}],
+  rows:[
+   {sup:"Wyndham Baku",office:"AZ",country:"AZ",pay:3900,paid:3900,out:0,cur:0,d30:0,d60:0},
+   {sup:"Baku transport+guide",office:"AZ",country:"AZ",pay:2600,paid:1300,out:1300,cur:1300,d30:0,d60:0},
+   {sup:"Tbilisi Marriott",office:"GE",country:"GE",pay:5000,paid:2500,out:2500,cur:2500,d30:0,d60:0},
+   {sup:"Yerevan Grand",office:"AM",country:"AM",pay:2000,paid:0,out:2000,cur:0,d30:2000,d60:0},
+  ]},
+ comm:{name:"Commissions",grp:"Finance",sub:"restaurant / shop / optional — operational profit",
+  cols:[{k:"code",l:"Reservation"},{k:"partner",l:"Partner",f:1},{k:"office",l:"Office",f:1},{k:"type",l:"Type",f:1},{k:"channel",l:"Channel",f:1},{k:"amt",l:"Amount",num:1,money:1,p:1}],
+  rows:[
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"GE",type:"Restaurant",channel:"on-site",amt:200},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AZ",type:"Shop",channel:"on-site",amt:150},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"GE",type:"Optional",channel:"operator",amt:300},
+   {code:"SIA140626-1C",partner:"Siam Travel",office:"AZ",type:"Restaurant",channel:"on-site",amt:180},
+  ]},
+ variance:{name:"Cost variance / reconciliation",grp:"Reconciliation",sub:"expected (sold calc) vs actual cost — savings, overruns &amp; calc errors by reason (USD)",
+  cols:[{k:"code",l:"Reservation"},{k:"partner",l:"Partner",f:1},{k:"office",l:"Office",f:1},{k:"cat",l:"Category",f:1},{k:"reason",l:"Reason",f:1},{k:"exp",l:"Expected",num:1,money:1,p:1},{k:"act",l:"Actual",num:1,money:1,p:1},{k:"dv",l:"Δ vs calc",num:1,money:1,p:1}],
+  rows:[
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Transport",reason:"Saved (negotiated)",exp:1420,act:1370,dv:50},
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Hotels",reason:"Price changed",exp:580,act:630,dv:-50},
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Hotels",reason:"Calc error",exp:840,act:900,dv:-60},
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Meals",reason:"Saved (negotiated)",exp:610,act:585,dv:25},
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Entry tickets",reason:"Service not used",exp:245,act:0,dv:245},
+   {code:"HLB3C_211025-1C",partner:"RTT OTT MNL",office:"GE",cat:"Cash payments",reason:"Extra / unplanned",exp:87,act:153,dv:-66},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AZ",cat:"Hotels",reason:"Saved (negotiated)",exp:4200,act:4050,dv:150},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AZ",cat:"Guide",reason:"Calc error",exp:600,act:720,dv:-120},
+   {code:"WGN030726-3C",partner:"Wingon Travel",office:"AM",cat:"Hotels",reason:"Saved (negotiated)",exp:2000,act:1900,dv:100},
+   {code:"SIA140626-1C",partner:"Siam Travel",office:"AZ",cat:"Entry tickets",reason:"Price changed",exp:900,act:980,dv:-80},
+  ]},
+ sales:{name:"Sales & Conversion",grp:"Sales",sub:"quotations, win rate &amp; value by partner/market",
+  cols:[{k:"partner",l:"Partner",f:1},{k:"market",l:"Market",f:1},{k:"office",l:"Office",f:1},{k:"quotes",l:"Quotes",num:1},{k:"won",l:"Won",num:1},{k:"lost",l:"Lost",num:1},{k:"conv",l:"Conv%",num:1,pct:1},{k:"value",l:"Won value",num:1,money:1}],
+  rows:[
+   {partner:"Wingon Travel",market:"Hong Kong",office:"AZ",quotes:14,won:6,lost:3,conv:43,value:118000},
+   {partner:"Gezi Tours",market:"Türkiye",office:"AZ",quotes:9,won:3,lost:4,conv:33,value:42000},
+   {partner:"Asia Pacific",market:"Vietnam",office:"AZ",quotes:5,won:1,lost:2,conv:20,value:14000},
+   {partner:"Black Sea Tours",market:"Georgia",office:"GE",quotes:7,won:4,lost:1,conv:57,value:39000},
+  ]},
+ roomn:{name:"Room nights by hotel",grp:"Operations",sub:"hotel production",
+  cols:[{k:"hotel",l:"Hotel",f:1},{k:"city",l:"City",f:1},{k:"office",l:"Office",f:1},{k:"rn",l:"Room nights",num:1},{k:"res",l:"Reservations",num:1},{k:"cost",l:"Cost",num:1,money:1,p:1}],
+  rows:[
+   {hotel:"Wyndham Baku",city:"Baku",office:"AZ",rn:14,res:3,cost:11700},
+   {hotel:"Episode Tbilisi",city:"Tbilisi",office:"GE",rn:14,res:2,cost:10000},
+   {hotel:"Ani Plaza Yerevan",city:"Yerevan",office:"AM",rn:14,res:2,cost:7000},
+   {hotel:"El Resort",city:"Sheki",office:"AZ",rn:7,res:1,cost:2100},
+  ]},
+ market:{name:"Market statistics",grp:"Sales",sub:"by source market / nationality",
+  cols:[{k:"market",l:"Market",f:1},{k:"groups",l:"Groups",num:1},{k:"pax",l:"Pax",num:1},{k:"rev",l:"Revenue",num:1,money:1},{k:"conv",l:"Conv%",num:1,pct:1}],
+  rows:[
+   {market:"Hong Kong",groups:6,pax:142,rev:118000,conv:43},
+   {market:"Türkiye",groups:3,pax:78,rev:42000,conv:33},
+   {market:"Georgia",groups:4,pax:96,rev:39000,conv:57},
+   {market:"Vietnam",groups:1,pax:22,rev:14000,conv:20},
+  ]},
+ paym:{name:"Payment method",grp:"Finance",sub:"cash vs bank transfer — recorded per transaction in Finance",
+  cols:[{k:"office",l:"Office",f:1},{k:"cin",l:"Client · cash",num:1,money:1},{k:"bin",l:"Client · bank",num:1,money:1},{k:"cout",l:"Supplier · cash",num:1,money:1,p:1},{k:"bout",l:"Supplier · bank",num:1,money:1,p:1}],
+  rows:[
+   {office:"AZ",cin:2000,bin:16200,cout:1300,bout:5200},
+   {office:"GE",cin:500,bin:11000,cout:0,bout:5700},
+   {office:"AM",cin:0,bin:4000,cout:0,bout:0},
+  ]},
+ cxl:{name:"Cancellations",grp:"Risk",sub:"never deleted — penalties &amp; net loss kept",
+  cols:[{k:"code",l:"Reservation"},{k:"partner",l:"Partner",f:1},{k:"office",l:"Office",f:1},{k:"date",l:"Cancelled",f:1},{k:"supp",l:"Supplier penalty",num:1,money:1,p:1},{k:"part",l:"Charged partner",num:1,money:1},{k:"net",l:"Net result",num:1,money:1,p:1}],
+  rows:[
+   {code:"XYZ010426-1C",partner:"Bali Tour Org",office:"AZ",date:"02 Apr 2026",supp:1200,part:1500,net:300},
+   {code:"RTT220326-2C",partner:"RTT OTT MNL",office:"GE",date:"22 Mar 2026",supp:900,part:600,net:-300},
+  ]},
+ ordtype:{name:"Production by order type",grp:"Operations",sub:"volume &amp; margin by order type (Cultural / MICE / Individual / Service)",
+  cols:[{k:"order",l:"Order type",f:1},{k:"groups",l:"Groups",num:1},{k:"pax",l:"Pax",num:1},{k:"rev",l:"Revenue",num:1,money:1},{k:"cost",l:"Cost",num:1,money:1,p:1},{k:"margin",l:"Margin%",num:1,pct:1,p:1}],
+  rows:[
+   {order:"Cultural",groups:14,pax:286,rev:128000,cost:88000,margin:31.3},
+   {order:"MICE",groups:3,pax:64,rev:46000,cost:30000,margin:34.8},
+   {order:"Individual",groups:6,pax:14,rev:11000,cost:8200,margin:25.5},
+   {order:"Service",groups:5,pax:0,rev:7000,cost:5400,margin:22.9},
+  ]},
+ prod:{name:"Production by country",grp:"Operations",sub:"volume &amp; margin by destination",
+  cols:[{k:"country",l:"Country",f:1},{k:"groups",l:"Groups",num:1},{k:"pax",l:"Pax",num:1},{k:"rev",l:"Revenue",num:1,money:1},{k:"cost",l:"Cost",num:1,money:1,p:1},{k:"margin",l:"Margin%",num:1,pct:1,p:1}],
+  rows:[
+   {country:"Azerbaijan",groups:9,pax:198,rev:88000,cost:60000,margin:31.8},
+   {country:"Georgia",groups:7,pax:160,rev:62000,cost:43000,margin:30.6},
+   {country:"Armenia",groups:5,pax:96,rev:24000,cost:17000,margin:29.2},
+  ]},
+};
+const ORDER=["resPL","arage","apage","comm","variance","paym","sales","market","roomn","ordtype","prod","cxl"];
+let curR="resPL";
+
+const VCHILD={GE:[["AM","Armenia"]]};
+function buildEntity(v){
+ const w=document.getElementById("entityWrap"),sel=document.getElementById("entity");
+ const kids=VCHILD[v];
+ if(!kids){w.style.display="none";sel.innerHTML="";return;}
+ w.style.display="flex";
+ let h='<option value="all">'+v+" + "+kids.map(k=>k[1]).join(" + ")+' (combined)</option>';
+ h+='<option value="'+v+'">'+v+" only</option>";
+ kids.forEach(k=>h+='<option value="'+k[0]+'">'+k[1]+" only</option>");
+ sel.innerHTML=h;
+}
+function viewerOffice(){const v=document.getElementById("viewer").value;return (v==="AZ"||v==="GE")?v:null;}
+function applyRole(){const v=document.getElementById("viewer").value;document.body.classList.toggle("noprofit",v==="reg");buildEntity(v);render();}
+function side(){let g="",h="";ORDER.forEach(id=>{const r=REPORTS[id];if(r.grp!==g){g=r.grp;h+='<div class="grp">'+g+'</div>';}h+='<div class="ritem'+(id===curR?' on':'')+'" onclick="pick(\''+id+'\')">'+r.name+'</div>';});document.getElementById("side").innerHTML=h;}
+function pick(id){curR=id;render();}
+function viewerCovers(office){const v=document.getElementById("viewer").value;if(v==="admin")return true;
+ if(v==="GE"){const es=document.getElementById("entity");const e=es&&es.value?es.value:"all";if(e==="all")return office==="GE"||office==="AM";return office===e;}
+ return office===(v==="reg"?"AZ":v);}
+function scopeLabel(){const v=document.getElementById("viewer").value;
+ if(v==="admin")return "Admin · all offices";
+ if(v==="GE"){const es=document.getElementById("entity");const e=es&&es.value?es.value:"all";return e==="all"?"Georgia office · GE + Armenia (combined)":e==="GE"?"Georgia office · Georgia only":"Georgia office · Armenia only";}
+ return v==="reg"?"Azerbaijan office · Regular":"Azerbaijan office";}
+function scoped(){const r=REPORTS[curR];let rows=r.rows.slice();if(r.cols.some(c=>c.k==="office"))rows=rows.filter(x=>viewerCovers(String(x.office)));return rows;}
+function filtered(){const r=REPORTS[curR];let rows=scoped();r.cols.filter(c=>c.f).forEach(c=>{const el=document.getElementById("f-"+c.k);if(el&&el.value)rows=rows.filter(x=>String(x[c.k])===el.value);});return rows;}
+function render(){
+ const r=REPORTS[curR];side();
+ document.getElementById("rTitle").textContent=r.name;document.getElementById("rSub").innerHTML=r.sub;
+ // filters (dimension dropdowns from full data)
+ var v=document.getElementById("viewer").value;var chip='<span class="pill '+(v==="admin"?"grey":"blue")+'" style="align-self:center">Scope: '+scopeLabel()+'</span>';
+ var fh=r.cols.filter(c=>c.f).map(c=>{const opts=[...new Set(scoped().map(x=>String(x[c.k])))];return '<select id="f-'+c.k+'" onchange="render()"><option value="">'+c.l+': all</option>'+opts.map(o=>'<option>'+o+'</option>').join("")+'</select>';}).join("");
+ document.getElementById("filters").innerHTML=chip+fh;
+ const rows=filtered();
+ // table
+ const showCols=r.cols.filter(c=>!(c.p&&document.body.classList.contains("noprofit")));
+ let head='<thead><tr>'+showCols.map(c=>'<th class="'+(c.num?'num ':'')+(c.p?'pcol':'')+'">'+c.l+'</th>').join("")+'</tr></thead>';
+ let body='<tbody>'+rows.map(x=>'<tr>'+r.cols.map(c=>{if(c.p&&document.body.classList.contains("noprofit"))return"";let v=x[c.k];if(c.money)v=usd(v);else if(c.pct)v=v+"%";else if(c.num)v=$(v);return '<td class="'+(c.num?'num ':'')+(c.p?'pcol ':'')+(c.k==="net"||c.k==="margin"||c.k==="dv"?(x[c.k]>=0?'pos':'neg'):'')+'">'+v+'</td>';}).join("")+'</tr>').join("")+'</tbody>';
+ // totals for money/num columns
+ let tf='<tfoot><tr>'+showCols.map((c,i)=>{if(i===0)return '<td>Total ('+rows.length+')</td>';if(c.money){const s=rows.reduce((a,x)=>a+(+x[c.k]||0),0);return '<td class="num '+(c.p?'pcol':'')+'">'+usd(s)+'</td>';}if(c.num&&!c.pct){const s=rows.reduce((a,x)=>a+(+x[c.k]||0),0);return '<td class="num '+(c.p?'pcol':'')+'">'+$(s)+'</td>';}return '<td class="'+(c.p?'pcol':'')+'"></td>';}).join("")+'</tr></tfoot>';
+ document.getElementById("rtable").innerHTML=head+body+tf;
+ // KPIs
+ const sum=k=>rows.reduce((a,x)=>a+(+x[k]||0),0),noP=document.body.classList.contains("noprofit");let kp=[];
+ if(rows.some(x=>"rev" in x))kp.push(["Revenue",usd(sum("rev"))]);
+ if(rows.some(x=>"value" in x))kp.push(["Won value",usd(sum("value"))]);
+ if(rows.some(x=>"net" in x)&&!noP)kp.push(["Net profit",usd(sum("net")),"pos"]);
+ if(rows.some(x=>"out" in x))kp.push(["Outstanding",usd(sum("out")),"neg"]);
+ if(rows.some(x=>"pax" in x))kp.push(["Pax",$(sum("pax"))]);
+ if(rows.some(x=>"rn" in x))kp.push(["Room nights",$(sum("rn"))]);
+ if(rows.some(x=>"dv" in x)&&!noP){kp.push(["Expected",usd(sum("exp"))]);kp.push(["Actual",usd(sum("act"))]);const d=sum("dv");kp.push([d>=0?"Net saving":"Net overrun",usd(d),d>=0?"pos":"neg"]);}
+ kp.push(["Rows",rows.length]);
+ document.getElementById("kpis").innerHTML=kp.map(o=>'<div class="kpi"><label>'+o[0]+'</label><b'+(o[2]?' class="'+o[2]+'"':'')+'>'+o[1]+'</b></div>').join("");
+ document.getElementById("rnote").innerHTML='Office users see only their office’s rows; <b>profit columns (cost/margin/net/commission)</b> are hidden for Regular/Supervisor and the consolidated cross-office view is Admin-only. Figures in USD.';
+}
+function exportCSV(){
+ const r=REPORTS[curR];const rows=filtered();
+ const cols=r.cols.filter(c=>!(c.p&&document.body.classList.contains("noprofit")));
+ const esc=v=>'"'+String(v).replace(/"/g,'""')+'"';
+ let csv=cols.map(c=>esc(c.l)).join(",")+"\n";
+ csv+=rows.map(x=>cols.map(c=>esc(x[c.k])).join(",")).join("\n");
+ const blob=new Blob([csv],{type:"text/csv"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=r.name.replace(/[^a-z0-9]+/gi,"_")+".csv";a.click();
+}
+applyRole();
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Rooming List</title>
+<style>
+:root{--bg:#eef1f6;--paper:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--gold:#b1832f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--shadow:0 1px 3px rgba(20,30,55,.08),0 10px 34px rgba(20,30,55,.10)}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.5}
+.wrap{max-width:980px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.opanel{background:#fff;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:11px;box-shadow:var(--shadow);padding:13px 16px;margin-bottom:16px}
+.opanel h3{margin:0 0 8px;font-size:13.5px}
+.ck{display:flex;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}.ck:last-child{border-bottom:none}
+.ctrls{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld select,.fld input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.navy{background:#e8eefb;color:#2d4a7c}.pill.grey{background:#eef1f6;color:#56607a}
+.help{font-size:11px;color:var(--muted)}
+.doc{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.ribbon{height:6px;background:linear-gradient(90deg,var(--navy),var(--primary) 55%,var(--gold))}
+.dhead{padding:22px 30px 14px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.blogo img{height:46px;width:auto;display:block}
+.vtitle{text-align:right}.vtitle .t{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:23px;letter-spacing:3px;color:var(--navy);font-weight:700}
+.vtitle .r{font-size:12px;margin-top:2px}.vtitle .r b{color:var(--ink)}
+.band{background:#f7f9fc;border-bottom:1px solid var(--line);padding:11px 30px;display:flex;flex-wrap:wrap;gap:22px}
+.band .kv label{display:block;font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.band .kv b{font-size:13.5px;color:var(--navy)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.4px;padding:8px 10px;border-bottom:2px solid var(--line);background:#fafbfd}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.rgroup td{border-top:2px solid #dde3ec}
+tbody.rm{break-inside:avoid}
+.noname{color:#a5640d;font-weight:700;font-style:italic}
+.tbc{color:#a5640d;font-style:italic}
+.tot{display:flex;justify-content:flex-end;gap:18px;padding:10px 30px;font-size:13px;border-top:1px solid var(--line)}
+.tot b{color:var(--navy)}
+.foot{padding:12px 30px;border-top:2px solid var(--navy);font-size:11px;color:var(--muted);text-align:center}
+@media print{.top,.opanel,.btn,.ctrls{display:none!important}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}body{background:#fff}.doc{border:none;box-shadow:none}table,tr{break-inside:avoid}@page{size:A4;margin:11mm}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Rooming List</h1><div class="crumb">Room allocation for the group — passenger names can be filled later (NO NAME placeholders allowed).</div></div>
+    <div class="spacer"></div>
+    <button class="btn primary" onclick="issueDoc('print')" title="Print → Save as PDF">⤓ PDF</button>
+    <button class="btn" onclick="exportWord('Rooming_List')" title="editable Word">⤓ Word</button>
+    <button class="btn" onclick="exportExcel('Rooming_List')" title="editable Excel">⤓ Excel</button>
+  </div>
+
+  <div class="opanel">
+    <h3>⚙︎ Operator checks <span class="help">— screen only, not printed</span></h3>
+    <div class="ctrls">
+      <div class="fld"><label>Hotel</label><select id="c-hotel" onchange="render()"></select></div>
+      <label class="chk"><input type="checkbox" id="c-passport" checked onchange="render()"> Show passport column</label>
+    </div>
+    <div id="checks"></div>
+  </div>
+
+  <div class="doc">
+    <div class="ribbon"></div>
+    <div class="dhead">
+      <span class="blogo" id="d-logo"></span>
+      <div class="vtitle"><div class="t">ROOMING LIST</div><div class="r" id="d-sub"></div></div>
+    </div>
+    <div class="band" id="d-band"></div>
+    <div class="help" style="padding:6px 30px 0" id="d-note"></div>
+    <table id="d-table"></table>
+    <div class="tot" id="d-tot"></div>
+    <div class="foot" id="d-foot"></div>
+  </div>
+</div>
+
+<script>
+const BRANDS={"MICE&Travel":{logo:"logo_micetravel_dark.png",txt:"M&T",web:"www.miceandtravel.com · info@miceandtravel.com"}};
+const res={
+ brand:"MICE&Travel",code:"WG-LMKIG11N-2026",group:"Wingon Travel",dates:"03 – 11 May 2026",market:"Hong Kong",totalPax:12,
+ hotels:[
+  {name:"Wyndham Baku",city:"Baku",ci:"2026-05-03",co:"2026-05-05"},
+  {name:"El Resort, Sheki",city:"Sheki",ci:"2026-05-05",co:"2026-05-06"},
+  {name:"Episode Tbilisi",city:"Tbilisi",ci:"2026-05-06",co:"2026-05-08"},
+  {name:"Ani Forest Hills, Dilijan",city:"Dilijan",ci:"2026-05-08",co:"2026-05-09"},
+  {name:"Ani Plaza Yerevan",city:"Yerevan",ci:"2026-05-09",co:"2026-05-11"},
+ ],
+ rooms:[
+  {no:"R-1",type:"TWN",occ:[{t:"Mr",n:"Chan Ka Wai",pp:"K1234567",nat:"HKG",note:""},{t:"Mr",n:"Lee Chun Yin",pp:"K2345678",nat:"HKG",note:""}]},
+  {no:"R-2",type:"TWN",occ:[{t:"Ms",n:"Wong Mei Ling",pp:"K3456789",nat:"HKG",note:""},{t:"Ms",n:"Cheung Wai Yee",pp:"",nat:"HKG",note:"passport pending"}]},
+  {no:"R-3",type:"TWN",occ:[{t:"Mr",n:"Ho Ka Ho",pp:"K5678901",nat:"HKG",note:""},{t:"Mr",n:"",pp:"",nat:"HKG",note:""}]},
+  {no:"R-4",type:"TWN",occ:[{t:"Ms",n:"Lam Sze Wan",pp:"K7890123",nat:"HKG",note:""},{t:"Ms",n:"",pp:"",nat:"HKG",note:""}]},
+  {no:"R-5",type:"DBL",occ:[{t:"Mr",n:"Tsang Wai Kit",pp:"K8901234",nat:"HKG",note:"honeymoon"},{t:"Ms",n:"Yip Hoi Ching",pp:"K9012345",nat:"HKG",note:""}]},
+  {no:"R-6",type:"SGL",occ:[{t:"Mr",n:"Ng Tsz Hin (Tour Leader / FOC)",pp:"K0123456",nat:"HKG",note:"FOC · tour leader"}]},
+  {no:"R-7",type:"SGL",occ:[{t:"Ms",n:"Kwok Wing Sum",pp:"",nat:"HKG",note:"early check-in req."}]},
+ ],
+};
+
+function logoErr(img){img.outerHTML='<b style="color:var(--navy);font-size:20px;letter-spacing:1px">'+(img.getAttribute("data-txt")||"")+'</b>';}
+function fmtD(d){return new Date(d+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}
+function occList(){return res.rooms.reduce((a,r)=>a.concat(r.occ),[]);}
+function noNameCount(){return occList().filter(o=>!o.n.trim()).length;}
+function noPassport(){return occList().filter(o=>!o.pp.trim()).length;}
+function totalOcc(){return occList().length;}
+
+function fillHotels(){document.getElementById("c-hotel").innerHTML=res.hotels.map((h,i)=>'<option value="'+i+'">'+h.name+' ('+h.city+')</option>').join("");}
+function unconfirmed(){let i=[];occList().forEach((o,k)=>{if(!o.n.trim())i.push("Guest "+(k+1)+" — NO NAME");});if(totalOcc()!==res.totalPax)i.push("Room↔pax mismatch: "+totalOcc()+" beds vs "+res.totalPax+" pax");return i;}
+function issueDoc(kind){const u=unconfirmed();if(u.length){if(!confirm("⚠ "+u.length+" issue(s) before issuing the Rooming List:\n• "+u.join("\n• ")+"\n\nProceed anyway (names can be filled later)?"))return;}if(kind==="print")window.print();else alert("Prototype: export rooming list"+(u.length?" (with NO-NAME placeholders)":""));}
+
+function renderChecks(){
+ let html="",n=0;
+ const beds=totalOcc(), match=beds===res.totalPax;
+ html+='<div class="ck"><span>'+(match?'<span class="pill green">✓ match</span>':'<span class="pill red">mismatch</span>')+'</span><div>Room beds: <b>'+beds+'</b> vs group pax: <b>'+res.totalPax+'</b>.'+(match?'':' <b>Fix the allocation.</b>')+'</div></div>';
+ if(!match)n++;
+ const nn=noNameCount(); if(nn){n++;html+='<div class="ck"><span><span class="pill amber">NO NAME</span></span><div><b>'+nn+'</b> bed(s) without a name. Allowed — fill from the AI name-list reader or manually before travel.</div></div>';}
+ const np=noPassport(); if(np){html+='<div class="ck"><span><span class="pill navy">passport</span></span><div><b>'+np+'</b> guest(s) without a passport number (optional — needed where visas/border checks require it).</div></div>';}
+ if(!n&&!nn)html='<div class="ck"><span><span class="pill green">✓</span></span><div>Room/pax match, all names present.</div></div>';
+ document.getElementById("checks").innerHTML=html;
+}
+function render(){
+ const b=BRANDS[res.brand];
+ document.getElementById("d-logo").innerHTML='<img src="'+b.logo+'" alt="logo" data-txt="'+b.txt+'" onerror="logoErr(this)">';
+ const hi=+document.getElementById("c-hotel").value||0, h=res.hotels[hi];
+ const showPP=document.getElementById("c-passport").checked;
+ document.getElementById("d-sub").innerHTML='Group ref: <b>'+res.code+'</b> · hotel '+(hi+1)+'/'+res.hotels.length;
+ document.getElementById("d-band").innerHTML=[["Hotel",h.name+" · "+h.city],["Check-in",fmtD(h.ci)],["Check-out",fmtD(h.co)],["Tour dates",res.dates],["Market",res.market],["PAX",res.totalPax+" pax"]].map(kv=>'<div class="kv"><label>'+kv[0]+'</label><b>'+kv[1]+'</b></div>').join("");
+ const thead='<thead><tr><th style="width:50px">Room</th><th style="width:55px">Type</th><th>Guest name</th>'+(showPP?'<th>Passport</th>':'')+'<th style="width:60px">Nat.</th><th>Notes</th></tr></thead>';
+ let tbodies="";
+ res.rooms.forEach(r=>{
+   let rows="";
+   r.occ.forEach((o,j)=>{
+     const name=o.n.trim()?('<b>'+o.t+' '+o.n+'</b>'):'<span class="noname">NO NAME</span>';
+     const pp=showPP?('<td>'+(o.pp.trim()?o.pp:'<span class="tbc">[TBC]</span>')+'</td>'):'';
+     rows+='<tr'+(j===0?' class="rgroup"':'')+'>'+(j===0?'<td rowspan="'+r.occ.length+'"><b>'+r.no+'</b></td><td rowspan="'+r.occ.length+'">'+r.type+'</td>':'')+'<td>'+name+'</td>'+pp+'<td>'+o.nat+'</td><td class="help">'+(o.note||'')+'</td></tr>';
+   });
+   tbodies+='<tbody class="rm">'+rows+'</tbody>';
+ });
+ document.getElementById("d-table").innerHTML=thead+tbodies;
+ document.getElementById("d-note").innerHTML='Master room pairing for the group — applies to all hotels unless a per-hotel change is noted. <b>Sheet '+(hi+1)+' of '+res.hotels.length+'</b> ('+h.name+').';
+ const byType={}; res.rooms.forEach(r=>byType[r.type]=(byType[r.type]||0)+1);
+ document.getElementById("d-tot").innerHTML='Rooms: '+Object.keys(byType).map(t=>'<b>'+byType[t]+' '+t+'</b>').join(" · ")+'  ·  Beds: <b>'+totalOcc()+'</b> / '+res.totalPax+' pax'+(noNameCount()?' · <span class="pill amber">'+noNameCount()+' names pending</span>':'');
+ document.getElementById("d-foot").innerHTML='Group ref '+res.code+'  —  Rooming List · '+h.name+' · '+b.web;
+ renderChecks();
+}
+fillHotels();render();
+
+
+function _dl(blob,name){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},0);}
+function _styleCss(){var css="";document.querySelectorAll("style").forEach(function(s){css+=s.innerHTML;});return css;}
+function _exportDoc(){var src=document.querySelector(".doc");if(!src)return null;var orig=src.querySelectorAll("img");var clone=src.cloneNode(true);var ci=clone.querySelectorAll("img");orig.forEach(function(im,i){var data=null;try{var cv=document.createElement("canvas");cv.width=im.naturalWidth||im.width;cv.height=im.naturalHeight||im.height;cv.getContext("2d").drawImage(im,0,0);data=cv.toDataURL("image/png");}catch(e){}if(ci[i]){if(data)ci[i].setAttribute("src",data);else{try{ci[i].setAttribute("src",new URL(im.getAttribute("src"),document.baseURI).href);}catch(e2){}}}});return clone;}
+function exportWord(fn){var clone=_exportDoc();if(!clone){alert("Nothing to export");return;}var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>'+_styleCss()+'</style><style>@page{size:A4;margin:1.2cm}body{background:#fff;margin:0}.doc{box-shadow:none!important;margin:0 auto!important}</style></head><body>'+clone.outerHTML+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/msword"}),fn+".doc");}
+function exportExcel(fn){var ts=document.querySelectorAll(".doc table");if(!ts.length){alert("No table to export");return;}var t="";ts.forEach(function(x){t+=x.outerHTML+"<br>";});var html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><style>'+_styleCss()+'table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:3px 6px}</style><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body>'+t+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}),fn+".xls");}
+</script>
+</body>
+</html>

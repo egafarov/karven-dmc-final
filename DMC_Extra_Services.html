@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Extra & Custom Services</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.ghost{background:transparent}
+.banner{background:var(--purple-bg);border:1px solid #d9cef2;color:var(--purple);border-radius:10px;padding:10px 13px;font-size:12px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}.hd h3{margin:0;font-size:13.5px}.hd .sub{color:var(--muted);font-size:11.5px}
+.filters{display:flex;gap:7px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600}
+.help{font-size:11px;color:var(--muted)}
+.cell{border:1px solid var(--primary-2);border-radius:6px;padding:3px 6px;font-size:12px;width:62px;text-align:right;font-family:inherit;background:#f7faff}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:16px;display:block;margin-top:2px}
+@media(max-width:820px){.kpis{grid-template-columns:1fr 1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Suppliers · Extra &amp; Custom Services</h1><div class="crumb">one-off / non-standard / MICE-like services — fed into quotation &amp; invoice as extra-service lines</div></div>
+    <div class="spacer"></div><button class="btn primary" onclick="addRow()">+ Extra service</button></div>
+
+  <div class="banner">✨ <b>What lives here:</b> services that don't fit the standard hotel/restaurant/transport/guide/landmark catalogs — <b>masterclasses, performances, gala &amp; décor, AV/conference equipment, special transport (yacht/heli), photographers, permits</b> and other <b>MICE-like</b> requests. Each carries a <b>unit</b> (per&nbsp;person / per&nbsp;group / per&nbsp;item / per&nbsp;day), cost &amp; currency, optional <b>min pax</b>, owning <b>office</b> (for co-work cost attribution) and a <b>commission</b> flag. Picked at quotation time → becomes an editable <b>extra-service line</b> on the offer and invoice. <b>Price is flexible:</b> <b>before the tour starts any staff member can change it</b> (vital for MICE, which has no fixed itinerary); <b>once the tour has started, only Master &amp; above can change the price.</b></div>
+
+  <div class="card" style="margin-bottom:12px"><div class="hd" style="border-bottom:none">
+    <span class="help" style="font-weight:700">Price-edit permission</span>
+    <span class="help">Role</span><select id="role" onchange="render()" style="border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px"><option>Regular</option><option>Supervisor</option><option>Master</option><option>Admin</option></select>
+    <span class="help">Tour phase</span><select id="phase" onchange="render()" style="border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px"><option value="before">Before tour start</option><option value="started">Tour started / in operation</option></select>
+    <span id="permNote" style="align-self:center"></span>
+  </div></div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card"><div class="hd"><h3>Extra services</h3><span class="sub" id="count"></span><div class="spacer"></div>
+    <div class="filters">
+      <select id="fType" onchange="render()"><option value="">Type: all</option></select>
+      <select id="fCity" onchange="render()"><option value="">City: all</option></select>
+      <input id="q" placeholder="⌕ Search…" oninput="render()" style="width:150px">
+    </div></div>
+    <div style="overflow:auto"><table><thead><tr>
+      <th>Service</th><th>Supplier</th><th>Office</th><th>City</th><th>Type</th><th title="Pricing unit">Unit</th><th class="num">Cost</th><th>Cur</th><th class="num" title="Minimum participants">Min</th><th title="Lead time to book">Lead</th><th title="Pays us / earns commission">Comm.</th><th>Status</th><th></th>
+    </tr></thead><tbody id="body"></tbody></table></div>
+    <div class="hd" style="border-top:1px solid var(--line);border-bottom:none"><span class="help">Units: <b>PP</b> per person · <b>PG</b> per group · <b>item</b> one-off · <b>day</b> per day. Cost currency converts to USD for management P/L via the FX snapshot. Min pax raises per-person price when under the threshold (same logic as restaurants/optionals).</span></div>
+  </div>
+</div>
+
+<script>
+const UNIT={PP:"per person",PG:"per group",item:"one-off item",day:"per day"};
+const TYPECOL={Masterclass:"blue",Entertainment:"purple",Gala:"amber","AV / Equipment":"grey","Special transport":"green",Photography:"blue",Permit:"red",Other:"grey"};
+let ROWS=[
+ {svc:"Carpet-weaving masterclass",sup:"Azer Ilme",off:"AZ",city:"Baku",type:"Masterclass",unit:"PP",cost:25,cur:"AZN",min:8,lead:"3 d",comm:false,active:true},
+ {svc:"Mugham live trio",sup:"Mugham Club",off:"AZ",city:"Baku",type:"Entertainment",unit:"PG",cost:300,cur:"AZN",min:1,lead:"2 d",comm:false,active:true},
+ {svc:"Fireworks display",sup:"PyroCaspian",off:"AZ",city:"Baku",type:"Entertainment",unit:"item",cost:1500,cur:"USD",min:1,lead:"10 d",comm:false,active:true},
+ {svc:"Gala dinner décor & staging",sup:"EventPro GE",off:"GE",city:"Tbilisi",type:"Gala",unit:"PG",cost:800,cur:"GEL",min:1,lead:"7 d",comm:false,active:true},
+ {svc:"Wine-blending masterclass",sup:"Khareba",off:"GE",city:"Kakheti",type:"Masterclass",unit:"PP",cost:40,cur:"GEL",min:6,lead:"4 d",comm:true,active:true},
+ {svc:"Folk dance show",sup:"Sheki Folk",off:"AZ",city:"Sheki",type:"Entertainment",unit:"PG",cost:250,cur:"AZN",min:1,lead:"3 d",comm:false,active:true},
+ {svc:"Photographer (full day)",sup:"Lens Studio",off:"AZ",city:"Baku",type:"Photography",unit:"day",cost:200,cur:"USD",min:1,lead:"2 d",comm:false,active:true},
+ {svc:"Conference AV package",sup:"AV Tech",off:"AZ",city:"Baku",type:"AV / Equipment",unit:"day",cost:600,cur:"USD",min:1,lead:"5 d",comm:false,active:true},
+ {svc:"Yacht charter (3h)",sup:"Caspian Yachts",off:"AZ",city:"Baku",type:"Special transport",unit:"item",cost:900,cur:"USD",min:1,lead:"5 d",comm:false,active:true},
+ {svc:"Helicopter transfer",sup:"SkyAZ",off:"AZ",city:"Baku",type:"Special transport",unit:"item",cost:2500,cur:"USD",min:1,lead:"14 d",comm:false,active:false},
+];
+function opts(id,vals){const sel=document.getElementById(id);const keep=sel.value;sel.innerHTML=sel.children[0].outerHTML+vals.map(v=>'<option>'+v+'</option>').join('');sel.value=keep;}
+function canEdit(){const role=document.getElementById("role").value,phase=document.getElementById("phase").value;return phase==="before"||role==="Master"||role==="Admin";}
+function render(){
+ const ce=canEdit();
+ document.getElementById("permNote").innerHTML=ce
+   ?'<span class="pill green">✏ Price editable</span>'
+   :'<span class="pill amber">🔒 Locked — tour started, only Master+ can edit</span>';
+ opts("fType",[...new Set(ROWS.map(r=>r.type))]);
+ opts("fCity",[...new Set(ROWS.map(r=>r.city))]);
+ const ft=document.getElementById("fType").value,fc=document.getElementById("fCity").value,q=(document.getElementById("q").value||"").toLowerCase();
+ const rows=ROWS.filter(r=>(!ft||r.type===ft)&&(!fc||r.city===fc)&&(!q||r.svc.toLowerCase().includes(q)||r.sup.toLowerCase().includes(q)));
+ document.getElementById("count").textContent=rows.length+" services";
+ document.getElementById("body").innerHTML=rows.map(r=>{const i=ROWS.indexOf(r);
+  return '<tr><td><b>'+r.svc+'</b></td><td>'+r.sup+'</td><td><span class="tag">'+r.off+'</span></td><td>'+r.city+'</td>'+
+   '<td><span class="pill '+(TYPECOL[r.type]||'grey')+'">'+r.type+'</span></td>'+
+   '<td><span class="tag" title="'+UNIT[r.unit]+'">'+r.unit+'</span></td>'+
+   '<td class="num">'+(ce?'<input class="cell" type="number" value="'+r.cost+'" onchange="ROWS['+i+'].cost=+this.value;render()">':'<span title="After tour start only Master+ can change price">🔒 '+r.cost+'</span>')+'</td>'+
+   '<td>'+r.cur+'</td><td class="num">'+(r.min>1?r.min:'—')+'</td><td>'+r.lead+'</td>'+
+   '<td>'+(r.comm?'<span class="pill green" title="commissionable">yes</span>':'<span class="help">—</span>')+'</td>'+
+   '<td>'+(r.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td>'+
+   '<td><button class="btn sm ghost" onclick="if(confirm(\'Delete?\')){ROWS.splice('+i+',1);render();}">✕</button></td></tr>';
+ }).join('')||'<tr><td colspan="13" class="help" style="text-align:center;padding:20px">No extra services match.</td></tr>';
+ const act=ROWS.filter(r=>r.active).length, types=new Set(ROWS.map(r=>r.type)).size, comm=ROWS.filter(r=>r.comm).length, mice=ROWS.filter(r=>r.type==="AV / Equipment"||r.type==="Gala").length;
+ document.getElementById("kpis").innerHTML=
+  '<div class="kpi"><label>Active services</label><b>'+act+'</b></div>'+
+  '<div class="kpi"><label>Service types</label><b>'+types+'</b></div>'+
+  '<div class="kpi"><label>Commissionable</label><b>'+comm+'</b></div>'+
+  '<div class="kpi"><label>MICE-oriented</label><b>'+mice+'</b></div>';
+}
+function addRow(){ROWS.unshift({svc:"New extra service",sup:"",off:"AZ",city:"Baku",type:"Other",unit:"PG",cost:0,cur:"USD",min:1,lead:"—",comm:false,active:true});render();}
+render();
+</script>
+</body>
+</html>

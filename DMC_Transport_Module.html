@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Suppliers — Transport</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1100px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:14px 16px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th[title]{cursor:help;border-bottom:1px dotted var(--muted)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.blue{background:#e8eefb;color:#2d4a7c}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:600;margin:1px}
+.banner{background:var(--amber-bg);border:1px solid #f0d9ad;border-radius:10px;padding:11px 14px;margin-bottom:14px;font-size:12.5px;color:#7a4d08}
+.banner b{color:#7a4d08}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.tabview{display:none}.tabview.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+.fld{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.fld label{color:var(--muted);font-weight:600}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+input.cell{border:1px solid var(--primary-2);border-radius:6px;padding:4px 6px;font-size:12px;width:56px;text-align:right;font-family:inherit;background:#f7faff}
+input.celld{border:1px solid var(--primary-2);border-radius:6px;padding:4px 6px;font-size:12px;width:130px;text-align:left;font-family:inherit;background:#f7faff}
+.view{display:none}.view.on{display:block}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Suppliers · Transport</h1><div class="crumb">Vehicle types &amp; transport companies — cost entered manually per quotation</div></div>
+    <div class="spacer"></div></div>
+
+  <div class="banner">⚙ <b>This version:</b> transport <b>cost is entered manually</b> in each quotation. The catalog here defines <b>vehicle types</b> (so the system can suggest a vehicle by group size and warn on over-capacity) and <b>transport companies</b> (so we know who supplied the vehicle and what we owe). <b>Auto cost calculation is a future version.</b></div>
+
+  <div class="tabs">
+    <button class="on" onclick="tab('vehicles',this)">Vehicle types</button>
+    <button onclick="tab('suppliers',this)">Transport companies</button>
+    <button onclick="tab('routes',this)">Routes / distances</button>
+  </div>
+
+  <!-- VEHICLE TYPES -->
+  <section class="tabview on" id="t-vehicles">
+    <div class="card"><div class="hd"><h3>Vehicle types</h3><span class="sub">name + max capacity drive the auto-suggestion by pax</span><div class="spacer"></div><button class="btn sm ghost" onclick="addVeh()">+ vehicle type</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="vehTable"><thead><tr>
+        <th>Vehicle type</th><th>Category</th><th class="num" title="Maximum passenger capacity">Max capacity</th><th title="Default group size this vehicle is suggested for">Suggested pax range</th><th>Notes</th><th>Status</th><th></th>
+      </tr></thead><tbody id="vehBody"></tbody></table></div>
+      <div class="bd"><div class="help"><b>Auto-suggestion logic:</b> the engine proposes the smallest vehicle that fits the group, and <b>warns (but allows) if pax exceeds capacity</b>. Example: 10+1 can be priced two ways — <b>Sprinter (≤14)</b> or <b>Midi-bus (≤32)</b> — and the client chooses. The cost itself is typed in manually at quotation time.</div></div>
+    </div>
+  </section>
+
+  <!-- SUPPLIERS -->
+  <section class="tabview" id="t-suppliers">
+    <section class="view on" id="v-list">
+      <div class="card"><div class="hd"><h3>Transport companies</h3><span class="sub" id="count"></span><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: new company')">+ company</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Company</th><th>City</th><th>Phone</th><th title="Number of saved contacts">Contacts</th><th>Note</th><th>Status</th><th></th></tr></thead><tbody id="supBody"></tbody></table></div>
+      </div>
+      <p class="help">Vehicle is assigned to a company at the <b>reservation</b> stage (so we know who to pay); at the <b>quotation</b> stage only the vehicle type + a manual cost are needed.</p>
+    </section>
+    <section class="view" id="v-sdetail">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <button class="btn" onclick="showList()">← Companies</button>
+        <h2 id="sName" style="margin:0;font-size:18px"></h2><span id="sActive" class="pill green">Active</span>
+      </div>
+      <div class="card"><div class="bd">
+        <div class="grid2">
+          <div class="fld"><label>Company name</label><span id="s-name"></span></div>
+          <div class="fld"><label>Country / City</label><span id="s-loc"></span></div>
+          <div class="fld"><label>Phone</label><span id="s-phone"></span></div>
+          <div class="fld"><label>Email</label><span id="s-email"></span></div>
+          <div class="fld"><label>Address</label><span id="s-addr"></span></div>
+          <div class="fld"><label>Legal / company details</label><span id="s-legal"></span></div>
+        </div>
+        <div class="fld" style="border:none"><label>Notes</label><span id="s-note" style="text-align:right"></span></div>
+        <h4 style="margin:14px 0 6px">Contacts</h4>
+        <div style="overflow:auto"><table><thead><tr><th>First name</th><th>Last name</th><th>Mobile</th><th>Note</th></tr></thead><tbody id="s-contacts"></tbody></table></div>
+        <h4 style="margin:14px 0 6px">Fleet seen on tours <span class="help">(reference only — no prices)</span></h4>
+        <div id="s-fleet"></div>
+      </div></div>
+    </section>
+  </section>
+  <!-- ROUTES / DISTANCES -->
+  <section class="tabview" id="t-routes">
+    <div class="banner">📏 <b>Reference only.</b> Distance (km) per leg is a <b>non-calculating reference</b> in this version — transport cost stays manual. It documents standard legs and is the foundation for <b>future km × rate auto-pricing</b>.</div>
+    <div class="card"><div class="hd"><h3>Routes / distances</h3><span class="sub">standard legs &amp; one-way km, by country</span><div class="spacer"></div><button class="btn sm ghost" onclick="addRoute()">+ route</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="rtTable"><thead><tr>
+        <th>Country</th><th>From</th><th>To</th><th class="num" title="One-way distance, kilometres">km (one-way)</th><th title="Approx. driving time">~ Drive</th><th>Note</th><th></th>
+      </tr></thead><tbody id="rtBody"></tbody></table></div>
+    </div>
+  </section>
+</div>
+<script>
+let veh=[
+ {name:"Sedan",cat:"Sedan",cap:3,range:"1–3 pax",note:"City transfers, FIT",active:true},
+ {name:"Van",cat:"Van",cap:7,range:"4–7 pax",note:"Small groups",active:true},
+ {name:"Sprinter",cat:"Minibus",cap:14,range:"8–14 pax",note:"≤14 seats",active:true},
+ {name:"Midi-bus",cat:"Midibus",cap:32,range:"15–32 pax",note:"≤32 seats; 10+1 alt option",active:true},
+ {name:"Big bus",cat:"Coach",cap:50,range:"33–50 pax",note:"Large groups",active:true},
+];
+const suppliers=[
+ {code:"AFN",name:"AFN LLC",city:"Baku",phone:"+994 12 …",contacts:2,note:"Reliable coaches (Travego, Neoplan)",active:true},
+ {code:"BTR",name:"Baku Transfer Co.",city:"Baku",phone:"+994 50 …",contacts:1,note:"Sedans & vans for FIT",active:true},
+ {code:"SHK",name:"Sheki Tourtrans",city:"Sheki",phone:"+994 55 …",contacts:1,note:"Regional minibuses",active:true},
+];
+const sdetail={
+ AFN:{name:"AFN LLC",country:"Azerbaijan",city:"Baku",phone:"+994 12 …",email:"afn@…",addr:"Baku, Azerbaijan",legal:"AFN LLC · VOEN 1xxxxxxxx",active:"Active",note:"Main coach supplier; seatbelts on all vehicles.",
+   contacts:[["Rauf","—","+994 50 …","Dispatch / confirmations"],["Kamran","—","+994 51 …","Accounts"]],
+   fleet:["Mercedes Travego (50)","Neoplan (49)","Sprinter (14)"]},
+};
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabview').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+function renderVeh(){document.getElementById('vehBody').innerHTML=veh.map((v,i)=>'<tr><td><b>'+v.name+'</b></td><td><span class="tag">'+v.cat+'</span></td><td class="num"><input class="cell" type="number" value="'+v.cap+'" onchange="veh['+i+'].cap=+this.value"></td><td>'+v.range+'</td><td><input class="celld" value="'+v.note+'" onchange="veh['+i+'].note=this.value"></td><td>'+(v.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td><td><button class="btn sm ghost" onclick="if(confirm(\'Delete?\')){veh.splice('+i+',1);renderVeh();}">✕</button></td></tr>').join('');}
+function addVeh(){veh.push({name:"New type",cat:"Other",cap:0,range:"—",note:"",active:true});renderVeh();}
+function renderSup(){document.getElementById('count').textContent=suppliers.length+' companies';
+ document.getElementById('supBody').innerHTML=suppliers.map(s=>'<tr class="clk" onclick="openS(\''+s.code+'\')"><td><b>'+s.name+'</b> <span class="tag">'+s.code+'</span></td><td>'+s.city+'</td><td>'+s.phone+'</td><td>'+s.contacts+'</td><td>'+s.note+'</td><td>'+(s.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td><td>›</td></tr>').join('');}
+function openS(code){const d=sdetail[code];if(!d){alert('Prototype: full card built for AFN LLC. Others share the structure.');return;}
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-sdetail').classList.add('on');
+ document.getElementById('sName').textContent=d.name;document.getElementById('sActive').textContent=d.active;
+ document.getElementById('s-name').textContent=d.name;document.getElementById('s-loc').textContent=d.country+' / '+d.city;
+ document.getElementById('s-phone').textContent=d.phone;document.getElementById('s-email').textContent=d.email;
+ document.getElementById('s-addr').textContent=d.addr;document.getElementById('s-legal').textContent=d.legal;document.getElementById('s-note').textContent=d.note;
+ document.getElementById('s-contacts').innerHTML=d.contacts.map(c=>'<tr>'+c.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+ document.getElementById('s-fleet').innerHTML=d.fleet.map(f=>'<span class="tag">'+f+'</span>').join(' ');
+ window.scrollTo(0,0);
+}
+function showList(){document.getElementById('v-sdetail').classList.remove('on');document.getElementById('v-list').classList.add('on');window.scrollTo(0,0);}
+const routes=[
+ {ctry:"AZ",from:"Baku",to:"Gobustan",km:65,drive:"1h",note:"Mud volcanoes / petroglyphs"},
+ {ctry:"AZ",from:"Baku",to:"Gabala",km:220,drive:"3h30",note:""},
+ {ctry:"AZ",from:"Baku",to:"Sheki",km:325,drive:"5h",note:"Often with Shamakhi stop"},
+ {ctry:"GE",from:"Tbilisi",to:"Kazbegi",km:155,drive:"3h",note:"Military Highway"},
+ {ctry:"GE",from:"Tbilisi",to:"Telavi (Kakheti)",km:95,drive:"2h",note:"Wine region"},
+ {ctry:"GE",from:"Tbilisi",to:"Gori",km:86,drive:"1h20",note:"Uplistsikhe / Stalin museum"},
+ {ctry:"AZ/GE",from:"Baku",to:"Tbilisi (via Lagodekhi)",km:560,drive:"8h",note:"Cross-border; double vehicle+guide rule"},
+];
+function rtRow(r,i){return '<tr><td><span class="tag">'+r.ctry+'</span></td><td>'+r.from+'</td><td>'+r.to+'</td><td class="num"><input class="cell" type="number" value="'+r.km+'" onchange="routes['+i+'].km=+this.value"> km</td><td>'+r.drive+'</td><td><input class="celld" value="'+r.note+'" onchange="routes['+i+'].note=this.value"></td><td><button class="btn sm ghost" onclick="if(confirm(\'Delete?\')){routes.splice('+i+',1);renderRoutes();}">✕</button></td></tr>';}
+function renderRoutes(){document.getElementById('rtBody').innerHTML=routes.map((r,i)=>rtRow(r,i)).join('');}
+function addRoute(){routes.push({ctry:"AZ",from:"",to:"",km:0,drive:"",note:""});renderRoutes();}
+renderVeh();renderSup();renderRoutes();
+</script>
+</body>
+</html>

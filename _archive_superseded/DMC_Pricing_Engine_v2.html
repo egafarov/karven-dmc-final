@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Pricing Engine v2 — deep</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#6b7689;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+.wrap{max-width:1180px;margin:0 auto;padding:20px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.sub{color:var(--muted);font-size:12.5px}
+.banner{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:var(--radius);padding:13px 16px;margin-bottom:16px;font-size:13px}
+.banner b{color:var(--primary)}
+.grid{display:grid;grid-template-columns:330px 1fr;gap:16px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{font-size:11.5px}
+.card .bd{padding:14px 16px}
+.spacer{flex:1}
+.fieldrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.fieldrow:last-child{border-bottom:none}.fieldrow label{font-size:12.5px;color:var(--muted);font-weight:600}
+input,select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;font-family:inherit;color:var(--ink);background:#fff}
+input[type=number]{width:84px;text-align:right}input[type=date]{width:150px}input[type=text]{width:120px}
+input:focus,select:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.primary:hover{background:var(--primary-2)}
+.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+.price-table th,.price-table td{text-align:right}.price-table th:first-child,.price-table td:first-child{text-align:left}
+.sell{font-weight:800;color:var(--primary);cursor:pointer}.sell.ovr{color:var(--accent)}
+.sub-row td{background:#fafbfd;font-style:italic}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}
+.warn{background:var(--amber-bg);color:#9a5d0b;border:1px solid #f0d9ad;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;margin-top:6px}
+.warn.red{background:var(--red-bg);color:#a5332b;border-color:#f0c0bc}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+.mk-mode{font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:6px}
+.mk-mode.pct{background:#e8eefb;color:#2d4a7c}.mk-mode.pp{background:#e6f6ef;color:#0d7a52}.mk-mode.both{background:var(--red-bg);color:#b4332b}.mk-mode.none{background:var(--grey-bg);color:#56607a}
+.tier-row input{width:54px}
+.ratep{display:grid;grid-template-columns:1fr 1fr 70px 26px;gap:6px;align-items:center;margin-bottom:5px}
+.ratep input[type=date]{width:100%}.ratep input[type=number]{width:100%}
+.opt-block{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:#fcfdff}
+.opt-block h4{margin:0 0 8px;font-size:12.5px;display:flex;justify-content:space-between}
+.ver{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.ver:last-child{border-bottom:none}
+.chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--grey-bg);color:#56607a}
+.lock{font-size:10px;color:var(--accent)}
+@media(max-width:920px){.grid{grid-template-columns:1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Pricing Engine v2 — deep dive</h1><div class="sub">Nightly hotel rates · validity & season · children · 3rd pax · manual override · Recalculate + versions</div></div></div>
+  <div class="banner">This is the deep version of the pricing core. It now builds <b>hotel cost from validity-dated nightly rates</b> (not a typed number), auto-detects the <b>season</b> from the tour dates, <b>warns on missing/expired rates</b>, prices <b>children</b> and <b>triple rooms</b>, lets you <b>override any selling price</b> (logged), and supports <b>Recalculate → new version</b> while keeping history. It will fold into the main app once you approve it.</div>
+
+  <div class="grid">
+    <!-- LEFT: inputs -->
+    <div>
+      <div class="card"><div class="hd"><h3>Tour & group</h3></div><div class="bd">
+        <div class="fieldrow"><label>Start date</label><input type="date" id="startDate" value="2026-03-28" onchange="calc()"></div>
+        <div class="fieldrow"><label>Nights</label><input type="number" id="nights" value="8" min="1" max="21" onchange="calc()"></div>
+        <div class="fieldrow"><label>FOC / Tour leaders</label><input type="number" id="focCount" value="1" min="0" max="4" onchange="calc()"></div>
+        <div class="fieldrow"><label>Per-person services (USD)</label><input type="number" id="svc" value="312" onchange="calc()"></div>
+        <div class="fieldrow"><label>SS markup %</label><input type="number" id="ssPct" value="15" onchange="calc()"></div>
+        <div class="help">Tip: set start date to <b>30 Mar 2026</b> to see a stay that <b>spans Low→High season</b> (nightly rating), or <b>28 Dec 2026</b> to trigger a <b>missing-rate</b> warning.</div>
+      </div></div>
+
+      <div class="card"><div class="hd"><h3>Hotel options & rates</h3><span class="sub">pp / night · USD · validity-dated</span></div><div class="bd" id="optInputs"></div></div>
+
+      <div class="card"><div class="hd"><h3>Group cost by vehicle</h3><span class="sub">USD · whole tour</span></div><div class="bd" id="vehInputs"></div></div>
+
+      <div class="card"><div class="hd"><h3>Children & triple</h3></div><div class="bd">
+        <div class="fieldrow"><label>Triple room reduction (USD pp)</label><input type="number" id="triple" value="40" onchange="calc()"></div>
+        <div id="childList"></div>
+        <button class="btn sm ghost" onclick="addChild()">+ Add child</button>
+        <div class="help">Rules: 0–2 free · 3–11 with extra bed −20% · without extra bed −30% · 12+ adult. (Editable in Settings in the full app.)</div>
+      </div></div>
+    </div>
+
+    <!-- RIGHT: results -->
+    <div>
+      <div class="card"><div class="hd"><h3>Hotel cost — nightly rating</h3><span id="seasonChip" class="chip">—</span><div class="spacer"></div><span id="rateWarn"></span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="nightTable"><thead><tr><th>Night</th><th>Date</th>__OPTH__</tr></thead><tbody id="nightBody"></tbody></table></div></div>
+
+      <div class="card"><div class="hd"><h3>Selling price table</h3><span class="sub">per person · USD · double/twin · click a price to override</span><div class="spacer"></div>
+        <button class="btn primary sm" onclick="recalc()">↻ Recalculate → new version</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table class="price-table" id="priceTable"><thead><tr id="ptHead"></tr></thead><tbody id="ptBody"></tbody></table></div></div>
+
+      <div class="card"><div class="hd"><h3>Markup control</h3><span class="sub">% or fixed $/pp per tier (not both)</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Pax tier</th><th>Vehicle</th><th>%</th><th>$/pp</th><th>Mode</th></tr></thead><tbody id="mkBody"></tbody></table><div id="mkWarn" style="padding:8px 14px"></div></div></div>
+
+      <div class="card"><div class="hd"><h3>Children & triple pricing</h3><span class="sub">OPT 1 example</span></div><div class="bd" id="childOut"></div></div>
+
+      <div class="card"><div class="hd"><h3>Version history</h3><span class="sub">snapshots preserved</span></div><div class="bd" id="verList"><div class="help">No versions yet — press “Recalculate → new version”.</div></div></div>
+    </div>
+  </div>
+</div>
+<script>
+/* ===== model ===== */
+let tiers=[{label:"40+1 FOC",pax:40,veh:"bus",pct:10,pp:0},{label:"30+1 FOC",pax:30,veh:"bus",pct:11,pp:0},{label:"25+1 FOC",pax:25,veh:"bus",pct:12,pp:0},{label:"20+1 FOC",pax:20,veh:"bus",pct:13,pp:0},{label:"15+1 FOC",pax:15,veh:"midi",pct:14,pp:0},{label:"10+1 (Sprinter)",pax:10,veh:"sprinter",pct:17,pp:0}];
+// each option: SS (single suppl pp) + rate periods (pp per night, validity)
+let options=[
+ {name:"OPT 1",star:"4★",ss:197,rates:[
+   {from:"2026-01-06",to:"2026-03-31",season:"Low",pp:48},
+   {from:"2026-04-01",to:"2026-10-31",season:"High",pp:63},
+   {from:"2026-11-01",to:"2026-12-25",season:"Low",pp:48}]},
+ {name:"OPT 2",star:"5★",ss:376,rates:[
+   {from:"2026-01-06",to:"2026-03-31",season:"Low",pp:78},
+   {from:"2026-04-01",to:"2026-10-31",season:"High",pp:96},
+   {from:"2026-11-01",to:"2026-12-25",season:"Low",pp:78}]}
+];
+let veh={sedan:1100,sprinter:1850,midi:2300,bus:3050};
+let children=[{age:5,extraBed:true}];
+let overrides={}; // key tier_i+'_'+opt_i -> price
+let versions=[];
+const TODAY=new Date("2026-06-23");
+const ceil=x=>Math.ceil(x-1e-9), usd=x=>'$'+Math.round(x).toLocaleString('en-US');
+const vehLabel=k=>({sedan:"Sedan/Van",sprinter:"Sprinter",midi:"Midi 27+",bus:"Big Bus"})[k];
+const d=s=>new Date(s+"T00:00:00");
+function addDays(dt,n){const r=new Date(dt);r.setDate(r.getDate()+n);return r;}
+function fmt(dt){return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short'});}
+function iso(dt){return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');}
+
+/* ===== nightly rating ===== */
+function nightRate(opt,dt){const t=iso(dt);for(const r of opt.rates){if(t>=r.from&&t<=r.to)return r;}return null;}
+function stay(opt){ // returns {pp, seasons:Set, missing:[dates], expiringSoon:bool}
+  const start=d(document.getElementById('startDate').value),N=+document.getElementById('nights').value||0;
+  let pp=0,seasons=new Set(),missing=[],expSoon=false;
+  for(let i=0;i<N;i++){const dt=addDays(start,i),r=nightRate(opt,dt);
+    if(!r){missing.push(fmt(dt));continue;}
+    pp+=r.pp;seasons.add(r.season);
+    const end=d(r.to);if((end-TODAY)/(864e5)<30&&end>=TODAY)expSoon=true;}
+  return {pp,seasons,missing,expSoon};}
+
+/* ===== cost / sell ===== */
+function netCost(t,opt){const foc=+focCount.value||0,svcv=+svc.value||0,h=stay(opt).pp,ss=opt.ss,group=veh[t.veh]/t.pax,fd=foc>0?foc*(h+ss+svcv)/t.pax:0;return h+svcv+group+fd;}
+const baseSell=(net,t)=>t.pct>0?ceil(net*(1+t.pct/100)):t.pp>0?ceil(net+t.pp):ceil(net);
+function sell(ti,oi){const t=tiers[ti],o=options[oi],k=ti+'_'+oi;if(overrides[k]!=null)return overrides[k];return baseSell(netCost(t,o),t);}
+const ssSell=o=>ceil(o.ss*(1+(+ssPct.value||0)/100));
+
+/* ===== renders ===== */
+function setHeads(){document.getElementById('ptHead').innerHTML='<th>PAX</th>'+options.map(o=>`<th>${o.name} · ${o.star}</th>`).join('');
+  document.querySelector('#nightTable thead tr').innerHTML='<th>Night</th><th>Date</th>'+options.map(o=>`<th style="text-align:right">${o.name}</th>`).join('');}
+function renderOptInputs(){optInputs.innerHTML=options.map((o,i)=>`<div class="opt-block"><h4><span>${o.name} · ${o.star}</span><span>SS <input type="number" value="${o.ss}" style="width:64px" onchange="options[${i}].ss=+this.value;calc()"></span></h4>
+  <div class="help" style="margin:0 0 6px">Rate periods (from · to · pp/night)</div>
+  ${o.rates.map((r,j)=>`<div class="ratep"><input type="date" value="${r.from}" onchange="options[${i}].rates[${j}].from=this.value;calc()"><input type="date" value="${r.to}" onchange="options[${i}].rates[${j}].to=this.value;calc()"><input type="number" value="${r.pp}" onchange="options[${i}].rates[${j}].pp=+this.value;calc()"><button class="btn sm ghost" onclick="options[${i}].rates.splice(${j},1);renderOptInputs();calc()">✕</button></div>`).join('')}
+  <button class="btn sm ghost" onclick="options[${i}].rates.push({from:'2026-01-01',to:'2026-12-31',season:'Low',pp:50});renderOptInputs();calc()">+ period</button></div>`).join('');}
+function renderVehInputs(){vehInputs.innerHTML=`<p class="help" style="margin-top:0">Auto-selected by pax size.</p>`+Object.keys(veh).map(k=>`<div class="fieldrow"><label>${vehLabel(k)}</label><input type="number" value="${veh[k]}" onchange="veh['${k}']=+this.value;calc()"></div>`).join('');}
+function renderChildList(){childList.innerHTML=children.map((c,i)=>`<div class="fieldrow"><label>Child ${i+1} — age <input type="number" value="${c.age}" style="width:54px" onchange="children[${i}].age=+this.value;calc()"> &nbsp;extra bed <input type="checkbox" ${c.extraBed?'checked':''} onchange="children[${i}].extraBed=this.checked;calc()"></label><button class="btn sm ghost" onclick="children.splice(${i},1);renderChildList();calc()">✕</button></div>`).join('');}
+function addChild(){children.push({age:8,extraBed:true});renderChildList();calc();}
+
+function renderNights(){const start=d(startDate.value),N=+nights.value||0;let body='';
+  for(let i=0;i<N;i++){const dt=addDays(start,i);body+=`<tr><td>N${i+1}</td><td>${fmt(dt)}</td>`+options.map(o=>{const r=nightRate(o,dt);return r?`<td style="text-align:right">$${r.pp} <span class="pill ${r.season==='High'?'amber':'blue'}" style="padding:0 5px">${r.season[0]}</span></td>`:`<td style="text-align:right"><span class="pill red">missing</span></td>`;}).join('')+'</tr>';}
+  nightBody.innerHTML=body;
+  // season chip + warnings from OPT1
+  const s=stay(options[0]);const seas=[...s.seasons];
+  seasonChip.textContent=seas.length?('Season: '+(seas.length>1?'Mixed ('+seas.join('+')+')':seas[0])):'—';
+  seasonChip.className='chip '+(seas.length>1?'':'');
+  let w='';
+  const anyMissing=options.some(o=>stay(o).missing.length);
+  if(anyMissing)w+=`<span class="pill red">⚠ rate missing for some nights</span> `;
+  if(options.some(o=>stay(o).expSoon))w+=`<span class="pill amber">⚠ a rate expires &lt;30 days</span>`;
+  rateWarn.innerHTML=w;}
+
+function renderPrice(){let body='';tiers.forEach((t,ti)=>{body+=`<tr><td><b>${t.label}</b><div class="help">${vehLabel(t.veh)}</div></td>`+options.map((o,oi)=>{const k=ti+'_'+oi,ov=overrides[k]!=null;const miss=stay(o).missing.length;
+    return `<td class="sell ${ov?'ovr':''}" title="click to override" onclick="doOverride(${ti},${oi})">${miss?'<span class="pill red">n/a</span>':usd(sell(ti,oi))}${ov?' <span class="lock">🔒</span>':''}</td>`;}).join('')+'</tr>';});
+  body+=`<tr class="sub-row"><td>Single Supplement</td>${options.map(o=>`<td>${usd(ssSell(o))}</td>`).join('')}</tr>`;
+  if(+triple.value>0)body+=`<tr class="sub-row"><td>Triple — pp (−$${+triple.value})</td>${options.map((o,oi)=>`<td>${usd(Math.max(0,sell(3,oi)-(+triple.value)))}</td>`).join('')}</tr>`;
+  ptBody.innerHTML=body;}
+
+function renderMarkup(){mkBody.innerHTML=tiers.map((t,i)=>{let m='none',l='– none –';if(t.pct>0&&t.pp>0){m='both';l='⚠ BOTH';}else if(t.pct>0){m='pct';l=t.pct+'%';}else if(t.pp>0){m='pp';l='$/pp';}
+   return `<tr><td><b>${t.label}</b></td><td class="muted">${vehLabel(t.veh)}</td><td><input type="number" class="tier-row" value="${t.pct}" onchange="tiers[${i}].pct=+this.value;calc()"></td><td><input type="number" class="tier-row" value="${t.pp}" onchange="tiers[${i}].pp=+this.value;calc()"></td><td><span class="mk-mode ${m}">${l}</span></td></tr>`;}).join('');
+   const both=tiers.filter(t=>t.pct>0&&t.pp>0).length;document.getElementById('mkWarn').innerHTML=both?`<div class="warn red">⚠ ${both} tier(s) have BOTH % and $/pp — using % and ignoring $/pp.</div>`:'';}
+
+function childPrice(c,oi){const adult=sell(3,oi);// base on 20+1 tier example
+  if(c.age<=2)return {p:0,r:'0–2 free'};
+  if(c.age>=12)return {p:adult,r:'12+ adult'};
+  const pct=c.extraBed?0.20:0.30;return {p:ceil(adult*(1-pct)),r:(c.extraBed?'−20% (extra bed)':'−30% (no extra bed)')};}
+function renderChild(){if(!children.length){childOut.innerHTML='<div class="help">No children added.</div>';return;}
+  childOut.innerHTML='<table><thead><tr><th>Child</th><th>Age</th><th>Rule</th><th style="text-align:right">Price (OPT1)</th></tr></thead><tbody>'+
+   children.map((c,i)=>{const cp=childPrice(c,0);return `<tr><td>Child ${i+1}</td><td>${c.age}</td><td class="muted">${cp.r}</td><td style="text-align:right"><b>${usd(cp.p)}</b></td></tr>`;}).join('')+'</tbody></table>'+
+   `<div class="help" style="margin-top:6px">Max children = 10% of group (separate calc otherwise) — soft warning in the full app.</div>`;}
+
+function renderVersions(){verList.innerHTML=versions.length?versions.map((v,i)=>`<div class="ver"><div><b>v${v.n}</b> · ${v.when} <span class="muted">· ${v.dates} · ${v.nights}N · FOC ${v.foc}</span></div><div><span class="chip">${v.label}</span> <button class="btn sm ghost" onclick="alert('Prototype: open read-only snapshot v'+${v.n}+' — prices: '+'${v.prices}')">view</button></div></div>`).join(''):'<div class="help">No versions yet — press “Recalculate → new version”.</div>';}
+function recalc(){const snap=tiers.map((t,ti)=>options.map((o,oi)=>stay(o).missing.length?'n/a':usd(sell(ti,oi))).join('/')).join(' · ');
+  versions.unshift({n:versions.length+1,when:new Date().toLocaleString('en-GB'),dates:fmt(d(startDate.value)),nights:+nights.value,foc:+focCount.value,label:versions.length?'recalculated':'initial',prices:snap.replace(/\$/g,'').slice(0,60)});renderVersions();}
+
+function doOverride(ti,oi){const k=ti+'_'+oi;const cur=sell(ti,oi);const v=prompt('Manual selling-price override for '+tiers[ti].label+' / '+options[oi].name+' (USD). Empty = reset to calculated.',overrides[k]!=null?overrides[k]:cur);
+  if(v===null)return;if(v.trim()===''){delete overrides[k];}else{overrides[k]=Math.round(+v);}calc();}
+
+function calc(){renderNights();renderPrice();renderMarkup();renderChild();}
+renderOptInputs();renderVehInputs();renderChildList();setHeads();calc();
+</script>
+</body>
+</html>

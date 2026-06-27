@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Users &amp; Roles</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1120px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.ghost{background:transparent}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.admin{background:#fde9e7;color:#b4332b}.pill.master{background:var(--blue-bg);color:#2d4a7c}.pill.finance{background:var(--green-bg);color:#0d7a52}.pill.super{background:var(--amber-bg);color:#a5640d}.pill.regular{background:var(--grey-bg);color:#56607a}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.green{background:var(--green-bg);color:#0d7a52}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.help{font-size:11px;color:var(--muted)}
+.view{display:none}.view.on{display:block}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.frow{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:11px}
+.ofc{display:flex;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.ofc label{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500}
+.mx td,.mx th{text-align:center}.mx td:first-child,.mx th:first-child{text-align:left;font-weight:600}
+.yes{color:#0d7a52;font-weight:800}.no{color:#c2c8d2}.own{color:#2d4a7c;font-weight:700;font-size:11px}.viewp{color:#a5640d;font-weight:700;font-size:11px}
+.note{background:#f0f7fb;border:1px solid #cfe4f2;border-radius:9px;padding:9px 12px;font-size:12px;color:#234b66;margin-bottom:12px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Users &amp; Roles</h1><div class="crumb">User accounts, roles &amp; office membership — drives every permission &amp; visibility rule.</div></div>
+    <div class="spacer"></div><span class="pill grey">Managed by Admin only</span><button class="btn primary" onclick="addUser()">+ New user</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="note">A user has <b>one role</b> + membership in <b>one or more offices</b>. <b>Office membership is separate from role</b>: the role decides <i>what</i> you can do, the office(s) decide <i>whose</i> records you see. Admin is global; everyone else is office-scoped. Georgia members also operate the virtual <b>Armenia</b> office.</div>
+    <div class="card"><div class="hd"><h3>Users</h3><span class="sub" id="count"></span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Login</th><th>Role</th><th>Offices</th><th>Status</th></tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Permission matrix</h3><span class="sub">what each role can do / see — confirmed rules</span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table class="mx"><thead><tr><th>Capability</th><th>Admin</th><th>Master</th><th>Finance</th><th>Supervisor</th><th>Regular</th></tr></thead><tbody id="mxBody"></tbody></table></div>
+      <div class="bd" style="border-top:1px solid var(--line)"><span class="help"><span class="yes">✓</span> full · <span class="own">own office</span> scoped to the user's office(s) · <span class="viewp">view</span> read-only · <span class="no">—</span> no access. Office scoping &amp; profit gating are enforced server-side in production.</span></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><button class="btn" onclick="showList()">← Users</button><h2 id="uName" style="margin:0;font-size:17px"></h2><div class="spacer"></div><button class="btn danger" onclick="delUser()">Deactivate</button><button class="btn primary" onclick="save()">Save</button></div>
+    <div class="card"><div class="hd"><h3>User</h3></div><div class="bd">
+      <div class="frow"><div class="fld" style="flex:1;min-width:200px"><label>Full name</label><input id="e-name"></div><div class="fld" style="flex:1;min-width:220px"><label>Email (login)</label><input id="e-email"></div></div>
+      <div class="frow"><div class="fld"><label>Role</label><select id="e-role" onchange="roleHint()"><option>Admin</option><option>Master</option><option>Finance</option><option>Supervisor</option><option>Regular</option></select></div><div class="fld"><label>Status</label><select id="e-status"><option value="active">Active</option><option value="off">Inactive</option></select></div></div>
+      <div class="fld" style="margin-bottom:11px"><label>Office membership</label><div class="ofc" id="ofcBox"></div></div>
+      <div class="note" id="roleHint"></div>
+    </div></div>
+    <div class="card"><div class="hd"><h3>Credentials</h3><span class="sub">login + password — stored hashed; never shown in clear</span></div><div class="bd">
+      <div class="frow">
+        <div class="fld" style="flex:1;min-width:200px"><label>Login (username)</label><input id="e-login"></div>
+        <div class="fld" style="flex:1;min-width:220px"><label>Password (set / reset)</label><div style="display:flex;gap:6px"><input id="e-pw" type="password" placeholder="leave blank to keep current" style="flex:1"><button class="btn sm" type="button" onclick="genPw()">Generate</button></div></div>
+        <div class="fld"><label>Status</label><div id="pwStatus" style="padding-top:7px"></div></div>
+      </div>
+      <div class="help">In production the password is hashed and never displayed; this only sets or resets it. Users should change a generated password on first login.</div>
+    </div></div>
+  </section>
+</div>
+
+<script>
+const OFFICES=[["AZ","Azerbaijan"],["GE","Georgia (operates Armenia)"],["TR","Türkiye"],["AM","Armenia (virtual)"]];
+const ROLEHINT={
+ Admin:"Global — full access to ALL offices, consolidated P&L, Users, Settings, Activity Log. The only role that sees other offices.",
+ Master:"Office manager — full operations + Finance + CRM for their own office(s); sees own-office profit; NOT other offices, NOT consolidated.",
+ Finance:"Finance — payments, invoices, AR/AP, reports & profit for their own office(s). No CRM.",
+ Supervisor:"Operations supervisor — quotations/reservations/operations for own office; NO profit, NO Finance, NO CRM.",
+ Regular:"Operator — quotations/reservations/operations for own office; NO profit, NO Finance, NO CRM, NO Reports.",
+};
+const MATRIX=[
+ ["See all offices (cross-office)","Y","N","N","N","N"],
+ ["See own-office records","Y","Y","Y","Y","Y"],
+ ["See profit / P&L","Y","O","O","N","N"],
+ ["Consolidated P&L (all offices)","Y","N","N","N","N"],
+ ["Finance module","Y","O","O","N","N"],
+ ["Reports","Y","O","O","N","N"],
+ ["CRM / Partners","Y","Y","N","N","N"],
+ ["Create / edit quotations & reservations","Y","Y","V","Y","Y"],
+ ["Confirm suppliers / operate","Y","Y","N","Y","Y"],
+ ["Add/remove service on Final Itinerary","Y","Y","N","N","N"],
+ ["Edit reservation code","Y","N","N","N","N"],
+ ["Settings · Offices · Brands","Y","N","N","N","N"],
+ ["Manage Users & roles","Y","N","N","N","N"],
+ ["Global Activity Log","Y","N","N","N","N"],
+];
+let users=[
+ {name:"Ertoghrul Gafarov",email:"e.gafarov@miceandtravel.com",role:"Admin",offices:["AZ","GE","TR","AM"],status:"active"},
+ {name:"Rajab Mammadov",email:"rajab@miceandtravel.com",role:"Master",offices:["AZ"],status:"active"},
+ {name:"Elene Sozina",email:"elene@miceandtravel.com",role:"Master",offices:["GE","AM"],status:"active"},
+ {name:"Mehmet Yıldız",email:"mehmet@miceandtravel.com",role:"Master",offices:["TR"],status:"active"},
+ {name:"Aysel Quliyeva",email:"aysel@miceandtravel.com",role:"Finance",offices:["AZ"],status:"active"},
+ {name:"Nino Beridze",email:"nino@miceandtravel.com",role:"Finance",offices:["GE","AM"],status:"active"},
+ {name:"Murad Aliyev",email:"murad@miceandtravel.com",role:"Supervisor",offices:["AZ"],status:"active"},
+ {name:"Leyla Hasanova",email:"leyla@miceandtravel.com",role:"Regular",offices:["AZ"],status:"active"},
+ {name:"Giorgi Kapanadze",email:"giorgi@miceandtravel.com",role:"Regular",offices:["GE"],status:"off"},
+];
+users.forEach(u=>{u.login=u.login||u.email.split("@")[0];u.pwSet=(u.pwSet!==undefined)?u.pwSet:true;});
+let cur=null;
+function rp(r){return '<span class="pill '+r.toLowerCase()+'">'+r+'</span>';}
+function cell(v){return v==="Y"?'<span class="yes">✓</span>':v==="O"?'<span class="own">own office</span>':v==="V"?'<span class="viewp">view</span>':'<span class="no">—</span>';}
+function render(){
+ document.getElementById("count").textContent=users.filter(u=>u.status==="active").length+" active · "+users.length+" total";
+ document.getElementById("listBody").innerHTML=users.map((u,i)=>'<tr class="clk" onclick="openU('+i+')"><td><b>'+u.name+'</b></td><td class="help">'+u.email+'</td><td><b>'+u.login+'</b> '+(u.pwSet?'<span class="pill green" style="font-size:9.5px">pw</span>':'<span class="pill amber" style="font-size:9.5px">no pw</span>')+'</td><td>'+rp(u.role)+'</td><td>'+u.offices.map(o=>'<span class="tag">'+o+'</span>').join("")+'</td><td>'+(u.status==="active"?'<span class="pill green">active</span>':'<span class="pill grey">inactive</span>')+'</td></tr>').join("");
+ document.getElementById("mxBody").innerHTML=MATRIX.map(r=>'<tr><td>'+r[0]+'</td>'+r.slice(1).map(v=>'<td>'+cell(v)+'</td>').join("")+'</tr>').join("");
+}
+function ofcBox(sel){document.getElementById("ofcBox").innerHTML=OFFICES.map(o=>'<label><input type="checkbox" class="ofc-c" value="'+o[0]+'" '+(sel.indexOf(o[0])>=0?"checked":"")+'> '+o[0]+' <span class="help">'+o[1]+'</span></label>').join("");}
+function roleHint(){document.getElementById("roleHint").innerHTML='<b>'+document.getElementById("e-role").value+':</b> '+ROLEHINT[document.getElementById("e-role").value];}
+function genPw(){var c="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789",p="";for(var i=0;i<10;i++)p+=c[Math.floor(Math.random()*c.length)];var el=document.getElementById("e-pw");el.type="text";el.value=p;alert("Temporary password generated:\n\n"+p+"\n\nShare it securely. The user must change it on first login. (In production it is stored hashed.)");}
+function openU(i){cur=i;const u=users[i];document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");document.getElementById("uName").textContent=u.name;document.getElementById("e-name").value=u.name;document.getElementById("e-email").value=u.email;document.getElementById("e-role").value=u.role;document.getElementById("e-status").value=u.status;document.getElementById("e-login").value=u.login||"";var pw=document.getElementById("e-pw");pw.value="";pw.type="password";document.getElementById("pwStatus").innerHTML=u.pwSet?'<span class="pill green">password set</span>':'<span class="pill amber">no password</span>';ofcBox(u.offices);roleHint();window.scrollTo(0,0);}
+function save(){const u=users[cur];u.name=document.getElementById("e-name").value.trim();u.email=document.getElementById("e-email").value.trim();u.role=document.getElementById("e-role").value;u.status=document.getElementById("e-status").value;u.login=document.getElementById("e-login").value.trim();const pw=document.getElementById("e-pw").value;if(pw)u.pwSet=true;u.offices=[...document.querySelectorAll(".ofc-c:checked")].map(c=>c.value);if(u.role!=="Admin"&&!u.offices.length){alert("Assign at least one office (only Admin can be office-less / global).");return;}if(!u.login){alert("A login (username) is required.");return;}if(!u.pwSet){if(!confirm("This user has no password set yet. Save anyway? (They cannot log in until a password is set.)"))return;}showList();}
+function addUser(){users.push({name:"New user",email:"",login:"",pwSet:false,role:"Regular",offices:["AZ"],status:"active"});openU(users.length-1);}
+function delUser(){users[cur].status="off";showList();}
+function showList(){document.getElementById("v-detail").classList.remove("on");document.getElementById("v-list").classList.add("on");render();window.scrollTo(0,0);}
+render();
+</script>
+</body>
+</html>

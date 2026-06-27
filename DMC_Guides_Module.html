@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Suppliers — Guides</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.search{border:1px solid var(--line);border-radius:9px;padding:7px 11px;width:230px;font-size:12.5px;font-family:inherit}
+.search:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:14px 16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th[title]{cursor:help;border-bottom:1px dotted var(--muted)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:600;margin:1px}
+.lng{display:inline-block;background:#e8eefb;color:#2d4a7c;border-radius:5px;padding:1px 6px;font-size:10.5px;font-weight:700;margin:1px}
+.rate-badge{display:inline-flex;align-items:center;gap:3px;font-weight:800}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.view{display:none}.view.on{display:block}
+.tabview{display:none}.tabview.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+.fld{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.fld label{color:var(--muted);font-weight:600}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+input.cell{border:1px solid var(--primary-2);border-radius:6px;padding:4px 6px;font-size:12px;width:62px;text-align:right;font-family:inherit;background:#f7faff}
+.derive{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:10px;padding:12px 14px;margin-top:12px}
+.derive b{color:var(--primary)}
+.admin{background:var(--amber-bg);color:#a5640d;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:700}
+.star{color:#d9a521}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Suppliers · Guides</h1><div class="crumb">Azerbaijan — guides, rates by service type, expenses</div></div>
+    <div class="spacer"></div><input class="search" id="q" placeholder="⌕ Search guides…" oninput="renderList()"><button class="btn primary" onclick="alert('Prototype: new guide form')">+ New Guide</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="hd"><h3>Guides</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <select id="fLang" onchange="renderList()"><option value="">Language: all</option><option>EN</option><option>RU</option><option>TR</option><option>CN</option><option>AR</option></select>
+        <select id="fGD" onchange="renderList()"><option value="">Guide-driver: all</option><option value="1">Yes</option><option value="0">No</option></select>
+        <select id="fTown" onchange="renderList()"><option value="">Hometown: all</option><option>Baku</option><option>Sheki</option></select>
+        <select id="fRating" onchange="renderList()"><option value="">Rating: all</option><option value="9">9+</option><option value="7">7+</option></select>
+        <select id="fActive" onchange="renderList()"><option value="">Status: all</option><option value="1">Active</option><option value="0">Passive</option></select>
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Guide</th><th>Languages</th><th title="Can guide while driving">Guide-driver</th><th>Hometown</th><th title="Rating 1–10 — set by Admin only" class="num">Rating</th><th class="num" title="Full-day guiding rate">Full-day</th><th>License</th><th>Status</th><th></th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+    <p class="help">Rating 1–10 is <span class="admin">Admin only</span>. Required to create: first name, last name, hometown. Guide service is a <b>group cost</b> in pricing (not per person); the guide is not charged to tour leaders.</p>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <button class="btn" onclick="showList()">← Guides</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dRate" class="rate-badge"></span>
+      <span id="dActive" class="pill green">Active</span><div class="spacer"></div>
+      <button class="btn sm" onclick="alert('Prototype: edit')">Edit</button>
+    </div>
+    <div class="tabs">
+      <button class="on" onclick="tab('main',this)">Profile</button>
+      <button onclick="tab('rates',this)">Rates</button>
+      <button onclick="tab('exp',this)">Expenses policy</button>
+    </div>
+
+    <div class="tabview on" id="t-main"><div class="card"><div class="bd">
+      <div class="grid2">
+        <div class="fld"><label>First / Last name</label><span id="m-name"></span></div>
+        <div class="fld"><label>Nickname</label><span id="m-nick"></span></div>
+        <div class="fld"><label>Languages</label><span id="m-lang"></span></div>
+        <div class="fld"><label>Date of birth</label><span id="m-dob"></span></div>
+        <div class="fld"><label>License / certificate</label><span id="m-lic"></span></div>
+        <div class="fld"><label>Guide-driver</label><span id="m-gd"></span></div>
+        <div class="fld"><label>Hometown</label><span id="m-town"></span></div>
+        <div class="fld"><label>Rating <span class="admin">Admin</span></label><span id="m-rating"></span></div>
+      </div>
+      <div class="fld" style="border:none"><label>Private notes <span class="help">(internal)</span></label><span id="m-note" style="text-align:right"></span></div>
+    </div></div></div>
+
+    <div class="tabview" id="t-rates"><div class="card"><div class="hd"><h3>Rates by service type</h3><span class="sub">each guide has own prices; vary by service</span><div class="spacer"></div><button class="btn sm ghost" onclick="addRate()">+ rate</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="rateTable"><thead><tr><th>Service type</th><th class="num">Amount</th><th>Cur</th><th>Validity</th><th>Notes</th><th></th></tr></thead><tbody id="rateBody"></tbody></table></div>
+      <div class="bd"><div class="derive"><b>→ How guide rates feed the Pricing Engine</b>
+        <p class="help" style="margin-top:6px">A 3-day program might use <b>2× full-day guiding</b> + <b>1× airport-transfer guiding</b>, assigned day-by-day as <b>typical guide services</b>. Each becomes a <b>group cost line</b> (one guide for the whole group), divided across paying pax — and never charged to the tour leader.</p>
+        <div style="margin-top:6px">Example (this guide): 2× Full-day + 1× Airport transfer = <b id="d-sum">—</b> group cost.</div>
+      </div></div>
+    </div></div></div>
+
+    <div class="tabview" id="t-exp"><div class="card"><div class="bd">
+      <h4 style="margin:0 0 6px">Guide &amp; driver expenses (out-of-town tours)</h4>
+      <p class="help" style="margin-top:0">When a guide works outside their home city, expenses are entered <b>manually each quotation</b> as <b>group cost lines</b> (sometimes the transport company already includes them — then omitted). Categories: <b>Accommodation</b> · <b>Mealing</b> · <b>Intercity travel</b> · <b>Other</b>. These are internal costs — visible in cost/profit, not shown to the client.</p>
+      <div class="grid2" style="margin-top:8px">
+        <div class="fld"><label>Default arrangement</label><span><b>Allowance</b> — guide gets a per-diem and arranges own lodging</span></div>
+        <div class="fld"><label>Alternative</label><span>Guide stays with the group in the same hotel (we book the room)</span></div>
+      </div>
+      <p class="help">The operator chooses per quotation. (Same logic applies to the bus driver.)</p>
+    </div></div></div>
+  </section>
+</div>
+<script>
+const guides=[
+ {code:"G01",first:"Samaya",last:"Aliyeva",nick:"Sama",langs:["EN","RU"],gd:false,town:"Baku",rating:9,full:150,lic:"Licensed",active:true},
+ {code:"G02",first:"Elvin",last:"Mammadov",nick:"—",langs:["EN","TR"],gd:true,town:"Baku",rating:8,full:150,lic:"Licensed",active:true},
+ {code:"G03",first:"Nigar",last:"Huseynova",nick:"Niki",langs:["EN","CN"],gd:false,town:"Baku",rating:9,full:170,lic:"Licensed",active:true},
+ {code:"G04",first:"Rashad",last:"Quliyev",nick:"—",langs:["EN","AR"],gd:true,town:"Sheki",rating:7,full:140,lic:"Licensed",active:true},
+ {code:"G05",first:"Leyla",last:"Ismayilova",nick:"—",langs:["EN","RU","TR"],gd:false,town:"Baku",rating:8,full:160,lic:"Certificate",active:true},
+ {code:"G06",first:"Tural",last:"Babayev",nick:"—",langs:["EN"],gd:true,town:"Sheki",rating:6,full:120,lic:"—",active:false},
+];
+const detail={
+ G01:{first:"Samaya",last:"Aliyeva",nick:"Sama",langs:["EN","RU"],dob:"14 Apr 1990",lic:"Licensed (national)",gd:"No",town:"Baku",rating:9,active:"Active",note:"Excellent with Asian groups; punctual. Preferred for VIP.",
+   rates:[
+     {svc:"Full-day guiding (EN)",amt:150,cur:"AZN",valid:"to 31.12.2026",note:"Standard full day"},
+     {svc:"Half-day guiding (EN)",amt:90,cur:"AZN",valid:"to 31.12.2026",note:""},
+     {svc:"Airport transfer guiding",amt:50,cur:"AZN",valid:"to 31.12.2026",note:"Meet & assist"},
+     {svc:"Full-day guiding (RU)",amt:150,cur:"AZN",valid:"to 31.12.2026",note:""},
+   ]},
+ G02:{first:"Elvin",last:"Mammadov",nick:"—",langs:["EN","TR"],dob:"02 Jan 1986",lic:"Licensed",gd:"Yes",town:"Baku",rating:8,active:"Active",note:"Guide-driver — good for small groups (Sedan/Van).",
+   rates:[
+     {svc:"Full-day guiding",amt:150,cur:"AZN",valid:"to 31.12.2026",note:""},
+     {svc:"Guide-driver full day",amt:250,cur:"AZN",valid:"to 31.12.2026",note:"Guides while driving"},
+     {svc:"Guide-driver transfer",amt:80,cur:"AZN",valid:"to 31.12.2026",note:""},
+   ]},
+};
+let cur=null;
+function langTags(a){return a.map(l=>'<span class="lng">'+l+'</span>').join('');}
+function renderList(){
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const fLang=document.getElementById('fLang').value,fGD=document.getElementById('fGD').value,fTown=document.getElementById('fTown').value,fRating=document.getElementById('fRating').value,fActive=document.getElementById('fActive').value;
+ const rows=guides.filter(g=>{
+   const nm=(g.first+' '+g.last+' '+g.nick).toLowerCase();
+   if(q&&!nm.includes(q))return false;
+   if(fLang&&!g.langs.includes(fLang))return false;
+   if(fGD!==''&&(g.gd?'1':'0')!==fGD)return false;
+   if(fTown&&g.town!==fTown)return false;
+   if(fRating&&g.rating<+fRating)return false;
+   if(fActive!==''&&(g.active?'1':'0')!==fActive)return false;
+   return true;
+ });
+ document.getElementById('count').textContent=rows.length+' of '+guides.length;
+ document.getElementById('listBody').innerHTML=rows.map(g=>'<tr class="clk" onclick="openG(\''+g.code+'\')"><td><b>'+g.first+' '+g.last+'</b>'+(g.nick!=='—'?' <span class="tag">'+g.nick+'</span>':'')+'</td><td>'+langTags(g.langs)+'</td><td>'+(g.gd?'<span class="pill green">Yes</span>':'<span class="pill grey">No</span>')+'</td><td>'+g.town+'</td><td class="num"><span class="star">★</span> '+g.rating+'</td><td class="num">'+g.full+' AZN</td><td>'+(g.lic==='—'?'<span class="pill amber">none</span>':'<span class="pill green">'+g.lic+'</span>')+'</td><td>'+(g.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td><td>›</td></tr>').join('')||'<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">No guides match these filters.</td></tr>';
+}
+function openG(code){const d=detail[code];if(!d){alert('Prototype: full cards built for Samaya (G01) and Elvin (G02, guide-driver). Others share the structure.');return;}cur=code;
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-detail').classList.add('on');
+ document.getElementById('title').textContent='Suppliers · Guides · '+d.first+' '+d.last;
+ document.getElementById('dName').textContent=d.first+' '+d.last;document.getElementById('dRate').innerHTML='<span class="star">★</span> '+d.rating;
+ document.getElementById('dActive').className='pill '+(d.active==='Active'?'green':'grey');document.getElementById('dActive').textContent=d.active;
+ document.getElementById('m-name').textContent=d.first+' '+d.last;document.getElementById('m-nick').textContent=d.nick;
+ document.getElementById('m-lang').innerHTML=langTags(d.langs);document.getElementById('m-dob').textContent=d.dob;
+ document.getElementById('m-lic').textContent=d.lic;document.getElementById('m-gd').innerHTML=d.gd==='Yes'?'<span class="pill green">Yes</span>':'<span class="pill grey">No</span>';
+ document.getElementById('m-town').textContent=d.town;document.getElementById('m-rating').innerHTML='<span class="star">★</span> '+d.rating+'/10';document.getElementById('m-note').textContent=d.note;
+ renderRates();window.scrollTo(0,0);
+}
+function showList(){document.getElementById('v-detail').classList.remove('on');document.getElementById('v-list').classList.add('on');document.getElementById('title').textContent='Suppliers · Guides';window.scrollTo(0,0);}
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabview').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+function renderRates(){const d=detail[cur];
+ document.getElementById('rateBody').innerHTML=d.rates.map((r,i)=>'<tr><td>'+r.svc+'</td><td class="num"><input class="cell" type="number" value="'+r.amt+'" onchange="detail[\''+cur+'\'].rates['+i+'].amt=+this.value;sumRates()"></td><td>'+r.cur+'</td><td>'+r.valid+'</td><td>'+(r.note||'—')+'</td><td><button class="btn sm ghost" onclick="if(confirm(\'Delete?\')){detail[\''+cur+'\'].rates.splice('+i+',1);renderRates();}">✕</button></td></tr>').join('');
+ sumRates();
+}
+function addRate(){detail[cur].rates.push({svc:"New service",amt:0,cur:"AZN",valid:"to 31.12.2026",note:""});renderRates();}
+function sumRates(){const d=detail[cur];const full=(d.rates.find(r=>/full-day/i.test(r.svc))||{amt:0}).amt;const tr=(d.rates.find(r=>/transfer/i.test(r.svc))||{amt:0}).amt;document.getElementById('d-sum').textContent=(2*full+tr)+' AZN';}
+renderList();
+</script>
+</body>
+</html>

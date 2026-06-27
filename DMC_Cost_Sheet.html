@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Cost Sheet & Reconciliation</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}
+.meta{display:flex;flex-wrap:wrap;gap:7px 16px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 14px;margin-bottom:12px;box-shadow:var(--shadow)}
+.meta .m{font-size:12px;color:var(--muted)}.meta .m b{color:var(--ink);font-weight:700}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:12.5px;color:var(--muted)}
+.tab.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.tab .s{display:block;font-size:10.5px;font-weight:600;opacity:.8}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px}.kpi label{font-size:9.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.3px}.kpi b{font-size:16px;display:block;margin-top:2px}.kpi .u{font-size:10.5px;color:var(--muted);font-weight:600}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.catrow td{background:#f3f6fb;font-weight:800;text-transform:uppercase;font-size:11px;letter-spacing:.3px}
+.sv b{font-weight:600}.sv .d{font-size:10.5px;color:var(--muted)}
+.cmt{font-size:10.5px;color:var(--muted);font-style:italic}
+.pos{color:#0d7a52;font-weight:700}.neg{color:#b4332b;font-weight:700}.zero{color:var(--muted)}
+.tot td{font-weight:800;border-top:2px solid var(--line);background:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 14px}
+.legend .pill{cursor:default}
+.note{background:var(--purple-bg);border:1px solid #d9cef2;color:var(--purple);border-radius:10px;padding:10px 13px;font-size:12px;margin-bottom:14px}
+.cash{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:13px 15px}
+.cash .c{border:1px solid var(--line);border-radius:9px;padding:9px 11px}.cash .c label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.cash .c b{font-size:15px;display:block;margin-top:2px}
+.hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}.hd h3{margin:0;font-size:13.5px}.hd .sub{color:var(--muted);font-size:11.5px}
+@media(max-width:820px){.kpis{grid-template-columns:1fr 1fr}.cash{grid-template-columns:1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">M&amp;T</div>
+    <div><h1>Cost Sheet &amp; Reconciliation</h1><div class="crumb">Expected (from sold calculation) vs Actual — operational savings, overruns, balances &amp; cash settlement</div></div>
+    <div class="spacer"></div>
+    <button class="btn sm" onclick="genExpected()">↻ Generate / sync Expected from sold calc</button>
+    <button class="btn primary sm">Mark reconciled</button>
+  </div>
+
+  <div id="genBanner"></div>
+  <div class="meta">
+    <span class="m">Reservation <b>HLB3C_211025-1C</b></span>
+    <span class="m">Tour <b>Highlights 3 Countries · Georgia leg</b></span>
+    <span class="m">Pax <b>30+2</b> (2 buses)</span>
+    <span class="m">Segment <b>🇬🇪 Georgia office</b> <span class="pill purple">private to GE</span></span>
+    <span class="m">Status <span class="pill amber" id="stPill">In operation</span></span>
+    <span class="m">Sales Itinerary currency <b>EUR</b></span><span class="m">FX (GEL/EUR): now <b>2.95</b> · at Sales Itin. <b>2.92</b> <span class="help">(Δ +0.03)</span></span>
+    <span class="m">Prepared by <b>Vanda</b></span>
+  </div>
+  <div class="fxctrl" id="fxBar" style="margin:-4px 0 10px;display:flex;gap:0;align-items:center"></div>
+  <div id="fxNote"></div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="legend" id="legend"></div>
+
+  <div class="card"><div id="sheet"></div></div>
+
+  <div class="card">
+    <div class="hd"><h3>Cash float settlement</h3><span class="sub">advance handed to guide/driver (incl. unexpected buffer) vs cash actually spent</span></div>
+    <div class="cash" id="cash"></div>
+  </div>
+
+  <div class="note" id="noteBox"></div>
+</div>
+
+<script>
+const SELL={ccy:"EUR",sym:"\u20ac",cur:2.95,sales:2.92}; let fxBasis="current"; function rate(){return fxBasis==="sales"?SELL.sales:SELL.cur;} function setFX(b){fxBasis=b;renderAll();}
+const REASONS={ok:["On plan","blue"],saved:["Saved (negotiated)","green"],price:["Price changed","amber"],calc:["Calc error","red"],unused:["Service not used","grey"],extra:["Extra / unplanned","amber"],fx:["FX change","purple"]};
+// exp = expected cost from sold calculation; inv = actual agreed cost (invoice); paid = paid so far
+const SUB=[
+ {id:"g1",guide:"Bus 1 · Giorgi Ichkitidze",pax:"15+1",advance:500,
+  cats:[
+   {n:"Transport",rows:[{s:"Giorgi — coach 6 days",d:"21–27/10",exp:3900,inv:3771.42,paid:3771.42,r:"saved",c:"Negotiated −129"}]},
+   {n:"Hotels",rows:[
+     {s:"Ibis Tbilisi City (50%)",d:"21–22/10",exp:2160,inv:2152.78,paid:2152.78,r:"ok",c:""},
+     {s:"Mountain House Kazbegi",d:"22–23/10",exp:1600,inv:1732,paid:1732,r:"price",c:"Rate raised since quote"},
+     {s:"Ibis Tbilisi City (50%)",d:"23–24/10",exp:2160,inv:2155.24,paid:2155.24,r:"ok",c:""},
+     {s:"Ibis Tbilisi City",d:"26–27/10",exp:2150,inv:2150,paid:0,r:"ok",c:"Invoice received — not yet paid"}
+   ]},
+   {n:"Meals",rows:[
+     {s:"Khareba — wine tasting",d:"21/10",exp:345.6,inv:345.6,paid:345.6,r:"ok",c:""},
+     {s:"Khareba — lunch",d:"21/10",exp:700,inv:708.75,paid:708.75,r:"ok",c:""},
+     {s:"Alani — dinner",d:"21/10",exp:710,inv:710,paid:710,r:"ok",c:""},
+     {s:"Ketino Kazbegi — lunch",d:"22/10",exp:780,inv:743.4,paid:743.4,r:"saved",c:"Fewer pax on excursion"},
+     {s:"Nacharmagevi Gori — lunch",d:"23/10",exp:840.4,inv:840.4,paid:840.4,r:"ok",c:""},
+     {s:"New Asia — lunch",d:"27/10",exp:700,inv:700,paid:700,r:"ok",c:""}
+   ]},
+   {n:"Entry tickets",rows:[
+     {s:"Stalin museum (15×15)",d:"23/10",exp:225,inv:225,paid:225,r:"ok",c:""},
+     {s:"Uplistsikhe (17×15)",d:"23/10",exp:255,inv:255,paid:255,r:"ok",c:""},
+     {s:"Narikala cable car",d:"27/10",exp:85,inv:85,paid:85,r:"ok",c:""},
+     {s:"Prometheus cave",d:"—",exp:675,inv:0,paid:0,r:"unused",c:"Cut from program — weather"}
+   ]},
+   {n:"Guide",rows:[{s:"Sopho Ichkitidze — salary",d:"6 days",exp:840,inv:840,paid:840,r:"ok",c:""}]},
+   {n:"Cash payments",rows:[
+     {s:"Delica (water/tips)",d:"trip",exp:180,inv:180,paid:180,r:"ok",c:""},
+     {s:"Extra meals",d:"trip",exp:0,inv:75,paid:75,r:"extra",c:"Driver lunch x3"},
+     {s:"Parking",d:"trip",exp:40,inv:40,paid:40,r:"ok",c:""},
+     {s:"Taxi Sadakhlo–Tbilisi",d:"21/10",exp:0,inv:50,paid:50,r:"extra",c:"TL late transfer"}
+   ]}
+  ]},
+ {id:"g2",guide:"Bus 2 · Zviad Beridze",pax:"15+1",advance:500,
+  cats:[
+   {n:"Transport",rows:[{s:"MTI coach 6 days",d:"21–27/10",exp:3275,inv:3275,paid:3275,r:"ok",c:""}]},
+   {n:"Hotels",rows:[
+     {s:"Moxy Tbilisi (50%)",d:"21–22/10",exp:1290,inv:1288.23,paid:1288.23,r:"ok",c:""},
+     {s:"Sno Kazbegi",d:"22–23/10",exp:2300,inv:2475.2,paid:2475.2,r:"calc",c:"Quote used old room count"},
+     {s:"Moxy Tbilisi (50%)",d:"23–24/10",exp:3050,inv:3039.47,paid:3039.47,r:"ok",c:""}
+   ]},
+   {n:"Meals",rows:[
+     {s:"Kusikashvili — lunch",d:"21/10",exp:450,inv:450,paid:450,r:"ok",c:""},
+     {s:"New Asia — dinner",d:"21/10",exp:700,inv:700,paid:700,r:"ok",c:""},
+     {s:"Ketino Kazbegi — lunch",d:"22/10",exp:900,inv:867.3,paid:867.3,r:"saved",c:""},
+     {s:"Imperial Mtskheta — dinner",d:"23/10",exp:905,inv:905,paid:905,r:"ok",c:""}
+   ]},
+   {n:"Entry tickets",rows:[
+     {s:"Stalin museum",d:"23/10",exp:315,inv:315,paid:315,r:"ok",c:""},
+     {s:"Uplistsikhe",d:"23/10",exp:330,inv:330,paid:330,r:"ok",c:""},
+     {s:"Tbilisi cable car",d:"24/10",exp:102.5,inv:102.5,paid:102.5,r:"ok",c:""}
+   ]},
+   {n:"Guide",rows:[{s:"Alina + Zviad — salary",d:"6 days",exp:1000,inv:1000,paid:1000,r:"ok",c:""}]},
+   {n:"Cash payments",rows:[{s:"Delica + gifts/taxi",d:"trip",exp:240,inv:296,paid:296,r:"extra",c:"Sadakhlo taxi + gifts"}]},
+   {n:"Driver expenses",rows:[
+     {s:"Parking",d:"trip",exp:35,inv:35,paid:35,r:"ok",c:""},
+     {s:"Bus wash",d:"trip",exp:100,inv:100,paid:100,r:"ok",c:""},
+     {s:"Driver lunch",d:"trip",exp:75,inv:75,paid:75,r:"ok",c:""}
+   ]}
+  ]}
+];
+
+let CUR="g1";
+const money=n=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const usd=n=>SELL.sym+(n/rate()).toLocaleString("en-US",{maximumFractionDigits:0});
+
+function totals(sub){let exp=0,inv=0,paid=0;sub.cats.forEach(c=>c.rows.forEach(r=>{exp+=r.exp;inv+=r.inv;paid+=r.paid;}));return {exp,inv,paid,bal:inv-paid,dv:exp-inv};}
+// cash spent = sum of cash-based categories (cash payments + driver expenses + unexpected)
+function cashSpent(sub){let s=0;sub.cats.forEach(c=>{if(["Cash payments","Driver expenses","Unexpected"].includes(c.n))c.rows.forEach(r=>s+=r.paid);});return s;}
+
+function dv(n){if(Math.abs(n)<0.005)return '<span class="zero">0.00</span>';return n>0?'<span class="pos">+'+money(n)+'</span>':'<span class="neg">'+money(n)+'</span>';}
+function bal(n){return n>0.005?'<span class="neg">'+money(n)+'</span>':'<span class="zero">0.00</span>';}
+
+function renderTabs(){
+ document.getElementById("tabs").innerHTML=SUB.map(s=>{const t=totals(s);return `<div class="tab ${s.id===CUR?'on':''}" onclick="CUR='${s.id}';renderAll()">${s.guide}<span class="s">${s.pax} pax · actual ${money(t.inv)} GEL</span></div>`;}).join("")
+  +`<div class="tab ${CUR==='roll'?'on':''}" onclick="CUR='roll';renderAll()">↳ Roll-up (whole segment)<span class="s">both buses combined</span></div>`;
+}
+
+function activeSubs(){return CUR==='roll'?SUB:SUB.filter(s=>s.id===CUR);}
+
+function renderKpis(){
+ let exp=0,inv=0,paid=0;activeSubs().forEach(s=>{const t=totals(s);exp+=t.exp;inv+=t.inv;paid+=t.paid;});
+ const balv=inv-paid,dvv=exp-inv;
+ document.getElementById("kpis").innerHTML=`
+  <div class="kpi"><label>Expected (calc)</label><b>${money(exp)}<span class="u"> GEL</span></b><span class="u">${usd(exp)}</span></div>
+  <div class="kpi"><label>Actual cost</label><b>${money(inv)}<span class="u"> GEL</span></b><span class="u">${usd(inv)}</span></div>
+  <div class="kpi"><label>${dvv>=0?'Saving vs calc':'Overrun vs calc'}</label><b class="${dvv>=0?'pos':'neg'}">${dvv>=0?'+':''}${money(dvv)}<span class="u"> GEL</span></b><span class="u">${dvv>=0?'+':''}${usd(dvv)}</span></div>
+  <div class="kpi"><label>Still owed (suppliers)</label><b class="${balv>0?'neg':''}">${money(balv)}<span class="u"> GEL</span></b><span class="u">${usd(balv)}</span></div>
+  <div class="kpi"><label>Paid to date</label><b>${money(paid)}<span class="u"> GEL</span></b><span class="u">${usd(paid)}</span></div>`;
+}
+
+function renderLegend(){
+ document.getElementById("legend").innerHTML='<span class="help" style="font-size:11px;color:var(--muted);align-self:center;margin-right:4px">Variance reason:</span>'+Object.keys(REASONS).map(k=>`<span class="pill ${REASONS[k][1]}">${REASONS[k][0]}</span>`).join("");
+}
+
+function renderSheet(){
+ const subs=activeSubs();
+ let html='<table><thead><tr><th>Service</th><th class="num">Expected</th><th class="num">Actual (inv.)</th><th class="num">Paid</th><th class="num">Balance</th><th class="num">Δ vs calc</th><th>Reason</th></tr></thead><tbody>';
+ // merge categories across active subs (roll-up sums same category names)
+ const order=["Transport","Hotels","Meals","Entry tickets","Guide","Unexpected","Cash payments","Driver expenses"];
+ order.forEach(cn=>{
+   let rows=[];subs.forEach(s=>{const c=s.cats.find(x=>x.n===cn);if(c)c.rows.forEach(r=>rows.push({...r,_g:s.guide}));});
+   if(!rows.length)return;
+   let ce=0,ci=0,cp=0;
+   let body=rows.map(r=>{ce+=r.exp;ci+=r.inv;cp+=r.paid;const b=r.inv-r.paid,d=r.exp-r.inv;
+     return `<tr><td class="sv"><b>${r.s}</b>${(genDone&&r.exp===0&&r.inv>0)?' <span class="pill amber" style="font-size:9px;padding:1px 5px">off-calc</span>':''}${CUR==='roll'?' <span class="d">· '+r._g.split('·')[0].trim()+'</span>':''}<div class="d">${r.d}${r.c?' — <span class="cmt">'+r.c+'</span>':''}</div></td>
+       <td class="num">${money(r.exp)}</td><td class="num">${money(r.inv)}</td><td class="num">${money(r.paid)}</td><td class="num">${bal(b)}</td><td class="num">${dv(d)}</td>
+       <td><span class="pill ${REASONS[r.r][1]}">${REASONS[r.r][0]}</span></td></tr>`;}).join("");
+   html+=`<tr class="catrow"><td>${cn}</td><td class="num">${money(ce)}</td><td class="num">${money(ci)}</td><td class="num">${money(cp)}</td><td class="num">${bal(ci-cp)}</td><td class="num">${dv(ce-ci)}</td><td></td></tr>`+body;
+ });
+ let te=0,ti=0,tp=0;subs.forEach(s=>{const t=totals(s);te+=t.exp;ti+=t.inv;tp+=t.paid;});
+ html+=`<tr class="tot"><td>TOTAL (GEL)</td><td class="num">${money(te)}</td><td class="num">${money(ti)}</td><td class="num">${money(tp)}</td><td class="num">${bal(ti-tp)}</td><td class="num">${dv(te-ti)}</td><td></td></tr>`;
+ html+=`<tr class="tot"><td>IN ${SELL.ccy} (@${rate()} · ${fxBasis==="sales"?"Sales Itin. rate":"current rate"})</td><td class="num">${usd(te)}</td><td class="num">${usd(ti)}</td><td class="num">${usd(tp)}</td><td class="num">${usd(ti-tp)}</td><td class="num">${(te-ti>=0?'+':'')+usd(te-ti)}</td><td></td></tr>`;
+ html+='</tbody></table>';
+ document.getElementById("sheet").innerHTML=html;
+}
+
+function renderCash(){
+ const subs=CUR==='roll'?SUB:SUB.filter(s=>s.id===CUR);
+ document.getElementById("cash").innerHTML=subs.map(s=>{const adv=s.advance,spent=cashSpent(s),b=adv-spent;
+   return `<div class="c"><label>${s.guide.split('·')[1]?s.guide.split('·')[1].trim():s.guide}</label>
+     <div style="display:flex;justify-content:space-between;margin-top:4px"><span class="help">Advance (incl. buffer)</span><b style="font-size:13px">${money(adv)} GEL</b></div>
+     <div style="display:flex;justify-content:space-between"><span class="help">Cash spent</span><b style="font-size:13px">${money(spent)} GEL</b></div>
+     <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span class="help">${b>=0?'Guide returns':'Office owes guide'}</span><b class="${b>=0?'pos':'neg'}">${money(Math.abs(b))} GEL</b></div></div>`;}).join("");
+}
+
+function renderNote(){
+ document.getElementById("noteBox").innerHTML='<b>How this closes the loop:</b> the <b>Expected</b> column is pre-filled from the sold calculation snapshot; operators enter only the <b>Actual</b> invoice &amp; payments. <b>Δ vs calc</b> + reason codes feed a variance report (real savings vs price moves vs calc errors). <b>Balance</b> rows flow into supplier AP ("who we still owe"). When all lines are reconciled, the real cost replaces the estimate in this reservation’s P/L. This Georgia cost sheet is private to the GE office (and Admin); a virtual child office (e.g. Armenia) would have its own sheet under the same child-office visibility rules.';
+}
+
+let genDone=false;
+function genExpected(){
+ genDone=true;
+ let matched=0,offcalc=0;
+ SUB.forEach(s=>s.cats.forEach(c=>c.rows.forEach(r=>{if(r.exp>0)matched++;else if(r.inv>0)offcalc++;})));
+ document.getElementById("genBanner").innerHTML='<div style="background:var(--green-bg);border:1px solid #bfe6d4;color:#0d7a52;border-radius:10px;padding:10px 13px;font-size:12px;margin-bottom:12px">\u2713 <b>Expected synced from Sold Calculation snapshot v2 \u00b7 18 Oct 2025</b> (Won quote HLB3C). '+matched+' service line(s) matched the calc.'+(offcalc?' <b>'+offcalc+' line(s) added during operations</b> are not in the sold calc \u2014 flagged \u201coff-calc\u201d (pure scope additions, no quoted expected).':'')+'<span style="display:block;margin-top:4px;color:#a5640d;font-weight:600">\u26a0 1 hotel rate used in the calc was past its validity window \u2014 verify before trusting Expected.</span></div>';
+ renderAll();
+}
+function renderFxBar(){
+ const btn=(b,l)=>`<button onclick="setFX('${b}')" style="border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;margin-right:6px;${fxBasis===b?'background:var(--primary);color:#fff;border-color:var(--primary)':'background:#fff;color:var(--ink)'}">${l}</button>`;
+ document.getElementById("fxBar").innerHTML='<span class="help" style="margin-right:8px">Convert to '+SELL.ccy+' at:</span>'+btn("current","Current rate ("+SELL.cur+")")+btn("sales","Sales Itinerary rate ("+SELL.sales+")");
+}
+function renderFxNote(){
+ const subs=activeSubs();let ti=0;subs.forEach(s=>ti+=totals(s).inv);
+ const atCur=ti/SELL.cur, atSales=ti/SELL.sales, diff=Math.abs(atSales-atCur);
+ document.getElementById("fxNote").innerHTML='<div style="background:#f3f6fb;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:11.5px;color:var(--muted);margin-bottom:12px">Actual cost <b>'+money(ti)+' GEL</b> = <b>'+usd(ti)+'</b> at the selected rate. FX moved '+SELL.sales+'\u2192'+SELL.cur+' (GEL/'+SELL.ccy+') since the Sales Itinerary \u2014 the same GEL converts to <b>'+SELL.sym+Math.round(diff).toLocaleString("en-US")+'</b> '+(SELL.cur>SELL.sales?'less':'more')+' in '+SELL.ccy+'; that gap is <b>pure FX</b>, not a real saving/overrun. Use <b>Sales Itinerary rate</b> to compare Expected vs Actual like-for-like. <span style="display:block;margin-top:3px">Management group P/L still consolidates separately in USD.</span></div>';
+}
+function renderAll(){renderFxBar();renderTabs();renderKpis();renderLegend();renderSheet();renderCash();renderFxNote();renderNote();}
+renderAll();
+</script>
+</body>
+</html>

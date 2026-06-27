@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Tour Library</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.search{border:1px solid var(--line);border-radius:9px;padding:7px 11px;width:240px;font-size:12.5px;font-family:inherit}
+.search:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.flag{font-size:13px}.help{font-size:11px;color:var(--muted);margin-top:4px}
+.view{display:none}.view.on{display:block}
+.summ{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.sf{display:flex;flex-direction:column;gap:2px}.sf label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.sf b{font-size:13px}
+.halal{color:#0d7a52;font-weight:700}
+.ms{position:relative}
+.msbtn{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff;cursor:pointer;color:var(--ink)}
+.msbtn:hover{border-color:#cfd6e4}
+.ms.open .msbtn{border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.mspanel{display:none;position:absolute;z-index:30;top:calc(100% + 5px);left:0;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow);padding:9px 11px;min-width:190px}
+.ms.open .mspanel{display:block}
+.mspanel label{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12.5px;cursor:pointer}
+.mspanel .help{margin:0}
+.msdiv{border-top:1px solid var(--line);margin:6px 0}
+.nrange{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:12px;color:var(--muted);background:#fff}
+.numin{width:48px;border:none;border-bottom:1px solid var(--line);font-size:12px;font-family:inherit;padding:1px 2px;text-align:center;color:var(--ink)}
+.numin:focus{outline:none;border-bottom-color:var(--primary-2)}
+.ptype{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff;width:185px}
+.ptype:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Tour Library</h1><div class="crumb">Every tour you've ever calculated — filter, reuse, recalculate, send to a new partner</div></div>
+    <div class="spacer"></div><input class="search" id="q" placeholder="⌕ Search tours…" oninput="render()"><button class="btn primary" onclick="alert('Prototype: start a brand-new quotation')">+ New tour</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="hd"><h3>Library</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <div class="ms" id="msCountry">
+          <button type="button" class="msbtn" onclick="toggleMs(event,'msCountry')">Countries: <b id="msCountryLbl">all</b> <span style="color:var(--muted)">▾</span></button>
+          <div class="mspanel">
+            <div id="cCountryBox"></div>
+            <div class="msdiv"></div>
+            <label title="Show only tours whose country set is exactly the ticked ones (e.g. exactly AZ+GE, hiding 3-country tours)"><input type="checkbox" id="cExact" onchange="render()"> Exact combination only</label>
+            <button type="button" class="btn sm ghost" style="margin-top:6px;width:100%" onclick="clearCountries()">Clear</button>
+          </div>
+        </div>
+        <div class="nrange">Nights <input type="number" min="0" id="fNmin" class="numin" placeholder="from" oninput="render()"><span>–</span><input type="number" min="0" id="fNmax" class="numin" placeholder="to" oninput="render()"></div>
+        <select id="fHalal" onchange="render()"><option value="">Halal: any</option><option value="1">Halal-friendly</option></select>
+        <select id="fPrice" onchange="render()"><option value="">Prices: any</option><option value="cur">Current rates</option><option value="old">Needs recalc</option></select>
+        <input class="ptype" id="fPartner" list="partnerList" placeholder="Partner: type to search…" oninput="render()" autocomplete="off">
+        <datalist id="partnerList"></datalist>
+        <select id="fStatus" onchange="render()"><option value="">Status: any</option><option>Won</option><option>Sent</option><option>Lost</option><option>Template</option></select>
+        <select id="fOpt" onchange="render()"><option value="">Optionals: any</option><option value="1">With optionals</option><option value="0">Without</option></select>
+        <select id="fMarket" onchange="render()"><option value="">Market: any</option><option>Türkiye</option><option>Hong Kong</option><option>Thailand</option><option>Philippines</option><option>China</option></select>
+        <select id="fMeal" onchange="render()"><option value="">Meal: any</option><option>BB</option><option>HB</option><option>FB</option></select>
+        <button class="btn sm ghost" onclick="resetFilters()" title="Clear all filters">Reset</button>
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Tour</th><th>Countries</th><th class="num">Nights</th><th>Halal</th><th title="Hotel board: BB breakfast · HB half · FB full">Meal</th><th class="num">From pp</th><th title="how many partners it was sent to">Sent</th><th title="rates current or need recalculation">Prices</th><th>Status</th><th>Updated</th><th></th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+    <p class="help">Pick a tour → reuse for a new partner (with or without changes). <b>Even if unchanged, sending it to a new partner is recorded</b> in the tour's send history for CRM follow-up. "Needs recalc" = rates older than 30 days / expired → Recalculate creates a new version.</p>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn" onclick="showList()">← Library</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dCountries"></span>
+      <div class="spacer"></div>
+      <button class="btn" onclick="alert('Prototype: opens the quotation builder with this tour loaded (read-only view)')">Open</button>
+      <button class="btn" onclick="recalc()">↻ Recalculate (current rates)</button>
+      <button class="btn primary" onclick="reuse()">Reuse for a new partner →</button>
+    </div>
+    <div class="card"><div class="bd">
+      <div class="summ">
+        <div class="sf"><label>Route</label><b id="d-route"></b></div>
+        <div class="sf"><label>Nights / Days</label><b id="d-nights"></b></div>
+        <div class="sf"><label>Halal</label><b id="d-halal"></b></div>
+        <div class="sf"><label>Hotel options</label><b id="d-opts"></b></div>
+        <div class="sf"><label>From (pp)</label><b id="d-from"></b></div>
+        <div class="sf"><label>Pax tiers</label><b id="d-tiers"></b></div>
+        <div class="sf profitcol"><label>Mark-up used <span title="profit-sensitive — visible to Finance / Master / Admin only">🔒</span></label><b id="d-markup"></b></div>
+        <div class="sf"><label>Prices</label><b id="d-prices"></b></div>
+        <div class="sf"><label>Market</label><b id="d-market"></b></div>
+        <div class="sf"><label>Meal plan</label><b id="d-meal"></b></div>
+        <div class="sf"><label>Optionals</label><b id="d-opt"></b></div>
+        <div class="sf"><label>Tags</label><b id="d-tags"></b></div>
+      </div>
+    </div></div>
+    <div class="card"><div class="hd"><h3>Send history</h3><span class="sub">who this tour was prepared/sent to — for CRM follow-up</span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="sendTable"><thead><tr><th>Date</th><th>Partner</th><th>Version</th><th>Status</th><th>By</th><th>Result/follow-up</th></tr></thead><tbody id="sendBody"></tbody></table></div></div>
+    <div class="card"><div class="hd"><h3>Versions</h3><span class="sub">recalculations preserved</span></div>
+      <div class="bd" id="verBox"></div></div>
+  </section>
+</div>
+<script>
+let tours=[
+ {id:1,name:"Azerbaijan · Georgia · Armenia — Cultural",opt:false,market:"Hong Kong",meal:"FB",route:"GYD → TBS",countries:["AZ","GE","AM"],nights:8,halal:true,from:924,opts:"4★ / 5★",tiers:"30+1 … 10+1",markup:"% by tier · 30+1 10% → 10+1 16%",prices:"Low+High 2026",freshness:"cur",tags:["Cultural","Multi-country"],
+   sends:[["03 Jun 2026","Wingon Travel 🇭🇰","v4","Won","Ertoghrul","Confirmed → reservation WGN030726-3C"],["18 May 2026","Gezi Tours 🇹🇷","v3","Sent","Rajab","Follow-up 25 May"],["02 May 2026","Asia Pacific 🇻🇳","v2","Lost","Elene","Chose competitor"]],
+   versions:[["v4","24 Jun 2026","recalculated — current rates"],["v3","18 May 2026","revised hotels (OPT2)"],["v2","02 May 2026","new dates"],["v1","10 Apr 2026","initial"]]},
+ {id:2,name:"Baku — City Break",opt:false,market:"Thailand",meal:"HB",route:"GYD → GYD",countries:["AZ"],nights:4,halal:true,from:248,opts:"4★ / 5★",tiers:"30+1 … 10+1",markup:"$45 pp · fixed all tiers",prices:"valid to 31.10.26",freshness:"cur",tags:["Short","Halal"],
+   sends:[["14 Jun 2026","Siam Travel 🇹🇭","v2","Won","Rajab","Confirmed"],["20 May 2026","Bali Tour Org 🇮🇩","v1","Sent","Elene","No reply — re-send?"]],
+   versions:[["v2","14 Jun 2026","current rates"],["v1","20 May 2026","initial"]]},
+ {id:3,name:"Georgia Wine & Culture",opt:false,market:"Türkiye",meal:"FB",route:"TBS → TBS",countries:["GE"],nights:5,halal:false,from:710,opts:"4★",tiers:"30+1 … 15+1",markup:"15% · all tiers",prices:"needs recalc",freshness:"old",tags:["Wine","Georgia"],
+   sends:[["05 Aug 2025","Gezi Tours 🇹🇷","v1","Won","Elene","Operated 2025"]],
+   versions:[["v1","20 Jul 2025","initial — 2025 rates"]]},
+ {id:4,name:"Baku 4D3N with Optionals",opt:true,market:"Türkiye",meal:"BB",route:"GYD → GYD",countries:["AZ"],nights:3,halal:true,from:248,opts:"4★ / 5★",tiers:"30+1 … 10+1",markup:"12% · all tiers",prices:"valid to 31.10.26",freshness:"cur",tags:["Optionals","Short","Halal"],
+   sends:[["04 Jan 2026","Yusuf Tur 🇹🇷","v1","Sent","Rajab","Awaiting confirmation"]],
+   versions:[["v1","04 Jan 2026","initial"]]},
+ {id:5,name:"3-Country Budget with Optionals",opt:true,market:"Philippines",meal:"BB",route:"GYD → EVN",countries:["AZ","GE","AM"],nights:6,halal:true,from:352,opts:"4★",tiers:"40+1 … 10+1",markup:"$30 pp · fixed all tiers",prices:"Low+High 2026",freshness:"cur",tags:["Budget","Optionals","Multi-country"],
+   sends:[["23 Apr 2026","RTT OTT MNL 🇵🇭","v1","Sent","Ertoghrul","Follow-up needed"]],
+   versions:[["v1","23 Apr 2026","initial"]]},
+ {id:6,name:"Baku & Istanbul — Combined",opt:false,market:"Türkiye",meal:"BB",route:"GYD → IST",countries:["AZ","TR"],nights:6,halal:true,from:640,opts:"4★ / 5★",tiers:"30+1 … 10+1",markup:"12% · all tiers",prices:"valid to 31.10.26",freshness:"cur",tags:["Combined","Türkiye"],
+   sends:[["10 Jun 2026","Gezi Tours 🇹🇷","v1","Sent","Rajab","Awaiting reply"]],
+   versions:[["v1","10 Jun 2026","initial"]]},
+];
+let cur=null;
+function flags(cs){return cs.map(c=>'<span class="tag">'+c+'</span>').join('');}
+function statusOf(t){const w=t.sends.find(s=>s[3]==='Won');if(w)return ['green','Won'];const s=t.sends.find(s=>s[3]==='Sent');if(s)return ['blue','Sent'];const l=t.sends.find(s=>s[3]==='Lost');if(l)return ['red','Lost'];return ['grey','Template'];}
+const COUNTRIES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia"],["TR","Türkiye"]]; // master list — add future countries here
+function buildCountryFilter(){
+ const known=new Set(COUNTRIES.map(c=>c[0]));
+ const extra=[...new Set([].concat(...tours.map(t=>t.countries)))].filter(c=>!known.has(c)).map(c=>[c,c]);
+ const all=COUNTRIES.concat(extra);
+ document.getElementById('cCountryBox').innerHTML=all.map(c=>`<label><input type="checkbox" class="cCountry" value="${c[0]}" onchange="render()"> ${c[1]} <span class="help">${c[0]}</span></label>`).join('');
+}
+function toggleMs(e,id){e.stopPropagation();document.getElementById(id).classList.toggle('open');}
+document.addEventListener('click',e=>{document.querySelectorAll('.ms.open').forEach(m=>{if(!m.contains(e.target))m.classList.remove('open');});});
+function clearCountries(){document.querySelectorAll('.cCountry').forEach(c=>c.checked=false);document.getElementById('cExact').checked=false;render();}
+function resetFilters(){document.getElementById('q').value='';clearCountries();document.getElementById('fNmin').value='';document.getElementById('fNmax').value='';['fHalal','fPrice','fPartner','fStatus','fOpt','fMarket','fMeal'].forEach(id=>document.getElementById(id).value='');render();}
+function selectedCountries(){return [...document.querySelectorAll('.cCountry:checked')].map(c=>c.value);}
+function render(){
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const selC=selectedCountries(), exact=document.getElementById('cExact').checked;
+ const nmin=document.getElementById('fNmin').value, nmax=document.getElementById('fNmax').value;
+ const fH=document.getElementById('fHalal').value,fP=document.getElementById('fPrice').value;
+ const fPa=(document.getElementById('fPartner').value||'').trim().toLowerCase();
+ const fS=document.getElementById('fStatus').value,fO=document.getElementById('fOpt').value,fM=document.getElementById('fMarket').value,fMe=document.getElementById('fMeal').value;
+ // country filter label
+ const lbl=document.getElementById('msCountryLbl');lbl.textContent=selC.length?(selC.join('+')+(exact?' only':'')):'all';
+ const rows=tours.filter(t=>{
+   if(q&&!(t.name.toLowerCase().includes(q)||t.route.toLowerCase().includes(q)||t.tags.join(' ').toLowerCase().includes(q)))return false;
+   if(selC.length){
+     if(!selC.every(c=>t.countries.includes(c)))return false;          // must contain all ticked
+     if(exact&&t.countries.length!==selC.length)return false;          // exact set only
+   }
+   if(nmin!==''&&t.nights<+nmin)return false;
+   if(nmax!==''&&t.nights>+nmax)return false;
+   if(fH==='1'&&!t.halal)return false;
+   if(fP&&t.freshness!==fP)return false;
+   if(fPa&&!t.sends.some(s=>s[1].toLowerCase().includes(fPa)))return false;
+   if(fS&&statusOf(t)[1]!==fS)return false;
+   if(fO!==''&&(t.opt?'1':'0')!==fO)return false;
+   if(fM&&t.market!==fM)return false;
+   if(fMe&&t.meal!==fMe)return false;
+   return true;
+ });
+ document.getElementById('count').textContent=rows.length+' of '+tours.length+' tours';
+ document.getElementById('listBody').innerHTML=rows.map(t=>{const st=statusOf(t);return `<tr class="clk" onclick="openT(${t.id})"><td><b>${t.name}</b><div class="help">${t.tags.map(x=>'<span class="tag">'+x+'</span>').join('')}</div></td><td>${flags(t.countries)}</td><td class="num">${t.nights}</td><td>${t.halal?'<span class="halal">✓ halal</span>':'—'}</td><td><span class="tag">${t.meal}</span>${t.opt?' <span class="pill purple" title="has optional tours">✦ opt</span>':''}</td><td class="num">$${t.from}</td><td class="num">${t.sends.length} <span class="help">(${new Set(t.sends.map(s=>s[1])).size}p)</span></td><td>${t.freshness==='cur'?'<span class="pill green">current</span>':'<span class="pill amber">needs recalc</span>'}</td><td><span class="pill ${st[0]}">${st[1]}</span></td><td class="help">${t.versions[0][1]}</td><td>›</td></tr>`;}).join('')||'<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">No tours match these filters.</td></tr>';
+}
+function buildPartnerList(){const names=new Set();tours.forEach(t=>t.sends.forEach(s=>names.add(s[1].replace(/\s*[\u{1F1E6}-\u{1F1FF}]{2}\s*$/u,'').trim())));document.getElementById('partnerList').innerHTML=[...names].sort().map(n=>'<option value="'+n+'">').join('');}
+function openT(id){cur=tours.find(t=>t.id===id);const t=cur;
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-detail').classList.add('on');
+ document.getElementById('title').textContent='Tour Library · '+t.name;
+ document.getElementById('dName').textContent=t.name;document.getElementById('dCountries').innerHTML=flags(t.countries);
+ document.getElementById('d-route').textContent=t.route;document.getElementById('d-nights').textContent=t.nights+' nights / '+(t.nights+1)+' days';
+ document.getElementById('d-halal').innerHTML=t.halal?'<span class="halal">✓ halal-friendly</span>':'—';
+ document.getElementById('d-opts').textContent=t.opts;document.getElementById('d-from').textContent='$'+t.from;
+ document.getElementById('d-tiers').textContent=t.tiers;document.getElementById('d-markup').textContent=t.markup||'—';document.getElementById('d-prices').innerHTML=t.freshness==='cur'?'<span class="pill green">current</span> '+t.prices:'<span class="pill amber">needs recalc</span>';
+ document.getElementById('d-market').textContent=t.market;document.getElementById('d-meal').textContent=t.meal;document.getElementById('d-opt').innerHTML=t.opt?'<span class="pill purple">✦ with optionals</span>':'—';document.getElementById('d-tags').innerHTML=t.tags.map(x=>'<span class="tag">'+x+'</span>').join('');
+ renderSends();renderVers();window.scrollTo(0,0);
+}
+function renderSends(){document.getElementById('sendBody').innerHTML=cur.sends.map(s=>`<tr><td>${s[0]}</td><td>${s[1]}</td><td>${s[2]}</td><td><span class="pill ${s[3]==='Won'?'green':s[3]==='Sent'?'blue':s[3]==='Lost'?'red':'grey'}">${s[3]}</span></td><td>${s[4]}</td><td class="help">${s[5]}</td></tr>`).join('');}
+function renderVers(){document.getElementById('verBox').innerHTML=cur.versions.map(v=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px"><span><b>${v[0]}</b> <span class="help">· ${v[1]}</span></span><span class="help">${v[2]} <button class="btn sm ghost">view</button></span></div>`).join('');}
+function showList(){document.getElementById('v-detail').classList.remove('on');document.getElementById('v-list').classList.add('on');document.getElementById('title').textContent='Tour Library';render();window.scrollTo(0,0);}
+function reuse(){const p=prompt('Reuse this tour for which partner? (prototype)\nIt will be recorded as sent — even with no changes — for CRM tracking.','New Partner');if(!p)return;const today=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});cur.sends.unshift([today,p,cur.versions[0][0],'Sent','You','Just sent — set follow-up']);renderSends();buildPartnerList();alert('Recorded: "'+cur.name+'" sent to '+p+' on '+today+'.\nOpens in the quotation builder for edits/recalculation; saved as a new version if changed.');}
+function recalc(){const v='v'+(cur.versions.length+1);const today=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});cur.versions.unshift([v,today,'recalculated — current rates']);cur.freshness='cur';renderVers();document.getElementById('d-prices').innerHTML='<span class="pill green">current</span> recalculated';alert('Recalculated with current rates → new version '+v+'. Old versions preserved.');}
+buildCountryFilter();buildPartnerList();render();
+</script>
+</body>
+</html>

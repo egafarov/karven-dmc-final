@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Quotation Pipeline</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.4}
+.wrap{max-width:1240px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.kpis{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px;min-width:96px;cursor:pointer}.kpi:hover{border-color:#cfd6e4}.kpi.on{border-color:var(--primary);background:#f3f7ff}
+.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:17px;display:block;margin-top:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.filters{display:flex;gap:7px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafbfd}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.code{font-weight:600;color:var(--primary);white-space:nowrap}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:600}
+.st{border:1px solid var(--line);border-radius:8px;padding:4px 7px;font-size:11.5px;font-weight:600;font-family:inherit}
+.st.Draft{background:var(--grey-bg)}.st.Sent{background:var(--blue-bg)}.st[value="Follow-up Needed"]{background:var(--amber-bg)}.st.Revised{background:#eee9fb}.st.Won{background:var(--green-bg);color:#0d7a52}.st.Lost{background:var(--red-bg);color:#b4332b}.st.Expired{background:#f0eef1;color:#7a6a82}
+.fu{border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:11.5px;font-family:inherit}
+.over{color:#b4332b;font-weight:700}
+.won{color:#0d7a52;font-weight:700;font-size:11px}
+.help{font-size:11px;color:var(--muted);padding:10px 15px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Quotation Pipeline</h1><div class="crumb">Track every offer Draft → Sent → Follow-up → Revised → Won / Lost / Expired. Won converts to a reservation.</div></div>
+    <div class="spacer"></div>
+    <span class="role">View as <select id="viewer" onchange="render()"><option value="admin">Admin — all offices</option><option value="AZ">Azerbaijan office</option><option value="GE">Georgia office (+AM)</option></select></span>
+    <button class="btn primary" onclick="alert('Prototype: new quotation from a template or blank')">+ New quotation</button></div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card"><div class="hd"><h3>Quotations</h3><span class="sub" id="count"></span><div class="spacer"></div>
+    <div class="filters">
+      <select id="fStatus" onchange="render()"><option value="">Status: all</option><option>Draft</option><option>Sent</option><option>Follow-up Needed</option><option>Revised</option><option>Won</option><option>Lost</option><option>Expired</option></select>
+      <select id="fPartner" onchange="render()"><option value="">Partner: all</option></select>
+      <input id="q" placeholder="Search…" oninput="render()" style="width:150px">
+    </div></div>
+    <div style="overflow:auto"><table><thead><tr><th>Quotation</th><th>Partner</th><th>Tour</th><th class="num">Value</th><th>Sent</th><th>Status</th><th>Follow-up</th><th>Result</th></tr></thead><tbody id="body"></tbody></table></div>
+    <div class="help">Status is editable inline; <b>Won</b> converts the offer into a reservation (the calculation is saved under the partner's history either way). A quotation whose <b>validity</b> has passed and isn't Won/Lost auto-flags <b>Expired</b>. Overdue follow-ups are highlighted. Office users see only their office's quotations.</div>
+  </div>
+</div>
+
+<script>
+const TODAY=new Date("2026-06-26T00:00:00");
+const usd=n=>"$"+Math.round(n).toLocaleString("en-US");
+const ACTIVE=["Sent","Follow-up Needed","Revised"];
+let Q=[
+ {id:1,name:"AZ·GE·AM Cultural 9D",ver:"v4",partner:"Wingon Travel",office:"AZ",tour:"AZ·GE·AM · 8N",value:26800,sent:"2026-06-03",status:"Won",fu:"",valid:"2026-07-03",res:"WGN030726-3C"},
+ {id:2,name:"Baku 4D3N",ver:"v2",partner:"Wingon Travel",office:"AZ",tour:"AZ · 3N",value:9100,sent:"2026-06-18",status:"Sent",fu:"2026-06-25",valid:"2026-07-18",res:""},
+ {id:3,name:"Georgia Wine 5D",ver:"v1",partner:"Gezi Tours",office:"AZ",tour:"GE · 5N",value:7100,sent:"2026-05-18",status:"Lost",fu:"",valid:"2026-06-18",res:"",lost:"chose competitor"},
+ {id:4,name:"3-Country Budget 6D",ver:"v1",partner:"RTT OTT MNL",office:"GE",tour:"AZ·GE·AM · 6N",value:11200,sent:"2026-06-20",status:"Follow-up Needed",fu:"2026-06-28",valid:"2026-08-01",res:""},
+ {id:5,name:"Baku City Break",ver:"v2",partner:"Siam Travel",office:"AZ",tour:"AZ · 4N",value:9100,sent:"2026-06-10",status:"Won",fu:"",valid:"2026-07-14",res:"SIA140726-1C"},
+ {id:6,name:"Caucasus Deluxe 9D",ver:"v1",partner:"Asia Pacific",office:"AZ",tour:"AZ·GE·AM · 8N",value:14000,sent:"",status:"Draft",fu:"",valid:"2026-09-01",res:""},
+ {id:7,name:"Tbilisi MICE 4D",ver:"v1",partner:"Black Sea Tours",office:"GE",tour:"GE · 4N",value:6400,sent:"2026-06-22",status:"Revised",fu:"2026-06-27",valid:"2026-07-30",res:""},
+ {id:8,name:"Baku only 3D",ver:"v1",partner:"Yusuf Tur",office:"AZ",tour:"AZ · 3N",value:4800,sent:"2026-04-04",status:"Sent",fu:"2026-04-20",valid:"2026-05-04",res:""},
+];
+function covers(o){const v=document.getElementById("viewer").value;return v==="admin"?true:v==="GE"?(o==="GE"||o==="AM"):o===v;}
+function effStatus(q){if(["Won","Lost"].indexOf(q.status)<0 && q.valid && q.valid<TODAY.toISOString().slice(0,10))return "Expired";return q.status;}
+function overdue(q){const st=effStatus(q);return ACTIVE.indexOf(st)>=0 && q.fu && q.fu<TODAY.toISOString().slice(0,10);}
+function setStatus(i,v){Q[i].status=v;if(v!=="Won")Q[i].res=Q[i].res;render();}
+function setFu(i,v){Q[i].fu=v;render();}
+function fillPartners(){const ps=[...new Set(Q.map(q=>q.partner))].sort();document.getElementById("fPartner").innerHTML='<option value="">Partner: all</option>'+ps.map(p=>'<option>'+p+'</option>').join("");}
+function render(){
+ const fs=document.getElementById("fStatus").value,fp=document.getElementById("fPartner").value,qq=(document.getElementById("q").value||"").toLowerCase();
+ const vis=Q.filter(q=>covers(q.office));
+ // KPIs by effective status
+ const cnt={};vis.forEach(q=>{const s=effStatus(q);cnt[s]=(cnt[s]||0)+1;});
+ const won=vis.filter(q=>effStatus(q)==="Won").length,lost=vis.filter(q=>effStatus(q)==="Lost").length,conv=(won+lost)?Math.round(won/(won+lost)*100):0;
+ const over=vis.filter(overdue).length;
+ const order=["Draft","Sent","Follow-up Needed","Revised","Won","Lost","Expired"];
+ let k=order.map(s=>'<div class="kpi'+(fs===s?' on':'')+'" onclick="document.getElementById(\'fStatus\').value=\''+(fs===s?'':s)+'\';render()"><label>'+s+'</label><b>'+(cnt[s]||0)+'</b></div>').join("");
+ k+='<div class="kpi"><label>Follow-up overdue</label><b class="over">'+over+'</b></div><div class="kpi"><label>Win rate</label><b style="color:#0d7a52">'+conv+'%</b></div>';
+ document.getElementById("kpis").innerHTML=k;
+ let rows=vis.filter(q=>{const st=effStatus(q);return (!fs||st===fs)&&(!fp||q.partner===fp)&&(!qq||q.name.toLowerCase().includes(qq)||q.partner.toLowerCase().includes(qq));});
+ document.getElementById("count").textContent=rows.length+" of "+vis.length;
+ document.getElementById("body").innerHTML=rows.map(q=>{const i=Q.indexOf(q),st=effStatus(q),isExp=st==="Expired";
+   const sentTxt=q.sent?q.sent.slice(8)+"/"+q.sent.slice(5,7):'<span class="help">—</span>';
+   const stSel='<select class="st '+st.replace(/\s/g,'')+'" value="'+st+'" onchange="setStatus('+i+',this.value)"'+(isExp?' disabled':'')+'>'+["Draft","Sent","Follow-up Needed","Revised","Won","Lost"].map(o=>'<option'+(o===q.status?' selected':'')+'>'+o+'</option>').join("")+(isExp?'<option selected>Expired</option>':'')+'</select>';
+   const fu=ACTIVE.indexOf(st)>=0?'<input type="date" class="fu" value="'+(q.fu||'')+'" onchange="setFu('+i+',this.value)">'+(overdue(q)?' <span class="over">overdue</span>':''):'<span class="help">—</span>';
+   const res=q.res?'<span class="won">→ '+q.res+'</span>':(st==="Lost"?'<span class="help">'+(q.lost||'lost')+'</span>':st==="Won"?'<button class="btn" style="padding:3px 8px;font-size:11px" onclick="alert(\'Prototype: convert to reservation\')">convert →</button>':'<span class="help">—</span>');
+   return '<tr><td><span class="code">'+q.name+'</span> <span class="tag">'+q.ver+'</span></td><td>'+q.partner+'<div class="help" style="padding:0">'+q.office+'</div></td><td class="help">'+q.tour+'</td><td class="num"><b>'+usd(q.value)+'</b></td><td>'+sentTxt+'</td><td>'+stSel+'</td><td>'+fu+'</td><td>'+res+'</td></tr>';
+ }).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px">No quotations match.</td></tr>';
+}
+fillPartners();render();
+</script>
+</body>
+</html>

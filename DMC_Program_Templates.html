@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Program Templates</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1100px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.ghost{background:transparent}.btn.gold{background:#b1832f;border-color:#b1832f;color:#fff}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.view{display:none}.view.on{display:block}
+.tcard{border:1px solid var(--line);border-radius:11px;padding:13px 15px;margin-bottom:10px;cursor:pointer}
+.tcard:hover{border-color:#cfd6e4;background:#fafbfd}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:var(--blue-bg);color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.help{font-size:11px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:7px 9px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid var(--line)}.num{text-align:right;font-variant-numeric:tabular-nums}
+.summ{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+.sf label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.sf b{font-size:13px}
+.day{display:flex;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:12.5px}.day b{flex:0 0 60px;color:var(--primary)}
+.warn{background:var(--amber-bg);border:1px solid #f0d2a0;color:#8a5a12;border-radius:8px;padding:8px 11px;font-size:12px;margin-bottom:8px}
+.warn.red{background:var(--red-bg);border-color:#f2c7c4;color:#b4332b}
+.rc{background:#fbfdff;border:1px solid #cfe0f5;border-radius:10px;padding:12px 14px;margin-top:10px}
+.frow{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.delta-up{color:#b4332b;font-weight:700}.delta-dn{color:#0d7a52;font-weight:700}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Program Templates</h1><div class="crumb">Reusable program structures with a saved pricing snapshot — Recalculate makes a new version on current rates.</div></div>
+    <div class="spacer"></div><button class="btn primary" onclick="alert('Prototype: new blank template')">+ New template</button></div>
+
+  <section class="view on" id="v-list"><div id="cards"></div>
+    <p class="help">A template stores the itinerary structure, typical service logic, hotel options &amp; pax tiers + the <b>last pricing snapshot</b> with its validity. <b>Recalculate</b> asks for new dates, pulls current rates, recomputes all tiers/options, warns about missing/expired rates, and saves a <b>new version</b> (old versions kept).</p>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap"><button class="btn" onclick="showList()">← Templates</button><h2 id="dName" style="margin:0;font-size:17px"></h2><div class="spacer"></div>
+      <button class="btn" onclick="alert('Prototype: open in quotation builder')">Use in quotation</button>
+      <button class="btn gold" onclick="rcToggle()">↻ Recalculate</button></div>
+
+    <div class="card"><div class="bd"><div class="summ">
+      <div class="sf"><label>Route</label><b id="d-route"></b></div>
+      <div class="sf"><label>Nights / days</label><b id="d-nights"></b></div>
+      <div class="sf"><label>Market / meal</label><b id="d-mm"></b></div>
+      <div class="sf"><label>Pricing snapshot</label><b id="d-snap"></b></div>
+    </div></div></div>
+
+    <div id="rcPanel"></div>
+
+    <div class="card"><div class="hd"><h3>Structure</h3><span class="sub">day skeleton + typical service logic (reused every time)</span></div><div class="bd" id="d-struct"></div></div>
+    <div class="card"><div class="hd"><h3>Hotel options &amp; pax pricing</h3><span class="sub" id="d-snapsub"></span></div><div class="bd" style="padding:0;overflow:auto"><table id="d-prices"></table></div></div>
+    <div class="card"><div class="hd"><h3>Versions</h3><span class="sub">every recalculation preserved</span></div><div class="bd" id="d-versions"></div></div>
+  </section>
+</div>
+
+<script>
+const usd=n=>"$"+Math.round(n).toLocaleString("en-US");
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function season(m){return (m>=6&&m<=8)||m===11?["High",1.08]:(m>=3&&m<=4)?["Shoulder",1.03]:["Low",1.0];} // m:0-11
+const T=[
+ {id:1,name:"Caucasus Cultural — AZ·GE·AM",countries:["AZ","GE","AM"],nights:8,market:"Hong Kong",meal:"BB/HB",tiers:["30+1","20+1","15+1","10+1"],
+  options:[{label:"Economy 4★",hotels:"Wyndham · El Resort · Episode · Ani"},{label:"Deluxe 5★",hotels:"Four Seasons · Sheki Palace · Stamba · Alexander"}],
+  baseSS:[420,650],
+  basePrice:{0:{"30+1":820,"20+1":910,"15+1":995,"10+1":1180},1:{"30+1":1240,"20+1":1360,"15+1":1480,"10+1":1720}},
+  struct:[["Day 1","Arrival Baku · transfer · welcome dinner"],["Day 2","Gobustan · Absheron"],["Day 3","Shamakhi · Gabala · Sheki"],["Day 4","Sheki Palace · border · Sighnaghi · Tbilisi"],["Day 5","Tbilisi city · Mtskheta"],["Day 6","border · Haghpat · Dilijan"],["Day 7","Garni · Geghard · Yerevan"],["Day 8","Yerevan · Echmiadzin"],["Day 9","Departure"]],
+  rates:[{n:"Hotels (AZ/GE/AM)",to:"2026-10-31"},{n:"Transport AFN",to:"2026-12-31"},{n:"Guides",to:"2026-12-31"},{n:"El Resort (Sheki)",to:"2026-05-31"}],
+  snapDate:"2026-04-10",snapMonth:4,validTo:"2026-10-31",
+  versions:[["v1","10 Apr 2026","initial — Low season rates"]]},
+ {id:2,name:"Baku City Break",countries:["AZ"],nights:3,market:"Thailand",meal:"BB",tiers:["20+1","15+1","10+1"],
+  options:[{label:"Standard 4★",hotels:"Wyndham Baku"}],baseSS:[210],basePrice:{0:{"20+1":248,"15+1":268,"10+1":312}},
+  struct:[["Day 1","Arrival · Old City walk"],["Day 2","Gobustan · Absheron"],["Day 3","City tour · departure"]],
+  rates:[{n:"Wyndham Baku",to:"2026-10-31"},{n:"Transport",to:"2026-12-31"}],
+  snapDate:"2026-05-20",snapMonth:5,validTo:"2026-10-31",versions:[["v1","20 May 2026","initial"]]},
+];
+let cur=null;
+function cName(c){return {AZ:"Azerbaijan",GE:"Georgia",AM:"Armenia",TR:"Türkiye"}[c]||c;}
+function expired(t){return t.validTo< new Date().toISOString().slice(0,10);}
+function cards(){document.getElementById("cards").innerHTML=T.map(t=>{const exp=expired(t);return '<div class="tcard" onclick="openT('+t.id+')"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>'+t.name+'</b>'+t.countries.map(c=>'<span class="tag">'+c+'</span>').join("")+'<span class="tag">'+t.nights+'N</span><div class="spacer" style="flex:1"></div>'+(exp?'<span class="pill red">prices expired</span>':'<span class="pill green">prices current</span>')+'</div><div class="help" style="margin-top:5px">'+t.options.length+' hotel option(s) · tiers '+t.tiers.join(" · ")+' · snapshot '+t.snapDate+' (valid to '+t.validTo+') · '+t.versions.length+' version(s)</div></div>';}).join("");}
+function openT(id){cur=T.find(t=>t.id===id);const t=cur;
+ document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");
+ document.getElementById("dName").textContent=t.name;
+ document.getElementById("d-route").textContent=t.countries.map(cName).join(" · ");
+ document.getElementById("d-nights").textContent=t.nights+"N / "+(t.nights+1)+"D";
+ document.getElementById("d-mm").textContent=t.market+" · "+t.meal;
+ const exp=expired(t);document.getElementById("d-snap").innerHTML=t.snapDate+' '+(exp?'<span class="pill red">expired</span>':'<span class="pill green">valid to '+t.validTo+'</span>');
+ document.getElementById("d-struct").innerHTML=t.struct.map(d=>'<div class="day"><b>'+d[0]+'</b><span>'+d[1]+'</span></div>').join("");
+ renderPrices(t,t.basePrice,t.baseSS,"snapshot "+t.snapDate);
+ document.getElementById("d-versions").innerHTML=t.versions.map(v=>'<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12.5px"><span><b>'+v[0]+'</b> <span class="help">· '+v[1]+'</span></span><span class="help">'+v[2]+'</span></div>').join("");
+ document.getElementById("rcPanel").innerHTML="";
+ window.scrollTo(0,0);
+}
+function renderPrices(t,price,ss,label){
+ let h='<thead><tr><th>Hotel option</th>'+t.tiers.map(x=>'<th class="num">'+x+'</th>').join("")+'<th class="num">Single suppl.</th></tr></thead><tbody>';
+ t.options.forEach((o,i)=>{h+='<tr><td><b>'+o.label+'</b><div class="help">'+o.hotels+'</div></td>'+t.tiers.map(tr=>'<td class="num">'+usd(price[i][tr])+'</td>').join("")+'<td class="num">'+usd(ss[i])+'</td></tr>';});
+ h+='</tbody>';document.getElementById("d-prices").innerHTML=h;
+ document.getElementById("d-snapsub").textContent=label+" · DBL per person (sell)";
+}
+function rcToggle(){const p=document.getElementById("rcPanel");if(p.innerHTML){p.innerHTML="";return;}
+ p.innerHTML='<div class="card"><div class="hd"><h3>↻ Recalculate</h3><span class="sub">new dates → current rates → new version (old kept)</span></div><div class="bd"><div class="rc"><div class="frow"><div class="fld"><label>New travel — from</label><input type="date" id="rc-from" value="2026-07-15"></div><div class="fld"><label>to</label><input type="date" id="rc-to" value="2026-07-23"></div><div class="fld"><label>&nbsp;</label><button class="btn gold" onclick="runRecalc()">Run recalculation</button></div></div><div id="rc-out" style="margin-top:10px"></div></div></div></div>';
+}
+function runRecalc(){const t=cur,from=document.getElementById("rc-from").value;if(!from){alert("Pick the new travel start date.");return;}
+ const m=new Date(from+"T00:00:00").getMonth(),se=season(m),factor=se[1];
+ // rate checks vs travel date
+ let warns=[];t.rates.forEach(r=>{if(r.to<from)warns.push(r.n+" rate expired "+r.to+" — needs a fresh contract before sending");});
+ // recompute
+ const np={},nss=t.baseSS.map(v=>Math.round(v*factor));
+ t.options.forEach((o,i)=>{np[i]={};t.tiers.forEach(tr=>np[i][tr]=Math.round(t.basePrice[i][tr]*factor));});
+ let out='';
+ out+='<div class="help" style="margin-bottom:6px">New travel '+from+' → season <b>'+se[0]+'</b> (factor ×'+factor+'). Rates pulled as of today.</div>';
+ if(warns.length)out+=warns.map(w=>'<div class="warn red">⚠ '+w+'</div>').join("");
+ else out+='<div class="warn" style="background:var(--green-bg);border-color:#bfe4cf;color:#0d7a52">✓ All rates current for these dates.</div>';
+ // preview table
+ let h='<table><thead><tr><th>Option</th>'+t.tiers.map(x=>'<th class="num">'+x+'</th>').join("")+'<th class="num">Single</th></tr></thead><tbody>';
+ t.options.forEach((o,i)=>{h+='<tr><td><b>'+o.label+'</b></td>'+t.tiers.map(tr=>{const oldv=t.basePrice[i][tr],nv=np[i][tr],up=nv>oldv;return '<td class="num">'+usd(nv)+' <span class="'+(up?'delta-up':nv<oldv?'delta-dn':'help')+'">'+(up?'▲':nv<oldv?'▼':'')+(nv!==oldv?Math.round((nv-oldv)/oldv*100)+'%':'')+'</span></td>';}).join("")+'<td class="num">'+usd(nss[i])+'</td></tr>';});
+ h+='</tbody>';
+ out+='<div style="margin:8px 0;overflow:auto">'+h+'</div>';
+ out+='<button class="btn primary" onclick="saveVersion(\''+from+'\','+factor+')">Save as new version</button> <span class="help">old version &amp; snapshot are preserved</span>';
+ document.getElementById("rc-out").innerHTML=out;
+ // stash computed
+ cur._np=np;cur._nss=nss;cur._from=from;cur._month=m;cur._validTo=(new Date(from).getFullYear())+"-10-31";
+}
+function saveVersion(from,factor){const t=cur;const v="v"+(t.versions.length+1);const today=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+ t.versions.unshift([v,today,"recalculated for "+from+" ("+season(t._month)[0]+" season ×"+factor+")"]);
+ t.basePrice=t._np;t.baseSS=t._nss;t.snapDate=today;t.snapMonth=t._month;t.validTo=t._validTo;
+ openT(t.id);alert("New version "+v+" saved with a fresh pricing snapshot. Previous version preserved.");
+}
+function showList(){document.getElementById("v-detail").classList.remove("on");document.getElementById("v-list").classList.add("on");cards();window.scrollTo(0,0);}
+cards();
+</script>
+</body>
+</html>

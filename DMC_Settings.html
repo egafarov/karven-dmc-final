@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Settings</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1100px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.ghost{background:transparent}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tab{padding:9px 14px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab.on{color:var(--primary);border-bottom-color:var(--primary)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:14px 15px}
+.view{display:none}.view.on{display:block}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select,.fld textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.frow{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:11px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:7px 9px;border-bottom:2px solid var(--line)}
+td{padding:6px 9px;border-bottom:1px solid var(--line)}td input,td select{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px;width:100%}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.purple{background:var(--purple-bg);color:var(--purple)}.pill.green{background:var(--green-bg);color:#0d7a52}.pill.grey{background:var(--grey-bg);color:#56607a}
+.help{font-size:11px;color:var(--muted)}.note{background:#f0f7fb;border:1px solid #cfe4f2;border-radius:9px;padding:9px 12px;font-size:12px;color:#234b66;margin-bottom:12px}
+.brandcard{border:1px solid var(--line);border-radius:11px;padding:13px 15px;display:flex;gap:13px;align-items:center;cursor:pointer;margin-bottom:10px}
+.brandcard:hover{border-color:#cfd6e4;background:#fafbfd}
+.bprev{height:40px;max-width:150px}
+.assetbox{border:1px dashed var(--line);border-radius:9px;padding:8px;display:flex;gap:10px;align-items:center;background:#fafbfd}
+.assetbox img{max-height:48px;max-width:150px}
+.sw{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}
+.kv{padding:5px 0;font-size:12.5px}.kv b{display:inline-block;min-width:180px;color:var(--muted);font-weight:600}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Settings</h1><div class="crumb">Company configuration — brands feed every document; defaults, FX, numbering &amp; rules live here.</div></div>
+    <div class="spacer"></div><span class="pill grey">Managed by Admin</span></div>
+
+  <div class="tabs">
+    <div class="tab on" data-t="brands" onclick="tab('brands')">Brands &amp; Templates</div>
+    <div class="tab" data-t="fx" onclick="tab('fx')">Currencies &amp; FX</div>
+    <div class="tab" data-t="num" onclick="tab('num')">Numbering</div>
+    <div class="tab" data-t="def" onclick="tab('def')">Defaults</div>
+    <div class="tab" data-t="docs" onclick="tab('docs')">Document rules</div>
+  </div>
+
+  <!-- BRANDS -->
+  <section class="view on" id="v-brands">
+    <div class="view on" id="b-list">
+      <div class="note">Each <b>brand</b> stores its logo, stamp/signature, requisites, bank accounts and document text. A partner has a <b>default brand</b>; it can be overridden per reservation. The mandatory-stamp and "Caucasus Tour" rules are per-brand.</div>
+      <div class="card"><div class="hd"><h3>Brands</h3><div class="spacer"></div><button class="btn primary sm" onclick="alert('Prototype: add a new brand')">+ New brand</button></div>
+        <div class="bd" id="brandCards"></div></div>
+    </div>
+    <div class="view" id="b-detail">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><button class="btn" onclick="brandList()">← Brands</button><h2 id="bName" style="margin:0;font-size:17px"></h2><div class="spacer"></div><button class="btn primary" onclick="saveBrand()">Save</button></div>
+      <div class="card"><div class="hd"><h3>Identity</h3></div><div class="bd">
+        <div class="frow"><div class="fld" style="flex:1;min-width:200px"><label>Brand name</label><input id="i-name"></div><div class="fld" style="flex:1;min-width:200px"><label>Legal entity</label><input id="i-legal"></div></div>
+        <div class="frow"><div class="fld" style="flex:1;min-width:220px"><label>Registered address</label><input id="i-addr"></div><div class="fld"><label>Tel</label><input id="i-tel"></div><div class="fld"><label>TIN</label><input id="i-tin"></div></div>
+        <div class="frow"><div class="fld" style="flex:1;min-width:240px"><label>Web / email / social</label><input id="i-web"></div></div>
+      </div></div>
+      <div class="card"><div class="hd"><h3>Logos &amp; stamp</h3><span class="sub">light-bg = dark text · dark-bg = white text · stamp = wet seal + signature</span></div><div class="bd">
+        <div class="frow">
+          <div class="fld"><label>Logo (dark text — for white docs)</label><div class="assetbox"><img id="pv-logoD" alt="" onerror="this.style.display='none'"><input id="i-logoD" style="border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12px;flex:1;min-width:110px"></div></div>
+          <div class="fld"><label>Logo (white text — for dark bands)</label><div class="assetbox"><img id="pv-logoW" alt="" onerror="this.style.display='none'"><input id="i-logoW" style="border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12px;flex:1;min-width:110px"></div></div>
+          <div class="fld"><label>Stamp + signature</label><div class="assetbox"><img id="pv-stamp" alt="" onerror="this.style.display='none'"><input id="i-stamp" style="border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12px;flex:1;min-width:110px"></div></div>
+        </div>
+        <label class="sw"><input type="checkbox" id="i-stampreq"> Stamp &amp; signature <b>mandatory on invoices</b> for this brand</label>
+      </div></div>
+      <div class="card"><div class="hd"><h3>Bank accounts <span class="sub">— per currency (sell currency picks the account)</span></h3><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: add account')">+ Account</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Ccy</th><th>Beneficiary</th><th>IBAN / account</th><th>Bank · SWIFT</th><th>Correspondent</th></tr></thead><tbody id="bankRows"></tbody></table></div></div>
+      <div class="card"><div class="hd"><h3>Document text &amp; display rules</h3></div><div class="bd">
+        <div class="fld" style="margin-bottom:10px"><label>Footer / notes line</label><input id="i-footer"></div>
+        <label class="sw" style="margin-bottom:7px"><input type="checkbox" id="i-caucasus"> On <b>invoices</b>: replace "Azerbaijan·Georgia·Armenia" route with <b>"Caucasus Tour"</b> when Armenia is present <span class="help">(MICE&amp;Travel rule — invoices only)</span></label>
+        <div class="help">Stamp, logos and these rules are pulled automatically by Invoice / Voucher / Final Itinerary etc.</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- FX -->
+  <section class="view" id="v-fx">
+    <div class="card"><div class="hd"><h3>Currencies &amp; FX</h3></div><div class="bd">
+      <div class="frow"><div class="fld"><label>Management / reporting currency</label><input value="USD" readonly style="width:90px;background:#f3f5f9"></div>
+        <div class="fld" style="flex:1"><label>Allowed currencies</label><div>USD · EUR · RUB · TRY · AZN · GEL · AMD</div></div></div>
+      <div class="note"><b>Which rate, when:</b> cost lines lock the FX <b>snapshot at quotation/calculation date</b>; client &amp; supplier payments use the rate at <b>payment date</b>. Management P/L consolidates everything to USD using these snapshots.</div>
+      <div class="frow"><div class="fld"><label>FX source</label><select><option>Auto — CBAR (AZN) / NBG (GEL) daily</option><option>Manual</option></select></div><div class="fld"><label>Last sync</label><input value="25 Jun 2026 09:00" readonly style="background:#f3f5f9"></div></div>
+      <table><thead><tr><th>Currency</th><th>Rate → USD</th><th>Source</th><th>Updated</th></tr></thead><tbody id="fxRows"></tbody></table>
+    </div></div>
+  </section>
+
+  <!-- NUMBERING -->
+  <section class="view" id="v-num">
+    <div class="card"><div class="hd"><h3>Numbering schemes</h3></div><div class="bd" id="numBd"></div></div>
+  </section>
+
+  <!-- DEFAULTS -->
+  <section class="view" id="v-def">
+    <div class="card"><div class="hd"><h3>Child policy (default — editable per quotation/template)</h3></div><div class="bd">
+      <div class="frow">
+        <div class="fld"><label>0–2 years</label><input value="Free · no extra bed" readonly style="background:#f3f5f9"></div>
+        <div class="fld"><label>3–11 · with extra bed</label><div style="display:flex;align-items:center;gap:5px"><input id="d-ch1" type="number" value="10" style="width:60px"><span>% discount</span></div></div>
+        <div class="fld"><label>3–11 · no extra bed</label><div style="display:flex;align-items:center;gap:5px"><input id="d-ch2" type="number" value="20" style="width:60px"><span>% discount</span></div></div>
+        <div class="fld"><label>Adult from age</label><input id="d-adult" type="number" value="11" style="width:60px"></div>
+      </div>
+      <div class="help">Discount applies to the whole-program selling price; child cost adjusts the hotel line only.</div>
+    </div></div>
+    <div class="card"><div class="hd"><h3>Default markup ladder <span class="sub">(per pax tier — editable per quotation)</span></h3></div><div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Pax tier</th><th>Default markup</th></tr></thead><tbody id="mkRows"></tbody></table></div></div>
+    <div class="card"><div class="hd"><h3>Other defaults</h3></div><div class="bd">
+      <div class="frow">
+        <div class="fld"><label>Auto-archive after tour end</label><div style="display:flex;align-items:center;gap:5px"><input type="number" value="14" style="width:60px"><span>days</span></div></div>
+        <div class="fld"><label>Full-payment tolerance (bank charges)</label><div style="display:flex;align-items:center;gap:5px"><input type="number" value="5" style="width:60px"><span>%</span></div></div>
+      </div>
+      <div class="fld" style="margin-bottom:10px"><label>Payment-term presets</label><div>Prepaid before tour · Deposit % + balance · Credit N days (vadeli)</div></div>
+      <div class="fld"><label>Quotation validity text (default)</label><input value="Prices are valid for 30 days from the date of this offer, subject to availability."></div>
+    </div></div>
+  </section>
+
+  <!-- DOC RULES -->
+  <section class="view" id="v-docs">
+    <div class="card"><div class="hd"><h3>Document rules</h3></div><div class="bd">
+      <label class="sw" style="margin-bottom:9px"><input type="checkbox" checked> <b>Hotel-facing documents</b> (Rooming List, hotel vouchers) hide the <b>partner name</b> — show group ref + market only.</label>
+      <label class="sw" style="margin-bottom:9px"><input type="checkbox" checked> <b>Final Itinerary</b>: include the <b>Transport Information</b> section by default <span class="help">(can be turned off per partner / per reservation)</span></label>
+      <label class="sw" style="margin-bottom:9px"><input type="checkbox" checked> Unconfirmed services show <b>[TBC]/TBA</b> and warn before issuing the Final Itinerary; print a DRAFT mark.</label>
+      <label class="sw" style="margin-bottom:9px"><input type="checkbox" checked> Each supplier (restaurant/hotel/transport/guide) has a <b>default contact</b> whose name + phone print on operational docs (guide call-ahead).</label>
+      <label class="sw"><input type="checkbox" checked> The <b>"Caucasus Tour"</b> route-masking rule applies to <b>invoices only</b> (not Sales/Final Itinerary, Voucher). <span class="help">Enabled per brand (Brands tab) — this line is descriptive.</span></label>
+    </div></div>
+  </section>
+</div>
+
+<script>
+const BRANDS={
+ "MICE&Travel":{legal:"“INTER SG” LLC",addr:"115 H.Aliyev ave., AZ1029 Arena Plaza, office 903, Baku, Azerbaijan",tel:"+994 50 250 08 80",tin:"2007367681",web:"www.miceandtravel.com · info@miceandtravel.com · @miceandtravel",
+  logoD:"logo_micetravel_dark.png",logoW:"logo_micetravel_white.png",stamp:"stamp_intersg.png",stampReq:true,footer:"Thank you for travelling with MICE&Travel.",caucasus:true,
+  banks:[{ccy:"USD",ben:"“INTER SG” LLC",iban:"AZ43PAHA40160USDHC0100436571",bank:"PASHA Bank OJSC · SWIFT PAHAAZ22",corr:"Raiffeisen Bank Int'l AG, Vienna · RZBAATWW · 70-55.081.095"},
+         {ccy:"EUR",ben:"“INTER SG” LLC",iban:"[ EUR account — to add ]",bank:"PASHA Bank OJSC · SWIFT PAHAAZ22",corr:"[ to add ]"}]},
+ "Tempel Travel Caucasus":{legal:"Tempel Travel Caucasus LLC",addr:"Tbilisi, Georgia",tel:"",tin:"",web:"",logoD:"logo_ttc.png",logoW:"logo_ttc_white.png",stamp:"stamp_ttc.png",stampReq:false,footer:"",caucasus:false,
+  banks:[{ccy:"USD",ben:"Tempel Travel Caucasus LLC",iban:"[ to add ]",bank:"TBC Bank · SWIFT TBCBGE22",corr:"[ to add ]"}]},
+};
+const FX=[["EUR",1.08,"Manual"],["RUB",0.0108,"Manual"],["TRY",0.029,"Manual"],["AZN",0.588,"Auto · CBAR"],["GEL",0.37,"Auto · NBG"],["AMD",0.00257,"Manual"]];
+const NUM=[
+ ["Invoice (partner)","{PARTNER}-{DDMM}-{SEQ}","WGN-2706-03","Running sequence per partner"],
+ ["Inter-office invoice","{OFFICE}-{DDMM}-{SEQ}","GE-2706-03","Per operating office"],
+ ["Voucher","{PARTNER}-V-{YYYY}-{SEQ}","WGN-V-2026-01","Per partner"],
+ ["Reservation code","{PARTNER}{ARRIVAL ddmmyy}{#countries}C","WGN030726-3C","1C omitted for single-country; admin-only edit"],
+];
+const MARKUP=[["10+1 (Sprinter)","16%"],["15+1 (Midi)","14%"],["20","12%"],["25","11%"],["30","10%"],["35","9%"],["40","8%"]];
+let cur=null;
+
+function tab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));document.querySelectorAll('.wrap > section.view').forEach(v=>v.classList.remove('on'));document.getElementById('v-'+t).classList.add('on');}
+function brandCards(){document.getElementById("brandCards").innerHTML=Object.keys(BRANDS).map(k=>{const b=BRANDS[k];return '<div class="brandcard" onclick="openBrand(\''+k.replace(/'/g,"\\'")+'\')"><img class="bprev" src="'+b.logoD+'" alt="" onerror="this.replaceWith(document.createTextNode(\''+k+'\'))"><div style="flex:1"><b>'+k+'</b> <div class="help">'+b.legal+' · '+(b.addr||'')+'</div></div>'+(b.stampReq?'<span class="pill purple">stamp required</span>':'<span class="pill grey">stamp optional</span>')+(b.caucasus?' <span class="pill blue">Caucasus rule</span>':'')+'</div>';}).join("");}
+function openBrand(k){cur=k;const b=BRANDS[k];
+ document.getElementById("b-list").classList.remove("on");document.getElementById("b-detail").classList.add("on");
+ document.getElementById("bName").textContent=k;
+ document.getElementById("i-name").value=k;document.getElementById("i-legal").value=b.legal;document.getElementById("i-addr").value=b.addr;document.getElementById("i-tel").value=b.tel;document.getElementById("i-tin").value=b.tin;document.getElementById("i-web").value=b.web;
+ document.getElementById("i-logoD").value=b.logoD;document.getElementById("i-logoW").value=b.logoW;document.getElementById("i-stamp").value=b.stamp;
+ document.getElementById("pv-logoD").src=b.logoD;document.getElementById("pv-logoD").style.display="";document.getElementById("pv-logoW").src=b.logoW;document.getElementById("pv-logoW").style.display="";document.getElementById("pv-stamp").src=b.stamp;document.getElementById("pv-stamp").style.display="";
+ document.getElementById("i-stampreq").checked=b.stampReq;document.getElementById("i-footer").value=b.footer;document.getElementById("i-caucasus").checked=b.caucasus;
+ document.getElementById("bankRows").innerHTML=b.banks.map(a=>'<tr><td><b>'+a.ccy+'</b></td><td>'+a.ben+'</td><td>'+a.iban+'</td><td>'+a.bank+'</td><td>'+a.corr+'</td></tr>').join("");
+ window.scrollTo(0,0);
+}
+function val(id){return document.getElementById(id).value;}
+function saveBrand(){if(!cur)return;const b=BRANDS[cur];b.legal=val("i-legal");b.addr=val("i-addr");b.tel=val("i-tel");b.tin=val("i-tin");b.web=val("i-web");b.logoD=val("i-logoD");b.logoW=val("i-logoW");b.stamp=val("i-stamp");b.footer=val("i-footer");b.stampReq=document.getElementById("i-stampreq").checked;b.caucasus=document.getElementById("i-caucasus").checked;const nm=val("i-name");if(nm&&nm!==cur){BRANDS[nm]=b;delete BRANDS[cur];cur=nm;}brandList();render();alert("Brand saved.");}
+function brandList(){document.getElementById("b-detail").classList.remove("on");document.getElementById("b-list").classList.add("on");window.scrollTo(0,0);}
+function render(){
+ brandCards();
+ document.getElementById("fxRows").innerHTML='<tr><td><b>USD</b></td><td>1.0000</td><td>base</td><td>—</td></tr>'+FX.map(r=>'<tr><td><b>'+r[0]+'</b></td><td>'+r[1]+'</td><td>'+r[2]+'</td><td>25 Jun 2026</td></tr>').join("");
+ document.getElementById("numBd").innerHTML='<table><thead><tr><th>Document</th><th>Pattern</th><th>Example</th><th>Rule</th></tr></thead><tbody>'+NUM.map(r=>'<tr><td><b>'+r[0]+'</b></td><td><code>'+r[1]+'</code></td><td>'+r[2]+'</td><td class="help">'+r[3]+'</td></tr>').join("")+'</tbody></table>';
+ document.getElementById("mkRows").innerHTML=MARKUP.map(r=>'<tr><td>'+r[0]+'</td><td><input value="'+r[1]+'" style="width:90px"></td></tr>').join("");
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Blackout Calendar</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+input:focus,select:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:700}
+.pill.red{background:var(--red-bg);color:#b4332b}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.blue{background:#e8eefb;color:#2d4a7c}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.help{font-size:11px;color:var(--muted);margin-top:4px}
+.frow{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select,.fld textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.fld textarea{min-width:340px;min-height:48px;resize:vertical}
+.hidden{display:none}
+.res{border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:10px;background:#fafbfd}
+.res.clear{border-color:#bfe4cf;background:var(--green-bg)}
+.res.hit{border-color:#f0d2a0;background:#fffaf0}
+.remark{background:#fff;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:6px;padding:9px 11px;margin-top:8px;font-size:12.5px;color:#5a4a2a}
+.bl{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line)}.bl:last-child{border-bottom:none}
+.intnote{background:var(--purple-bg);color:var(--purple);border-radius:6px;padding:5px 8px;margin-top:5px;font-size:11.5px;font-weight:600}
+.cap{margin-top:11px;font-weight:700;font-size:11px;color:#0d7a52;text-transform:uppercase;letter-spacing:.3px}
+.remark{position:relative}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:6px}
+.sev-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Blackout Calendar</h1><div class="crumb">Closed / congested dates by country &amp; city — auto-warns at quotation and inserts a remark into the Sales Itinerary</div></div>
+    <div class="spacer"></div><span class="pill grey" title="who may edit blackouts">Managed by Admin · Master · Supervisor</span></div>
+
+  <!-- DATE CHECKER -->
+  <div class="card"><div class="hd"><h3>① Check tour dates</h3><span class="sub">does this tour fall on a blackout? — same check runs automatically inside the quotation</span></div>
+    <div class="bd">
+      <div class="frow">
+        <div class="fld"><label>Country</label><select id="cCountry"></select></div>
+        <div class="fld"><label>City <span style="font-weight:400;text-transform:none">(optional)</span></label><input id="cCity" list="cityList" placeholder="e.g. Baku — blank = whole country"></div>
+        <div class="fld"><label>Arrival</label><input type="date" id="cFrom"></div>
+        <div class="fld"><label>Departure</label><input type="date" id="cTo"></div>
+        <div class="fld"><label>&nbsp;</label><button class="btn primary" onclick="checkDates()">Check</button></div>
+      </div>
+      <div id="checkRes"></div>
+    </div>
+  </div>
+
+  <!-- LIST -->
+  <div class="card"><div class="hd"><h3>② Blackouts</h3><span class="sub" id="count"></span><div class="spacer"></div>
+    <div class="filters">
+      <select id="fCountry" onchange="render()"><option value="">Country: all</option></select>
+      <input id="fCity" placeholder="City…" oninput="render()" style="width:120px">
+      <select id="fSev" onchange="render()"><option value="">Severity: all</option><option value="hard">Hard only</option><option value="warn">Warning only</option></select>
+      <select id="fWhen" onchange="render()"><option value="up">Upcoming &amp; current</option><option value="">All (incl. past)</option></select>
+    </div>
+    <button class="btn primary" onclick="openForm()" style="margin-left:6px">+ Add blackout</button></div>
+    <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+      <th>Severity</th><th>Scope</th><th>Period</th><th>Reason</th><th>Sales-Itinerary remark</th><th></th>
+    </tr></thead><tbody id="listBody"></tbody></table></div>
+    <div class="bd" style="border-top:1px solid var(--line)">
+      <div class="legend">
+        <span><span style="font-size:13px">⛔</span> <b>Hard</b> — don't sell these dates (site closed / no availability / restricted)</span>
+        <span><span style="font-size:13px">⚠</span> <b>Warning</b> — sellable but advise (congestion, higher prices, reduced services)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD/EDIT FORM -->
+  <div class="card hidden" id="formCard"><div class="hd"><h3 id="formTitle">Add blackout</h3><div class="spacer"></div><button class="btn sm ghost" onclick="closeForm()">✕ Close</button></div>
+    <div class="bd">
+      <div class="frow">
+        <div class="fld"><label>Scope</label><select id="fmScope" onchange="onScope()"><option value="country">Whole country</option><option value="city">Specific city</option></select></div>
+        <div class="fld"><label>Country</label><select id="fmCountry"></select></div>
+        <div class="fld" id="fmCityWrap"><label>City</label><input id="fmCity" list="cityList" placeholder="e.g. Baku"></div>
+        <div class="fld"><label>Severity</label><select id="fmSev"><option value="hard">Hard — don't sell</option><option value="warn" selected>Warning — advise</option></select></div>
+      </div>
+      <div class="frow">
+        <div class="fld"><label>From</label><input type="date" id="fmFrom"></div>
+        <div class="fld"><label>To</label><input type="date" id="fmTo"></div>
+        <div class="fld" style="flex:1"><label>Reason (internal short title)</label><input id="fmReason" placeholder="e.g. Formula 1 Grand Prix" style="width:100%"></div>
+      </div>
+      <div class="frow">
+        <div class="fld" style="flex:1"><label>Sales-Itinerary remark <span style="font-weight:400;text-transform:none">— this text auto-appears in the quotation Remarks when dates overlap</span></label><textarea id="fmRemark" style="width:100%" placeholder="e.g. Please note: during this period Baku hotels are heavily booked due to the Grand Prix; rates are higher and availability is limited."></textarea></div>
+      </div>
+      <div class="frow">
+        <div class="fld" style="flex:1"><label>Internal note <span style="font-weight:400;text-transform:none">(operators only — never shown to client)</span></label><input id="fmNote" placeholder="e.g. avoid downtown hotels; quote Absheron area instead" style="width:100%"></div>
+      </div>
+      <input type="hidden" id="fmId">
+      <button class="btn primary" onclick="saveForm()">Save blackout</button>
+      <button class="btn ghost" onclick="closeForm()">Cancel</button>
+    </div>
+  </div>
+
+  <p class="help">Only one-off date periods (no auto-repeat in this version). Severity drives the colour and whether quoting is blocked or just advised. Editing here is logged in the Activity Log.</p>
+</div>
+<datalist id="cityList"></datalist>
+
+<script>
+const COUNTRIES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia"],["TR","Türkiye"]]; // master — add future countries here
+const CITIES=["Baku","Sheki","Ganja","Gabala","Quba","Shahdag","Tbilisi","Kutaisi","Kazbegi","Batumi","Sighnaghi","Yerevan","Dilijan","Istanbul"];
+let bl=[
+ {id:1,scope:"city",country:"AZ",city:"Baku",from:"2026-09-18",to:"2026-09-21",sev:"warn",reason:"Formula 1 Grand Prix",remark:"Please note: during this period central Baku hotels are heavily booked for the Grand Prix — room rates are significantly higher and availability is limited. Early confirmation is strongly recommended.",note:"Avoid downtown hotels; quote Absheron / airport area; expect road closures around the city circuit."},
+ {id:2,scope:"country",country:"AZ",city:"",from:"2026-03-20",to:"2026-03-24",sev:"warn",reason:"Novruz holiday",remark:"Note: Novruz is a national holiday in Azerbaijan; some museums, government sites and shops operate on reduced hours or are closed, and city centres host public celebrations.",note:"Confirm museum opening hours before finalising the itinerary."},
+ {id:3,scope:"city",country:"AZ",city:"Baku",from:"2027-01-20",to:"2027-01-20",sev:"hard",reason:"20 January — Day of Mourning",remark:"",note:"National day of mourning — music, nightlife and entertainment programmes are not appropriate; restaurants subdued. Do not schedule celebratory dinners/folklore shows."},
+ {id:4,scope:"country",country:"AZ",city:"",from:"2026-05-28",to:"2026-05-28",sev:"warn",reason:"Republic Day",remark:"Note: 28 May is a public holiday in Azerbaijan; some offices and sites may be closed or busy with public events.",note:""},
+ {id:5,scope:"city",country:"GE",city:"Tbilisi",from:"2026-11-23",to:"2026-11-23",sev:"warn",reason:"St. George's Day (Giorgoba)",remark:"Note: Giorgoba is a public holiday in Georgia; many shops, banks and some sites are closed in Tbilisi.",note:""},
+];
+let nextId=6;
+
+function fmtD(s){if(!s)return"";const d=new Date(s+"T00:00:00");return d.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}
+function period(b){return b.from===b.to?fmtD(b.from):fmtD(b.from)+" → "+fmtD(b.to);}
+function cName(code){const c=COUNTRIES.find(x=>x[0]===code);return c?c[1]:code;}
+function scopeLabel(b){return b.scope==="city"?(b.city+" · "+b.country):(cName(b.country)+" (whole country)");}
+function sevPill(s){return s==="hard"?'<span class="pill red">⛔ Hard</span>':'<span class="pill amber">⚠ Warning</span>';}
+function todayISO(){return new Date().toISOString().slice(0,10);}
+
+function fillCountrySelects(){
+ const opts=COUNTRIES.map(c=>`<option value="${c[0]}">${c[1]}</option>`).join("");
+ document.getElementById("cCountry").innerHTML=opts;
+ document.getElementById("fmCountry").innerHTML=opts;
+ document.getElementById("fCountry").innerHTML='<option value="">Country: all</option>'+opts;
+ document.getElementById("cityList").innerHTML=CITIES.map(c=>'<option value="'+c+'">').join("");
+}
+function render(){
+ const fc=document.getElementById("fCountry").value,fcity=(document.getElementById("fCity").value||"").toLowerCase().trim(),fs=document.getElementById("fSev").value,fw=document.getElementById("fWhen").value;
+ const t=todayISO();
+ let rows=bl.filter(b=>{
+   if(fc&&b.country!==fc)return false;
+   if(fcity&&!(b.city||"").toLowerCase().includes(fcity))return false;
+   if(fs&&b.sev!==fs)return false;
+   if(fw==="up"&&b.to<t)return false; // hide past
+   return true;
+ }).sort((a,b)=>a.from<b.from?-1:1);
+ document.getElementById("count").textContent=rows.length+" of "+bl.length+" blackouts";
+ document.getElementById("listBody").innerHTML=rows.map(b=>`<tr>
+   <td>${sevPill(b.sev)}</td>
+   <td><b>${b.scope==="city"?b.city:cName(b.country)}</b> <span class="tag">${b.country}</span>${b.scope==="country"?' <span class="help" style="display:inline">whole country</span>':''}${b.note?' <span title="has internal note" style="cursor:help">📝</span>':''}</td>
+   <td>${period(b)}${b.to<t?' <span class="pill grey">past</span>':''}</td>
+   <td>${b.reason}</td>
+   <td>${b.remark?'<span class="help" style="display:inline" title="'+b.remark.replace(/"/g,'&quot;')+'">'+b.remark.slice(0,60)+(b.remark.length>60?'…':'')+'</span>':'<span class="help" style="display:inline">— (no client remark)</span>'}</td>
+   <td style="white-space:nowrap"><button class="btn sm ghost" onclick="openForm(${b.id})">edit</button> <button class="btn sm danger" onclick="del(${b.id})">delete</button></td>
+ </tr>`).join("")||'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:22px">No blackouts match.</td></tr>';
+}
+// overlap: [tf,tt] vs [bf,bt]
+function overlaps(tf,tt,bf,bt){return tf<=bt&&bf<=tt;}
+function checkDates(){
+ const ctry=document.getElementById("cCountry").value,city=(document.getElementById("cCity").value||"").trim().toLowerCase();
+ const tf=document.getElementById("cFrom").value,tt=document.getElementById("cTo").value;
+ const box=document.getElementById("checkRes");
+ if(!tf||!tt){box.innerHTML='<div class="res">Enter arrival and departure dates.</div>';return;}
+ if(tt<tf){box.innerHTML='<div class="res hit">Departure is before arrival — check the dates.</div>';return;}
+ const hits=bl.filter(b=>{
+   if(b.country!==ctry)return false;
+   if(b.scope==="city"){ if(!city)return true; /* whole-country check shows city ones too */ if((b.city||"").toLowerCase()!==city)return false; }
+   return overlaps(tf,tt,b.from,b.to);
+ });
+ if(!hits.length){box.innerHTML='<div class="res clear"><b>✓ No blackouts</b> for '+cName(ctry)+(city?(" / "+document.getElementById("cCity").value):"")+" on "+fmtD(tf)+" – "+fmtD(tt)+".</div>";return;}
+ const wholeCountry=!city;
+ const hard=hits.filter(h=>h.sev==="hard"),warn=hits.filter(h=>h.sev==="warn");
+ let html='<div class="res hit"><b>⚠ '+hits.length+' blackout'+(hits.length>1?'s':'')+' overlap these dates'+(hard.length?' — '+hard.length+' HARD':'')+':</b>';
+ hits.forEach(h=>{
+   const cityTag=(wholeCountry&&h.scope==="city")?' <span class="pill blue">only affects '+h.city+'</span>':'';
+   html+='<div class="bl">'+sevPill(h.sev)+'<div style="flex:1"><b>'+h.reason+'</b> · '+scopeLabel(h)+' · '+period(h)+cityTag;
+   if(h.note)html+='<div class="intnote">🔒 INTERNAL — not shown to client: '+h.note+'</div>';
+   if(!h.remark)html+='<div class="help" style="color:#b4332b">⚠ No client remark set — the itinerary won\'t explain this date. <a href="#" onclick="openForm('+h.id+');return false">add one</a></div>';
+   html+='</div></div>';
+ });
+ const remarked=hard.concat(warn).filter(h=>h.remark);
+ if(remarked.length){html+='<div class="cap">✓ Client sees this — auto-added to the Sales Itinerary remarks:</div>';remarked.forEach(h=>html+='<div class="remark">'+h.remark+'</div>');}
+ if(hard.length)html+='<div class="help" style="margin-top:8px;color:#b4332b"><b>Hard blackout present</b> — quoting these dates is blocked / requires Master override in the live system.</div>';
+ html+='</div>';
+ box.innerHTML=html;
+}
+function onScope(){document.getElementById("fmCityWrap").style.display=document.getElementById("fmScope").value==="city"?"flex":"none";}
+function openForm(id){
+ document.getElementById("formCard").classList.remove("hidden");
+ document.getElementById("formTitle").textContent=id?"Edit blackout":"Add blackout";
+ const b=id?bl.find(x=>x.id===id):{scope:"country",country:"AZ",city:"",sev:"warn",from:"",to:"",reason:"",remark:"",note:""};
+ document.getElementById("fmId").value=id||"";
+ document.getElementById("fmScope").value=b.scope;document.getElementById("fmCountry").value=b.country;document.getElementById("fmCity").value=b.city||"";
+ document.getElementById("fmSev").value=b.sev;document.getElementById("fmFrom").value=b.from;document.getElementById("fmTo").value=b.to;
+ document.getElementById("fmReason").value=b.reason;document.getElementById("fmRemark").value=b.remark||"";document.getElementById("fmNote").value=b.note||"";
+ onScope();window.scrollTo(0,document.body.scrollHeight);
+}
+function closeForm(){document.getElementById("formCard").classList.add("hidden");}
+function saveForm(){
+ const scope=document.getElementById("fmScope").value;
+ const o={
+   scope, country:document.getElementById("fmCountry").value,
+   city:scope==="city"?document.getElementById("fmCity").value.trim():"",
+   sev:document.getElementById("fmSev").value,
+   from:document.getElementById("fmFrom").value,to:document.getElementById("fmTo").value,
+   reason:document.getElementById("fmReason").value.trim(),
+   remark:document.getElementById("fmRemark").value.trim(),
+   note:document.getElementById("fmNote").value.trim()
+ };
+ if(!o.from||!o.to){alert("Please set both From and To dates.");return;}
+ if(o.to<o.from){alert("To date is before From date.");return;}
+ if(scope==="city"&&!o.city){alert("City scope selected — please enter a city.");return;}
+ if(!o.reason){alert("Please enter a short reason.");return;}
+ const id=document.getElementById("fmId").value;
+ if(id){Object.assign(bl.find(x=>x.id==id),o);}else{o.id=nextId++;bl.push(o);}
+ closeForm();render();
+}
+function del(id){const b=bl.find(x=>x.id===id);if(confirm('Delete blackout "'+b.reason+'" ('+period(b)+')?\nThis is logged in the Activity Log.')){bl=bl.filter(x=>x.id!==id);render();}}
+
+fillCountrySelects();
+document.getElementById("cFrom").addEventListener("change",e=>document.getElementById("cTo").min=e.target.value);
+document.getElementById("fmFrom").addEventListener("change",e=>document.getElementById("fmTo").min=e.target.value);
+// default checker dates = the F1 period to demo
+document.getElementById("cFrom").value="2026-09-19";document.getElementById("cTo").value="2026-09-26";document.getElementById("cCountry").value="AZ";document.getElementById("cCity").value="Baku";
+render();
+</script>
+</body>
+</html>

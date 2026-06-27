@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Reservations</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.4}
+.wrap{max-width:1280px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:9px 13px;min-width:120px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:18px;display:block;margin-top:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.filters{display:flex;gap:7px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafbfd}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.code{font-weight:600;color:var(--primary);letter-spacing:.2px;font-size:11.5px;white-space:nowrap}
+.mktcol{width:30px;text-align:center;padding-left:2px;padding-right:2px}
+.mkt{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.4px}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:600;margin:1px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:10.5px;font-weight:700}
+.s-option{background:var(--amber-bg);color:#a5640d}.s-confirmed{background:var(--blue-bg);color:#2d4a7c}.s-inop{background:#d9f2ec;color:#0b7a66}.s-completed{background:var(--green-bg);color:#0d7a52}.s-cancelled{background:var(--red-bg);color:#b4332b}.s-archived{background:var(--grey-bg);color:#56607a}
+.cd-red{color:#b4332b;font-weight:800}.cd-amber{color:#a5640d;font-weight:700}.cd-grey{color:var(--muted)}
+.seg{font-size:11px;white-space:nowrap}.seg b{font-weight:700}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px;vertical-align:middle}
+.flag{display:inline-block;background:var(--red-bg);color:#b4332b;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:700;margin:1px}
+.flag.amber{background:var(--amber-bg);color:#a5640d}
+.docs span{font-size:10px;color:#0d7a52;font-weight:700;margin-right:2px}.docs .x{color:#c2c8d2}
+.bar{height:6px;background:var(--grey-bg);border-radius:4px;overflow:hidden;width:70px;display:inline-block;vertical-align:middle}.bar i{display:block;height:100%;background:var(--green)}
+body.nofin .fincol{display:none!important}
+.pill.pay-red{background:var(--red-bg);color:#b4332b}.pill.pay-amber{background:var(--amber-bg);color:#a5640d}.pill.pay-green{background:var(--green-bg);color:#0d7a52}
+.bdue{font-size:11px;color:#b4332b;font-weight:700;margin-top:2px;white-space:nowrap}
+.help{font-size:11px;color:var(--muted);padding:10px 15px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Reservations · All Groups</h1><div class="crumb">Operational cockpit — every group, status, confirmations, payments &amp; what needs attention.</div></div>
+    <div class="spacer"></div>
+    <span class="role">View as <select id="viewer" onchange="applyRole()">
+      <option value="admin">Admin — all offices</option>
+      <option value="AZ">Azerbaijan office</option>
+      <option value="GE">Georgia office — Master/Finance (+ AM)</option>
+      <option value="GE_sub">Georgia office — Supervisor/Regular (no child offices)</option>
+      <option value="reg">AZ office · Regular (no profit)</option>
+    </select></span>
+    <span class="role" id="entWrap" style="display:none">Entity <select id="entity" onchange="applyRole()">
+      <option value="all">Georgia + Armenia (combined)</option>
+      <option value="GE">Georgia only</option>
+      <option value="AM">Armenia only</option>
+    </select></span>
+    <button class="btn primary" onclick="alert('Prototype: open new inquiry / quotation')">+ New</button></div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card"><div class="hd"><h3>Groups</h3><span class="sub" id="count"></span><div class="spacer"></div>
+    <div class="filters">
+      <select id="fStatus" onchange="render()"><option value="">Status: all</option><option>Option</option><option>Confirmed</option><option>In Operation</option><option>Completed</option><option>Cancelled</option><option>Archived</option></select>
+      <select id="fCountry" onchange="render()"><option value="">Country: all</option><option>AZ</option><option>GE</option><option>AM</option><option>TR</option></select>
+      <select id="fType" onchange="render()"><option value="">Type: all</option><option>Cultural</option><option>MICE</option><option>Individual</option><option>Service</option></select>
+      <select id="fAtt" onchange="render()"><option value="">Attention: all</option><option value="1">Needs attention</option></select>
+      <input id="q" placeholder="Search…" oninput="render()" style="width:150px">
+    </div></div>
+    <div class="help" style="display:flex;gap:18px;flex-wrap:wrap;padding:8px 15px;border-bottom:1px solid var(--line)"><span><span class="dot" style="background:#1aa672"></span>all confirmed · <span class="dot" style="background:#d9881f"></span>partial · <span class="dot" style="background:#d2453d"></span>none</span><span>Docs: <b>S</b>ales · <b>F</b>inal · <b>I</b>nvoice · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide <span style="color:#0d7a52">green = issued</span></span><span>PAX = paying + FOC</span></div>
+    <div style="overflow:auto"><table><thead><tr>
+      <th>Code</th><th class="mktcol" title="Operator / source market (partner country)">Mkt</th><th>Partner</th><th>Route</th><th>Travel · countdown</th><th class="num">PAX</th><th>Confirmations (per segment)</th><th>Status</th><th class="fincol">Payment</th><th>Docs</th><th>Attention</th>
+    </tr></thead><tbody id="body"></tbody></table></div>
+    <div class="help" id="note"></div>
+  </div>
+</div>
+
+<script>
+const TODAY=new Date("2026-06-26T00:00:00");
+const usd=n=>"$"+Math.round(n).toLocaleString("en-US");
+const RES=[
+ {code:"WGN030726-3C",partner:"Wingon Travel",lead:"AZ",countries:["AZ","GE","AM"],segs:[["AZ",3,3],["GE",2,3],["AM",0,2]],from:"2026-07-03",to:"2026-07-12",pax:11,foc:1,status:"Confirmed",inv:25500,paid:18200,docs:{Sales:1,Final:1,Invoice:1,Voucher:0,Rooming:0,Guide:0}},
+ {code:"BST300626-1C",partner:"Black Sea Tours",lead:"GE",countries:["GE"],segs:[["GE",4,5]],from:"2026-06-30",to:"2026-07-04",pax:16,foc:1,status:"Confirmed",inv:6400,paid:6400,docs:{Sales:1,Final:1,Invoice:1,Voucher:1,Rooming:1,Guide:0}},
+ {code:"SIA140726-1C",partner:"Siam Travel",lead:"AZ",countries:["AZ"],segs:[["AZ",2,4]],from:"2026-07-14",to:"2026-07-18",pax:24,foc:1,status:"Confirmed",release:"2026-06-30",heldRooms:12,inv:9100,paid:3000,docs:{Sales:1,Final:0,Invoice:1,Voucher:0,Rooming:0,Guide:0}},
+ {code:"APC150826-1C",partner:"Asia Pacific",lead:"AZ",countries:["AZ"],segs:[["AZ",0,0]],from:"2026-08-15",to:"2026-08-19",pax:30,foc:1,status:"Option",release:"2026-06-28",heldRooms:16,inv:0,paid:0,docs:{Sales:1,Final:0,Invoice:0,Voucher:0,Rooming:0,Guide:0}},
+ {code:"GEZ120526-1C",partner:"Gezi Tours",lead:"AZ",countries:["GE"],segs:[["GE",5,5]],from:"2026-05-12",to:"2026-05-17",pax:20,foc:1,status:"Completed",inv:7100,paid:7100,docs:{Sales:1,Final:1,Invoice:1,Voucher:1,Rooming:1,Guide:1}},
+ {code:"YUS040126-1C",partner:"Yusuf Tur",lead:"AZ",countries:["AZ"],segs:[["AZ",0,0]],from:"2026-04-04",to:"2026-04-07",pax:12,foc:1,status:"Cancelled",inv:1500,paid:0,docs:{}},
+ {code:"MNL230426-3C",partner:"RTT OTT MNL",lead:"GE",countries:["AZ","GE","AM"],segs:[["AZ",3,3],["GE",3,3],["AM",2,2]],from:"2026-04-23",to:"2026-04-29",pax:18,foc:1,status:"Archived",inv:11200,paid:11200,docs:{Sales:1,Final:1,Invoice:1,Voucher:1,Rooming:1,Guide:1}},
+];
+let cur="admin";
+const OTYPE={"WGN030726-3C":"Cultural","BST300626-1C":"Individual","SIA140726-1C":"Cultural","APC150826-1C":"MICE","GEZ120526-1C":"Cultural","YUS040126-1C":"Service","MNL230426-3C":"Cultural"};
+const OTCOL={Cultural:"blue",MICE:"purple",Individual:"green",Service:"amber"};
+const MKT={"Wingon Travel":["HK","🇭🇰","Hong Kong"],"Black Sea Tours":["BG","🇧🇬","Bulgaria"],"Siam Travel":["TH","🇹🇭","Thailand"],"Asia Pacific":["SG","🇸🇬","Singapore"],"Gezi Tours":["TR","🇹🇷","Türkiye"],"Yusuf Tur":["TR","🇹🇷","Türkiye"],"RTT OTT MNL":["PH","🇵🇭","Philippines"]};
+function mktCell(p){const m=MKT[p];return m?'<span class="mkt" title="'+m[2]+'">'+m[0]+'</span>':'';}
+let ent="all";
+// Child (virtual) offices are visible only to Master/Finance/Admin. Supervisor & Regular see their own office only.
+function covers(o){if(cur==="admin")return true;
+ if(cur==="GE")return ent==="all"?(o==="GE"||o==="AM"):o===ent;     // GE Master/Finance — can see child (AM)
+ if(cur==="GE_sub")return o==="GE";                                  // GE Supervisor/Regular — own office only, no child
+ return cur==="reg"?o==="AZ":o===cur;}
+function visible(r){return cur==="admin"||[r.lead].concat(r.countries).some(covers);}
+function applyRole(){cur=document.getElementById("viewer").value;const isParent=cur==="GE";document.getElementById("entWrap").style.display=isParent?"inline-flex":"none";ent=isParent?document.getElementById("entity").value:"all";document.body.classList.toggle("nofin",cur==="reg"||cur==="GE_sub");render();}
+function days(d){return Math.round((new Date(d+"T00:00:00")-TODAY)/86400000);}
+function statusPill(s){const m={"Option":"s-option","Confirmed":"s-confirmed","In Operation":"s-inop","Completed":"s-completed","Cancelled":"s-cancelled","Archived":"s-archived"};return '<span class="pill '+(m[s]||'s-archived')+'">'+s+'</span>';}
+function attention(r){let a=[];const d=days(r.from);const future=(r.status==="Option"||r.status==="Confirmed"||r.status==="In Operation");
+ if((r.status==="Confirmed"||r.status==="In Operation")&&r.segs.some(s=>s[1]<s[2]))a.push(["red","unconfirmed services"]);
+ if(future&&r.inv>0&&r.inv-r.paid>0&&d<30)a.push([d<7?"red":"amber","balance "+usd(r.inv-r.paid)+" due"]);
+ if(r.status==="Confirmed"&&!r.docs.Final&&d<21)a.push(["amber","no Final Itinerary"]);
+ if(r.status==="Option"&&d<45)a.push(["amber","awaiting confirmation"]);
+ if(future&&d>=0&&d<7)a.push(["red","departs in "+d+"d"]);
+ if(r.release){const rd=days(r.release);const live=(r.status==="Option"||r.status==="Confirmed"||r.status==="In Operation");if(live&&rd>=0&&rd<=4){a.push([rd<=2?"red":"amber","⏰ release "+rd+"d"]);if(r.heldRooms&&r.heldRooms<10)a.push(["amber","below group ("+r.heldRooms+" rm)"]);}}
+ return a;}
+function render(){
+ const fs=document.getElementById("fStatus").value,fc=document.getElementById("fCountry").value,fa=document.getElementById("fAtt").value,ft=document.getElementById("fType").value,q=(document.getElementById("q").value||"").toLowerCase();
+ let rows=RES.filter(visible).filter(r=>(!fs||r.status===fs)&&(!fc||r.countries.indexOf(fc)>=0)&&(!ft||OTYPE[r.code]===ft)&&(!q||r.code.toLowerCase().includes(q)||r.partner.toLowerCase().includes(q)));
+ if(fa)rows=rows.filter(r=>attention(r).length);
+ document.getElementById("count").textContent=rows.length+" groups";
+ // KPIs
+ const vis=RES.filter(visible);
+ const up=vis.filter(r=>(r.status==="Confirmed"||r.status==="In Operation")&&days(r.from)>=0&&days(r.from)<30).length;
+ const aw=vis.filter(r=>r.status==="Option").length;
+ const due=vis.filter(r=>(r.status==="Confirmed"||r.status==="In Operation")&&r.inv-r.paid>0).reduce((a,r)=>a+(r.inv-r.paid),0);
+ const att=vis.filter(r=>attention(r).length).length;
+ let k='<div class="kpi"><label>Departures &lt; 30d</label><b>'+up+'</b></div><div class="kpi"><label>Awaiting confirmation</label><b>'+aw+'</b></div>';
+ if(cur==="admin"||cur==="AZ"||cur==="GE")k+='<div class="kpi fincol" title="Admin & Master only"><label>Balance due</label><b class="cd-red">'+usd(due)+'</b></div>'; // Balance-due KPI: Admin & Master only
+ k+='<div class="kpi"><label>Need attention</label><b class="cd-amber">'+att+'</b></div>';
+ document.getElementById("kpis").innerHTML=k;
+ document.getElementById("body").innerHTML=rows.map(r=>{
+   const d=days(r.from),cd=r.status==="Completed"||r.status==="Cancelled"||r.status==="Archived"?'<span class="cd-grey">'+(r.status==="Completed"||r.status==="Archived"?"ended":"—")+'</span>':(d<0?'<span class="cd-grey">started</span>':'<span class="'+(d<7?'cd-red':d<30?'cd-amber':'cd-grey')+'">in '+d+'d</span>');
+   const segs=r.segs.map(s=>{const ok=s[1]>=s[2],col=ok?'#1aa672':s[1]>0?'#d9881f':'#d2453d';return '<span class="seg"><span class="dot" style="background:'+col+'"></span><b>'+s[0]+'</b> '+s[1]+'/'+s[2]+'</span>';}).join(" · ");
+   var bal=r.inv-r.paid, pay;
+   if(!r.inv){pay='<span class="help" style="padding:0">—</span>';}
+   else{var st=r.paid===0?["UNPAID","red"]:(bal>0?["PARTLY","amber"]:["PAID","green"]);pay='<span class="pill pay-'+st[1]+'">'+st[0]+'</span>'+(st[0]!=="PAID"?'<div class="bdue">'+usd(bal)+' due</div>':'');}
+   const docs=["Sales","Final","Invoice","Voucher","Rooming","Guide"].map(x=>r.docs&&r.docs[x]?'<span title="'+x+'">'+x[0]+'</span>':'<span class="x" title="'+x+' (not issued)">'+x[0]+'</span>').join("");
+   const att=attention(r).map(a=>'<span class="flag'+(a[0]==="amber"?' amber':'')+'">'+a[1]+'</span>').join(" ")||'<span class="help" style="padding:0">—</span>';
+   return '<tr><td><span class="code">'+r.code+'</span>'+(OTYPE[r.code]?'<div><span class="pill '+(OTCOL[OTYPE[r.code]]||'grey')+'" style="font-size:9px;padding:1px 6px">'+OTYPE[r.code]+'</span></div>':'')+'</td><td class="mktcol">'+mktCell(r.partner)+'</td><td style="white-space:nowrap">'+r.partner+'<div class="help" style="padding:0">lead '+r.lead+'</div></td><td style="white-space:nowrap">'+r.countries.map(c=>'<span class="tag">'+c+'</span>').join("")+'</td><td>'+r.from.slice(8)+'–'+r.to.slice(8)+' '+r.from.slice(5,7)+'/'+r.from.slice(2,4)+'<div>'+cd+'</div></td><td class="num">'+r.pax+'+'+r.foc+'</td><td>'+segs+'</td><td>'+statusPill(r.status)+'</td><td class="fincol">'+pay+'</td><td class="docs">'+docs+'</td><td>'+att+'</td></tr>';
+ }).join("")||'<tr><td colspan="'+(document.body.classList.contains("nofin")?10:11)+'" style="text-align:center;color:var(--muted);padding:24px">No groups match.</td></tr>';
+ document.getElementById("note").innerHTML='Office users see only groups their office is involved in (lead or a segment); <b class="fincol">payment/balance hidden for Regular/Supervisor</b>. Completed groups auto-archive 14 days after the tour end date. Docs: <b>S</b>ales · <b>F</b>inal · <b>I</b>nvoice · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide.';
+}
+applyRole();
+</script>
+</body>
+</html>

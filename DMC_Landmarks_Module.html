@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Suppliers — Landmarks</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1160px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.search{border:1px solid var(--line);border-radius:9px;padding:7px 11px;width:220px;font-size:12.5px;font-family:inherit}
+.search:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:14px 16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th[title]{cursor:help;border-bottom:1px dotted var(--muted)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:600;margin:1px}
+.typ{display:inline-block;background:#e8eefb;color:#2d4a7c;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:700}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.tabview{display:none}.tabview.on{display:block}
+.view{display:none}.view.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+.fld{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.fld label{color:var(--muted);font-weight:600}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+.combo{background:var(--purple-bg);border:1px solid #d9d0f5;border-radius:10px;padding:12px 14px}
+.combo b{color:var(--purple)}
+.save{color:var(--green);font-weight:800}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Suppliers · Landmarks</h1><div class="crumb">Museums &amp; sights — fees, working days, durations, combo tickets</div></div>
+    <div class="spacer"></div><input class="search" id="q" placeholder="⌕ Search landmarks…" oninput="renderList()"><button class="btn primary" onclick="alert('Prototype: new landmark')">+ New Landmark</button></div>
+
+  <div class="tabs">
+    <button class="on" onclick="tab('list',this)">Landmarks</button>
+    <button onclick="tab('combos',this)">Combined tickets</button>
+  </div>
+
+  <section class="tabview on" id="t-list">
+    <section class="view on" id="v-list">
+      <div class="card"><div class="hd"><h3>Landmarks</h3><span class="sub" id="count"></span><div class="spacer"></div>
+        <div class="filters">
+          <select id="fCity" onchange="renderList()"><option value="">City/area: all</option><option>Baku</option><option>Absheron</option><option>Shamakhi</option><option>Sheki</option></select>
+          <select id="fType" onchange="renderList()"><option value="">Type: all</option><option>Historical</option><option>Religious</option><option>Natural</option><option>Museum</option><option>Monument</option></select>
+          <select id="fPaid" onchange="renderList()"><option value="">Paid/free: all</option><option value="1">Paid</option><option value="0">Free</option></select>
+        </div></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+          <th>Landmark</th><th>City/area</th><th>Type</th><th title="Entrance fee per person">Fee</th><th title="Approx. visit duration — drives the itinerary constructor block size" class="num">Duration</th><th>Working days</th><th title="Guide enters free or paid">Guide</th><th></th>
+        </tr></thead><tbody id="listBody"></tbody></table></div>
+      </div>
+      <p class="help">Free sights show a <span class="pill grey">free</span> badge. Duration (minutes) sets the block size in the visual itinerary constructor. Placing a landmark on a <b>closed day</b> triggers a warning.</p>
+    </section>
+
+    <section class="view" id="v-detail">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <button class="btn" onclick="showList()">← Landmarks</button>
+        <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dType" class="typ"></span>
+        <span id="dPaid" class="pill"></span>
+      </div>
+      <div class="card"><div class="bd">
+        <div class="grid2">
+          <div class="fld"><label>Name</label><span id="m-name"></span></div>
+          <div class="fld"><label>Country / City-area</label><span id="m-loc"></span></div>
+          <div class="fld"><label>Type</label><span id="m-type"></span></div>
+          <div class="fld"><label>Paid / free</label><span id="m-paid"></span></div>
+          <div class="fld"><label>Entrance fee</label><span id="m-fee"></span></div>
+          <div class="fld"><label>Visit duration</label><span id="m-dur"></span></div>
+          <div class="fld"><label>Working days</label><span id="m-work"></span></div>
+          <div class="fld"><label>Closed days</label><span id="m-closed"></span></div>
+          <div class="fld"><label>Guide</label><span id="m-guide"></span></div>
+          <div class="fld"><label>Driver</label><span id="m-driver"></span></div>
+          <div class="fld"><label>Own museum guide</label><span id="m-mg"></span></div>
+          <div class="fld"><label>Active</label><span id="m-active"></span></div>
+        </div>
+        <h4 style="margin:14px 0 4px">Description <span class="help">(auto-inserted into the Sales / Final Itinerary text)</span></h4>
+        <div id="m-desc" style="font-size:12.5px;background:#fafbfd;border:1px solid var(--line);border-radius:8px;padding:10px"></div>
+        <p class="help" id="m-mgnote"></p>
+      </div></div>
+    </section>
+  </section>
+
+  <section class="tabview" id="t-combos">
+    <div class="card"><div class="bd"><div class="combo"><b>🎟 Combined tickets</b> — some sights are cheaper bought together. Define a combo of 2+ landmarks with a single price below the sum. When a quotation/itinerary contains all members of a combo, the engine asks <b>"Apply combo price?"</b> — if yes, the members' individual fees are replaced by the combo price (in pricing and cost).</div></div></div>
+    <div class="card"><div class="hd"><h3>Combos</h3><span class="sub" id="ccount"></span><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: new combo')">+ combo</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Combo</th><th>Members</th><th class="num" title="Sum of individual fees">Individual</th><th class="num" title="Combined ticket price">Combo</th><th class="num">Saving</th><th>Status</th></tr></thead><tbody id="comboBody"></tbody></table></div>
+    </div>
+  </section>
+</div>
+<script>
+const lands=[
+ {code:"GOB",name:"Gobustan (petroglyphs)",city:"Absheron",type:"Historical",paid:true,fee:15,cur:"AZN",dur:90,work:"Daily",closed:"—",guide:"Paid",driver:"Free",active:true},
+ {code:"MUD",name:"Mud Volcanoes museum",city:"Absheron",type:"Natural",paid:true,fee:15,cur:"AZN",dur:40,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+ {code:"ATE",name:"Ateshgah (Fire Temple)",city:"Absheron",type:"Religious",paid:true,fee:15,cur:"AZN",dur:45,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+ {code:"YAN",name:"Yanardag (Burning Mountain)",city:"Absheron",type:"Natural",paid:true,fee:15,cur:"AZN",dur:20,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+ {code:"MAI",name:"Maiden Tower",city:"Baku",type:"Historical",paid:true,fee:19,cur:"AZN",dur:30,work:"Daily",closed:"—",guide:"Free",driver:"n/a",active:true},
+ {code:"SHV",name:"Palace of the Shirvanshahs",city:"Baku",type:"Historical",paid:true,fee:24,cur:"AZN",dur:60,work:"Daily",closed:"—",guide:"Free",driver:"n/a",active:true},
+ {code:"HPK",name:"Highland Park (Flame Towers view)",city:"Baku",type:"Monument",paid:false,fee:0,cur:"AZN",dur:20,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+ {code:"KSP",name:"Khan's Summer Palace (Sheki)",city:"Sheki",type:"Historical",paid:true,fee:10,cur:"AZN",dur:60,work:"Tue–Sun",closed:"Monday",guide:"Paid",driver:"Free",active:true},
+ {code:"SCV",name:"Sheki Caravanserai",city:"Sheki",type:"Historical",paid:false,fee:0,cur:"AZN",dur:30,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+ {code:"JUM",name:"Shamakhi Juma Mosque",city:"Shamakhi",type:"Religious",paid:false,fee:0,cur:"AZN",dur:30,work:"Daily",closed:"—",guide:"Free",driver:"Free",active:true},
+];
+const detail={
+ KSP:{name:"Khan's Summer Palace (Sheki)",country:"Azerbaijan",city:"Sheki",type:"Historical",paid:true,fee:10,cur:"AZN",dur:60,work:"Tue–Sun",closed:"Monday",guide:"Paid (own museum guide required)",driver:"Free",mg:"Required — 20 AZN per group",active:"Active",
+   desc:"An 18th-century summer residence of the Sheki Khans, famous for its stained-glass shebeke windows and intricate frescoes — a UNESCO World Heritage masterpiece of Caucasian palace art.",
+   mgnote:"This sight REQUIRES its own museum guide (20 AZN/group). That cost is added to the service and divided correctly across pax."},
+ ATE:{name:"Ateshgah (Fire Temple)",country:"Azerbaijan",city:"Absheron",type:"Religious",paid:true,fee:15,cur:"AZN",dur:45,work:"Daily",closed:"—",guide:"Free",driver:"Free",mg:"No",active:"Active",
+   desc:"A 17th–18th century fire temple built around a natural gas vent, historically a place of worship for Zoroastrians, Hindus and Sikhs travelling the Silk Road.",
+   mgnote:""},
+};
+let cur=null;
+function paidPill(p){return p?'<span class="pill amber">paid</span>':'<span class="pill grey">free</span>';}
+function renderList(){
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const fCity=document.getElementById('fCity').value,fType=document.getElementById('fType').value,fPaid=document.getElementById('fPaid').value;
+ const rows=lands.filter(l=>{
+   if(q&&!(l.name.toLowerCase().includes(q)||l.city.toLowerCase().includes(q)))return false;
+   if(fCity&&l.city!==fCity)return false;
+   if(fType&&l.type!==fType)return false;
+   if(fPaid!==''&&(l.paid?'1':'0')!==fPaid)return false;
+   return true;
+ });
+ document.getElementById('count').textContent=rows.length+' of '+lands.length;
+ document.getElementById('listBody').innerHTML=rows.map(l=>'<tr class="clk" onclick="openL(\''+l.code+'\')"><td><b>'+l.name+'</b></td><td>'+l.city+'</td><td><span class="typ">'+l.type+'</span></td><td>'+(l.paid?l.fee+' '+l.cur:'<span class="pill grey">free</span>')+'</td><td class="num">'+l.dur+' min</td><td>'+(l.closed!=='—'?'<span class="pill amber" title="closed '+l.closed+'">'+l.work+'</span>':l.work)+'</td><td>'+l.guide+'</td><td>›</td></tr>').join('')||'<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">No landmarks match.</td></tr>';
+}
+function openL(code){const d=detail[code];if(!d){alert('Prototype: full cards built for the Khan Palace (own museum guide) and Ateshgah. Others share the structure.');return;}cur=code;
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-detail').classList.add('on');
+ document.getElementById('title').textContent='Suppliers · Landmarks · '+d.name;
+ document.getElementById('dName').textContent=d.name;document.getElementById('dType').textContent=d.type;document.getElementById('dPaid').className='pill '+(d.paid?'amber':'grey');document.getElementById('dPaid').textContent=d.paid?'paid':'free';
+ document.getElementById('m-name').textContent=d.name;document.getElementById('m-loc').textContent=d.country+' / '+d.city;
+ document.getElementById('m-type').textContent=d.type;document.getElementById('m-paid').innerHTML=paidPill(d.paid);
+ document.getElementById('m-fee').textContent=d.paid?d.fee+' '+d.cur+' per person':'Free';document.getElementById('m-dur').textContent=d.dur+' min';
+ document.getElementById('m-work').textContent=d.work;document.getElementById('m-closed').innerHTML=d.closed!=='—'?'<span class="pill amber">'+d.closed+'</span>':'—';
+ document.getElementById('m-guide').textContent=d.guide;document.getElementById('m-driver').textContent=d.driver;
+ document.getElementById('m-mg').textContent=d.mg;document.getElementById('m-active').textContent=d.active;
+ document.getElementById('m-desc').textContent=d.desc;document.getElementById('m-mgnote').textContent=d.mgnote;
+ window.scrollTo(0,0);
+}
+function showList(){document.getElementById('v-detail').classList.remove('on');document.getElementById('v-list').classList.add('on');document.getElementById('title').textContent='Suppliers · Landmarks';window.scrollTo(0,0);}
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabview').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+const combos=[
+ {name:"Ateshgah + Yanardag",members:["Ateshgah (Fire Temple)","Yanardag"],ind:30,price:25,active:true},
+ {name:"Ateshgah + Yanardag + Mud Volcanoes",members:["Ateshgah","Yanardag","Mud Volcanoes museum"],ind:45,price:35,active:true},
+];
+function renderCombos(){document.getElementById('ccount').textContent=combos.length+' combos';
+ document.getElementById('comboBody').innerHTML=combos.map(c=>'<tr><td><b>'+c.name+'</b></td><td>'+c.members.map(m=>'<span class="tag">'+m+'</span>').join('')+'</td><td class="num">'+c.ind+' AZN</td><td class="num"><b>'+c.price+' AZN</b></td><td class="num save">−'+(c.ind-c.price)+' AZN</td><td>'+(c.active?'<span class="pill green">Active</span>':'<span class="pill grey">Off</span>')+'</td></tr>').join('');}
+renderList();renderCombos();
+</script>
+</body>
+</html>

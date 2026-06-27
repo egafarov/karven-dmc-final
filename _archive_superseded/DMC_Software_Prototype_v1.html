@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Software — Prototype v1</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#6b7689;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+.app{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+.sidebar{background:linear-gradient(180deg,#243a63,#1b2b4d);color:#cdd6e6;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:18px 18px 14px}
+.brand .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;font-weight:800;color:#fff;font-size:13px}
+.brand b{color:#fff;font-size:15px}.brand small{display:block;color:#8ea0c4;font-size:11px;font-weight:500}
+.nav{padding:6px 10px;overflow-y:auto;flex:1}
+.nav .group{color:#7e90b6;font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;margin:14px 12px 6px}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;color:#cdd6e6;cursor:pointer;font-weight:500;font-size:13.5px;margin-bottom:1px}
+.nav a .ic{width:18px;text-align:center;opacity:.9}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a.active{background:rgba(15,157,143,.20);color:#fff;box-shadow:inset 2px 0 0 var(--accent)}
+.side-foot{padding:12px 16px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#8ea0c4}
+.side-foot .u{display:flex;align-items:center;gap:9px}
+.side-foot .av{width:28px;height:28px;border-radius:50%;background:#3a5d99;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px}
+.main{display:flex;flex-direction:column;min-width:0}
+.topbar{background:var(--panel);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:20}
+.topbar h1{font-size:17px;margin:0;font-weight:700}.topbar .crumb{color:var(--muted);font-size:12.5px}
+.spacer{flex:1}.search{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 12px;width:280px;color:var(--muted)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:13px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-2)}.btn.ghost{background:transparent}.btn.sm{padding:5px 10px;font-size:12px}
+.content{padding:22px 24px 60px}
+.view{display:none}.view.active{display:block;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card .hd{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14.5px;font-weight:700}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:16px 18px}
+.grid-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+.kpi .lbl{color:var(--muted);font-size:12px;font-weight:600}.kpi .val{font-size:26px;font-weight:800;margin-top:4px}
+.kpi .delta{font-size:12px;font-weight:600;margin-top:2px}.up{color:var(--green)}.down{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafbfd;cursor:pointer}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}
+.pill.red{background:var(--red-bg);color:#b4332b}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.blue{background:#e8eefb;color:#2d4a7c}
+.cnt{font-weight:700}.cnt.r{color:var(--red)}.cnt.a{color:var(--amber)}.cnt.g{color:var(--green)}
+.muted{color:var(--muted)}.flag{font-size:14px}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;margin:1px}
+.peng{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+.fieldrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.fieldrow:last-child{border-bottom:none}.fieldrow label{font-size:12.5px;color:var(--muted);font-weight:600}
+input[type=number],input[type=text]{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;font-family:inherit;color:var(--ink);background:#fff;width:90px;text-align:right}
+input[type=text]{text-align:left;width:140px}
+input:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.opt-block{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fcfdff}
+.opt-block h4{margin:0 0 6px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center}
+.price-table th,.price-table td{text-align:right}.price-table th:first-child,.price-table td:first-child{text-align:left}
+.price-table td.sell{font-weight:800;color:var(--primary)}.price-table .ss td{background:#fafbfd;font-style:italic}
+.warn{background:var(--amber-bg);color:#9a5d0b;border:1px solid #f0d9ad;border-radius:8px;padding:8px 11px;font-size:12.5px;font-weight:600;margin-top:8px}
+.warn.red{background:var(--red-bg);color:#a5332b;border-color:#f0c0bc}
+.mk-mode{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
+.mk-mode.pct{background:#e8eefb;color:#2d4a7c}.mk-mode.pp{background:#e6f6ef;color:#0d7a52}
+.mk-mode.both{background:var(--red-bg);color:#b4332b}.mk-mode.none{background:var(--grey-bg);color:#56607a}
+.tier-row input{width:62px}.section-title{font-size:13px;font-weight:700;margin:2px 0 8px}
+.help{font-size:11.5px;color:var(--muted);margin-top:3px}
+.flowbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.flowbar .step{background:#fff;border:1px solid var(--line);border-radius:20px;padding:5px 12px;font-size:12px;font-weight:600;color:var(--muted)}
+.flowbar .step.done{color:#0d7a52;border-color:#bfe6d3;background:var(--green-bg)}
+.flowbar .step.cur{color:#fff;background:var(--primary);border-color:var(--primary)}
+.flowbar .arrow{color:var(--line);align-self:center}
+.doc{background:#fff;max-width:820px;margin:0 auto;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);overflow:hidden}
+.doc .band{background:linear-gradient(135deg,#243a63,#0f9d8f);color:#fff;padding:22px 28px}
+.doc .band h2{margin:0;font-size:21px;letter-spacing:1px}.doc .band .meta{font-size:12.5px;opacity:.92;margin-top:6px}
+.doc .body{padding:22px 28px}
+.doc h3.dh{font-size:13px;letter-spacing:.5px;color:var(--primary);border-bottom:2px solid var(--accent);padding-bottom:5px;margin:22px 0 10px;text-transform:uppercase}
+.doc table{font-size:12.5px}
+.doc .incl{display:grid;grid-template-columns:1fr 1fr;gap:18px}.doc .incl ul{margin:6px 0;padding-left:18px}.doc .incl li{margin:3px 0}
+.doc .foot{background:#f4f6fa;padding:14px 28px;font-size:11.5px;color:var(--muted);text-align:center;border-top:1px solid var(--line)}
+.placeholder{padding:60px 20px;text-align:center;color:var(--muted)}.placeholder .big{font-size:42px;margin-bottom:10px;opacity:.5}
+.banner{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:var(--radius);padding:14px 18px;margin-bottom:18px;display:flex;gap:12px;align-items:center}
+.banner .i{font-size:22px}.banner b{color:var(--primary)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.imp{background:#eef8f4;border:1px dashed #9fd6bf;border-radius:8px;padding:3px 8px;font-size:11px;font-weight:700;color:#0d7a52;display:inline-block}
+@media(max-width:1000px){.peng{grid-template-columns:1fr}.grid-kpi{grid-template-columns:repeat(2,1fr)}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="logo">M&amp;T</div><div><b>DMC Software</b><small>MICE&amp;Travel · Caucasus</small></div></div>
+    <nav class="nav" id="nav">
+      <a data-view="dashboard" class="active"><span class="ic">&#9638;</span> Dashboard</a>
+      <a data-view="quotations"><span class="ic">&#9719;</span> Quotations</a>
+      <a data-view="reservations"><span class="ic">&#10022;</span> Reservations</a>
+      <div class="group">Pricing &amp; Docs</div>
+      <a data-view="pricing"><span class="ic">&#8721;</span> Pricing Engine</a>
+      <a data-view="sales"><span class="ic">&#9635;</span> Sales Itinerary</a>
+      <a data-view="final"><span class="ic">&#9636;</span> Final Itinerary</a>
+      <a data-view="invoice"><span class="ic">&#8366;</span> Invoice</a>
+      <div class="group">Catalog</div>
+      <a data-view="partners"><span class="ic">&#9135;</span> Partners (CRM)</a>
+      <a data-view="suppliers"><span class="ic">&#8962;</span> Suppliers</a>
+      <div class="group">Back office</div>
+      <a data-view="finance"><span class="ic">&#9648;</span> Finance</a>
+      <a data-view="reports"><span class="ic">&#9684;</span> Reports</a>
+      <a data-view="settings"><span class="ic">&#9881;</span> Settings</a>
+    </nav>
+    <div class="side-foot"><div class="u"><div class="av">EG</div><div><b style="color:#fff">Ertoghrul G.</b><br>Admin · Baku</div></div></div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div><h1 id="vTitle">Dashboard — All Groups</h1><div class="crumb" id="vCrumb">Operational overview</div></div>
+      <div class="spacer"></div><div class="search">&#8981; Search…</div>
+      <button class="btn primary" onclick="go('pricing')">+ New Quotation</button>
+    </header>
+    <div class="content">
+
+      <section class="view active" id="v-dashboard">
+        <div class="grid-kpi">
+          <div class="kpi"><div class="lbl">Active reservations</div><div class="val">7</div><div class="delta up">&#9650; 2 this week</div></div>
+          <div class="kpi"><div class="lbl">Need attention</div><div class="val" style="color:var(--red)">3</div><div class="delta down">unconfirmed / payment</div></div>
+          <div class="kpi"><div class="lbl">Open quotations</div><div class="val">12</div><div class="delta">4 follow-up due</div></div>
+          <div class="kpi"><div class="lbl">Confirmed revenue (USD)</div><div class="val">$184k</div><div class="delta up">&#9650; 11% vs last mo.</div></div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>All Groups</h3><span class="sub">Reservations only — quotations live under the Quotations tab</span><div class="spacer"></div>
+            <button class="btn sm">&#9873; Attention</button><button class="btn sm">All offices &#9662;</button></div>
+          <div class="bd" style="padding:0;overflow:auto"><table id="grpTable"><thead><tr>
+            <th>Dates</th><th>Code</th><th>Partner</th><th></th><th>Route</th><th>Offices</th><th>Pax</th><th>Services</th><th>Payment</th><th>Invoice</th><th>Start</th><th>Status</th><th></th>
+          </tr></thead><tbody></tbody></table></div>
+        </div>
+        <p class="help" style="margin-top:10px">Legend — Services: <span class="cnt g">green</span> all confirmed · <span class="cnt a">amber</span> partial · <span class="cnt r">red</span> missing. Start countdown: amber 9–4 days, red &le;3.</p>
+      </section>
+
+      <section class="view" id="v-pricing">
+        <div class="flowbar">
+          <span class="step done">&#9312; Partner</span><span class="arrow">&#8594;</span>
+          <span class="step cur">&#9313; Quotation &amp; Pricing</span><span class="arrow">&#8594;</span>
+          <span class="step">&#9314; Sales Itinerary</span><span class="arrow">&#8594;</span>
+          <span class="step">&#9315; Reservation</span><span class="arrow">&#8594;</span>
+          <span class="step">&#9316; Final Itinerary</span><span class="arrow">&#8594;</span><span class="step">&#9317; Invoice</span>
+        </div>
+        <div class="banner"><div class="i">&#8721;</div><div>Flexible Pricing Engine — live demo on your <b>Wingon Travel · AZE·GEO·ARM 9D8N</b> tour. Edit any cost, pax tier, FOC count or markup; the table recalculates using the exact logic decoded from <b>CALCULATOR_v7</b> (FOC distribution, vehicle-by-pax, %/$ markup, USD) plus automatic <b>seasons</b>.</div></div>
+        <div class="peng">
+          <div>
+            <div class="card"><div class="hd"><h3>Quotation setup</h3></div><div class="bd">
+              <div class="fieldrow"><label>Partner</label><span><b>Wingon Travel</b> <span class="tag">HK</span></span></div>
+              <div class="fieldrow"><label>Tour code</label><span class="muted">WG-LMKIG11N-2026</span></div>
+              <div class="fieldrow"><label>FOC / Tour leaders</label><input type="number" id="focCount" value="1" min="0" max="4" onchange="calc()"></div>
+              <div class="fieldrow"><label>Report currency</label><span class="muted">USD (fixed)</span></div>
+            </div></div>
+            <div class="card" style="margin-top:14px"><div class="hd"><h3>Costs per option</h3><span class="sub">USD</span></div><div class="bd">
+              <p class="help">In the full build these come from supplier rate tables (per night × validity). Editable here so you can feel the engine.</p>
+              <div class="fieldrow"><label>Per-person services (meals, museums, water, visa)</label><input type="number" id="svc" value="312" onchange="calc()"></div>
+              <div id="optInputs"></div>
+              <button class="btn sm ghost" onclick="addOption()">+ Add hotel option</button>
+            </div></div>
+            <div class="card" style="margin-top:14px"><div class="hd"><h3>Group cost by vehicle</h3><span class="sub">USD · whole tour</span></div><div class="bd" id="vehInputs"></div></div>
+          </div>
+          <div>
+            <div class="tabs"><button class="on" onclick="seasonTab('low',this)">Low season</button><button onclick="seasonTab('high',this)">High season</button></div>
+            <div class="card"><div class="hd"><h3 id="seasonHd">Selling price table — Low season</h3><span class="sub">per person · USD · double/twin</span><div class="spacer"></div>
+              <button class="btn sm" onclick="go('sales')">View Sales Itinerary &#8594;</button></div>
+              <div class="bd" style="padding:0;overflow:auto"><table class="price-table" id="priceTable"><thead><tr id="ptHead"></tr></thead><tbody id="ptBody"></tbody></table></div></div>
+            <div class="card" style="margin-top:14px"><div class="hd"><h3>Markup control</h3><span class="sub">per pax tier — % or fixed $/pp (not both)</span></div>
+              <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Pax tier</th><th>Vehicle</th><th>% markup</th><th>$/pp</th><th>Mode</th></tr></thead><tbody id="mkBody"></tbody></table><div id="mkWarn" style="padding:0 16px 12px"></div></div></div>
+            <div class="card" style="margin-top:14px"><div class="hd"><h3>Margin check (USD)</h3><span class="sub">example tier</span></div><div class="bd" id="marginBox"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="v-sales"></section>
+      <section class="view" id="v-quotations"></section>
+      <section class="view" id="v-reservations"></section>
+      <section class="view" id="v-final"></section>
+      <section class="view" id="v-invoice"></section>
+      <section class="view" id="v-partners"></section>
+      <section class="view" id="v-suppliers"></section>
+      <section class="view" id="v-finance"></section>
+      <section class="view" id="v-reports"></section>
+      <section class="view" id="v-settings"></section>
+    </div>
+  </div>
+</div>
+<script>
+const TITLES={dashboard:["Dashboard — All Groups","Operational overview"],quotations:["Quotations","A quotation is not a reservation"],reservations:["Reservations","Confirmed & operational bookings"],pricing:["Quotation & Pricing Engine","Wingon Travel · AZE·GEO·ARM 9D8N"],sales:["Sales Itinerary","Commercial quotation document"],final:["Final Itinerary","Confirmed operational document"],invoice:["Invoice","Editable, improved invoice"],partners:["Partners (CRM)","Lightweight B2B partner module"],suppliers:["Suppliers","Hotels · Restaurants · Transport · Guides · Landmarks"],finance:["Finance","Payments, balances, P/L"],reports:["Reports","Sales, P/L, receivables, commissions"],settings:["Settings","Offices, currencies, presets, templates"]};
+const groups=[
+ {dates:"03–11 May",code:"WGN030726-2C",partner:"Wingon Travel",flag:"🇭🇰",route:"GYD → TBS",off:["AZ","GE","AM"],pax:"11+1",sv:[6,6],pay:["full",100],inv:"paid",start:-2,st:["In Operation","blue"]},
+ {dates:"18–24 Jun",code:"GZT180626-1C",partner:"Gezi Tours",flag:"🇹🇷",route:"GYD → GYD",off:["AZ"],pax:"32+1",sv:[4,6],pay:["partial",50],inv:"sent",start:3,st:["Confirmed","green"]},
+ {dates:"25 Jun–02 Jul",code:"APT250626-2C",partner:"Asia Pacific",flag:"🇻🇳",route:"TBS → GYD",off:["GE","AZ"],pax:"20+1",sv:[2,6],pay:["none",0],inv:"created",start:2,st:["Confirmed","green"]},
+ {dates:"01–08 Jul",code:"BLT010726-1C",partner:"Bali Tour Org",flag:"🇮🇩",route:"GYD → GYD",off:["AZ"],pax:"40+1",sv:[6,6],pay:["partial",30],inv:"sent",start:8,st:["Confirmed","green"]},
+ {dates:"10–17 Jul",code:"SMT100726-2C",partner:"Siam Travel",flag:"🇹🇭",route:"GYD → TBS",off:["AZ","GE"],pax:"15+1",sv:[0,6],pay:["none",0],inv:"not",start:17,st:["Option / Waiting","amber"]},
+ {dates:"22–29 Jul",code:"WGN220726-3C",partner:"Wingon Travel",flag:"🇭🇰",route:"GYD → EVN",off:["AZ","GE","AM"],pax:"25+1",sv:[3,7],pay:["partial",50],inv:"sent",start:29,st:["Confirmed","green"]},
+];
+const offTags=o=>o.map(x=>`<span class="tag">${x}</span>`).join('');
+const svPill=(c,t)=>`<span class="cnt ${c===0?'r':(c<t?'a':'g')}">${c}/${t}</span>`;
+const payPill=p=>p[0]==='full'?`<span class="pill green">● Paid</span>`:p[0]==='partial'?`<span class="pill amber">◑ ${p[1]}%</span>`:`<span class="pill grey">○ None</span>`;
+const invPill=s=>{const m={paid:['green','Paid'],sent:['blue','Sent'],created:['amber','Created'],not:['grey','Not created']}[s];return `<span class="pill ${m[0]}">${m[1]}</span>`};
+const startPill=d=>d<0?`<span class="pill blue">running</span>`:`<span class="pill ${d<=3?'red':(d<=9?'amber':'grey')}">${d}d</span>`;
+function renderGroups(){document.querySelector('#grpTable tbody').innerHTML=groups.map(g=>`<tr onclick="go('reservations')">
+ <td><b>${g.dates}</b></td><td><span class="pill blue">${g.code}</span></td><td>${g.partner}</td><td class="flag">${g.flag}</td>
+ <td>${g.route}</td><td>${offTags(g.off)}</td><td class="cnt">${g.pax}</td><td>${svPill(g.sv[0],g.sv[1])}</td>
+ <td>${payPill(g.pay)}</td><td>${invPill(g.inv)}</td><td>${startPill(g.start)}</td><td><span class="pill ${g.st[1]}">${g.st[0]}</span></td><td>⋯</td></tr>`).join('');}
+
+/* ===== PRICING MODEL (decoded from CALCULATOR_v7) ===== */
+let tiers=[{label:"40+1 FOC",pax:40,veh:"bus",pct:10,pp:0},{label:"35+1 FOC",pax:35,veh:"bus",pct:11,pp:0},{label:"30+1 FOC",pax:30,veh:"bus",pct:11,pp:0},{label:"25+1 FOC",pax:25,veh:"bus",pct:12,pp:0},{label:"20+1 FOC",pax:20,veh:"bus",pct:13,pp:0},{label:"15+1 FOC",pax:15,veh:"midi",pct:14,pp:0},{label:"10+1 (Coach)",pax:10,veh:"midi",pct:16,pp:0},{label:"10+1 (Sprinter)",pax:10,veh:"sprinter",pct:17,pp:0}];
+let options=[{name:"OPT 1",star:"4★",low:{hotel:430,ss:197},high:{hotel:505,ss:240}},{name:"OPT 2",star:"5★",low:{hotel:690,ss:376},high:{hotel:780,ss:438}}];
+let veh={sedan:1100,sprinter:1850,midi:2300,bus:3050};
+let ssPct=15,curSeason='low';
+const ceil=x=>Math.ceil(x-1e-9), usd=x=>'$'+Math.round(x).toLocaleString('en-US');
+const vehLabel=k=>({sedan:"Sedan/Van",sprinter:"Sprinter",midi:"Midi 27+",bus:"Big Bus"})[k];
+function netCost(t,opt,s){const foc=+focCount.value||0,svcv=+svc.value||0,o=opt[s],group=veh[t.veh]/t.pax,fd=foc>0?foc*(o.hotel+o.ss+svcv)/t.pax:0;return o.hotel+svcv+group+fd;}
+const sellPrice=(net,t)=>t.pct>0?ceil(net*(1+t.pct/100)):t.pp>0?ceil(net+t.pp):ceil(net);
+const ssSell=(o,s)=>ceil(o[s].ss*(1+ssPct/100));
+function renderOptInputs(){optInputs.innerHTML=options.map((o,i)=>`<div class="opt-block"><h4>${o.name} · ${o.star}${options.length>2?` <button class="btn sm ghost" style="padding:1px 7px" onclick="delOption(${i})">✕</button>`:''}</h4>
+ <div class="fieldrow"><label>Hotel pp — Low</label><input type="number" value="${o.low.hotel}" onchange="setOpt(${i},'low','hotel',this.value)"></div>
+ <div class="fieldrow"><label>Single suppl. — Low</label><input type="number" value="${o.low.ss}" onchange="setOpt(${i},'low','ss',this.value)"></div>
+ <div class="fieldrow"><label>Hotel pp — High</label><input type="number" value="${o.high.hotel}" onchange="setOpt(${i},'high','hotel',this.value)"></div>
+ <div class="fieldrow"><label>Single suppl. — High</label><input type="number" value="${o.high.ss}" onchange="setOpt(${i},'high','ss',this.value)"></div></div>`).join('');}
+function renderVehInputs(){vehInputs.innerHTML=`<p class="help">Auto-selected by pax size. 10 pax shows a dual Sprinter/Coach price.</p>`+Object.keys(veh).map(k=>`<div class="fieldrow"><label>${vehLabel(k)}</label><input type="number" value="${veh[k]}" onchange="veh['${k}']=+this.value;calc()"></div>`).join('');}
+function setOpt(i,s,f,v){options[i][s][f]=+v;calc();}
+function addOption(){if(options.length>=4){alert('Prototype caps at 4 options');return;}options.push({name:"OPT "+(options.length+1),star:"4★eco",low:{hotel:360,ss:150},high:{hotel:420,ss:180}});renderOptInputs();calc();}
+function delOption(i){options.splice(i,1);renderOptInputs();calc();}
+function renderPriceTable(){const s=curSeason;seasonHd.textContent='Selling price table — '+(s==='low'?'Low':'High')+' season';
+ ptHead.innerHTML='<th>PAX</th>'+options.map(o=>`<th>${o.name} · ${o.star}</th>`).join('');
+ ptBody.innerHTML=tiers.map(t=>`<tr><td><b>${t.label}</b><div class="help">${vehLabel(t.veh)}</div></td>${options.map(o=>`<td class="sell">${usd(sellPrice(netCost(t,o,s),t))}</td>`).join('')}</tr>`).join('')+
+  `<tr class="ss"><td>Single Supplement</td>${options.map(o=>`<td>${usd(ssSell(o,s))}</td>`).join('')}</tr>`;}
+function renderMarkup(){mkBody.innerHTML=tiers.map((t,i)=>{let m='none',l='– none –';if(t.pct>0&&t.pp>0){m='both';l='⚠ BOTH';}else if(t.pct>0){m='pct';l=t.pct+'% mode';}else if(t.pp>0){m='pp';l='$/pp mode';}
+ return `<tr><td><b>${t.label}</b></td><td class="muted">${vehLabel(t.veh)}</td><td><input type="number" class="tier-row" value="${t.pct}" onchange="tiers[${i}].pct=+this.value;calc()"></td><td><input type="number" class="tier-row" value="${t.pp}" onchange="tiers[${i}].pp=+this.value;calc()"></td><td><span class="mk-mode ${m}">${l}</span></td></tr>`;}).join('');
+ const both=tiers.filter(t=>t.pct>0&&t.pp>0).length,none=tiers.filter(t=>t.pct===0&&t.pp===0).length;let w='';
+ if(both)w+=`<div class="warn red">⚠ ${both} tier(s) have BOTH % and $/pp markup — using % and ignoring $/pp.</div>`;
+ if(none)w+=`<div class="warn">⚠ ${none} tier(s) have no markup — selling price equals net cost.</div>`;mkWarn.innerHTML=w;}
+function renderMargin(){const t=tiers[4],o=options[0],s=curSeason,net=netCost(t,o,s),sell=sellPrice(net,t),pp=sell-net,tot=pp*t.pax,mg=pp/sell*100;
+ marginBox.innerHTML=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;text-align:center">
+  <div><div class="help">Example tier</div><b>${t.label} · ${o.name}</b></div><div><div class="help">Net cost pp</div><b>${usd(net)}</b></div>
+  <div><div class="help">Selling pp</div><b style="color:var(--primary)">${usd(sell)}</b></div><div><div class="help">Margin</div><b class="up">${mg.toFixed(1)}% · ${usd(tot)} grp</b></div></div>
+  <p class="help" style="margin-top:10px">FOC cost for ${focCount.value} leader(s) is spread across ${t.pax} paying pax. Group transport (${vehLabel(t.veh)}) does not grow with FOC — as in your calculator.</p>`;}
+function calc(){renderPriceTable();renderMarkup();renderMargin();}
+function seasonTab(s,b){curSeason=s;document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');calc();}
+
+/* ===== SALES ITINERARY ===== */
+const days=[["Day 1 · Baku · Arrival 🛬","L, D","Arrival at Heydar Aliyev Airport & transfer. Lunch. Guided Old Baku (Icherisheher): Maiden Tower, Palace of the Shirvanshahs, Juma Mosque, Caravanserai. Drive past Highland Park & Flame Towers. Dinner."],["Day 2 · Baku · Gobustan · Absheron 🚌","B, L, D","Full-day Gobustan (petroglyphs & mud volcanoes). Lunch. Ateshgah Fire Temple. Yanardag Burning Mountain. Dinner."],["Day 3 · Baku · Shamakhi · Sheki 🚌","B, L, D","Shamakhi Juma Mosque. Lunch. Khan's Summer Palace. Nidj Albanian Udi Church. Sheki Caravanserai. Overnight Sheki."],["Day 4 · Sheki · Sighnaghi · Tbilisi 🚌","B, L, D","Border at Lagodekhi. Lunch. Sighnaghi 'City of Love'. Bodbe Monastery. Overnight Tbilisi."],["Day 5 · Tbilisi · Mtskheta 🚌","B, L, D","Tbilisi Old Town walking tour. Lunch. Mtskheta — Jvari & Svetitskhoveli. Dinner."],["Day 6 · Tbilisi · Haghpat · Dilijan 🚌","B, L, D","Border at Sadakhlo. Lunch. Haghpat Monastery (UNESCO). Sevan Lake & Sevanavank. Overnight Dilijan."],["Day 7 · Garni · Geghard · Yerevan 🚌","B, L, D","Garni Pagan Temple. Lunch. Geghard Monastery (UNESCO). Erebuni Fortress. Cascade. Dinner."],["Day 8 · Etchmiadzin · Tbilisi 🚌","B, L, D","Etchmiadzin & Zvartnots (UNESCO). Lunch. Back to Tbilisi. Dinner."],["Day 9 · Tbilisi · Departure 🛫","B, L","Sameba Cathedral. Lunch. Chronicles of Georgia. Free time. Transfer to airport."]];
+function renderSales(){const s='low',head=options.map(o=>`<th>${o.name} · ${o.star}</th>`).join('');
+ const rows=tiers.filter(t=>t.label.indexOf('Coach')<0).map(t=>`<tr><td>${t.label}</td>${options.map(o=>`<td><b>${usd(sellPrice(netCost(t,o,s),t))}</b></td>`).join('')}</tr>`).join('');
+ const ssr=`<tr style="font-style:italic"><td>Single Supplement</td>${options.map(o=>`<td>${usd(ssSell(o,s))}</td>`).join('')}</tr>`;
+ document.getElementById('v-sales').innerHTML=`<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn" onclick="go('pricing')">← Back to pricing</button>
+  <button class="btn primary" onclick="alert('Prototype: exports to branded PDF/DOCX (MICE&Travel template)')">⤓ Export PDF</button>
+  <span class="muted" style="align-self:center">Generated live from the pricing engine — Low season shown</span></div>
+  <div class="doc"><div class="band"><h2>AZERBAIJAN · GEORGIA · ARMENIA</h2><div class="meta">9 Days / 8 Nights · Multi-Country Cultural Tour<br>Tour Code: WG-LMKIG11N-2026 · In/Out: GYD → TBS</div></div>
+  <div class="body"><h3 class="dh">Day-by-day programme</h3>
+   <table><thead><tr><th style="width:30%">Day</th><th>Meals</th><th>Programme</th></tr></thead><tbody>${days.map(d=>`<tr><td><b>${d[0]}</b></td><td>${d[1]}</td><td>${d[2]}</td></tr>`).join('')}</tbody></table>
+   <h3 class="dh">Package</h3><div class="incl">
+    <div><b style="color:var(--green)">✔ Includes</b><ul><li>English-speaking guide throughout</li><li>A/C deluxe coach</li><li>B/L/D as per programme</li><li>Hotels per selected option</li><li>All stated entrance fees</li><li>Parking, tolls & taxes</li><li>1.5 L water at meals</li></ul></div>
+    <div><b style="color:var(--red)">✖ Excludes</b><ul><li>International flights</li><li>Visa fees (unless stated)</li><li>Insurance</li><li>Personal expenses & tips</li><li>Drinks not in menu</li><li>Anything not listed</li></ul></div></div>
+   <h3 class="dh">Pricing — per person / USD / net · Low season</h3>
+   <table><thead><tr><th>PAX</th>${head}</tr></thead><tbody>${rows}${ssr}</tbody></table>
+   <p class="help">Rates per person sharing double/twin. Net rates — not for publication. High-season table auto-generated on the second season tab.</p>
+   <h3 class="dh">Hotel options</h3><table><thead><tr><th>Destination</th><th>OPT 1 · 4★</th><th>OPT 2 · 5★</th></tr></thead><tbody>
+    <tr><td>Baku (N1–2)</td><td>Wyndham Baku <i>or similar</i></td><td>Marriott Boulevard <i>or similar</i></td></tr>
+    <tr><td>Sheki (N3)</td><td>Sheki Macara <i>or similar</i></td><td>Marxal Resort & SPA <i>or similar</i></td></tr>
+    <tr><td>Tbilisi (N4–5,8)</td><td>Ibis Tbilisi <i>or similar</i></td><td>Wyndham Grand <i>or similar</i></td></tr>
+    <tr><td>Dilijan (N6)</td><td>Ani Forest Hills <i>or similar</i></td><td>DiliJazz <i>or similar</i></td></tr>
+    <tr><td>Yerevan (N7)</td><td>Ani Plaza <i>or similar</i></td><td>Radisson Blu <i>or similar</i></td></tr></tbody></table>
+   <h3 class="dh">Remarks & child policy</h3><p class="help">+1 FOC = one free single-room place for the Tour Manager (groups 10 pax+). Offer only; no space held until booking. <b>Children:</b> 0–2 free · 3–11 + extra bed 20% off · without extra bed 30% off · 12+ adult.</p>
+  </div><div class="foot">MICE&Travel · Baku +994 12 311 15 08 · Tbilisi +995 599 45 8899 · www.miceandtravel.com</div></div>`;}
+
+/* ===== QUOTATIONS / RESERVATION / FINAL ===== */
+function quotList(){const q=[["WG-LMKIG11N","Wingon Travel","🇭🇰","AZE·GEO·ARM 9D8N","25+1","$970","Won","green","03 Jun"],["GZ-CAUC7D","Gezi Tours","🇹🇷","AZE·GEO 7D6N","32+1","$640","Sent","blue","11 Jun"],["AP-SILK11D","Asia Pacific","🇻🇳","Silk Road 11D","20+1","$1,310","Follow-up Needed","amber","08 Jun"],["SM-AZE5D","Siam Travel","🇹🇭","Baku 5D4N","15+1","$520","Revised","blue","14 Jun"],["BL-LUX9D","Bali Tour Org","🇮🇩","Luxury 9D","40+1","$1,003","Draft","grey","—"],["GZ-WINE6D","Gezi Tours","🇹🇷","Georgia Wine 6D","30+1","$710","Lost","red","20 May"]];
+ document.getElementById('v-quotations').innerHTML=`<div class="banner"><div class="i">&#9719;</div><div><b>Quotations are not reservations.</b> Every calculation is saved under the partner's history with a full version trail. Converting a Won quote creates a reservation and locks its pricing snapshot.</div></div>
+ <div class="card"><div class="hd"><h3>All quotations</h3><div class="spacer"></div><button class="btn sm">Status &#9662;</button><button class="btn sm primary" onclick="go('pricing')">+ New</button></div>
+ <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Program</th><th>Partner</th><th></th><th>Route</th><th>Pax</th><th>Offered pp</th><th>Status</th><th>Sent</th></tr></thead><tbody>${q.map(r=>`<tr onclick="go('pricing')"><td><span class="pill blue">${r[0]}</span></td><td>${r[1]}</td><td class="flag">${r[2]}</td><td>${r[3]}</td><td class="cnt">${r[4]}</td><td><b>${r[5]}</b></td><td><span class="pill ${r[7]}">${r[6]}</span></td><td class="muted">${r[8]}</td></tr>`).join('')}</tbody></table></div></div>`;}
+function resCard(){document.getElementById('v-reservations').innerHTML=`<div class="flowbar"><span class="step done">&#9312; Partner</span><span class="arrow">&#8594;</span><span class="step done">&#9313; Quotation</span><span class="arrow">&#8594;</span><span class="step done">&#9314; Sales Itin.</span><span class="arrow">&#8594;</span><span class="step cur">&#9315; Reservation</span><span class="arrow">&#8594;</span><span class="step">&#9316; Final Itin.</span><span class="arrow">&#8594;</span><span class="step">&#9317; Invoice</span></div>
+ <div class="card"><div class="hd"><h3>WGN030726-2C · Wingon Travel 🇭🇰</h3><span class="pill blue" style="margin-left:8px">In Operation</span><div class="spacer"></div><button class="btn sm" onclick="go('final')">Final Itinerary &#8594;</button><button class="btn sm" onclick="go('invoice')">Invoice &#8594;</button></div>
+ <div class="bd"><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px"><div><div class="help">Dates</div><b>03–11 May 2026</b></div><div><div class="help">Route</div><b>GYD → TBS</b></div><div><div class="help">Pax</div><b>11 + 1 FOC</b></div><div><div class="help">Offices</div>${offTags(["AZ","GE","AM"])}</div></div>
+  <h4 class="section-title">Service confirmation (6/6)</h4><table><thead><tr><th>Service</th><th>Office</th><th>Supplier</th><th>Status</th></tr></thead><tbody>
+   <tr><td>Hotels (8 nights)</td><td><span class="tag">AZ/GE/AM</span></td><td>Wyndham, Episode, Ani…</td><td><span class="pill green">✓ Confirmed</span></td></tr>
+   <tr><td>Transport AZ</td><td><span class="tag">AZ</span></td><td>AFN LLC · Travego</td><td><span class="pill green">✓ Confirmed</span></td></tr>
+   <tr><td>Transport GE/AM</td><td><span class="tag">GE</span></td><td>Happy Journey · Setra</td><td><span class="pill green">✓ Confirmed</span></td></tr>
+   <tr><td>Guides (3 countries)</td><td><span class="tag">AZ/GE/AM</span></td><td>Samaya · Tami · Archi</td><td><span class="pill green">✓ Confirmed</span></td></tr>
+   <tr><td>Restaurants (16 meals)</td><td><span class="tag">all</span></td><td>Novbahar, Khazar…</td><td><span class="pill green">✓ Confirmed</span></td></tr>
+   <tr><td>Landmarks / entrances</td><td><span class="tag">all</span></td><td>included tickets</td><td><span class="pill green">✓ Confirmed</span></td></tr></tbody></table>
+  <p class="help" style="margin-top:10px">Joint operation: Baku owns this reservation; Georgia & Armenia services added by the Tbilisi office. Private cost notes hidden cross-office per permissions.</p></div></div>`;}
+function finalItin(){document.getElementById('v-final').innerHTML=`<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn" onclick="go('reservations')">← Reservation</button><button class="btn primary" onclick="alert('Prototype: exports branded operational PDF')">⤓ Export PDF</button></div>
+ <div class="doc"><div class="band" style="background:linear-gradient(135deg,#1b2b4d,#2d4a7c)"><h2>FINAL ITINERARY</h2><div class="meta">AZE · GEO · ARM · 9D8N · Wingon Travel · 11 pax + 1 FOC<br>🛬 TK332 IST→GYD 03 May 06:45→10:30 · 🛫 TK383 TBS→IST 11 May 21:10→22:45</div></div>
+ <div class="body"><h3 class="dh">Confirmed hotels</h3><table><thead><tr><th>Date</th><th>Rooms</th><th>Hotel</th><th>Status</th></tr></thead><tbody>
+  <tr><td>03–04 May</td><td>4 TWN · 1 DBL · 2 SGL</td><td>Wyndham Baku</td><td><span class="pill green">✓</span></td></tr>
+  <tr><td>05 May</td><td>4 TWN · 1 DBL · 2 SGL</td><td>El Resort (Sheki)</td><td><span class="pill green">✓</span></td></tr>
+  <tr><td>06–07,10 May</td><td>4 TWN · 1 DBL · 2 SGL</td><td>Episode Tbilisi</td><td><span class="pill green">✓</span></td></tr>
+  <tr><td>08 May</td><td>4 TWN · 1 DBL · 2 SGL</td><td>Ani Forest Hills (Dilijan)</td><td><span class="pill green">✓</span></td></tr>
+  <tr><td>09 May</td><td>4 TWN · 1 DBL · 2 SGL</td><td>Ani Plaza Yerevan</td><td><span class="pill green">✓</span></td></tr></tbody></table>
+  <h3 class="dh">Guides · Emergency · Transport</h3><div class="incl"><div><b>Guides</b><ul><li>🇦🇿 Samaya +994 70 728 23 39</li><li>🇬🇪 Tami +995 597 70 66 69</li><li>🇦🇲 Archi +995 555 94 88 66</li></ul><b>Emergency</b><ul><li>🇦🇿 Ertoghrul Gafarov +994 50 250 08 80</li><li>🇬🇪 Elene Sozina +995 599 45 88 99</li></ul></div>
+   <div><b>Transport</b><ul><li>AZ: AFN LLC · Travego · 50 seats</li><li>GE/AM: Happy Journey · Setra S415 · 40+ seats</li><li>Tipping: guide $2 pp/day · driver $1 pp/day</li></ul></div></div>
+  <h3 class="dh">Restaurant & menu programme (sample)</h3><table><thead><tr><th>Date</th><th>Meal</th><th>Restaurant</th><th>Menu</th></tr></thead><tbody>
+   <tr><td>03 May</td><td>Lunch</td><td>Novbahar · Azerbaijani</td><td>Qutab, Dushbara, Shah Plov…</td></tr>
+   <tr><td>03 May</td><td>Dinner</td><td>Great Wall · Chinese</td><td>Hot & sour soup, shrimp, beef…</td></tr>
+   <tr><td>06 May</td><td>Lunch</td><td>Qusikashvili · Georgian</td><td>Khachapuri, Shkmeruli, BBQ…</td></tr></tbody></table>
+ </div><div class="foot">MICE&Travel · operational document — not for client pricing</div></div>`;}
+
+/* ===== INVOICE — improved (not a copy) ===== */
+function invEU(x){return new Intl.NumberFormat('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}).format(x);}
+let invLines=[["Ground service — Azerbaijan",11,420,"AZ"],["Ground service — Georgia",11,360,"GE"],["Ground service — Armenia",11,290,"AM"],["Single supplement (2 pax)",2,197,"—"],["Tour leader services",1,0,"—"]];
+const saleTotal=12870; // confirmed sale total from pricing snapshot
+function renderInvLines(){let tot=0;document.getElementById('invBody').innerHTML=invLines.map((l,i)=>{const lt=l[1]*l[2];tot+=lt;
+ return `<tr><td><input type="text" value="${l[0]}" style="width:100%"></td><td style="text-align:center">${l[3]}</td><td style="text-align:right"><input type="number" value="${l[1]}" style="width:56px" onchange="invLines[${i}][1]=+this.value;renderInvLines()"></td><td style="text-align:right"><input type="number" value="${l[2]}" style="width:80px" onchange="invLines[${i}][2]=+this.value;renderInvLines()"></td><td style="text-align:right"><b>$ ${invEU(lt)}</b>${l[2]===0?' <span class="pill amber">⚠ $0</span>':''}</td><td><button class="btn sm ghost" onclick="invLines.splice(${i},1);renderInvLines()">✕</button></td></tr>`;}).join('');
+ document.getElementById('invTotal').textContent='$ '+invEU(tot);
+ const diff=tot-saleTotal;document.getElementById('invDiff').innerHTML=Math.abs(diff)<1?`<span class="pill green">● matches confirmed sale</span>`:`<span class="pill amber">⚠ differs from confirmed sale by $ ${invEU(Math.abs(diff))}</span>`;}
+function addInvLine(){invLines.push(["New service",1,0,"—"]);renderInvLines();}
+function invoiceView(){document.getElementById('v-invoice').innerHTML=`<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap"><button class="btn" onclick="go('reservations')">← Reservation</button><button class="btn sm" onclick="addInvLine()">+ Add line</button><button class="btn sm">Group by service ▾</button><button class="btn primary" onclick="alert('Prototype: exports branded PDF with bank details from Settings')">⤓ Export PDF</button></div>
+ <div class="banner"><div class="i">&#8366;</div><div><b>Improvements over the manual Word invoice:</b> lines auto-generated from the reservation (grouped by service & office), quantity defaults to pax, <b>live check vs the confirmed sale total</b>, $0-line warnings, multi-currency aware, status workflow (Draft→Sent→Paid), and one-click PDF with bank details pulled from Settings — instead of retyping each time.</div></div>
+ <div class="doc"><div class="band" style="background:#243a63"><h2>INVOICE</h2><div class="meta">No. 33 (auto) · ${new Date().toLocaleDateString('en-GB')} · Tour WGN030726-2C · Wingon Travel · <span class="pill" style="background:#fff;color:#243a63">Draft</span></div></div>
+ <div class="body"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:12px"><div class="muted"><b>MICE&Travel</b><br>Baku, Azerbaijan · +994 12 311 15 08</div><div style="text-align:right" class="muted">Bill to: <b>Wingon Travel</b><br>Hong Kong</div></div>
+  <table><thead><tr><th style="width:42%">Description</th><th style="text-align:center">Office</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit $</th><th style="text-align:right">Total</th><th></th></tr></thead><tbody id="invBody"></tbody></table>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><div id="invDiff"></div><div style="font-size:18px"><span class="muted" style="font-size:13px">TOTAL DUE&nbsp;</span><b id="invTotal" style="color:var(--primary)">$ 0,00</b></div></div>
+  <p class="help" style="margin-top:14px">Editable before sending: rename, merge, split, hide, add manual lines. <span class="imp">improved</span> warns (but allows) on $0 lines and when the invoice total ≠ the confirmed sale snapshot. Bank / SWIFT / correspondent details are inserted from Settings → office profile, so no retyping.</p>
+ </div><div class="foot">MICE&Travel · invoice draft — finalize & send from the Finance module</div></div>`;renderInvLines();}
+
+const simple=(id,icon,title,lines)=>{document.getElementById(id).innerHTML=`<div class="card"><div class="bd"><div class="placeholder"><div class="big">${icon}</div><h3>${title}</h3><p>${lines}</p><p class="help">Mapped in the spec; built after the core flow is approved.</p></div></div></div>`;};
+function go(view){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===view));
+ document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));document.getElementById('v-'+view).classList.add('active');
+ vTitle.textContent=TITLES[view][0];vCrumb.textContent=TITLES[view][1];
+ if(view==='sales')renderSales();if(view==='quotations')quotList();if(view==='reservations')resCard();if(view==='final')finalItin();if(view==='invoice')invoiceView();window.scrollTo(0,0);}
+document.getElementById('nav').addEventListener('click',e=>{const a=e.target.closest('a');if(a)go(a.dataset.view);});
+simple('v-partners','&#9135;','Partners (CRM)','Wingon, Gezi Tours, Asia Pacific, Bali, Siam… with codes, contracts, credit terms, quotation history & conversion ratio.');
+simple('v-suppliers','&#8962;','Suppliers','Hotels · Restaurants (menus, halal, commissionable) · Transport · Guides (rates, ratings) · Landmarks (working days, combined tickets) — each with validity-dated rates feeding the pricing engine.');
+simple('v-finance','&#9648;','Finance','Client & supplier payments, partial payments, bank-charge tolerance, cancellation penalties, commissions, reservation-level P/L — multi-currency, reported in USD.');
+simple('v-reports','&#9684;','Reports','Sales & conversion, P/L by reservation/partner/office, receivables/payables, commission, cancelled, unconfirmed services, upcoming arrivals — exportable.');
+simple('v-settings','&#9881;','Settings','Offices, currencies & FX source, archive-after-days (14), pax presets, vehicle rules, document templates, roles & office visibility, bank details.');
+renderGroups();renderOptInputs();renderVehInputs();calc();
+</script>
+</body>
+</html>

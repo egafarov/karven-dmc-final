@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Pricing Engine v3</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#6b7689;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13.5px;line-height:1.45}
+.wrap{max-width:1240px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.sub{color:var(--muted);font-size:12px}
+.banner{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:var(--radius);padding:12px 15px;margin-bottom:14px;font-size:12.5px}
+.banner b{color:var(--primary)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{font-size:11px}
+.card .bd{padding:12px 15px}
+.spacer{flex:1}
+.fieldrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.fieldrow:last-child{border-bottom:none}.fieldrow label{font-size:12px;color:var(--muted);font-weight:600}
+input,select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12.5px;font-family:inherit;color:var(--ink);background:#fff}
+input[type=number]{width:74px;text-align:right}input[type=date]{width:140px}input[type=text]{width:120px}
+select{padding:4px 6px}
+input:focus,select:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;font-weight:600;cursor:pointer;font-size:12px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.primary:hover{background:var(--primary-2)}
+.btn.ghost{background:transparent}.btn.sm{padding:3px 8px;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+.num{text-align:right}
+.sell{font-weight:800;color:var(--primary);cursor:pointer;position:relative}.sell.ovr{color:var(--accent)}
+.sell:hover{background:#eef4ff}
+.sell .pen{opacity:.35;font-size:10px}.sell:hover .pen{opacity:.9}
+.sell.neg{color:var(--red)!important;background:var(--red-bg)}
+.sub-row td{background:#fafbfd;font-style:italic}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:20px;font-size:10.5px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}
+.warn{background:var(--amber-bg);color:#9a5d0b;border:1px solid #f0d9ad;border-radius:8px;padding:6px 10px;font-size:11.5px;font-weight:600;margin-top:6px}
+.warn.red{background:var(--red-bg);color:#a5332b;border-color:#f0c0bc}
+.help{font-size:11px;color:var(--muted);margin-top:4px}
+.mk{font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px}
+.mk.pct{background:#e8eefb;color:#2d4a7c}.mk.pp{background:#e6f6ef;color:#0d7a52}.mk.both{background:var(--red-bg);color:#b4332b}.mk.none{background:var(--grey-bg);color:#56607a}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:600}
+.flag{font-size:13px}
+.brk{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px}
+.brk .k{color:var(--muted)}.brk .v{text-align:right;font-weight:600}
+.brk .tot{border-top:1px solid var(--line);padding-top:4px;margin-top:3px;font-weight:800}
+input.cell{width:72px}input.cellc{width:54px}input.celln{width:150px;text-align:left}
+.flag-int{font-size:10px;font-weight:700;color:var(--accent)}
+.card.client-card{border:2px solid var(--green)}
+.card.internal-card{border-top:3px solid var(--red)}
+.badge{font-size:10px;font-weight:800;padding:2px 8px;border-radius:6px;letter-spacing:.3px}
+.badge.safe{background:var(--green-bg);color:#0d7a52}
+.badge.int{background:var(--red-bg);color:#b4332b}
+.mgn.pos{color:var(--green)}.mgn.warn{color:var(--amber)}.mgn.neg{color:var(--red)}
+.toggle{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer}
+body.client-only .hideclient{display:none!important}
+@media(max-width:980px){.cols{grid-template-columns:1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Group Pricing</h1><div class="sub">Universal line model · DBL PP + Single Supplement selling · DBL+EXB cost-only · multi-currency → USD</div></div>
+    <div class="spacer"></div>
+    <label class="toggle"><input type="checkbox" id="clientView" onchange="document.body.classList.toggle('client-only',this.checked)"> Client view (hide internal)</label></div>
+  <div class="banner">Every cost is one universal line: <b>type · supplier · per-person/group · qty × units × unit price · currency · leader? · client-visible?</b>. From this single model the engine derives <b>DBL PP, Single Supplement, DBL+EXB cost, FOC distribution, children, supplier P/L and optional-excursion margins</b> — all in USD. The client only ever sees DBL PP + Single Supplement. Use <b>Client view</b> to hide every internal panel.</div>
+
+  <div class="card hideclient"><div class="hd"><h3>Tour & group</h3><span id="seasonChip" class="pill blue">—</span><div class="spacer"></div><span id="topWarn"></span></div>
+    <div class="bd" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+      <div class="fieldrow"><label>Start</label><input type="date" id="startDate" value="2026-05-03" onchange="calc()"></div>
+      <div class="fieldrow"><label>FOC / leaders</label><input type="number" id="focCount" value="1" min="0" max="4" onchange="calc()"></div>
+      <div class="fieldrow"><label>SS markup %</label><input type="number" id="ssPct" value="15" onchange="calc()"></div>
+      <div class="fieldrow"><label>Example tier</label><select id="exTier" onchange="renderBreakdown()"></select></div>
+    </div>
+    <div class="bd" style="border-top:1px solid var(--line)"><b style="font-size:12px">FX → USD (units per 1 USD):</b> <span id="fxInputs"></span> <span class="help">High season = Apr–Oct (auto from start date). Snapshot stored per line.</span></div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <div class="card hideclient"><div class="hd"><h3>Hotels (per stay)</h3><span class="sub">Single + Double-Suppl + Extra Bed / night</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="hotelTable"><thead><tr><th>Hotel</th><th>Cur</th><th>Nts</th><th>Single</th><th>Dbl&nbsp;Sup</th><th>ExtBed</th><th></th></tr></thead><tbody id="hotelBody"></tbody></table></div>
+        <div class="bd help">DBL PP = Σ nights×(Single+DblSup)/2 · Single room = Σ nights×Single · ExtraBed = Σ nights×ExtBed — all → USD.</div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Service lines (universal)</h3><span class="sub">per-person & group</span><div class="spacer"></div><button class="btn sm ghost" onclick="addLine()">+ line</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="lineTable"><thead><tr><th>Service</th><th>Supplier</th><th>Type</th><th>Units</th><th>Price</th><th>Cur</th><th title="Tour leader also uses this service">Leader?</th><th></th></tr></thead><tbody id="lineBody"></tbody></table></div>
+        <div class="bd help">Per person = each paying person; Per group = whole group (÷ pax). Leader ✓ = the tour leader also consumes this (added to FOC cost).</div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Transport (group, by vehicle)</h3><span class="sub">auto-picked by pax tier</span></div>
+        <div class="bd" id="vehInputs"></div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Pax tiers & markup</h3></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Tier</th><th>Pax</th><th>Vehicle</th><th>%</th><th>$/pp</th><th>Mode</th><th></th></tr></thead><tbody id="tierBody"></tbody></table></div>
+        <div class="bd"><button class="btn sm ghost" onclick="addTier()">+ tier</button><span id="mkWarn"></span></div></div>
+    </div>
+
+    <div>
+      <div class="card client-card"><div class="hd"><h3>Selling price</h3><span class="badge safe">✓ SAFE TO SHOW CLIENT</span><span class="sub">per person · USD · DBL/TWN</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="sellTable"><thead><tr id="sellHead"></tr></thead><tbody id="sellBody"></tbody></table></div>
+        <div class="bd help">Third pax (DBL+EXB) is sold at DBL PP — never a separate price. ✎ Click a price to set it manually.</div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Cost breakdown (себестоимость)</h3><span class="badge int">INTERNAL</span><span class="sub" id="brkTier">—</span></div>
+        <div class="bd"><div class="brk" id="brkBox"></div></div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Triple (DBL+EXB) & children</h3><span class="badge int">INTERNAL</span><span class="sub">client sees DBL PP</span></div>
+        <div class="bd" id="tripChild"></div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Supplier P/L (at example tier)</h3><span class="badge int">INTERNAL</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="supTable"><thead><tr><th>Supplier</th><th class="num">Cost pp</th><th class="num">Share</th></tr></thead><tbody id="supBody"></tbody></table></div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Optional excursions</h3><span class="badge int">INTERNAL</span><span class="sub">own cost / sale / profit</span><div class="spacer"></div><button class="btn sm ghost" onclick="addOpt()">+ option</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="optTable"><thead><tr><th>Excursion</th><th class="num">Cost pp</th><th class="num">Sale pp</th><th class="num">Margin</th><th class="num">Profit (grp)</th><th></th></tr></thead><tbody id="optBody"></tbody></table></div>
+        <div class="bd help">Optional days/upsells priced separately and included per booking. Profit = (sale − cost) × pax of example tier.</div></div>
+    </div>
+  </div>
+</div>
+<script>
+/* ===================== MODEL ===================== */
+const fx={USD:1, AZN:1.70, GEL:2.70, AMD:387, EUR:0.92}; // units per 1 USD
+const CUR=Object.keys(fx);
+const SEASON_HIGH=[4,10]; // Apr..Oct inclusive
+let hotels=[
+ {name:"Wyndham Baku",sup:"Wyndham",cur:"USD",nts:2, single:100,suppl:1, exb:35},
+ {name:"El Resort Sheki",sup:"El Resort",cur:"USD",nts:1, single:70, suppl:20,exb:25},
+ {name:"Episode Tbilisi",sup:"Episode",cur:"USD",nts:3, single:90, suppl:25,exb:30},
+];
+let lines=[
+ {name:"Lunches (5)",sup:"Restaurants AZ",scope:"pp", units:5, price:25, cur:"AZN", foc:true},
+ {name:"Dinners (5)",sup:"Restaurants",scope:"pp", units:5, price:30, cur:"AZN", foc:true},
+ {name:"Entrances",sup:"Museums",scope:"pp", units:1, price:60, cur:"AZN", foc:false},
+ {name:"Water",sup:"—",scope:"pp", units:6, price:1, cur:"AZN", foc:true},
+ {name:"Guide (6 days)",sup:"Guides",scope:"grp", units:6, price:120, cur:"USD", foc:false},
+ {name:"Guide/driver exp",sup:"—",scope:"grp", units:1, price:150, cur:"USD", foc:false},
+];
+let veh={cur:"USD", sedan:1100, sprinter:1850, midi:2300, bus:3050};
+let tiers=[
+ {label:"40+1",pax:40,veh:"bus",pct:11,pp:0},
+ {label:"30+1",pax:30,veh:"bus",pct:12,pp:0},
+ {label:"25+1",pax:25,veh:"bus",pct:13,pp:0},
+ {label:"20+1",pax:20,veh:"bus",pct:14,pp:0},
+ {label:"15+1",pax:15,veh:"midi",pct:15,pp:0},
+ {label:"10+1",pax:10,veh:"sprinter",pct:17,pp:0},
+];
+let children=[{age:5,extraBed:true}];
+let optionals=[{name:"Miyajima day tour",lines:[{scope:"grp",units:1,price:1250,cur:"USD"},{scope:"pp",units:1,price:8,cur:"USD"}],sale:55}];
+let overrides={};
+const ceil=x=>Math.ceil(x-1e-9), usd=x=>'$'+Math.round(x).toLocaleString('en-US');
+const toUSD=(amt,cur)=>amt/(fx[cur]||1);
+const vehLabel=k=>({sedan:"Sedan",sprinter:"Sprinter",midi:"Midi",bus:"Bus"})[k];
+function season(){const m=new Date(document.getElementById('startDate').value+"T00:00:00").getMonth()+1;return (m>=SEASON_HIGH[0]&&m<=SEASON_HIGH[1])?"High":"Low";}
+const mgnCls=m=>m<0?'neg':m<10?'warn':'pos';
+function delRow(which,i){const m={hotels:[hotels,renderHotels],lines:[lines,renderLines],tiers:[tiers,function(){renderTiers();syncTierSel();}]}[which];if(!confirm('Delete this row?'))return;m[0].splice(i,1);m[1]();calc();}
+
+/* ---- hotel aggregates (USD) ---- */
+function hotelAgg(){
+ let dblpp=0,single=0,exbed=0,nights=0;
+ hotels.forEach(h=>{nights+=h.nts;
+   dblpp += toUSD(h.nts*(h.single+h.suppl)/2, h.cur);
+   single+= toUSD(h.nts*h.single, h.cur);
+   exbed += toUSD(h.nts*h.exb, h.cur);});
+ return {dblpp,single,exbed,nights};
+}
+function perPersonCost(focOnly){let s=0;lines.forEach(l=>{if(l.scope==='pp'&&(!focOnly||l.foc)) s+=toUSD(l.units*l.price,l.cur);});return s;}
+function groupTotalUSD(){let s=0;lines.forEach(l=>{if(l.scope==='grp') s+=toUSD(l.units*l.price,l.cur);});return s;}
+function transportUSD(vk){return toUSD(veh[vk],veh.cur);}
+function netCost(t){
+ const F=+document.getElementById('focCount').value||0;
+ const H=hotelAgg();
+ const ppServices=perPersonCost(false);
+ const group=(groupTotalUSD()+transportUSD(t.veh))/t.pax;
+ const focPerLeader=H.single+perPersonCost(true);
+ const focDist=F>0?F*focPerLeader/t.pax:0;
+ return H.dblpp+ppServices+group+focDist;
+}
+function ssCost(){const H=hotelAgg();return H.single-H.dblpp;}
+const baseSell=(net,t)=> t.pct>0?ceil(net*(1+t.pct/100)) : t.pp>0?ceil(net+t.pp) : ceil(net);
+function sell(ti){const k='t'+ti;if(overrides[k]!=null)return overrides[k];return baseSell(netCost(tiers[ti]),tiers[ti]);}
+function ssSell(){return ceil(ssCost()*(1+(+document.getElementById('ssPct').value||0)/100));}
+function tripleHotelPP(){const H=hotelAgg();return (H.dblpp*2+H.exbed)/3;}
+function tripleNet(t){const base=netCost(t),H=hotelAgg();return base-H.dblpp+tripleHotelPP();}
+function childInfo(c,ti){const sellDbl=sell(ti);
+ if(c.age<=2)return {disc:0,sale:0,rule:"0–2 free"};
+ if(c.age>=12)return {disc:0,sale:sellDbl,rule:"12+ adult"};
+ const disc=c.extraBed?0.20:0.30;return {disc,sale:ceil(sellDbl*(1-disc)),rule:c.extraBed?"3–11 +bed −20%":"3–11 no bed −30%"};}
+function childCost(c,t){if(c.age<=2)return 0;if(c.age>=12)return netCost(t);
+ const H=hotelAgg(),base=netCost(t),hotelPart=c.extraBed?H.exbed:0;return base-H.dblpp+hotelPart;}
+
+/* ===================== RENDER ===================== */
+function renderFx(){document.getElementById('fxInputs').innerHTML=CUR.map(c=>`${c} <input type="number" step="0.01" value="${fx[c]}" style="width:64px" ${c==='USD'?'disabled':''} onchange="fx['${c}']=+this.value;calc()">`).join(' &nbsp; ');}
+function renderHotels(){document.getElementById('hotelBody').innerHTML=hotels.map((h,i)=>`<tr>
+  <td><input class="celln" value="${h.name}" onchange="hotels[${i}].name=this.value"></td>
+  <td><select onchange="hotels[${i}].cur=this.value;calc()">${CUR.map(c=>`<option ${c===h.cur?'selected':''}>${c}</option>`).join('')}</select></td>
+  <td><input class="cellc" type="number" value="${h.nts}" onchange="hotels[${i}].nts=+this.value;calc()"></td>
+  <td><input class="cell" type="number" value="${h.single}" onchange="hotels[${i}].single=+this.value;calc()"></td>
+  <td><input class="cell" type="number" value="${h.suppl}" onchange="hotels[${i}].suppl=+this.value;calc()"></td>
+  <td><input class="cell" type="number" value="${h.exb}" onchange="hotels[${i}].exb=+this.value;calc()"></td>
+  <td><button class="btn sm ghost" onclick="delRow('hotels',${i})">✕</button></td></tr>`).join('');}
+function renderLines(){document.getElementById('lineBody').innerHTML=lines.map((l,i)=>`<tr>
+  <td><input class="celln" value="${l.name}" onchange="lines[${i}].name=this.value"></td>
+  <td><input style="width:96px" value="${l.sup}" onchange="lines[${i}].sup=this.value;calc()"></td>
+  <td><select onchange="lines[${i}].scope=this.value;calc()"><option value="pp" ${l.scope==='pp'?'selected':''}>Per person</option><option value="grp" ${l.scope==='grp'?'selected':''}>Per group</option></select></td>
+  <td><input class="cellc" type="number" value="${l.units}" onchange="lines[${i}].units=+this.value;calc()"></td>
+  <td><input class="cell" type="number" value="${l.price}" onchange="lines[${i}].price=+this.value;calc()"></td>
+  <td><select onchange="lines[${i}].cur=this.value;calc()">${CUR.map(c=>`<option ${c===l.cur?'selected':''}>${c}</option>`).join('')}</select></td>
+  <td style="text-align:center"><input type="checkbox" ${l.foc?'checked':''} onchange="lines[${i}].foc=this.checked;calc()"></td>
+  <td><button class="btn sm ghost" onclick="delRow('lines',${i})">✕</button></td></tr>`).join('');}
+function addLine(){lines.push({name:"New service",sup:"—",scope:"pp",units:1,price:0,cur:"USD",foc:false});renderLines();calc();}
+function renderVeh(){document.getElementById('vehInputs').innerHTML=`<div class="fieldrow"><label>Currency</label><select onchange="veh.cur=this.value;calc()">${CUR.map(c=>`<option ${c===veh.cur?'selected':''}>${c}</option>`).join('')}</select></div>`+
+  ['sedan','sprinter','midi','bus'].map(k=>`<div class="fieldrow"><label>${vehLabel(k)}</label><input type="number" value="${veh[k]}" onchange="veh['${k}']=+this.value;calc()"></div>`).join('');}
+function renderTiers(){document.getElementById('tierBody').innerHTML=tiers.map((t,i)=>{let m='none',l='–';if(t.pct>0&&t.pp>0){m='both';l='⚠BOTH';}else if(t.pct>0){m='pct';l=t.pct+'%';}else if(t.pp>0){m='pp';l='$'+t.pp;}
+  return `<tr><td><input style="width:54px" value="${t.label}" onchange="tiers[${i}].label=this.value;syncTierSel()"></td>
+   <td><input class="cellc" type="number" value="${t.pax}" onchange="tiers[${i}].pax=+this.value;calc()"></td>
+   <td><select onchange="tiers[${i}].veh=this.value;calc()">${['sedan','sprinter','midi','bus'].map(k=>`<option value="${k}" ${k===t.veh?'selected':''}>${vehLabel(k)}</option>`).join('')}</select></td>
+   <td><input class="cellc" type="number" value="${t.pct}" onchange="tiers[${i}].pct=+this.value;calc()"></td>
+   <td><input class="cellc" type="number" value="${t.pp}" onchange="tiers[${i}].pp=+this.value;calc()"></td>
+   <td><span class="mk ${m}">${l}</span></td>
+   <td><button class="btn sm ghost" onclick="delRow('tiers',${i})">✕</button></td></tr>`;}).join('');
+  const both=tiers.filter(t=>t.pct>0&&t.pp>0).length;document.getElementById('mkWarn').innerHTML=both?`<span class="warn red" style="display:inline-block;margin-left:8px">⚠ ${both} tier(s) BOTH % and $/pp — using %.</span>`:'';}
+function addTier(){tiers.push({label:"new",pax:12,veh:"sprinter",pct:15,pp:0});renderTiers();syncTierSel();calc();}
+function syncTierSel(){const s=document.getElementById('exTier');const cur=s.value;s.innerHTML=tiers.map((t,i)=>`<option value="${i}">${t.label}</option>`).join('');if(cur&&cur<tiers.length)s.value=cur;}
+
+function renderSell(){
+ document.getElementById('sellHead').innerHTML='<th>Pax tier</th>'+tiers.map(t=>`<th class="num">${t.label}</th>`).join('');
+ document.getElementById('sellBody').innerHTML=
+  `<tr><td><b>DBL PP</b> <span class="help">(double/twin, per person)</span></td>`+tiers.map((t,ti)=>{const ov=overrides['t'+ti]!=null,neg=sell(ti)<netCost(t);return `<td class="sell ${ov?'ovr':''} ${neg?'neg':''}" title="Click to set a manual price${ov?' · now manual':''}" onclick="doOverride(${ti})">${usd(sell(ti))} ${ov?'<span class="pen" title="manual price">🔒</span>':'<span class="pen">✎</span>'}</td>`;}).join('')+`</tr>`+
+  `<tr class="sub-row"><td>Single Supplement</td>`+tiers.map(()=>`<td class="num">${usd(ssSell())}</td>`).join('')+`</tr>`;
+}
+function renderBreakdown(){
+ const ti=+document.getElementById('exTier').value||0,t=tiers[ti];if(!t)return;
+ const F=+document.getElementById('focCount').value||0,H=hotelAgg();
+ const ppS=perPersonCost(false),grp=(groupTotalUSD()+transportUSD(t.veh))/t.pax;
+ const focDist=F>0?F*(H.single+perPersonCost(true))/t.pax:0;
+ const net=netCost(t),s=sell(ti),margin=(s-net)/s*100;
+ document.getElementById('brkTier').textContent=t.label+' · '+vehLabel(t.veh)+' · '+season()+' season';
+ document.getElementById('brkBox').innerHTML=`
+  <div class="k">Hotel DBL PP</div><div class="v">${usd(H.dblpp)}</div>
+  <div class="k">Per-person services</div><div class="v">${usd(ppS)}</div>
+  <div class="k">Group (transport+guide) ÷ ${t.pax}</div><div class="v">${usd(grp)}</div>
+  <div class="k">FOC ${F} × (single ${usd(H.single)} + foc-services) ÷ ${t.pax}</div><div class="v">${usd(focDist)}</div>
+  <div class="k tot">NET cost pp</div><div class="v tot">${usd(net)}</div>
+  <div class="k">Selling DBL PP (${t.pct>0?t.pct+'%':'$'+t.pp})</div><div class="v">${usd(s)}</div>
+  <div class="k">Margin</div><div class="v mgn ${mgnCls(margin)}">${margin.toFixed(1)}% · ${usd((s-net)*t.pax)} / group</div>
+  <div class="k">Single Supplement (cost ${usd(ssCost())})</div><div class="v">sell ${usd(ssSell())}</div>`;
+ renderTripChild(ti);renderSup(ti);renderOpt();
+}
+function renderTripChild(ti){
+ const t=tiers[ti],tnet=tripleNet(t),s=sell(ti),tmargin=(s-tnet)/s*100,dm=(s-netCost(t))/s*100;
+ let h=`<table><thead><tr><th>Occupancy</th><th class="num">Cost pp</th><th class="num">Sells at</th><th class="num">Margin</th></tr></thead><tbody>`;
+ h+=`<tr><td>Double (DBL PP)</td><td class="num">${usd(netCost(t))}</td><td class="num">${usd(s)}</td><td class="num mgn ${mgnCls(dm)}">${dm.toFixed(1)}%</td></tr>`;
+ h+=`<tr><td>3rd pax (DBL+EXB) <span class="flag-int">internal</span></td><td class="num">${usd(tnet)}</td><td class="num">${usd(s)}</td><td class="num mgn ${mgnCls(tmargin)}">${tmargin.toFixed(1)}%</td></tr>`;
+ children.forEach((c,ci)=>{const inf=childInfo(c,ti),cost=childCost(c,t),cm=inf.sale>0?(inf.sale-cost)/inf.sale*100:0;
+   h+=`<tr><td>Child age <input class="cellc" type="number" value="${c.age}" onchange="children[${ci}].age=+this.value;calc()"> <label style="font-size:11px"><input type="checkbox" ${c.extraBed?'checked':''} onchange="children[${ci}].extraBed=this.checked;calc()">bed</label> <span class="help">${inf.rule}</span></td><td class="num">${usd(cost)}</td><td class="num">${usd(inf.sale)}</td><td class="num mgn ${inf.sale>0?mgnCls(cm):''}">${inf.sale>0?cm.toFixed(1)+'%':'—'}</td></tr>`;});
+ h+=`</tbody></table><div class="help" style="margin-top:6px"><button class="btn sm ghost" onclick="children.push({age:8,extraBed:true});calc()">+ child</button> · Third pax & children sell within DBL PP; only the cost differs (extra bed cheaper) → margin upside. Child discount applies to the whole-program price.</div>`;
+ document.getElementById('tripChild').innerHTML=h;
+}
+function renderSup(ti){
+ const t=tiers[ti],map={};
+ const add=(sup,v)=>{map[sup]=(map[sup]||0)+v;};
+ hotels.forEach(h=>add(h.sup, toUSD(h.nts*(h.single+h.suppl)/2,h.cur)));
+ lines.forEach(l=>{const c=l.scope==='pp'?toUSD(l.units*l.price,l.cur):toUSD(l.units*l.price,l.cur)/t.pax;add(l.sup,c);});
+ add('Transport', transportUSD(t.veh)/t.pax);
+ const tot=Object.values(map).reduce((a,b)=>a+b,0);
+ document.getElementById('supBody').innerHTML=Object.entries(map).sort((a,b)=>b[1]-a[1]).map(([s,v])=>`<tr><td>${s}</td><td class="num">${usd(v)}</td><td class="num">${(v/tot*100).toFixed(0)}%</td></tr>`).join('')+`<tr class="sub-row"><td><b>Total cost pp</b></td><td class="num"><b>${usd(tot)}</b></td><td class="num">100%</td></tr>`;
+}
+function optCost(o,pax){let pp=0;o.lines.forEach(l=>{pp+= l.scope==='pp'?toUSD(l.units*l.price,l.cur):toUSD(l.units*l.price,l.cur)/pax;});return pp;}
+function renderOpt(){
+ const ti=+document.getElementById('exTier').value||0,t=tiers[ti],pax=t?t.pax:1;
+ document.getElementById('optBody').innerHTML=optionals.map((o,i)=>{const cost=optCost(o,pax),m=o.sale>0?((o.sale-cost)/o.sale*100):0;
+  return `<tr><td><input class="celln" value="${o.name}" onchange="optionals[${i}].name=this.value"></td><td class="num">${usd(cost)}</td>
+   <td class="num"><input class="cellc" type="number" value="${o.sale}" onchange="optionals[${i}].sale=+this.value;renderOpt()"></td>
+   <td class="num mgn ${o.sale>0?mgnCls(m):''}">${o.sale>0?m.toFixed(0)+'%':'—'}</td><td class="num">${usd((o.sale-cost)*pax)}</td>
+   <td><button class="btn sm ghost" onclick="optionals.splice(${i},1);renderOpt()">✕</button></td></tr>`;}).join('');
+}
+function addOpt(){optionals.push({name:"New excursion",lines:[{scope:"grp",units:1,price:0,cur:"USD"}],sale:0});renderOpt();}
+function doOverride(ti){const k='t'+ti,cur=sell(ti);const v=prompt('Manual selling DBL PP for '+tiers[ti].label+' (USD). Empty = reset to auto.',overrides[k]!=null?overrides[k]:cur);if(v===null)return;if(v.trim()==='')delete overrides[k];else overrides[k]=Math.round(+v);calc();}
+
+function warnings(){
+ let w=[];const H=hotelAgg();
+ if(H.nights===0)w.push('no hotel nights');
+ lines.forEach(l=>{if(l.price===0)w.push(l.name+': price 0');});
+ tiers.forEach((t,i)=>{if(sell(i)<netCost(t))w.push(t.label+': sell < cost');});
+ document.getElementById('seasonChip').textContent=season()+' season';
+ document.getElementById('topWarn').innerHTML=w.length?`<span class="pill amber">⚠ ${w.length}: ${w.slice(0,3).join(' · ')}${w.length>3?'…':''}</span>`:`<span class="pill green">✓ no warnings</span>`;
+}
+function calc(){renderSell();renderBreakdown();warnings();}
+renderFx();renderHotels();renderLines();renderVeh();renderTiers();syncTierSel();calc();
+</script>
+</body>
+</html>

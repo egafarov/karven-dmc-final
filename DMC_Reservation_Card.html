@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Reservation</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px}
+h1{font-size:17px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.flow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.flow .s{background:#fff;border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.flow .s.done{color:#0d7a52;border-color:#bfe6d3;background:var(--green-bg)}.flow .s.cur{color:#fff;background:var(--primary);border-color:var(--primary)}.flow .a{align-self:center;color:var(--line)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.hdrgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.hf{display:flex;flex-direction:column;gap:2px}.hf label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.3px}.hf b{font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:600;margin:1px}
+.tabs{display:flex;gap:3px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tabs button{border:none;background:none;padding:9px 13px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.tabv{display:none}.tabv.on{display:block}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+.num{text-align:right}
+.cnt{font-weight:800}.cnt.g{color:var(--green)}.cnt.a{color:var(--amber)}.cnt.r{color:var(--red)}
+.warn{background:var(--amber-bg);color:#9a5d0b;border:1px solid #f0d9ad;border-radius:8px;padding:8px 11px;font-size:12px;font-weight:600;margin-bottom:10px}
+.warn.red{background:var(--red-bg);color:#a5332b;border-color:#f0c0bc}
+.help{font-size:11px;color:var(--muted);margin-top:4px}
+.pl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:12.5px;max-width:460px}
+.pl .k{color:var(--muted)}.pl .v{text-align:right;font-weight:700}
+.pl .tot{border-top:2px solid var(--line);padding-top:6px;margin-top:4px;font-weight:800;font-size:14px}
+.doc{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line)}.doc:last-child{border:none}.doc .nm{flex:1;font-weight:600}
+.room{border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin-bottom:8px;background:#fcfdff}
+.room h4{margin:0 0 5px;font-size:12px;display:flex;justify-content:space-between}
+.note{border-left:3px solid var(--line);padding:5px 10px;margin-bottom:7px;font-size:12px;background:#fafbfd}
+.note.priv{border-color:var(--red)}.note.joint{border-color:var(--amber)}.note.own{border-color:var(--primary)}
+.alog{font-size:11.5px;color:var(--muted);padding:4px 0;border-bottom:1px dashed var(--line)}
+.chan{font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px}.chan.d{background:var(--green-bg);color:#0d7a52}.chan.o{background:#e8eefb;color:#2d4a7c}
+body.noprofit .profitcol{display:none!important}
+body.noprofit #finTab{display:none!important}
+.rolebar{font-size:11px;color:var(--muted)}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Reservation · WGN030726-3C</h1><div class="crumb">Wingon Travel 🇭🇰 · the operational heart</div></div>
+    <div class="spacer"></div><span class="pill blue" id="statusPill">In Operation</span>
+    <button class="btn sm">Change status ▾</button><label class="rolebar">View as: <select id="role" class="btn sm" onchange="applyRole()" style="font-weight:600"><option>Admin</option><option>Finance</option><option>Master</option><option>Supervisor</option><option>Regular</option></select></label> <span id="roleNote" class="pill amber" style="display:none">🔒 Profit hidden for this role</span></div>
+  <div class="flow"><span class="s done">① Partner</span><span class="a">→</span><span class="s done">② Quotation (Won)</span><span class="a">→</span><span class="s done">③ Sales Itinerary</span><span class="a">→</span><span class="s cur">④ Reservation</span><span class="a">→</span><span class="s">⑤ Final Itinerary</span><span class="a">→</span><span class="s">⑥ Invoice</span></div>
+
+  <div class="card"><div class="bd">
+    <div class="hdrgrid">
+      <div class="hf"><label>Dates</label><b>03–11 May 2026</b></div>
+      <div class="hf"><label>Route</label><b>GYD → TBS</b></div>
+      <div class="hf"><label>Pax</label><b>11 + 1 <span title="FOC = Free of Charge — a complimentary place, usually the Tour Leader (TL)" style="border-bottom:1px dotted var(--muted);cursor:help">FOC</span></b></div>
+      <div class="hf"><label>Offices</label><b>AZ · GE · AM</b></div>
+      <div class="hf"><label>Owner office</label><b>Baku (AZ)</b></div>
+      <div class="hf"><label>Source</label><b>Quote WG-LMKIG11N</b></div>
+      <div class="hf"><label>Arrival flight</label><b>TK332 · 03 May 10:30</b></div>
+      <div class="hf"><label>Departure flight</label><b>TK383 · 11 May 21:10</b></div>
+      <div class="hf"><label>Service confirm</label><b><span class="cnt g" style="cursor:pointer" title="Click to open Services" onclick="document.querySelector('.tabs button').click()">6/6 ›</span></b></div>
+      <div class="hf"><label>Payment</label><b><span class="pill amber">◐ Partly · $7,300 due</span></b></div>
+      <div class="hf"><label>Invoice</label><b><span class="pill blue">Sent · $25,500</span></b></div>
+      <div class="hf"><label>Archive</label><b class="help" style="font-size:11px">auto +14d after end</b></div>
+    </div>
+    <div class="warn" style="margin-top:10px;margin-bottom:0">⚠ Blackout check: travel dates 03–11 May do NOT overlap any active blackout for Baku/Tbilisi/Yerevan. <span class="help">(System checks the blackout calendar for the tour's cities.)</span></div>
+    <div id="topRelease"></div>
+  </div></div>
+
+  <div class="tabs">
+    <button class="on" onclick="tab('services',this)">Services &amp; confirmations</button>
+    <button onclick="tab('pax',this)">Passengers &amp; rooming</button>
+    <button onclick="tab('opt',this)">Optionals</button>
+    <button id="finTab" onclick="tab('fin',this)">Finance / P&amp;L</button>
+    <button onclick="tab('docs',this)">Documents</button>
+    <button onclick="tab('notes',this)">Notes &amp; audit</button>
+  </div>
+
+  <section class="tabv on" id="t-services">
+    <div class="card"><div class="hd"><h3>Service lines</h3><span class="sub">copied from the Won quote · assign real suppliers &amp; confirm</span><div class="spacer"></div>
+      <span class="pill blue" title="Joint operation — services split across offices (Azerbaijan / Georgia / Armenia)">Joint: AZ 3/3 · GE 2/2 · AM 1/1</span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="svcTable"><thead><tr><th>Service</th><th>Days</th><th>Office</th><th>Supplier</th><th class="num">Cost</th><th>Status</th><th></th></tr></thead><tbody id="svcBody"></tbody></table></div>
+      <div class="bd help">Only <b>Master &amp; above</b> can change a service\u2019s <b>cost or selling price</b> (others see \uD83D\uDD12). A service can be confirmed only when supplier + cost + date are present. Green = all confirmed; the dashboard 6/6 turns green. Private costs are hidden from other offices per permissions.</div></div>
+
+    <div class="card">
+      <div class="hd"><h3>Group option holds — release deadline</h3><span class="sub">no-name rooms held per hotel · free-cancel until each hotel's release date</span><div class="spacer"></div><span id="holdGroupPill"></span></div>
+      <div id="holdBanner"></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="holdTable"><thead><tr><th>Hotel</th><th>City</th><th>Office</th><th class="num">Held rooms</th><th>Status</th><th>Release deadline</th><th class="num">Days left</th><th>After deadline</th></tr></thead><tbody id="holdBody"></tbody></table></div>
+      <div class="bd" id="holdSummary"></div>
+      <div class="bd" id="holdExtra" style="padding-top:0"></div>
+      <div class="bd help" style="border-top:1px solid var(--line)">Partially reducing or increasing held rooms is <b>not a cancellation</b> (allotment adjustment, no penalty). The reservation's free-cancel deadline = the <b>nearest release date among confirmed hotels</b>. A daily reminder warns <b>4 days before</b> it. Dropping below the <b>group threshold (10 rooms)</b> loses group rates. Use <b>− / +</b> on each hotel to reduce or increase held rooms. <button class="btn sm ghost" onclick="releaseGroup()">Release whole group</button></div>
+    </div>
+  </section>
+
+  <section class="tabv" id="t-pax">
+    <div class="card"><div class="hd"><h3>Passengers</h3><span class="sub">created as NO NAME, filled later (manual now; AI reader future)</span> <span id="noNameBadge" class="pill amber"></span><div class="spacer"></div><button class="btn sm ghost">Import Excel</button><button class="btn sm ghost">+ pax</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="paxTable"><thead><tr><th>#</th><th>Title</th><th>First name</th><th>Last name</th><th>Passport</th><th>Nationality</th></tr></thead><tbody id="paxBody"></tbody></table></div></div>
+    <div class="card"><div class="hd"><h3>Rooming</h3><span class="sub">mandatory — hotels need who stays with whom</span><div class="spacer"></div><span id="roomWarn"></span></div>
+      <div class="bd" id="roomBox"></div></div>
+  </section>
+
+  <section class="tabv" id="t-opt">
+    <div class="card"><div class="hd"><h3>Optional tours — uptake</h3><span class="sub">extra excursions/meals · tracked separately from the partner invoice</span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table id="optTable"><thead><tr><th>Optional</th><th>Channel</th><th title="minimum participants">Min</th><th class="num">Price pp</th><th class="num" title="how many took it">Took</th><th class="num">Collected</th><th class="num">Cost</th><th class="num" title="guide + TL commission">Comm.</th><th class="num profitcol">Profit</th></tr></thead><tbody id="optBody"></tbody></table></div>
+      <div class="bd help"><b>On-site (guide collects)</b> = NOT on the partner invoice, tracked here for P/L. <b>Operator-sold</b> = added to the partner invoice (operator commission deducted). Guide/TL commission = % of the optional price. Under-min → not run or price raised.</div></div>
+  </section>
+
+  <section class="tabv" id="t-fin">
+    <div class="card"><div class="hd"><h3>Reservation P/L</h3><span class="sub">USD · multi-currency costs converted</span></div>
+      <div class="bd"><div class="pl" id="plBox"></div>
+      <p class="help" style="margin-top:10px">Restaurant/shop commissions and optional-tour profit are operational profit of THIS reservation. On-site optional revenue is NOT in the partner invoice but counts here.</p></div></div>
+    <div class="card"><div class="hd"><h3>Payments</h3><div class="spacer"></div><button class="btn sm ghost">+ client payment</button><button class="btn sm ghost">+ supplier payment</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Type</th><th>Party</th><th class="num">Amount</th><th>Date</th><th>Status</th></tr></thead><tbody>
+        <tr><td>Client — Deposit 40%</td><td>Wingon Travel</td><td class="num">$10,200</td><td>10 May</td><td><span class="pill green">Paid</span></td></tr>
+        <tr><td>Client — Part payment</td><td>Wingon Travel</td><td class="num">$8,000</td><td>18 Jun</td><td><span class="pill green">Paid</span></td></tr>
+        <tr><td>Client — Balance</td><td>Wingon Travel</td><td class="num">$7,300</td><td>20 Jun</td><td><span class="pill amber">Due</span></td></tr>
+        <tr><td>Supplier — Wyndham</td><td>Wyndham Baku</td><td class="num">$1,430</td><td>04 May</td><td><span class="pill green">Paid</span></td></tr>
+        <tr><td>Supplier — AFN transport</td><td>AFN LLC</td><td class="num">$3,050</td><td>—</td><td><span class="pill amber">Due</span></td></tr>
+      </tbody></table></div></div>
+  </section>
+
+  <section class="tabv" id="t-docs">
+    <div class="card"><div class="hd"><h3>Documents</h3><span class="sub">generated from this reservation</span></div><div class="bd" id="docBox"></div></div>
+  </section>
+
+  <section class="tabv" id="t-notes">
+    <div class="card"><div class="hd"><h3>Notes</h3><span class="sub">visibility-controlled</span><div class="spacer"></div><button class="btn sm ghost">+ note</button></div>
+      <div class="bd">
+        <div class="note own"><b>Own office:</b> VIP group — CEO greets at airport. <span class="tag">Baku only</span></div>
+        <div class="note joint"><b>Joint operation:</b> Georgia office handles GE+AM transport & guide. <span class="tag">AZ + GE</span></div>
+        <div class="note priv"><b>Private finance:</b> Wyndham gave TL room free → TL cost reduced by $90. <span class="tag">hidden cross-office</span></div>
+      </div></div>
+    <div class="card" id="auditCard"><div class="hd"><h3>Reservation activity log</h3><span class="sub">this reservation only · Admin / Master</span></div><div class="bd" id="auditBox"></div></div>
+  </section>
+</div>
+<script>
+const usd=x=>'$'+Math.round(x).toLocaleString('en-US');
+const services=[
+ {n:"Hotels (8 nights)",days:"D1–8",off:"AZ/GE/AM",sup:"Wyndham · El Resort · Ani…",cost:1430,st:"confirmed"},
+ {n:"Transport — Azerbaijan",days:"D1–4",off:"AZ",sup:"AFN LLC · Travego",cost:1200,st:"confirmed"},
+ {n:"Transport — Georgia/Armenia",days:"D4–9",off:"GE",sup:"Happy Journey · Setra",cost:1850,st:"confirmed"},
+ {n:"Guides (3 countries)",days:"D1–9",off:"AZ/GE/AM",sup:"Samaya · Tami · Archi",cost:1620,st:"confirmed"},
+ {n:"Restaurants (16 meals)",days:"D1–9",off:"all",sup:"Novbahar, Khazar, Qusikashvili…",cost:980,st:"confirmed"},
+ {n:"Landmarks / entrances",days:"D1–9",off:"all",sup:"included tickets",cost:540,st:"confirmed"},
+];
+function stPill(s){return {confirmed:'<span class="pill green">✓ Confirmed</span>',pending:'<span class="pill amber">◷ Pending</span>',missing:'<span class="pill red">⚠ Missing supplier/cost</span>'}[s];}
+function canEditSvc(){const r=document.getElementById('role').value;return r==='Master'||r==='Admin';}
+function renderSvc(){const ce=canEditSvc();document.getElementById('svcBody').innerHTML=services.map((s,i)=>`<tr><td><b>${s.n}</b></td><td>${s.days}</td><td>${s.off.split('/').map(o=>'<span class="tag">'+o+'</span>').join('')}</td><td>${s.sup}</td><td class="num">${usd(s.cost)}</td><td>${stPill(s.st)}</td><td>${ce?'<button class="btn sm ghost">edit cost/price</button>':'<span class="help" title="Only Master & above can change a service cost or selling price">\uD83D\uDD12</span>'}</td></tr>`).join('');}
+// passengers
+const pax=[["MR","Wong","Ka Ming","K1234567","HK"],["MRS","Wong","Mei Ling","K1234568","HK"],["MR","Chan","Wai","K2233445","HK"],["—","NO NAME","4","—","—"],["—","NO NAME","5","—","—"]];
+function renderPax(){document.getElementById('noNameBadge').textContent='NO NAME: 8 of 11 still to fill';document.getElementById('paxBody').innerHTML=pax.map((p,i)=>`<tr><td>${i+1}</td><td>${p[0]}</td><td>${p[1]==='NO NAME'?'<span class="pill grey">NO NAME</span>':p[1]}</td><td>${p[2]}</td><td>${p[3]}</td><td>${p[4]}</td></tr>`).join('')+`<tr><td colspan="6" class="help" style="padding:8px">…11 passengers total (showing first 5). +1 FOC (Tour Leader) roomed separately in a single.</td></tr>`;}
+const rooms=[["4 TWN","8 pax","Wong+Chan · …"],["1 DBL","2 pax","couple"],["2 SGL","2 pax","incl. 1 Tour Leader (FOC)"]];
+function renderRooms(){document.getElementById('roomBox').innerHTML=rooms.map(r=>`<div class="room"><h4><span>${r[0]} · ${r[1]}</span><span class="help">${r[2]}</span></h4></div>`).join('');
+ document.getElementById('roomWarn').innerHTML='<span class="pill green">rooms ↔ pax match</span>';}
+// optionals
+const opt=[
+ {n:"Old City + Absheron extra tour",chan:"d",min:10,price:90,took:8,cost:520,guideC:5,tlC:10},
+ {n:"Wine tasting (Kakheti)",chan:"d",min:5,price:25,took:11,cost:120,guideC:5,tlC:0},
+ {n:"Welcome dinner + folklore",chan:"o",min:10,price:59,took:11,cost:330,guideC:0,tlC:10},
+];
+function optRow(o){const collected=o.price*o.took;const comm=collected*(o.guideC+o.tlC)/100;const profit=collected-o.cost-comm;const under=o.took<o.min;
+ return {collected,comm,profit,under};}
+function renderOpt(){let totProfit=0;document.getElementById('optBody').innerHTML=opt.map(o=>{const r=optRow(o);totProfit+=r.profit;
+ return `<tr><td><b>${o.n}</b></td><td><span class="chan ${o.chan}">${o.chan==='d'?'on-site':'operator'}</span></td><td>${o.min}${r.under?' <span class="pill red">under-min</span>':''}</td><td class="num">${usd(o.price)}</td><td class="num">${o.took}</td><td class="num">${usd(r.collected)}</td><td class="num">${usd(o.cost)}</td><td class="num">${usd(r.comm)} <span class="help">${o.guideC}%+${o.tlC}%</span></td><td class="num cnt g">${usd(r.profit)}</td></tr>`;}).join('')+
+ `<tr class="profitcol"><td colspan="8" class="num"><b>Total optional profit (operational)</b></td><td class="num cnt g">${usd(totProfit)}</td></tr>`;
+ window._optProfit=totProfit;renderPL();}
+// P/L
+function renderPL(){
+ // co-work segment model — single source of truth, matches Finance (net $9,390)
+ const SEGS=[{off:"AZ",price:9000,cost:6500,comm:150},{off:"GE",price:11000,cost:8200,comm:500},{off:"AM",price:4000,cost:2900,comm:0}];
+ const LEAD=1500, OPADJ=840, OFFN={AZ:"Azerbaijan",GE:"Georgia",AM:"Armenia"};
+ const total=SEGS.reduce((a,x)=>a+x.price,0)+LEAD, cost=SEGS.reduce((a,x)=>a+x.cost,0), comm=SEGS.reduce((a,x)=>a+x.comm,0);
+ const net=total-cost+comm+OPADJ;
+ const byoff=SEGS.map(x=>{const m=x.price-x.cost+x.comm+(x.off==="AZ"?LEAD:0);return `<div class="k">· ${OFFN[x.off]} segment${x.off==="AZ"?" (+ lead markup)":""}</div><div class="v">${usd(m)}</div>`;}).join("");
+ document.getElementById('plBox').innerHTML=`
+  <div class="k">Partner revenue (sell · co-work total)</div><div class="v">${usd(total)}</div>
+  <div class="k">– All offices' real costs</div><div class="v">−${usd(cost)}</div>
+  <div class="k">+ Commissions &amp; optional profit</div><div class="v">+${usd(comm)}</div>
+  <div class="k">± Penalties &amp; retained FOC</div><div class="v">+${usd(OPADJ)}</div>
+  <div class="k tot">Group net profit</div><div class="v tot" style="color:var(--green)">${usd(net)} <span class="help" style="font-weight:600">(${(net/total*100).toFixed(1)}%)</span></div>
+  <div class="k" style="grid-column:1/-1;margin-top:9px;font-size:10px;text-transform:uppercase;font-weight:800;color:var(--muted)">Margin by office (private)</div>
+  ${byoff}`;}
+// documents
+const docs=[["Final Itinerary","generated","green"],["Voucher (whole tour)","generated","green"],["Rooming List","generated","green"],["Guide Operation Sheet","generated","green"],["Invoice #33","sent · paid","green"]];
+function renderDocs(){document.getElementById('docBox').innerHTML=docs.map(d=>`<div class="doc"><span class="nm">${d[0]}</span><span class="pill ${d[2]}">${d[1]}</span><button class="btn sm">Open</button><button class="btn sm ghost">⤓ PDF</button></div>`).join('');}
+// audit
+const audit=[["Jun 25 · Rajab (Master·AZ)","invoice WGN-2706-03 issued — $25,500 · status Sent"],["Jun 25 · Leyla (Regular·AZ)","manual price override 10+1: $2,310 → $2,250 (logged)"],["Jun 25 · Elene (Master·GE)","Episode Tbilisi confirmed — 2 rooms (GE 2/3)"],["09:14 · Elene (GE)","confirmed Georgia transport — Happy Journey · $1,850"],["08:50 · Rajab (AZ)","reduced TL cost by $90 (Wyndham free room) — reason: hotel comp"],["08:30 · Ertoghrul (Admin)","converted quote WG-LMKIG11N → reservation (status WON)"],["10 May · Finance","client deposit 40% — $10,200 received"]];
+function renderAudit(){var r=document.getElementById('role').value;if(['Admin','Master'].indexOf(r)<0){document.getElementById('auditBox').innerHTML='<div class="alog" style="border:none;color:var(--muted)">\uD83D\uDD12 The reservation activity log is visible to <b>Admin &amp; Master</b> only.</div>';return;}document.getElementById('auditBox').innerHTML=audit.map(a=>`<div class="alog"><b>${a[0]}</b> — ${a[1]}</div>`).join('');}
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabv').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+function applyRole(){const r=document.getElementById("role").value;const canProfit=["Admin","Finance","Master"].includes(r);document.body.classList.toggle("noprofit",!canProfit);document.getElementById("roleNote").style.display=canProfit?"none":"inline-flex";renderSvc();renderAudit();if(!canProfit){const f=document.getElementById("t-fin");if(f.classList.contains("on")){document.querySelectorAll(".tabs button").forEach(b=>b.classList.remove("on"));document.querySelectorAll(".tabv").forEach(v=>v.classList.remove("on"));document.querySelector(".tabs button").classList.add("on");document.getElementById("t-services").classList.add("on");}}}
+const NOW=new Date('2026-06-27T00:00:00');
+const GROUP_THRESHOLD=10, REMIND_LEAD=4;
+const holds=[
+ {hotel:"Wyndham Baku",city:"Baku",off:"AZ",rooms:5,st:"confirmed",rel:"2026-06-30",pen:"1 night/room"},
+ {hotel:"Episode Tbilisi",city:"Tbilisi",off:"GE",rooms:4,st:"confirmed",rel:"2026-07-10",pen:"1 night/room"},
+ {hotel:"Ani Plaza Yerevan",city:"Yerevan",off:"AM",rooms:3,st:"waiting",rel:"2026-07-15",pen:"\u2014"},
+];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmt(d){const x=new Date(d+'T00:00:00');return x.getDate()+' '+MON[x.getMonth()]+' '+x.getFullYear();}
+function daysLeft(d){return Math.round((new Date(d+'T00:00:00')-NOW)/86400000);}
+function relPill(st){return st==='confirmed'?'<span class="pill green">\u2713 Confirmed</span>':st==='waiting'?'<span class="pill amber">\u25f7 Waiting confirm</span>':'<span class="pill blue">Alt offered</span>';}
+function renderHolds(){
+ const body=holds.map((h,i)=>{const conf=h.st==='confirmed';const dl=daysLeft(h.rel);
+   const col=!conf?'color:var(--muted)':dl<=REMIND_LEAD?'color:#b4332b;font-weight:700':dl<=10?'color:#a5640d;font-weight:700':'';
+   return `<tr><td><b>${h.hotel}</b></td><td>${h.city}</td><td><span class="tag">${h.off}</span></td><td class="num" style="white-space:nowrap"><button class="btn sm ghost" style="padding:0 7px" onclick="adjRoom(${i},-1)">−</button> <b>${h.rooms}</b> <button class="btn sm ghost" style="padding:0 7px" onclick="adjRoom(${i},1)">+</button></td><td>${relPill(h.st)}</td><td>${fmt(h.rel)}${conf?'':' <span class="help">(not binding yet)</span>'}</td><td class="num" style="${col}">${conf?dl+' d':'\u2014'}</td><td class="help">${h.pen}</td></tr>`;}).join('');
+ document.getElementById('holdBody').innerHTML=body;
+ const total=holds.reduce((a,h)=>a+h.rooms,0);
+ const confirmed=holds.filter(h=>h.st==='confirmed');
+ let nh=null,nd=1e9;confirmed.forEach(h=>{const dl=daysLeft(h.rel);if(dl<nd){nd=dl;nh=h;}});
+ const isGroup=total>=GROUP_THRESHOLD;
+ document.getElementById('holdGroupPill').innerHTML=`<span class="pill ${isGroup?'green':'red'}">${total} rooms \u00b7 ${isGroup?'group':'below threshold'}</span>`;
+ document.getElementById('holdSummary').innerHTML=`<div class="pl" style="max-width:600px">
+   <div class="k">Total held (no-name) rooms</div><div class="v">${total}</div>
+   <div class="k">Group threshold</div><div class="v">${GROUP_THRESHOLD} rooms ${isGroup?'<span class=\'help\'>(can reduce '+(total-GROUP_THRESHOLD)+' before losing group)</span>':''}</div>
+   <div class="k">Nearest confirmed release</div><div class="v">${nh?fmt(nh.rel)+' \u00b7 '+nh.hotel:'\u2014'}</div>
+   <div class="k">Free-cancel deadline (countdown)</div><div class="v" style="${nh&&nd<=REMIND_LEAD?'color:#b4332b':''}">${nh?nd+' days':'\u2014'}</div></div>`;
+ let bn='';
+ if(nh&&nd<=REMIND_LEAD)bn+=`<div class="warn red" style="margin:12px 15px 0">\u23f0 <b>Release deadline in ${nd} day(s)</b> \u2014 ${fmt(nh.rel)} (${nh.hotel}). Decide to <b>keep</b>, <b>reduce</b> or <b>release</b> the group before this date, or penalties apply. <span class="help" style="font-weight:400">Daily reminder \u00b7 ${REMIND_LEAD}-day lead.</span></div>`;
+ if(!isGroup)bn+=`<div class="warn" style="margin:12px 15px 0">\u26a0 Held rooms (${total}) are <b>below the group threshold (${GROUP_THRESHOLD})</b> \u2014 group rates/terms may be lost.</div>`;
+ document.getElementById('holdBanner').innerHTML=bn;
+ const tr=document.getElementById('topRelease');
+ tr.innerHTML=(nh&&nd<=REMIND_LEAD)?`<div class="warn red" style="margin-top:10px;margin-bottom:0">\u23f0 Group hotel <b>release deadline in ${nd} day(s)</b> (${fmt(nh.rel)} \u00b7 ${nh.hotel}). <span class="help" style="font-weight:400">See Services \u2192 Group option holds.</span></div>`:'';
+}
+let released=false; const holdLog=[]; const NAMED_ROOMS=7;
+function adjRoom(i,d){const o=holds[i].rooms;holds[i].rooms=Math.max(0,o+d);if(holds[i].rooms!==o)holdLog.unshift((d>0?'Increased':'Reduced')+' '+holds[i].hotel+' '+o+'\u2192'+holds[i].rooms+' rooms \u2014 allotment change, not a cancellation');renderHolds();renderHoldExtra();}
+function releaseGroup(){released=!released;holdLog.unshift(released?'Group RELEASED \u2014 all held rooms dropped (this IS a cancellation; supplier/partner penalties handled in Finance)':'Release undone \u2014 holds restored');renderHolds();renderHoldExtra();}
+function renderHoldExtra(){
+ const total=holds.reduce((a,h)=>a+h.rooms,0);
+ const gap=total-NAMED_ROOMS;
+ let nd=1e9;holds.filter(h=>h.st==='confirmed').forEach(h=>{const dl=daysLeft(h.rel);if(dl<nd)nd=dl;});
+ const near=nd<=REMIND_LEAD;
+ let h='<div class="pl" style="max-width:600px"><div class="k">Rooming filled</div><div class="v">'+NAMED_ROOMS+' of '+total+' held rooms named <span class="help">('+Math.max(0,gap)+' still no-name)</span></div></div>';
+ if(gap>0&&near)h+='<div class="warn" style="margin:10px 0 0">\u26a0 '+gap+' held room(s) still have <b>no names</b> and the release deadline is in '+nd+' day(s) \u2014 fill names or <b>reduce</b> held rooms before it.</div>';
+ if(released)h+='<div class="warn red" style="margin:10px 0 0">\u2716 Group released \u2014 all holds dropped. Cancelled bookings are kept with their financial history (never deleted).</div>';
+ if(holdLog.length)h+='<div style="margin-top:10px"><div class="help" style="font-weight:700;text-transform:uppercase;font-size:10px;margin-bottom:3px">Allotment log</div>'+holdLog.slice(0,4).map(l=>'<div class="alog">'+l+'</div>').join('')+'</div>';
+ document.getElementById('holdExtra').innerHTML=h;
+}
+renderSvc();renderPax();renderRooms();renderOpt();renderDocs();renderAudit();renderHolds();renderHoldExtra();applyRole();
+</script>
+</body>
+</html>

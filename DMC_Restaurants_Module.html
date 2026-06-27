@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Suppliers — Restaurants</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}
+.search{border:1px solid var(--line);border-radius:9px;padding:7px 11px;width:230px;font-size:12.5px;font-family:inherit}
+.search:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card .hd h3{margin:0;font-size:14px}.card .hd .sub{color:var(--muted);font-size:12px}
+.card .bd{padding:14px 16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+th[title]{cursor:help;border-bottom:1px dotted var(--muted)}
+td{padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:600;margin:1px}
+.cui{display:inline-block;background:#fdf2e2;color:#a5640d;border-radius:5px;padding:1px 7px;font-size:10.5px;font-weight:700}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:none;background:none;padding:9px 14px;font-weight:600;font-size:12.5px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--primary);border-bottom-color:var(--primary)}
+.view{display:none}.view.on{display:block}
+.tabview{display:none}.tabview.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+.fld{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.fld label{color:var(--muted);font-weight:600}
+.help{font-size:11.5px;color:var(--muted);margin-top:4px}
+input.cell{border:1px solid var(--primary-2);border-radius:6px;padding:4px 6px;font-size:12px;width:60px;text-align:right;font-family:inherit;background:#f7faff}
+.derive{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:10px;padding:12px 14px;margin-top:12px}
+.derive b{color:var(--primary)}
+.typ{background:var(--purple-bg);border:1px solid #d9d0f5;border-radius:10px;padding:12px 14px}
+.typ b{color:var(--purple)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:7px;padding:3px 9px;font-size:11.5px;font-weight:600;margin:2px;background:#fcfdff}
+.chip.on{background:var(--green-bg);border-color:#bfe6d3;color:#0d7a52}
+.menu{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#fcfdff}
+.menu h4{margin:0 0 4px;font-size:13px;display:flex;align-items:center;gap:8px}
+.menu .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 14px;font-size:12px;margin:8px 0}
+.menu .mgrid .k{color:var(--muted);font-size:11px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Suppliers · Restaurants</h1><div class="crumb">Azerbaijan — menus, commissions &amp; typical meal types</div></div>
+    <div class="spacer"></div><input class="search" id="q" placeholder="⌕ Search restaurants…" oninput="renderList()"><button class="btn primary" onclick="alert('Prototype: new restaurant form')">+ New Restaurant</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="bd"><div class="typ"><b>🍽 Typical meal types</b> — used in the <b>Sales Itinerary</b> as placeholders (the client sees "typical local lunch", not a restaurant name). Each has a typical price; at <b>Final</b> stage it becomes a real restaurant + menu below.
+      <div style="margin-top:8px">
+        <span class="chip">Typical local lunch · ~28 AZN</span>
+        <span class="chip">Typical asian lunch · ~35 AZN</span>
+        <span class="chip">Typical open buffet lunch · ~40 AZN</span>
+        <span class="chip">Typical local dinner · ~30 AZN</span>
+        <span class="chip">Typical asian dinner · ~38 AZN</span>
+        <button class="btn sm ghost" onclick="alert('Prototype: manage typical meal types')">+ manage</button>
+      </div></div></div></div>
+
+    <div class="card"><div class="hd"><h3>Restaurants</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <select id="fCity" onchange="renderList()"><option value="">City: all</option><option>Baku</option><option>Sheki</option></select>
+        <select id="fCui" onchange="renderList()"><option value="">Cuisine: all</option><option>Azerbaijani</option><option>Chinese</option><option>Asian</option><option>Western</option></select>
+        <select id="fHalal" onchange="renderList()"><option value="">Halal: all</option><option>Fully halal</option><option>Halal available</option><option>Not halal</option></select>
+        <select id="fComm" onchange="renderList()"><option value="">Commission: all</option><option value="1">Commissionable</option><option value="0">No</option></select>
+        <select id="fActive" onchange="renderList()"><option value="">Status: all</option><option value="1">Active</option><option value="0">Passive</option></select>
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Restaurant</th><th>City</th><th>Cuisine</th><th class="num" title="Maximum capacity (pax)">Cap.</th><th title="Halal status">Halal</th><th class="num" title="Number of menus">Menus</th><th class="num" title="Cheapest menu price per person">From</th><th title="Pays us commission when clients pay themselves">Commission</th><th>Status</th><th></th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+    </div>
+    <p class="help">Cuisine: Asian · Western · National · Bar/Pub · Indian · Turkish · Haute cuisine · Catering · Slavic · Fast-food · Other. <span class="pill purple">commissionable</span> = no prepaid menu; clients pay, restaurant pays us commission → reservation P/L.</p>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <button class="btn" onclick="showList()">← Restaurants</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dCui" class="cui"></span>
+      <span id="dActive" class="pill green">Active</span><div class="spacer"></div>
+      <button class="btn sm" onclick="alert('Prototype: edit')">Edit</button>
+    </div>
+    <div class="tabs">
+      <button class="on" onclick="tab('main',this)">Main data</button>
+      <button onclick="tab('contacts',this)">Contacts</button>
+      <button onclick="tab('menus',this)">Menus</button>
+      <button onclick="tab('comm',this)">Commission</button>
+    </div>
+
+    <div class="tabview on" id="t-main"><div class="card"><div class="bd">
+      <div class="grid2">
+        <div class="fld"><label>Name</label><span id="m-name"></span></div>
+        <div class="fld"><label>Cuisine</label><span id="m-cui"></span></div>
+        <div class="fld"><label>Country / City</label><span id="m-loc"></span></div>
+        <div class="fld"><label>Max capacity</label><span id="m-cap"></span></div>
+        <div class="fld"><label>Halal status</label><span id="m-halal"></span></div>
+        <div class="fld"><label>Show availability</label><span id="m-avail"></span></div>
+        <div class="fld"><label>Phone / Email</label><span id="m-contact"></span></div>
+        <div class="fld"><label>Website</label><span id="m-web"></span></div>
+        <div class="fld"><label>Address</label><span id="m-addr"></span></div>
+        <div class="fld"><label>Commissionable</label><span id="m-comm"></span></div>
+      </div>
+      <div class="fld" style="border:none"><label>Notes</label><span id="m-note" style="text-align:right"></span></div>
+      <p class="help">Halal: Not halal (default) · Halal available · Fully halal.</p>
+    </div></div></div>
+
+    <div class="tabview" id="t-contacts"><div class="card"><div class="hd"><h3>Contacts</h3><span class="sub">reusable, with org history</span><div class="spacer"></div><button class="btn sm ghost">+ contact</button></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>First name</th><th>Last name</th><th>Position</th><th>Mobile</th><th>Email</th><th>Note</th><th title="Used for call-ahead, e.g. Guide Operation Sheet">Call-ahead</th></tr></thead><tbody id="contactBody"></tbody></table></div></div></div>
+
+    <div class="tabview" id="t-menus"><div class="card"><div class="hd"><h3>Menus</h3><span class="sub">a restaurant can have several</span><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: add menu')">+ menu</button></div>
+      <div class="bd" id="menuBox"></div>
+      <div class="bd" style="border-top:1px solid var(--line)">
+        <div class="derive"><b>→ How a menu feeds the Pricing Engine</b>
+          <p class="help" style="margin-top:6px">Selected menu cost per person becomes a <b>per-person meal line</b> in the quotation (e.g. "Lunch — Local Set Menu A · 28 AZN → USD"). Under-minimum and guide-free rules adjust the cost automatically:</p>
+          <ul class="help" style="margin:4px 0 0;padding-left:18px;line-height:1.7">
+            <li><b>Under-minimum pax:</b> most menu prices need ≥ a minimum (e.g. 10 pax). If the group is smaller and no under-min price exists, the engine asks for a manual price (and can save it for that pax count until a validity date).</li>
+            <li><b>Guide-free meal:</b> if the group is at least X paying pax, the guide's meal is free (guide &amp; FOC not counted toward the menu minimum).</li>
+          </ul>
+        </div>
+      </div></div></div>
+
+    <div class="tabview" id="t-comm"><div class="card"><div class="bd">
+      <div class="grid2">
+        <div class="fld"><label>Commissionable</label><span id="c-flag"></span></div>
+        <div class="fld"><label>Typical commission</label><span id="c-rate"></span></div>
+      </div>
+      <p class="help" style="margin-top:8px"><b>How it works:</b> if a tour visits this restaurant <b>without a prepaid menu</b> (menu cost = 0 but restaurant selected), at the Final-Itinerary stage the system asks whether it's commissionable. Clients order &amp; pay themselves; afterwards the operator enters the commission earned. Example: 10 guests spend ~100 AZN each = 1000 AZN; at 10% we earn <b>100 AZN commission</b>. This is <b>operational profit of that reservation</b> and appears in reservation P/L and the commission report. The amount is entered <b>during/after the tour</b> (not known beforehand).</p>
+      <p class="help">Shop and other commissions follow the same logic (entered per reservation, into commission profit).</p>
+    </div></div></div>
+  </section>
+</div>
+<script>
+const rests=[
+ {code:"NVB",name:"Novbahar",city:"Baku",cui:"Azerbaijani",cap:120,halal:"Fully halal",menus:3,from:28,comm:false,active:true},
+ {code:"KHZ",name:"Khazar Fish",city:"Baku",cui:"Azerbaijani",cap:80,halal:"Halal available",menus:2,from:30,comm:false,active:true},
+ {code:"GTW",name:"Great Wall",city:"Baku",cui:"Chinese",cap:100,halal:"Not halal",menus:2,from:35,comm:false,active:true},
+ {code:"KHB",name:"Khan Baghi",city:"Baku",cui:"Azerbaijani",cap:150,halal:"Fully halal",menus:2,from:26,comm:false,active:true},
+ {code:"VPK",name:"VIP Karvan",city:"Sheki",cui:"Azerbaijani",cap:90,halal:"Fully halal",menus:2,from:30,comm:false,active:true},
+ {code:"FRZ",name:"Firuze (shop & lunch)",city:"Baku",cui:"Azerbaijani",cap:200,halal:"Halal available",menus:0,from:0,comm:true,active:true},
+ {code:"MGM",name:"Mugam Club",city:"Baku",cui:"Azerbaijani",cap:70,halal:"Fully halal",menus:1,from:45,comm:false,active:true},
+ {code:"NWA",name:"New Asia",city:"Tbilisi",cui:"Chinese",cap:90,halal:"Not halal",menus:1,from:32,comm:false,active:false},
+];
+const detail={
+ NVB:{name:"Novbahar",cui:"Azerbaijani",city:"Baku",country:"Azerbaijan",cap:120,halal:"Fully halal",avail:"On request",phone:"+994 12 …",email:"novbahar@…",web:"novbahar.az",addr:"Nizami str, Baku",comm:"No",active:"Active",note:"Reliable for big groups; traditional Azerbaijani.",
+   contacts:[["Anar","Hasanov","Manager","+994 50 …","anar@…","Books fast for groups",true],["Leyla","Mammadova","Reservations","+994 51 …","res@…","Evenings",false]],
+   menus:[
+     {name:"Local Set Menu A",type:"Set",applies:"Lunch / Dinner",cost:28,cur:"AZN",valid:"to 31.12.2026",min:10,under:35,guideFree:15,content:"Salads · Qutab · Dushbara soup · Shah Plov · Tea & sweets"},
+     {name:"Local Set Menu B",type:"Set",applies:"Dinner",cost:32,cur:"AZN",valid:"to 31.12.2026",min:10,under:38,guideFree:15,content:"Salads · Piti · Lule kebab · Saj · Tea with halva"},
+     {name:"Open Buffet",type:"Buffet",applies:"Both",cost:40,cur:"AZN",valid:"to 31.10.2026",min:20,under:0,guideFree:20,content:"Full buffet — hot & cold, dessert station"},
+   ],commRate:"—"},
+ FRZ:{name:"Firuze (shop & lunch)",cui:"Azerbaijani",city:"Baku",country:"Azerbaijan",cap:200,halal:"Halal available",avail:"Always",phone:"+994 12 …",email:"firuze@…",web:"firuze.az",addr:"Old City, Baku",comm:"Yes",active:"Active",note:"Carpet shop with lunch hall — commission on client purchases & meals.",
+   contacts:[["Elman","Quliyev","Owner","+994 55 …","—","Pays commission monthly",true]],
+   menus:[],commRate:"10% of client spend (meals + shop)"},
+};
+let cur=null;
+function halalPill(h){const m={"Fully halal":'green',"Halal available":'amber',"Not halal":'grey'}[h];return '<span class="pill '+m+'">'+h+'</span>';}
+function renderList(){
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const fCity=document.getElementById('fCity').value,fCui=document.getElementById('fCui').value,fHalal=document.getElementById('fHalal').value,fComm=document.getElementById('fComm').value,fActive=document.getElementById('fActive').value;
+ const rows=rests.filter(r=>{
+   if(q&&!(r.name.toLowerCase().includes(q)||r.city.toLowerCase().includes(q)||r.cui.toLowerCase().includes(q)))return false;
+   if(fCity&&r.city!==fCity)return false;
+   if(fCui&&r.cui!==fCui)return false;
+   if(fHalal&&r.halal!==fHalal)return false;
+   if(fComm!==''&&(r.comm?'1':'0')!==fComm)return false;
+   if(fActive!==''&&(r.active?'1':'0')!==fActive)return false;
+   return true;
+ });
+ document.getElementById('count').textContent=rows.length+' of '+rests.length;
+ document.getElementById('listBody').innerHTML=rows.map(r=>'<tr class="clk" onclick="openR(\''+r.code+'\')"><td><b>'+r.name+'</b></td><td>'+r.city+'</td><td><span class="cui">'+r.cui+'</span></td><td class="num">'+r.cap+'</td><td>'+halalPill(r.halal)+'</td><td class="num">'+(r.menus||'<span class="pill purple">comm</span>')+'</td><td class="num">'+(r.from?r.from+' AZN':'—')+'</td><td>'+(r.comm?'<span class="pill purple">commissionable</span>':'<span class="pill grey">prepaid menu</span>')+'</td><td>'+(r.active?'<span class="pill green">Active</span>':'<span class="pill grey">Passive</span>')+'</td><td>›</td></tr>').join('')||'<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">No restaurants match these filters.</td></tr>';
+}
+function openR(code){const d=detail[code];if(!d){alert('Prototype: full cards built for Novbahar (set menus) and Firuze (commissionable). Others share the structure.');return;}cur=code;
+ document.getElementById('v-list').classList.remove('on');document.getElementById('v-detail').classList.add('on');
+ document.getElementById('title').textContent='Suppliers · Restaurants · '+d.name;
+ document.getElementById('dName').textContent=d.name;document.getElementById('dCui').textContent=d.cui;
+ document.getElementById('dActive').className='pill '+(d.active==='Active'?'green':'grey');document.getElementById('dActive').textContent=d.active;
+ document.getElementById('m-name').textContent=d.name;document.getElementById('m-cui').textContent=d.cui;
+ document.getElementById('m-loc').textContent=d.country+' / '+d.city;document.getElementById('m-cap').textContent=d.cap+' pax';
+ document.getElementById('m-halal').innerHTML=halalPill(d.halal);document.getElementById('m-avail').textContent=d.avail;
+ document.getElementById('m-contact').textContent=d.phone+' · '+d.email;document.getElementById('m-web').innerHTML='<a href="#" onclick="return false">'+(d.web||'—')+'</a>';document.getElementById('m-addr').textContent=d.addr||'—';document.getElementById('m-comm').textContent=d.comm;document.getElementById('m-note').textContent=d.note;
+ document.getElementById('contactBody').innerHTML=d.contacts.map((c,i)=>'<tr>'+c.slice(0,6).map(x=>'<td>'+x+'</td>').join('')+'<td>'+(c[6]?'<span class="pill green" title="Default call-ahead contact">★ default</span>':'<button class="btn sm ghost" onclick="setDefault('+i+')">set default</button>')+'</td></tr>').join('');
+ document.getElementById('menuBox').innerHTML=d.menus.length?d.menus.map(mn=>'<div class="menu"><h4>'+mn.name+' <span class="tag">'+mn.type+'</span> <span class="tag">'+mn.applies+'</span></h4><div class="mgrid"><div><div class="k">Cost / person</div><b>'+mn.cost+' '+mn.cur+'</b></div><div><div class="k">Validity</div>'+mn.valid+'</div><div><div class="k">Group min</div>'+mn.min+' pax</div><div><div class="k">Under-min price</div>'+(mn.under?mn.under+' '+mn.cur:'<span class="pill amber">ask manual</span>')+'</div><div><div class="k">Free guide meal if ≥</div>'+mn.guideFree+' pax</div><div style="grid-column:span 3"><div class="k">Menu content</div>'+mn.content+'</div></div></div>').join(''):'<div class="help" style="padding:8px">No prepaid menus — this restaurant is <b>commissionable</b> (see Commission tab).</div>';
+ document.getElementById('c-flag').innerHTML=d.comm==='Yes'?'<span class="pill purple">Yes — commissionable</span>':'<span class="pill grey">No — prepaid menu</span>';
+ document.getElementById('c-rate').textContent=d.commRate;
+ window.scrollTo(0,0);
+}
+function setDefault(i){const d=detail[cur];d.contacts.forEach(c=>c[6]=false);d.contacts[i][6]=true;document.getElementById('contactBody').innerHTML=d.contacts.map((c,j)=>'<tr>'+c.slice(0,6).map(x=>'<td>'+x+'</td>').join('')+'<td>'+(c[6]?'<span class="pill green" title="Default call-ahead contact">★ default</span>':'<button class="btn sm ghost" onclick="setDefault('+j+')">set default</button>')+'</td></tr>').join('');}
+function showList(){document.getElementById('v-detail').classList.remove('on');document.getElementById('v-list').classList.add('on');document.getElementById('title').textContent='Suppliers · Restaurants';window.scrollTo(0,0);}
+function tab(name,btn){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.querySelectorAll('.tabview').forEach(v=>v.classList.remove('on'));document.getElementById('t-'+name).classList.add('on');}
+renderList();
+</script>
+</body>
+</html>

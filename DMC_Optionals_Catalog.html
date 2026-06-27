@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Optionals Catalog</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.help{font-size:11px;color:var(--muted);margin-top:4px}
+.view{display:none}.view.on{display:block}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select,.fld textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.frow{display:flex;gap:12px;flex-wrap:wrap}
+.profitbox{border:1px solid #ecd9b0;background:#fffdf6;border-radius:10px}
+.profitbox .hd{border-bottom-color:#f0e3c4}
+.lockmsg{display:none}body.noprofit .profitcol{display:none!important}body.noprofit .lockmsg{display:block}
+.plgrid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px}
+.plc{background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 11px}.plc label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.plc b{font-size:16px;display:block;margin-top:2px}
+.pos{color:#0d7a52}.neg{color:#b4332b}
+.salesblock{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:11px 13px;background:#fbfdfd}
+.salesblock .ot{font-weight:800;color:var(--accent);font-size:11px;letter-spacing:.5px;text-transform:uppercase}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.role select{border:1px solid var(--line);border-radius:7px;padding:4px 7px;font-size:11.5px}
+.warn{background:var(--amber-bg);border:1px solid #f0d2a0;color:#8a5a12;border-radius:8px;padding:7px 10px;font-size:12px;margin-top:8px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Optionals Catalog</h1><div class="crumb">Reusable optional excursions &amp; meals — sold in addition to the base program, on-site (guide collects) or by the operator</div></div>
+    <div class="spacer"></div>
+    <span class="role">View as <select id="role" onchange="applyRole()"><option value="master">Master</option><option value="finance">Finance</option><option value="admin">Admin</option><option value="super">Supervisor</option><option value="regular">Regular</option></select></span>
+    <button class="btn primary" onclick="addOpt()">+ New optional</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="hd"><h3>Optionals</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <select id="fCountry" onchange="onCountry()"><option value="">Country: all</option></select>
+        <select id="fCity" onchange="render()"><option value="">City: all</option></select>
+        <select id="fType" onchange="render()"><option value="">Type: all</option><option value="excursion">Excursion</option><option value="meal">Meal</option></select>
+        <input id="q" placeholder="Search…" oninput="render()" style="width:160px">
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Optional</th><th>City</th><th>Type</th><th class="num">Price pp</th><th class="num">Min pax</th>
+        <th class="num profitcol">Cost pp*</th><th class="num profitcol">Margin pp*</th><th class="profitcol">Commissions</th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+      <div class="bd" style="border-top:1px solid var(--line)" class="help">
+        <span class="help">Price &amp; min-pax are visible to all staff. <b class="profitcol">Cost, margin and commissions are profit-sensitive (Finance / Master / Admin only).</b><span class="lockmsg" style="color:var(--muted)">🔒 Cost / margin / commission columns are hidden for your role.</span> *at minimum pax, on-site channel.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn" onclick="showList()">← Catalog</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dCity"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" onclick="delOpt()">Delete</button>
+      <span style="width:16px"></span>
+      <button class="btn primary" onclick="showList()">Done</button>
+    </div>
+
+    <div class="lockmsg" style="margin-bottom:12px;padding:9px 12px;background:var(--purple-bg);color:var(--purple);border-radius:9px;font-size:12.5px">🔒 Cost, commissions and P/L are hidden for your role — visible to Finance / Master / Admin only.</div>
+    <div class="card"><div class="hd"><h3>Optional details</h3><span class="sub">shown to the client in the itinerary &amp; offer</span></div>
+      <div class="bd">
+        <div class="frow" style="margin-bottom:10px">
+          <div class="fld" style="flex:2;min-width:240px"><label>Name</label><input id="e-name" oninput="syncTop()"></div>
+          <div class="fld"><label>City</label><input id="e-city" list="cityList" oninput="syncTop()"></div>
+          <div class="fld"><label>Type</label><select id="e-type" onchange="syncTop()"><option value="excursion">Excursion</option><option value="meal">Meal</option></select></div>
+          <div class="fld"><label>Status</label><select id="e-status" onchange="syncTop()"><option value="active">Active</option><option value="off">Off</option></select></div>
+        </div>
+        <div class="fld" style="margin-bottom:10px"><label>Description (appears in the itinerary as an "Option of the day")</label><textarea id="e-desc" rows="2" oninput="syncTop()"></textarea></div>
+        <div class="frow">
+          <div class="fld"><label>Tourist price pp (USD)</label><input id="e-price" type="number" min="0" step="0.5" oninput="computePL()"></div>
+          <div class="fld"><label>Minimum pax</label><input id="e-min" type="number" min="1" oninput="computePL()"></div>
+          <div class="fld" style="flex:1;min-width:220px"><label>Validity note (auto — editable)</label><input id="e-note" oninput="cur.note=this.value;document.getElementById('sb-note').textContent=this.value"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card profitbox profitcol"><div class="hd"><h3>🔒 Cost &amp; commissions <span class="sub">internal — Finance / Master / Admin only</span></h3></div>
+      <div class="bd">
+        <div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;margin-bottom:5px">Net cost lines <span style="font-weight:400;text-transform:none">— per-person or per-group; supplier currency auto-converts to USD</span></div>
+        <table><thead><tr><th>Item</th><th>Supplier</th><th>Basis</th><th class="num">Amount</th><th>Ccy</th><th class="num">= USD</th><th></th></tr></thead><tbody id="costBody"></tbody></table>
+        <button class="btn sm ghost" onclick="addCost()" style="margin-top:8px">+ Add cost line</button>
+
+        <div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:14px 0 5px">Commissions <span style="font-weight:400;text-transform:none">— each can be % of price or a fixed $/pp; set per optional</span></div>
+        <div class="frow">
+          <div class="fld"><label>Guide</label><div style="display:flex;gap:5px"><select id="c-guide-k" onchange="computePL()"><option value="pct">%</option><option value="fixed">$ pp</option></select><input id="c-guide-v" type="number" min="0" step="0.5" style="width:80px" oninput="computePL()"></div><span class="help" id="h-guide"></span></div>
+          <div class="fld"><label>Tour leader</label><div style="display:flex;gap:5px"><select id="c-tl-k" onchange="computePL()"><option value="pct">%</option><option value="fixed">$ pp</option></select><input id="c-tl-v" type="number" min="0" step="0.5" style="width:80px" oninput="computePL()"></div><span class="help" id="h-tl"></span></div>
+          <div class="fld" id="op-fld"><label>Operator <span style="font-weight:400;text-transform:none">(only if operator-sold)</span></label><div style="display:flex;gap:5px"><select id="c-op-k" onchange="computePL()"><option value="pct">%</option><option value="fixed">$ pp</option></select><input id="c-op-v" type="number" min="0" step="0.5" style="width:80px" oninput="computePL()"></div><span class="help" id="h-op"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card profitbox profitcol"><div class="hd"><h3>📊 Profit / Loss preview</h3><span class="sub">live — change pax &amp; channel</span><div class="spacer"></div>
+      <div class="role">pax <input id="p-pax" type="number" min="1" value="10" style="width:60px;border:1px solid var(--line);border-radius:7px;padding:4px 7px" oninput="computePL()">
+      &nbsp;channel <select id="p-chan" onchange="computePL()"><option value="onsite">On-site (guide collects · off-invoice)</option><option value="operator">Operator-sold (on partner invoice)</option></select>&nbsp;override $<input id="p-override" type="number" min="0" step="0.5" placeholder="—" title="small-group price override (preview only)" style="width:58px;border:1px solid var(--line);border-radius:7px;padding:4px 7px" oninput="computePL()"></div></div>
+      <div class="bd">
+        <div class="help" id="pl-flow" style="margin-bottom:9px"></div>
+        <div class="plgrid">
+          <div class="plc"><label>Our revenue pp</label><b id="pl-rev"></b><span class="help" id="pl-rev-h"></span></div>
+          <div class="plc"><label>Cost pp</label><b id="pl-cost"></b><span class="help" id="pl-cost-h"></span></div>
+          <div class="plc"><label>Commissions pp</label><b id="pl-comm"></b><span class="help" id="pl-comm-h"></span></div>
+          <div class="plc"><label>Net profit pp</label><b id="pl-net"></b><span class="help">× <span id="pl-pax2"></span> pax = <span id="pl-tot"></span></span></div>
+        </div>
+        <div id="pl-warn"></div>
+      </div>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Itinerary block preview</h3><span class="sub">how it prints under the day in the Sales Itinerary</span></div>
+      <div class="bd"><div class="salesblock"><div class="ot">◆ Option of the day</div>
+        <div id="sb-name" style="font-weight:700;margin-top:3px"></div>
+        <div id="sb-desc" style="margin-top:2px"></div>
+        <div style="margin-top:6px"><span id="sb-price" class="pill green"></span> <span id="sb-note" class="help" style="display:inline"></span></div>
+      </div></div>
+    </div>
+  </section>
+</div>
+<datalist id="cityList"></datalist>
+
+<script>
+const FX={USD:1,EUR:1.08,AZN:0.588,GEL:0.37}; // → USD (prototype demo rates)
+const COUNTRIES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia"],["TR","Türkiye"]]; // master — add future countries here
+const CITY2CTRY={Baku:"AZ",Sheki:"AZ",Gabala:"AZ",Quba:"AZ",Tbilisi:"GE",Kazbegi:"GE",Kutaisi:"GE",Sighnaghi:"GE",Yerevan:"AM",Istanbul:"TR"};
+const CITIES=["Baku","Sheki","Gabala","Quba","Tbilisi","Kazbegi","Kutaisi","Sighnaghi","Yerevan"];
+let opts=[
+ {id:1,name:"Mtkvari River Boat Cruise",city:"Tbilisi",ctry:"GE",type:"excursion",status:"active",
+  desc:"Optional evening cruise on the Mtkvari (Kura) River through the illuminated Old Town, passing the Bridge of Peace and Metekhi Church.",
+  price:34,minpax:10,note:"",costs:[{label:"Boat charter",supplier:"Tbilisi River Co.",basis:"group",amount:260,ccy:"GEL"},{label:"Local escort",supplier:"freelance",basis:"group",amount:40,ccy:"GEL"}],
+  guide:{kind:"pct",val:5},tl:{kind:"pct",val:10},op:{kind:"pct",val:10}},
+ {id:2,name:"Narikala Cable Car",city:"Tbilisi",ctry:"GE",type:"excursion",status:"active",
+  desc:"Round-trip cable car from Rike Park up to Narikala Fortress with panoramic views over the Old Town.",
+  price:9,minpax:2,note:"",costs:[{label:"Cable-car ticket",supplier:"Tbilisi Transport Co.",basis:"pp",amount:7,ccy:"GEL"}],
+  guide:{kind:"fixed",val:0.5},tl:{kind:"pct",val:10},op:{kind:"pct",val:10}},
+ {id:3,name:"Welcome Dinner with Folklore Show",city:"Baku",ctry:"AZ",type:"meal",status:"active",
+  desc:"Set dinner at a traditional restaurant in the Old City with live Azerbaijani folklore music and dance.",
+  price:59,minpax:10,note:"",costs:[{label:"Set dinner pp",supplier:"Sehrli Tendir",basis:"pp",amount:35,ccy:"AZN"},{label:"Folklore ensemble",supplier:"Folk Group",basis:"group",amount:350,ccy:"AZN"}],
+  guide:{kind:"pct",val:5},tl:{kind:"pct",val:10},op:{kind:"pct",val:10}},
+ {id:4,name:"Wine Tasting — Baku",city:"Baku",ctry:"AZ",type:"meal",status:"active",
+  desc:"Guided tasting of five Azerbaijani wines with light snacks at a city wine house.",
+  price:25,minpax:6,note:"",costs:[{label:"Tasting set pp",supplier:"Meyser Wine House",basis:"pp",amount:12,ccy:"AZN"}],
+  guide:{kind:"pct",val:5},tl:{kind:"pct",val:10},op:{kind:"fixed",val:2}},
+ {id:5,name:"Chronicles of Georgia",city:"Tbilisi",ctry:"GE",type:"excursion",status:"active",
+  desc:"Visit to the monumental Chronicles of Georgia on Keeni Hill, with a dedicated subgroup transfer.",
+  price:25,minpax:10,note:"",costs:[{label:"Subgroup van (½ day)",supplier:"GeoTrans",basis:"group",amount:120,ccy:"GEL"}],
+  guide:{kind:"pct",val:5},tl:{kind:"pct",val:10},op:{kind:"pct",val:10}},
+];
+let nextId=6,cur=null;
+
+function usd(n){return "$"+(Math.round(n*100)/100).toFixed(2);}
+function lineUSD(l){return (+l.amount||0)*(FX[l.ccy]||1);}
+function costPP(o,pax){let pp=0,grp=0;o.costs.forEach(l=>{const u=lineUSD(l);if(l.basis==="pp")pp+=u;else grp+=u;});return pp+(pax>0?grp/pax:0);}
+function commVal(c,price){return c.kind==="pct"?price*(+c.val||0)/100:(+c.val||0);}
+function commStr(c){return c.kind==="pct"?((+c.val||0)+"%"):usd(c.val);}
+function marginPP(o,pax){return o.price-costPP(o,pax)-commVal(o.guide,o.price)-commVal(o.tl,o.price);}
+
+function fillCity(){
+ const known=new Set(COUNTRIES.map(c=>c[0]));const extra=[...new Set(opts.map(o=>o.ctry).filter(Boolean))].filter(c=>!known.has(c)).map(c=>[c,c]);
+ document.getElementById("fCountry").innerHTML='<option value="">Country: all</option>'+COUNTRIES.concat(extra).map(c=>'<option value="'+c[0]+'">'+c[1]+'</option>').join("");
+ document.getElementById("cityList").innerHTML=CITIES.map(c=>'<option value="'+c+'">').join("");refreshCities();}
+function citiesFor(ctry){const fromMap=Object.keys(CITY2CTRY).filter(c=>!ctry||CITY2CTRY[c]===ctry);const fromData=[...new Set(opts.filter(o=>!ctry||o.ctry===ctry).map(o=>o.city).filter(Boolean))];return [...new Set(fromMap.concat(fromData))].sort();}
+function refreshCities(){const ctry=document.getElementById("fCountry").value,sel=document.getElementById("fCity"),prev=sel.value;sel.innerHTML='<option value="">City: all</option>'+citiesFor(ctry).map(c=>'<option>'+c+'</option>').join("");sel.value=(prev&&citiesFor(ctry).includes(prev))?prev:"";}
+function onCountry(){refreshCities();render();}
+function applyRole(){const r=document.getElementById("role").value;document.body.classList.toggle("noprofit",(r==="regular"||r==="super"));}
+
+function render(){
+ const fco=document.getElementById("fCountry").value,fc=document.getElementById("fCity").value,ft=document.getElementById("fType").value,q=(document.getElementById("q").value||"").toLowerCase();
+ const rows=opts.filter(o=>{
+   if(fco&&o.ctry!==fco)return false;
+   if(fc&&o.city!==fc)return false;
+   if(ft&&o.type!==ft)return false;
+   if(q&&!(o.name.toLowerCase().includes(q)||o.desc.toLowerCase().includes(q)||o.city.toLowerCase().includes(q)))return false;
+   return true;
+ });
+ document.getElementById("count").textContent=rows.length+" of "+opts.length;
+ document.getElementById("listBody").innerHTML=rows.map(o=>{
+   const cpp=costPP(o,o.minpax),mpp=marginPP(o,o.minpax);
+   return `<tr class="clk" onclick="openOpt(${o.id})">
+     <td><b>${o.name}</b>${o.status==="off"?' <span class="pill grey">off</span>':''}<div class="help">${o.desc.slice(0,70)}…</div></td>
+     <td>${o.city} <span class="tag">${o.ctry||"—"}</span></td><td><span class="tag">${o.type}</span></td>
+     <td class="num"><b>${usd(o.price)}</b></td><td class="num">${o.minpax}</td>
+     <td class="num profitcol">${usd(cpp)}</td>
+     <td class="num profitcol"><b class="${mpp>=0?'pos':'neg'}">${usd(mpp)}</b></td>
+     <td class="profitcol help">G ${commStr(o.guide)} · TL ${commStr(o.tl)} · Op ${commStr(o.op)}</td>
+   </tr>`;}).join("")||'<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px">No optionals match.</td></tr>';
+}
+
+function openOpt(id){cur=opts.find(o=>o.id===id);const o=cur;
+ document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");
+ document.getElementById("title").textContent="Optionals · "+o.name;
+ document.getElementById("dName").textContent=o.name;document.getElementById("dCity").innerHTML='<span class="tag">'+o.city+'</span> <span class="tag">'+o.type+'</span>';
+ document.getElementById("e-name").value=o.name;document.getElementById("e-city").value=o.city;document.getElementById("e-type").value=o.type;document.getElementById("e-status").value=o.status;
+ document.getElementById("e-desc").value=o.desc;document.getElementById("e-price").value=o.price;document.getElementById("e-min").value=o.minpax;
+ document.getElementById("c-guide-k").value=o.guide.kind;document.getElementById("c-guide-v").value=o.guide.val;
+ document.getElementById("c-tl-k").value=o.tl.kind;document.getElementById("c-tl-v").value=o.tl.val;
+ document.getElementById("c-op-k").value=o.op.kind;document.getElementById("c-op-v").value=o.op.val;
+ document.getElementById("p-pax").value=o.minpax;
+ renderCosts();computePL();window.scrollTo(0,0);
+}
+function renderCosts(){
+ document.getElementById("costBody").innerHTML=cur.costs.map((l,i)=>`<tr>
+   <td><input value="${l.label}" oninput="syncCost(${i},'label',this.value)" style="width:130px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>
+   <td><input value="${l.supplier}" oninput="syncCost(${i},'supplier',this.value)" style="width:120px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>
+   <td><select onchange="syncCost(${i},'basis',this.value)" style="border:1px solid var(--line);border-radius:6px;padding:4px 6px"><option value="pp"${l.basis==="pp"?" selected":""}>per person</option><option value="group"${l.basis==="group"?" selected":""}>per group</option></select></td>
+   <td class="num"><input type="number" min="0" value="${l.amount}" oninput="syncCost(${i},'amount',this.value)" style="width:75px;text-align:right;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>
+   <td><select onchange="syncCost(${i},'ccy',this.value)" style="border:1px solid var(--line);border-radius:6px;padding:4px 6px">${Object.keys(FX).map(c=>'<option'+(l.ccy===c?" selected":"")+'>'+c+'</option>').join("")}</select></td>
+   <td class="num help">${usd(lineUSD(l))}</td>
+   <td><button class="btn sm danger" onclick="delCost(${i})">✕</button></td>
+ </tr>`).join("")||'<tr><td colspan="7" class="help" style="padding:8px">No cost lines yet.</td></tr>';
+}
+function syncCost(i,k,v){cur.costs[i][k]=(k==="amount")?(+v):v;renderCosts();computePL();}
+function addCost(){cur.costs.push({label:"",supplier:"",basis:"pp",amount:0,ccy:"USD"});renderCosts();computePL();}
+function delCost(i){cur.costs.splice(i,1);renderCosts();computePL();}
+function syncTop(){const o=cur;o.name=document.getElementById("e-name").value;o.city=document.getElementById("e-city").value;o.type=document.getElementById("e-type").value;o.status=document.getElementById("e-status").value;o.desc=document.getElementById("e-desc").value;o.ctry=CITY2CTRY[o.city]||o.ctry;
+ document.getElementById("dName").textContent=o.name;document.getElementById("title").textContent="Optionals · "+o.name;computePL();}
+
+function computePL(){
+ const o=cur;if(!o)return;
+ o.price=+document.getElementById("e-price").value||0;o.minpax=+document.getElementById("e-min").value||1;
+ o.guide={kind:document.getElementById("c-guide-k").value,val:+document.getElementById("c-guide-v").value||0};
+ o.tl={kind:document.getElementById("c-tl-k").value,val:+document.getElementById("c-tl-v").value||0};
+ o.op={kind:document.getElementById("c-op-k").value,val:+document.getElementById("c-op-v").value||0};
+ const pax=+document.getElementById("p-pax").value||1, chan=document.getElementById("p-chan").value;
+ const ovr=+document.getElementById("p-override").value||0, effPrice=ovr>0?ovr:o.price;
+ document.getElementById("h-guide").textContent=o.guide.kind==="pct"?"% of price":"$ per person";
+ document.getElementById("h-tl").textContent=o.tl.kind==="pct"?"% of price":"$ per person";
+ document.getElementById("h-op").textContent=o.op.kind==="pct"?"% of price":"$ per person";
+ // validity note auto (only until the user edits it)
+ if(!o.note){const nEl=document.getElementById("e-note");if(document.activeElement!==nEl)nEl.value="Price valid for groups of "+o.minpax+" pax and more.";}
+ const cpp=costPP(o,pax);
+ const g=commVal(o.guide,effPrice),t=commVal(o.tl,effPrice),op=commVal(o.op,effPrice);
+ const onsite=(chan!=="operator"), opDed=onsite?0:op;
+ const rev=effPrice-opDed;           // our revenue pp (operator commission deducted from our side)
+ const comm=g+t;                     // guide + TL paid out of the sale in both channels
+ const net=rev-cpp-comm;
+ // M2: grey the operator commission row when on-site (not applied)
+ const opf=document.getElementById("op-fld");if(opf){opf.style.opacity=onsite?".45":"1";document.getElementById("c-op-k").disabled=onsite;document.getElementById("c-op-v").disabled=onsite;}
+ // M1: plain-language money flow
+ document.getElementById("pl-flow").innerHTML=onsite
+   ? "On-site: the tourist pays the guide in cash; the guide remits the price to the office minus the guide commission. <b>Operator commission not applied.</b> Off the partner invoice."
+   : "Operator-sold: the operator invoices the tourist at the same price, keeps its commission, and remits the rest to us. On the partner invoice.";
+ document.getElementById("pl-rev").textContent=usd(rev);
+ document.getElementById("pl-rev-h").textContent=onsite?("full price"+(ovr>0?" (override)":"")):("price "+usd(effPrice)+" − op "+usd(op));
+ document.getElementById("pl-cost").textContent=usd(cpp);
+ document.getElementById("pl-cost-h").textContent="per-person + group ÷ "+pax;
+ document.getElementById("pl-comm").textContent=usd(comm);
+ document.getElementById("pl-comm-h").textContent="guide "+usd(g)+" + TL "+usd(t);
+ const nb=document.getElementById("pl-net");nb.textContent=usd(net);nb.className=net>=0?"pos":"neg";
+ document.getElementById("pl-pax2").textContent=pax;document.getElementById("pl-tot").textContent=usd(net*pax);
+ // warnings
+ let w="";
+ if(pax<o.minpax)w+='<div class="warn">⚠ Only '+pax+' pax — below the minimum of '+o.minpax+'. Cost per person rises; use the <b>override $</b> field above to model the small-group price for this booking.</div>';
+ if(net<0)w+='<div class="warn">⚠ Net profit is negative at this pax/price — review the price or costs.</div>';
+ if(o.status==="active"){
+   if(!o.costs.length)w+='<div class="warn">⚠ No cost lines entered — net shows the full price as profit, likely incomplete.</div>';
+   else{if(o.costs.some(l=>!(+l.amount>0)))w+='<div class="warn">⚠ A cost line has a $0 amount — check it.</div>';if(o.costs.some(l=>!String(l.supplier).trim()))w+='<div class="warn">⚠ A cost line is missing its supplier.</div>';}
+ }
+ document.getElementById("pl-warn").innerHTML=w;
+ // sales block preview
+ document.getElementById("sb-name").textContent=o.name;
+ document.getElementById("sb-desc").textContent=o.desc;
+ document.getElementById("sb-price").textContent=usd(o.price)+" per person";
+ document.getElementById("sb-note").textContent=document.getElementById("e-note").value;
+}
+function addOpt(){const o={id:nextId++,name:"New optional",city:"Baku",ctry:"AZ",type:"excursion",status:"active",desc:"",price:0,minpax:2,note:"",costs:[],guide:{kind:"pct",val:5},tl:{kind:"pct",val:10},op:{kind:"pct",val:10}};opts.push(o);openOpt(o.id);}
+function delOpt(){if(confirm('Delete optional "'+cur.name+'"? (logged in Activity Log)')){opts=opts.filter(o=>o.id!==cur.id);showList();}}
+function showList(){document.getElementById("v-detail").classList.remove("on");document.getElementById("v-list").classList.add("on");document.getElementById("title").textContent="Optionals Catalog";render();window.scrollTo(0,0);}
+
+fillCity();applyRole();render();
+</script>
+</body>
+</html>

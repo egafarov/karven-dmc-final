@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Final Itinerary</title>
+<style>
+:root{--bg:#eef1f6;--paper:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--gold:#b1832f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.08),0 10px 34px rgba(20,30,55,.10)}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.5}
+.wrap{max-width:1000px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:4px 9px;font-size:11.5px}
+/* operator panel */
+.opanel{background:#fff;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:11px;box-shadow:var(--shadow);padding:13px 16px;margin-bottom:16px}
+.opanel h3{margin:0 0 8px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.ck{display:flex;gap:9px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}.ck:last-child{border-bottom:none}
+.ck .ic{flex:0 0 auto}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.navy{background:#e8eefb;color:#2d4a7c}
+.muted{color:var(--muted)} .help{font-size:11px;color:var(--muted)}
+/* document */
+.doc{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.ribbon{height:6px;background:linear-gradient(90deg,var(--navy),var(--primary) 55%,var(--gold))}
+.dhead{padding:24px 34px 18px;text-align:center;border-bottom:1px solid var(--line)}
+.dhead .brandrow{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px}
+.dhead .blogo img{height:46px;width:auto;display:block}
+.route{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:24px;letter-spacing:3px;color:var(--navy);font-weight:700}
+.sub{color:var(--muted);font-size:13px;margin-top:3px}
+.meta{margin-top:9px;font-size:12.5px}.meta b{color:var(--ink)}
+.contacts{margin-top:13px;padding-top:12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);line-height:1.7}
+.contacts b{color:var(--navy)}
+.flights{display:flex;gap:0;border-bottom:1px solid var(--line)}
+.flights .f{flex:1;padding:12px 22px;font-size:13px}.flights .f+.f{border-left:1px solid var(--line)}
+.sec{padding:6px 0}
+.secttl{background:var(--navy);color:#fff;font-weight:700;letter-spacing:1.5px;font-size:11.5px;text-transform:uppercase;padding:8px 22px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.4px;padding:8px 12px;border-bottom:2px solid var(--line);background:#fafbfd}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.prog td:first-child{white-space:nowrap;font-weight:600;width:150px}
+.prog td:nth-child(2){white-space:nowrap;color:var(--muted);width:120px;font-size:11.5px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1px;background:var(--line);padding:1px}.three .c{padding:11px 22px;background:#fff}
+.three .c .h{font-weight:700;color:var(--navy);font-size:12px;margin-bottom:3px}
+.kv{padding:8px 22px;font-size:12.5px}.kv b{display:inline-block;min-width:130px;color:var(--muted);font-weight:600}
+.tbc{color:#a5640d;font-style:italic}
+.foot{padding:14px 22px;border-top:2px solid var(--navy);font-size:11px;color:var(--muted);text-align:center}
+@media print{.top,.opanel,.btn{display:none!important}body{background:#fff}.doc{border:none;box-shadow:none}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{margin:12mm}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Final Itinerary</h1><div class="crumb">Confirmed operational document — generated from the reservation. Real route (the "Caucasus Tour" rule does not apply here).</div></div>
+    <div class="spacer"></div>
+    <button class="btn primary" onclick="issueDoc('print')" title="Print → Save as PDF">⤓ PDF</button>
+    <button class="btn" onclick="exportWord('Final_Itinerary')" title="editable Word">⤓ Word</button>
+  </div>
+
+  <!-- OPERATOR VALIDATION PANEL (screen only) -->
+  <div class="opanel">
+    <h3>⚙︎ Operator checks <span class="help">— screen only, not printed on the client document</span></h3>
+    <div id="checks"></div>
+    <div style="margin-top:8px"><label style="font-size:12.5px;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="c-transport" checked onchange="render()"> Include <b>Transport Information</b> section <span class="help">(off for partners who don\u2019t need it)</span></label></div>
+    <div class="help" style="margin-top:8px">Adding/removing a service requires Master/Admin permission; reordering days is free. A draft can be issued with <span class="tbc">[to be confirmed]</span> items.</div>
+  </div>
+
+  <!-- THE DOCUMENT -->
+  <div class="doc">
+    <div class="ribbon"></div>
+    <div id="d-draft"></div>
+    <div class="dhead">
+      <div class="brandrow"><span class="blogo" id="d-logo"></span></div>
+      <div class="route" id="d-route"></div>
+      <div class="sub" id="d-sub"></div>
+      <div class="meta" id="d-meta"></div>
+      <div class="contacts" id="d-contacts"></div>
+    </div>
+    <div class="flights" id="d-flights"></div>
+
+    <div class="secttl">Day-by-day programme</div>
+    <table class="prog"><thead><tr><th>Day / City</th><th>Meals</th><th>Programme</th></tr></thead><tbody id="d-days"></tbody></table>
+
+    <div class="secttl">Confirmed hotels</div>
+    <table><thead><tr><th>Day</th><th>Date</th><th>Rooms</th><th>Hotel</th><th>Status</th></tr></thead><tbody id="d-hotels"></tbody></table>
+
+    <div class="secttl">Guide information</div>
+    <div class="three" id="d-guides"></div>
+    <div class="secttl">Emergency contacts</div>
+    <div class="three" id="d-emerg"></div>
+
+    <div id="sec-transport"><div class="secttl">Transport information</div>
+    <div id="d-transport"></div></div>
+
+    <div class="secttl">Restaurant &amp; menu programme</div>
+    <table><thead><tr><th>Date</th><th>Meal</th><th>Restaurant</th><th>Menu</th></tr></thead><tbody id="d-rest"></tbody></table>
+
+    <div class="foot" id="d-foot"></div>
+  </div>
+</div>
+
+<script>
+const WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const BRANDS={"MICE&Travel":{logo:"logo_micetravel_dark.png",txt:"M&T",web:"www.miceandtravel.com · info@miceandtravel.com · @miceandtravel"}};
+const res={
+ brand:"MICE&Travel",route:"AZERBAIJAN · GEORGIA · ARMENIA",sub:"9 Days / 8 Nights  ·  Multi-Country Cultural Tour",
+ code:"WG-LMKIG11N-2026",group:"Wingon Travel",pax:"11 pax + 1 FOC",tourFrom:"2026-05-03",tourTo:"2026-05-11",
+ offices:[
+  {cc:"AZ",c:"Azerbaijan — Baku",p:"+994 12 311 15 08 · +994 50 250 08 80",a:"Babek pr. 1131-10, Baku"},
+  {cc:"GE",c:"Georgia — Tbilisi",p:"+995 599 45 8899 · +995 596 25 0088",a:"Ts. Dadiani Str 7, Tbilisi"},
+ ],
+ flights:[{ic:"🛬",t:"ARRIVAL · TK 332 · IST → GYD · 3 May"},{ic:"🛫",t:"DEPARTURE · TK 383 · TBS → IST · 11 May"}],
+ days:[
+  {n:1,date:"2026-05-03",city:"Baku · Arrival",ic:"🛬",meals:"L · D",prog:"Arrival at Heydar Aliyev Int'l Airport, meet & greet, transfer to hotel. Evening welcome dinner."},
+  {n:2,date:"2026-05-04",city:"Baku · Gobustan · Absheron",ic:"🚌",meals:"B · L · D",prog:"Gobustan National Park (petroglyphs & mud volcanoes), Absheron (Ateshgah Fire Temple, Yanardag)."},
+  {n:3,date:"2026-05-05",city:"Baku · Shamakhi · Gabala · Sheki",ic:"🚌",meals:"B · L · D",prog:"Drive via Shamakhi (Juma Mosque), Gabala, on to Sheki. Overnight Sheki."},
+  {n:4,date:"2026-05-06",city:"Sheki · Sighnaghi · Tbilisi",ic:"🚌",meals:"B · L · D",prog:"Sheki Khan's Palace, cross AZ–GE border, Sighnaghi (Kakheti wine region), to Tbilisi."},
+  {n:5,date:"2026-05-07",city:"Tbilisi · Mtskheta",ic:"🚌",meals:"B · L · D",prog:"Tbilisi city tour (Old Town, Narikala), Mtskheta (Jvari, Svetitskhoveli)."},
+  {n:6,date:"2026-05-08",city:"Tbilisi · Sadakhlo · Dilijan",ic:"🚌",meals:"B · L · D",prog:"Cross GE–AM border, Haghpat Monastery, to Dilijan. Overnight Dilijan."},
+  {n:7,date:"2026-05-09",city:"Dilijan · Garni · Geghard · Yerevan",ic:"🚌",meals:"B · L · D",prog:"Garni Pagan Temple, Geghard Monastery, to Yerevan."},
+  {n:8,date:"2026-05-10",city:"Yerevan",ic:"🚌",meals:"B · L · D",prog:"Yerevan city tour, Echmiadzin, Matenadaran. Farewell dinner."},
+  {n:9,date:"2026-05-11",city:"Yerevan/Tbilisi · Departure",ic:"🛫",meals:"B",prog:"Transfer for departure. (Group departs ex TBS.)"},
+ ],
+ hotels:[
+  {day:1,date:"3 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Wyndham Baku",status:"Confirmed"},
+  {day:2,date:"4 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Wyndham Baku",status:"Confirmed"},
+  {day:3,date:"5 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"El Resort (Sheki)",status:"Confirmed"},
+  {day:4,date:"6 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Episode Tbilisi",status:"Confirmed"},
+  {day:5,date:"7 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Episode Tbilisi",status:"Confirmed"},
+  {day:6,date:"8 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Ani Forest Hills (Dilijan)",status:"Confirmed"},
+  {day:7,date:"9 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Ani Plaza Yerevan",status:"Confirmed"},
+  {day:8,date:"10 May",rooms:"4 TWN · 1 DBL · 2 SGL",hotel:"Ani Plaza Yerevan",status:"Pending"},
+ ],
+ guides:[{cc:"AZ",c:"Azerbaijan",n:"Samaya",p:"+994 70 728 23 39"},{cc:"GE",c:"Georgia",n:"Tami",p:"+995 597 70 66 69"},{cc:"AM",c:"Armenia",n:"",p:"",tba:true}],
+ emerg:[{cc:"AZ",c:"Azerbaijan",n:"Ertoghrul Gafarov",p:"+994 50 250 08 80"},{cc:"GE",c:"Georgia",n:"Elene Sozina",p:"+995 599 45 88 99"},{cc:"AM",c:"Armenia",n:"Irina Labadze",p:"+995 964 68 899"}],
+ transport:[
+  {region:"Azerbaijan",company:"AFN LLC",model:"Travego",seats:"50 seats (all seatbelts)",licence:"[to be confirmed]",driver:"[to be confirmed]",exp:"14 years",tip:"Guide USD 2 pp/day · Driver USD 1 pp/day"},
+  {region:"Georgia & Armenia",company:"Happy Journey",model:"SETRA S 415",seats:"40+ seats (all seatbelts)",licence:"[to be confirmed]",driver:"[to be confirmed]",exp:"15 years",tip:"Guide USD 2 pp/day · Driver USD 1 pp/day"},
+ ],
+ restaurants:[
+  {date:"3 May",meal:"Lunch",rest:"Novbahar",cuisine:"Local Azerbaijani",menu:"Crispy eggplant salad · Shepherd's salad · Dushbara · Saj · Tea"},
+  {date:"3 May",meal:"Dinner",rest:"Great Wall",cuisine:"Chinese",menu:"Hot & sour soup · Cucumber in sauce · Kung Pao chicken · Fried rice"},
+  {date:"4 May",meal:"Lunch",rest:"Khazar Fish",cuisine:"Local Azerbaijani",menu:"Fresh vegetables · Mangal salad · Kuku · Grilled fish"},
+  {date:"5 May",meal:"Dinner",rest:"VIP Karvan",cuisine:"Local Azerbaijani",menu:"Piti (lamb, chickpeas, chestnut) · Salads · Bread"},
+  {date:"7 May",meal:"Lunch",rest:"Qusikashvili",cuisine:"Local Georgian",menu:"Cucumber-tomato salad · Eggplant with walnut · Khinkali · Khachapuri"},
+ ],
+ // landmark visits with weekly open-days (for the museum closed-day check) — closedDays: 0=Sun..6=Sat
+ landmarkVisits:[
+  {day:2,date:"2026-05-04",name:"Gobustan Museum",city:"Baku",closedDays:[1]},   // closed Mondays
+  {day:4,date:"2026-05-06",name:"Sheki Khan's Palace",city:"Sheki",closedDays:[]},
+  {day:5,date:"2026-05-07",name:"Svetitskhoveli (Mtskheta)",city:"Tbilisi",closedDays:[]},
+  {day:8,date:"2026-05-10",name:"Matenadaran",city:"Yerevan",closedDays:[1]},     // closed Mondays
+ ],
+ blackouts:[
+  {country:"Azerbaijan",city:"Baku",from:"2026-05-09",to:"2026-05-10",reason:"City event — partial road closures (sample)"},
+ ],
+};
+
+function flag(cc){var w='width="18" height="12" viewBox="0 0 30 20" style="vertical-align:-2px;border-radius:2px;border:1px solid #d7dde6;margin-right:2px"';var F={AZ:'<svg '+w+'><rect width="30" height="20" fill="#00a651"/><rect width="30" height="13.34" fill="#e4002b"/><rect width="30" height="6.67" fill="#0092bc"/><circle cx="13.5" cy="10" r="3" fill="#fff"/><circle cx="14.8" cy="10" r="2.4" fill="#e4002b"/><path d="M17.4 8.5l.45 1.1 1.15.05-.85.78.28 1.13-1.03-.66-1.03.66.28-1.13-.85-.78 1.15-.05z" fill="#fff"/></svg>',GE:'<svg '+w+'><rect width="30" height="20" fill="#fff"/><rect x="12.5" width="5" height="20" fill="#e4002b"/><rect y="7.5" width="30" height="5" fill="#e4002b"/><g fill="#e4002b"><path d="M5.6 3h1.3v1.1h1.1v1.3H6.9v1.1H5.6V5.4H4.5V4.1h1.1z"/><path d="M22.1 3h1.3v1.1h1.1v1.3h-1.1v1.1h-1.3V5.4H21V4.1h1.1z"/><path d="M5.6 13h1.3v1.1h1.1v1.3H6.9v1.1H5.6v-1.1H4.5v-1.3h1.1z"/><path d="M22.1 13h1.3v1.1h1.1v1.3h-1.1v1.1h-1.3v-1.1H21v-1.3h1.1z"/></g></svg>',AM:'<svg '+w+'><rect width="30" height="6.67" fill="#d90012"/><rect y="6.67" width="30" height="6.67" fill="#0033a0"/><rect y="13.34" width="30" height="6.66" fill="#f2a800"/></svg>',TR:'<svg '+w+'><rect width="30" height="20" fill="#e30a17"/><circle cx="12" cy="10" r="4.5" fill="#fff"/><circle cx="13.4" cy="10" r="3.6" fill="#e30a17"/><path d="M18 7.6l.5 1.3 1.4.05-1.05.9.36 1.35-1.21-.78-1.21.78.36-1.35-1.05-.9 1.4-.05z" fill="#fff"/></svg>'};return F[cc]||cc;}
+function fmtD(d){return new Date(d+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}
+function overlaps(af,at,bf,bt){return af<=bt&&bf<=at;}
+
+function unconfirmed(){let items=[];var incT=document.getElementById("c-transport");var showT=!incT||incT.checked;if(showT){res.transport.forEach(t=>{["licence","driver"].forEach(k=>{if(String(t[k]).toLowerCase().includes("to be confirmed"))items.push(t.region+" — "+k);});});}res.guides.forEach(g=>{if(g.tba||!g.n)items.push("Guide ("+g.c+") not assigned");});res.hotels.forEach(h=>{if(h.status!=="Confirmed")items.push("Hotel Day "+h.day+" ("+h.hotel+")");});return items;}
+function issueDoc(kind){const u=unconfirmed();if(u.length){if(!confirm("\u26a0 "+u.length+" service(s) are NOT yet confirmed and will be marked [TBC]:\n\u2022 "+u.join("\n\u2022 ")+"\n\nIssue the Final Itinerary as a DRAFT anyway?"))return;}if(kind==="print")window.print();else alert("Prototype: export branded PDF/DOCX"+(u.length?" (DRAFT — "+u.length+" TBC)":""));}
+function renderChecks(){
+ let html="", n=0; const U=unconfirmed(); if(U.length){html+='<div style="background:var(--amber-bg);border:1px solid #f0d2a0;color:#8a5a12;border-radius:8px;padding:9px 12px;margin-bottom:8px;font-weight:700">\u26a0 Not all services confirmed \u2014 '+U.length+' marked [TBC]. Review/confirm before sending to the client.</div>';}
+ // 1) museum closed-day checks
+ res.landmarkVisits.forEach(v=>{
+   const wd=new Date(v.date+"T00:00:00").getDay();
+   if(v.closedDays.includes(wd)){
+     n++;
+     const alt=res.days.filter(d=>d.n!==v.day && d.city.toLowerCase().includes(v.city.toLowerCase()) && !/arrival|departure/i.test(d.city) && !v.closedDays.includes(new Date(d.date+"T00:00:00").getDay())).map(d=>"Day "+d.n);
+     html+='<div class="ck"><span class="ic"><span class="pill red">closed</span></span><div><b>'+v.name+'</b> ('+v.city+') is scheduled on <b>Day '+v.day+' · '+WD[wd]+' '+fmtD(v.date)+'</b>, when it is closed (closed '+v.closedDays.map(x=>WD[x]).join("/")+'). <b>Suggestion:</b> '+(alt.length?("move the visit to "+alt.join(" or ")):("no open day available within the "+v.city+" stay \u2014 substitute or drop this site"))+'.</div></div>';
+   }
+ });
+ // 2) blackout reminders (tour dates)
+ res.blackouts.forEach(b=>{
+   if(overlaps(res.tourFrom,res.tourTo,b.from,b.to)){n++;html+='<div class="ck"><span class="ic"><span class="pill amber">note</span></span><div>Blackout in tour dates: <b>'+b.reason+'</b> — '+(b.city||b.country)+' · '+fmtD(b.from)+'–'+fmtD(b.to)+'. (Reminder only — not printed on the document.)</div></div>';}
+ });
+ // 3) [TBC] pending confirmations
+ if(U.length){n++;html+='<div class="ck"><span class="ic"><span class="pill navy">pending</span></span><div><b>'+U.length+' item(s)</b> still <span class="tbc">[to be confirmed / TBA]</span>: '+U.join(" · ")+'. You can issue this as a draft and finalise later.</div></div>';}
+ if(!n)html='<div class="ck"><span class="ic"><span class="pill green">✓</span></span><div>All checks passed — no closed-day conflicts, no blackouts, nothing pending.</div></div>';
+ document.getElementById("checks").innerHTML=html;
+}
+function logoErr(img){img.outerHTML='<b style="color:var(--navy);font-size:20px;letter-spacing:1px">'+(img.getAttribute("data-txt")||"")+'</b>';}
+function render(){
+ const b=BRANDS[res.brand];
+ const lg=document.getElementById("d-logo");
+ lg.innerHTML='<img src="'+b.logo+'" alt="logo" data-txt="'+b.txt+'" onerror="logoErr(this)">';
+ document.getElementById("d-route").textContent=res.route;        // REAL route (no Caucasus rule on Final Itinerary)
+ document.getElementById("d-sub").textContent=res.sub;
+ document.getElementById("d-meta").innerHTML='Tour Code: <b>'+res.code+'</b>   ·   Group: <b>'+res.group+'</b>   ·   PAX: <b>'+res.pax+'</b>';
+ document.getElementById("d-contacts").innerHTML=res.offices.map(o=>flag(o.cc)+' <b>'+o.c+':</b> '+o.p+' · '+o.a).join("<br>")+'<br>'+b.web;
+ document.getElementById("d-flights").innerHTML=res.flights.map(f=>'<div class="f">'+f.ic+'  '+f.t+'</div>').join("");
+ document.getElementById("d-days").innerHTML=res.days.map(d=>'<tr><td>Day '+d.n+' '+d.ic+'<div class="help">'+d.city+'</div></td><td>'+fmtD(d.date)+'<br>'+d.meals+'</td><td>'+d.prog+'</td></tr>').join("");
+ document.getElementById("d-hotels").innerHTML=res.hotels.map(h=>'<tr><td>Day '+h.day+'</td><td>'+h.date+'</td><td>'+h.rooms+'</td><td><b>'+h.hotel+'</b></td><td>'+(h.status==="Confirmed"?'<span class="pill green">✓ Confirmed</span>':'<span class="pill amber">\u26a0 [TBC]</span>')+'</td></tr>').join("");
+ document.getElementById("d-guides").innerHTML=res.guides.map(g=>'<div class="c"><div class="h">'+flag(g.cc)+' '+g.c+'</div>'+((g.tba||!g.n)?'<span class="pill amber">\u26a0 TBA / [TBC]</span>':g.n+' · '+g.p)+'</div>').join("");
+ document.getElementById("d-emerg").innerHTML=res.emerg.map(g=>'<div class="c"><div class="h">'+flag(g.cc)+' '+g.c+'</div>'+g.n+' · '+g.p+'</div>').join("");
+ document.getElementById("d-transport").innerHTML=res.transport.map(t=>'<div style="padding:4px 0 10px"><div class="kv" style="font-weight:700;color:var(--navy)">'+t.region+'</div>'+
+   [["Coach company",t.company],["Coach model",t.model],["Seats / belts",t.seats],["Licence",t.licence],["Driver",t.driver],["Experience",t.exp],["Tipping",t.tip]].map(kv=>'<div class="kv"><b>'+kv[0]+'</b> '+(String(kv[1]).includes("to be confirmed")?'<span class="pill amber">\u26a0 [TBC]</span>':kv[1])+'</div>').join("")+'</div>').join("");
+ document.getElementById("d-rest").innerHTML=res.restaurants.map(r=>'<tr><td>'+r.date+'</td><td>'+r.meal+'</td><td><b>'+r.rest+'</b><div class="help">'+r.cuisine+'</div></td><td>'+r.menu+'</td></tr>').join("");
+ document.getElementById("d-foot").innerHTML=res.group+' · '+res.code+'  —  Final Itinerary · '+b.web;
+ var incT=document.getElementById("c-transport");document.getElementById("sec-transport").style.display=(incT&&!incT.checked)?"none":"";
+ document.getElementById("d-draft").innerHTML=unconfirmed().length?'<div style="background:var(--amber-bg);color:#8a5a12;font-weight:800;letter-spacing:2px;text-align:center;padding:6px;border-bottom:1px solid #f0d2a0">DRAFT \u2014 PENDING CONFIRMATION</div>':"";
+ renderChecks();
+}
+render();
+
+
+function _dl(blob,name){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},0);}
+function _styleCss(){var css="";document.querySelectorAll("style").forEach(function(s){css+=s.innerHTML;});return css;}
+function _exportDoc(){var src=document.querySelector(".doc");if(!src)return null;var orig=src.querySelectorAll("img");var clone=src.cloneNode(true);var ci=clone.querySelectorAll("img");orig.forEach(function(im,i){var data=null;try{var cv=document.createElement("canvas");cv.width=im.naturalWidth||im.width;cv.height=im.naturalHeight||im.height;cv.getContext("2d").drawImage(im,0,0);data=cv.toDataURL("image/png");}catch(e){}if(ci[i]){if(data)ci[i].setAttribute("src",data);else{try{ci[i].setAttribute("src",new URL(im.getAttribute("src"),document.baseURI).href);}catch(e2){}}}});return clone;}
+function exportWord(fn){var clone=_exportDoc();if(!clone){alert("Nothing to export");return;}var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>'+_styleCss()+'</style><style>@page{size:A4;margin:1.2cm}body{background:#fff;margin:0}.doc{box-shadow:none!important;margin:0 auto!important}</style></head><body>'+clone.outerHTML+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/msword"}),fn+".doc");}
+</script>
+</body>
+</html>

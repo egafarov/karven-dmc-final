@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Activity Log</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.4}
+.wrap{max-width:1200px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.filters{display:flex;gap:7px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafbfd}
+.tm{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.who b{font-weight:700}.who .meta{font-size:11px;color:var(--muted)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600}
+.act{font-weight:600}
+.ent{color:var(--primary);font-weight:700}
+.sev{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.sev.info{background:#9aa6b8}.sev.warning{background:var(--amber)}.sev.critical{background:var(--red)}
+.det .b{color:#b4332b}.det .a{color:#0d7a52}.det{font-size:12px}
+.help{font-size:11px;color:var(--muted);padding:10px 15px}
+.restricted{padding:50px 20px;text-align:center;color:var(--muted)}
+.restricted .lk{font-size:40px}
+.hide{display:none}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Activity Log</h1><div class="crumb">System-wide audit trail — who changed what, when. The same log feeds contextual history tabs on each record.</div></div>
+    <div class="spacer"></div>
+    <span class="tag" style="background:#fde9e7;color:#b4332b">Admin only</span>
+    <span class="role">View as <select id="viewer" onchange="render()"><option value="admin">Admin</option><option value="other">Non-admin</option></select></span>
+  </div>
+
+  <div class="card" id="restrictedCard" style="display:none"><div class="restricted"><div class="lk">🔒</div><h3 style="margin:8px 0 4px">Activity Log is restricted</h3><div>The global Activity Log is visible to <b>Admin only</b>. Other roles see contextual history only on records they can access.</div></div></div>
+
+  <div class="card" id="logCard"><div class="hd"><h3>Audit trail</h3><span class="sub" id="count"></span><div class="spacer"></div>
+    <div class="filters">
+      <select id="fUser" onchange="render()"><option value="">User: all</option></select>
+      <select id="fModule" onchange="render()"><option value="">Module: all</option></select>
+      <select id="fAction" onchange="render()"><option value="">Action: all</option></select>
+      <select id="fOffice" onchange="render()"><option value="">Office: all</option></select>
+      <select id="fSev" onchange="render()"><option value="">Severity: all</option><option>info</option><option>warning</option><option>critical</option></select>
+      <input id="q" placeholder="Search entity / details…" oninput="render()" style="width:180px">
+    </div></div>
+    <div style="overflow:auto"><table><thead><tr><th>When</th><th>User</th><th>Module</th><th>Action</th><th>Entity</th><th>Details (before → after)</th></tr></thead><tbody id="body"></tbody></table></div>
+    <div class="help">Logged: cost/price edits, supplier confirmations, payments, invoices, penalties, commissions, rooming, passengers, versions/recalculations, manual overrides, expired-rate use, status changes, brand &amp; settings edits, role/permission changes, logins. Immutable &amp; append-only in production.</div>
+  </div>
+</div>
+
+<script>
+const LOG=[
+ {t:"26 Jun 2026 · 09:14",u:"Ertoghrul Gafarov",role:"Admin",office:"HQ",mod:"Users",act:"Role / permission change",ent:"User: Giorgi Kapanadze",det:"Status <span class='b'>active</span> → <span class='b'>inactive</span> · role Regular",sev:"critical"},
+ {t:"26 Jun 2026 · 08:50",u:"Aysel Quliyeva",role:"Finance",office:"AZ",mod:"Finance",act:"Client payment recorded",ent:"WGN030726-3C",det:"+$8,000 · bank transfer · collected 18,200/25,500",sev:"info"},
+ {t:"25 Jun 2026 · 17:30",u:"Rajab Mammadov",role:"Master",office:"AZ",mod:"Invoice",act:"Invoice issued",ent:"WGN-2706-03",det:"Total $25,500 · brand MICE&Travel · status Sent",sev:"info"},
+ {t:"25 Jun 2026 · 16:10",u:"Rajab Mammadov",role:"Master",office:"AZ",mod:"Reservation",act:"Status change",ent:"WGN030726-3C",det:"<span class='b'>Option</span> → <span class='a'>Confirmed</span> (WON)",sev:"info"},
+ {t:"25 Jun 2026 · 15:02",u:"Elene Sozina",role:"Master",office:"GE",mod:"Suppliers",act:"Service confirmed",ent:"Episode Tbilisi",det:"2 rooms confirmed · ref EPT-5571 · GE segment 2/3",sev:"info"},
+ {t:"25 Jun 2026 · 14:20",u:"Leyla Hasanova",role:"Regular",office:"AZ",mod:"Pricing",act:"Manual price override",ent:"WGN quote · 10+1 tier",det:"sell <span class='b'>$2,310</span> → <span class='a'>$2,250</span> (override logged)",sev:"warning"},
+ {t:"25 Jun 2026 · 11:45",u:"Rajab Mammadov",role:"Master",office:"AZ",mod:"Pricing",act:"Recalculate (new version)",ent:"Baku 4D3N template",det:"v1 → <span class='a'>v2</span> · current rates · old version preserved",sev:"info"},
+ {t:"24 Jun 2026 · 18:05",u:"Aysel Quliyeva",role:"Finance",office:"AZ",mod:"Finance",act:"Cancellation penalty",ent:"YUS040126-1C",det:"supplier penalty $1,200 · charged partner $1,500 · net +$300",sev:"warning"},
+ {t:"24 Jun 2026 · 13:40",u:"Elene Sozina",role:"Master",office:"GE",mod:"Optionals",act:"Commission recorded",ent:"WGN030726-3C",det:"restaurant commission +$200 · on-site channel",sev:"info"},
+ {t:"24 Jun 2026 · 10:18",u:"Murad Aliyev",role:"Supervisor",office:"AZ",mod:"Rooming",act:"Rooming edited",ent:"WGN030726-3C",det:"R-5 names added (2 of 12 NO NAME remaining)",sev:"info"},
+ {t:"23 Jun 2026 · 16:55",u:"Rajab Mammadov",role:"Master",office:"AZ",mod:"Suppliers",act:"Rate edited",ent:"Wyndham Baku",det:"single <span class='b'>$130</span> → <span class='a'>$135</span> · validity to 31.10.26",sev:"info"},
+ {t:"23 Jun 2026 · 09:30",u:"System",role:"—",office:"—",mod:"Pricing",act:"Expired-rate used",ent:"El Resort (Sheki)",det:"rate expired 31 May 2026 used in a quote — flagged",sev:"warning"},
+ {t:"22 Jun 2026 · 15:12",u:"Aysel Quliyeva",role:"Finance",office:"AZ",mod:"Finance",act:"Inter-office settlement",ent:"AZ → GE",det:"paid $6,000 of $11,000 (GE segment)",sev:"info"},
+ {t:"22 Jun 2026 · 11:00",u:"Rajab Mammadov",role:"Master",office:"AZ",mod:"CRM",act:"Partner edited",ent:"Wingon Travel",det:"payment terms → Deposit 30% + balance · default brand MICE&Travel",sev:"info"},
+ {t:"21 Jun 2026 · 17:48",u:"Ertoghrul Gafarov",role:"Admin",office:"HQ",mod:"Settings",act:"Brand edited",ent:"MICE&Travel",det:"bank account (PASHA Bank) updated · stamp required ON",sev:"critical"},
+ {t:"21 Jun 2026 · 10:25",u:"Leyla Hasanova",role:"Regular",office:"AZ",mod:"Passengers",act:"Passengers edited",ent:"WGN030726-3C",det:"8 names entered (NO NAME → named)",sev:"info"},
+ {t:"20 Jun 2026 · 08:02",u:"Mehmet Yıldız",role:"Master",office:"TR",mod:"Auth",act:"Login",ent:"—",det:"successful login",sev:"info"},
+];
+function opts(id,key,label){const o=[...new Set(LOG.map(l=>l[key]).filter(x=>x&&x!=="—"))].sort();document.getElementById(id).innerHTML='<option value="">'+label+': all</option>'+o.map(x=>'<option>'+x+'</option>').join("");}
+function fill(){opts("fUser","u","User");opts("fModule","mod","Module");opts("fAction","act","Action");opts("fOffice","office","Office");}
+function render(){
+ const admin=document.getElementById("viewer").value==="admin";
+ document.getElementById("restrictedCard").style.display=admin?"none":"block";
+ document.getElementById("logCard").style.display=admin?"block":"none";
+ if(!admin)return;
+ const fu=document.getElementById("fUser").value,fm=document.getElementById("fModule").value,fa=document.getElementById("fAction").value,fo=document.getElementById("fOffice").value,fsv=document.getElementById("fSev").value,q=(document.getElementById("q").value||"").toLowerCase();
+ const rows=LOG.filter(l=>(!fu||l.u===fu)&&(!fm||l.mod===fm)&&(!fa||l.act===fa)&&(!fo||l.office===fo)&&(!fsv||l.sev===fsv)&&(!q||(l.ent+" "+l.det).toLowerCase().includes(q)));
+ document.getElementById("count").textContent=rows.length+" of "+LOG.length+" events";
+ document.getElementById("body").innerHTML=rows.map(l=>'<tr><td class="tm">'+l.t+'</td><td class="who"><b>'+l.u+'</b><div class="meta">'+l.role+(l.office&&l.office!=="—"?' · '+l.office:'')+'</div></td><td><span class="tag">'+l.mod+'</span></td><td class="act"><span class="sev '+l.sev+'"></span>'+l.act+'</td><td class="ent">'+l.ent+'</td><td class="det">'+l.det+'</td></tr>').join("")||'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:22px">No events match.</td></tr>';
+}
+fill();render();
+</script>
+</body>
+</html>

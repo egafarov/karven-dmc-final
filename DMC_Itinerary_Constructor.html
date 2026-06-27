@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Itinerary Constructor</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--blue-bg:#e8eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.4}
+.wrap{max-width:1280px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:17px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.sm{padding:3px 8px;font-size:11px}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 14px;margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.builder{display:flex;gap:12px;align-items:flex-start}
+.lib{flex:0 0 270px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.lib .hd{padding:10px 12px;border-bottom:1px solid var(--line);font-weight:700;font-size:13px}
+.lib .filt{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.lib .filt select,.lib .filt input{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;font-family:inherit;background:#fff}
+.libwrap{padding:8px;max-height:560px;overflow:auto}
+.libcard{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:7px;cursor:grab;background:#fff}
+.libcard:hover{border-color:#cfd6e4;background:#fafbfd}
+.libcard b{font-size:12.5px}.libcard .m{font-size:10.5px;color:var(--muted);margin-top:2px}
+.ty{display:inline-block;border-radius:4px;padding:0 5px;font-size:9.5px;font-weight:700;text-transform:uppercase}
+.ty.museum{background:#e9e1fb;color:#5b3fa5}.ty.activity{background:var(--blue-bg);color:#2d4a7c}.ty.meal{background:var(--amber-bg);color:#a5640d}.ty.transfer{background:var(--grey-bg);color:#56607a}
+.used{color:#0d7a52;font-weight:800}
+.daypanel{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.daytabs{display:flex;gap:4px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--line)}
+.daytab{padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:#fff}
+.daytab.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+.daytab .wd{font-size:9.5px;opacity:.8;display:block}
+.tlwrap{display:flex;padding:12px}
+.tl{position:relative;flex:1;border:1px solid var(--line);border-radius:9px;background:repeating-linear-gradient(to bottom,#fff 0,#fff 43px,#f3f5f9 43px,#f3f5f9 44px)}
+.hourlab{position:absolute;left:0;width:48px;text-align:right;padding-right:6px;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tl .drop{position:absolute;left:52px;right:0;top:0;bottom:0}
+.block{position:absolute;left:54px;right:8px;border-radius:8px;padding:5px 8px;font-size:11.5px;overflow:hidden;cursor:grab;box-shadow:0 1px 2px rgba(20,30,55,.12);border-left:3px solid}
+.block.museum{background:#f3eefe;border-color:#5b3fa5}.block.activity{background:#eef3fc;border-color:#2d4a7c}.block.meal{background:#fdf4e6;border-color:#d9881f}.block.transfer{background:#eef1f6;border-color:#7a8699}
+.block b{font-size:11.5px}.block .bt{font-size:10px;color:var(--muted)}
+.block .x{position:absolute;top:3px;right:5px;cursor:pointer;color:var(--muted);font-weight:700}
+.block.bad{outline:2px solid var(--red)}
+.warns{flex:0 0 250px;margin-left:12px}
+.warn{border-radius:8px;padding:7px 10px;font-size:11.5px;margin-bottom:7px}
+.warn.red{background:var(--red-bg);color:#b4332b;border:1px solid #f2c7c4}.warn.amber{background:var(--amber-bg);color:#a5640d;border:1px solid #f0d2a0}.warn.ok{background:var(--green-bg);color:#0d7a52;border:1px solid #bfe4cf}
+.help{font-size:11px;color:var(--muted)}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Itinerary Constructor</h1><div class="crumb">Drag activities from the library onto the day timeline. Duration sets the block height; conflicts are flagged live.</div></div>
+    <div class="spacer"></div><button class="btn primary" onclick="alert('Prototype: send to pricing engine / Sales Itinerary')">Use in quotation →</button></div>
+
+  <div class="bar">
+    <div class="fld"><label>Arrival (in)</label><input type="date" id="dIn" value="2026-06-19" onchange="genDays()"></div>
+    <div class="fld"><label>Departure (out)</label><input type="date" id="dOut" value="2026-06-22" onchange="genDays()"></div>
+    <div class="fld"><label>Start city</label><input value="Baku" readonly style="background:#f3f5f9;width:110px"></div>
+    <div class="help" style="align-self:center">Dates generate the day columns. Library is filtered by country / area / type.</div>
+  </div>
+
+  <div class="builder">
+    <div class="lib"><div class="hd">Library</div>
+      <div class="filt">
+        <select id="fCountry" onchange="onCountry()"><option value="">Country: all</option><option>AZ</option><option>GE</option></select>
+        <select id="fCity" onchange="renderLib()"><option value="">Area / city: all</option></select>
+        <select id="fType" onchange="renderLib()"><option value="">Type: all</option><option value="museum">Museums</option><option value="activity">Activities</option><option value="meal">Meals</option><option value="transfer">Transfers</option></select>
+        <input id="fq" placeholder="Search…" oninput="renderLib()">
+      </div>
+      <div class="libwrap" id="libwrap"></div>
+    </div>
+
+    <div class="daypanel">
+      <div class="daytabs" id="daytabs"></div>
+      <div class="tlwrap">
+        <div class="tl" id="tl" ondragover="event.preventDefault()" ondrop="drop(event)"></div>
+        <div class="warns"><div style="font-weight:700;font-size:12px;margin-bottom:7px">Checks · <span id="dayLabel"></span></div><div id="warns"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const H0=6,H1=20,PXH=44; // 06:00–20:00
+const WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const LIB=[
+ {id:"gob",name:"Gobustan Tour",type:"activity",country:"AZ",city:"Baku",dur:180,fee:18,closed:[]},
+ {id:"mud",name:"Mud Volcanoes",type:"activity",country:"AZ",city:"Baku",dur:90,fee:5,closed:[]},
+ {id:"ate",name:"Ateshgah Fire Temple",type:"museum",country:"AZ",city:"Baku",dur:60,fee:6,closed:[1]},
+ {id:"yan",name:"Yanardag (Burning Mt)",type:"activity",country:"AZ",city:"Baku",dur:60,fee:6,closed:[]},
+ {id:"old",name:"Old City Tour",type:"activity",country:"AZ",city:"Baku",dur:120,fee:0,closed:[]},
+ {id:"hp",name:"Highland Park",type:"activity",country:"AZ",city:"Baku",dur:45,fee:0,closed:[]},
+ {id:"hac",name:"Heydar Aliyev Center",type:"museum",country:"AZ",city:"Baku",dur:90,fee:15,closed:[1]},
+ {id:"carp",name:"Carpet Museum",type:"museum",country:"AZ",city:"Baku",dur:75,fee:7,closed:[1]},
+ {id:"llun",name:"Local Lunch",type:"meal",country:"AZ",city:"Baku",dur:60,fee:14,closed:[]},
+ {id:"wdin",name:"Welcome Dinner",type:"meal",country:"AZ",city:"Baku",dur:120,fee:0,closed:[]},
+ {id:"arr",name:"Airport → hotel transfer",type:"transfer",country:"AZ",city:"Baku",dur:45,fee:0,closed:[]},
+ {id:"she",name:"Sheki Khan's Palace",type:"museum",country:"AZ",city:"Sheki",dur:60,fee:5,closed:[]},
+ {id:"tbi",name:"Tbilisi Old Town walk",type:"activity",country:"GE",city:"Tbilisi",dur:120,fee:0,closed:[]},
+ {id:"nar",name:"Narikala Cable Car",type:"activity",country:"GE",city:"Tbilisi",dur:45,fee:9,closed:[]},
+ {id:"mts",name:"Mtskheta (Jvari, Sveti)",type:"museum",country:"GE",city:"Mtskheta",dur:120,fee:0,closed:[]},
+];
+let days=[], curDay=0, placed={};
+function tmin(h){return h*60;}
+function fmt(m){return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");}
+function genDays(){const a=document.getElementById("dIn").value,b=document.getElementById("dOut").value;days=[];if(a&&b){let d=new Date(a+"T00:00:00"),e=new Date(b+"T00:00:00"),n=1;while(d<=e&&n<=20){days.push({date:d.toISOString().slice(0,10),wd:d.getDay()});d=new Date(d.getTime()+86400000);n++;}}days.forEach((d,i)=>{if(!placed[i])placed[i]=[];});if(curDay>=days.length)curDay=0;renderTabs();renderTL();}
+function citiesFor(c){return [...new Set(LIB.filter(x=>!c||x.country===c).map(x=>x.city))];}
+function onCountry(){const c=document.getElementById("fCountry").value,sel=document.getElementById("fCity"),prev=sel.value,cs=citiesFor(c);sel.innerHTML='<option value="">Area / city: all</option>'+cs.map(x=>'<option>'+x+'</option>').join("");sel.value=cs.indexOf(prev)>=0?prev:"";renderLib();}
+function usedCount(id){let n=0;Object.values(placed).forEach(arr=>arr.forEach(p=>{if(p.libId===id)n++;}));return n;}
+function renderLib(){
+ const fc=document.getElementById("fCountry").value,fy=document.getElementById("fCity").value,ft=document.getElementById("fType").value,q=(document.getElementById("fq").value||"").toLowerCase();
+ const rows=LIB.filter(x=>(!fc||x.country===fc)&&(!fy||x.city===fy)&&(!ft||x.type===ft)&&(!q||x.name.toLowerCase().includes(q)));
+ document.getElementById("libwrap").innerHTML=rows.map(x=>{const u=usedCount(x.id);return '<div class="libcard" draggable="true" ondragstart="drag(event,\'lib\',\''+x.id+'\')"><div style="display:flex;justify-content:space-between;align-items:center"><b>'+x.name+'</b>'+(u?'<span class="used" title="times used">✔'+(u>1?u:'')+'</span>':'')+'</div><div class="m"><span class="ty '+x.type+'">'+x.type+'</span> · '+x.city+' · '+(x.dur?x.dur+" min":'<span style="color:#b4332b">no duration</span>')+' · '+(x.fee?"$"+x.fee:'<span style="color:#a5640d">$0</span>')+(x.closed.length?' · closed '+x.closed.map(d=>WD[d]).join("/"):'')+'</div></div>';}).join("")||'<div class="help" style="padding:10px">No items match.</div>';
+}
+function renderTabs(){document.getElementById("daytabs").innerHTML=days.map((d,i)=>'<div class="daytab'+(i===curDay?' on':'')+'" onclick="curDay='+i+';renderTabs();renderTL()"><span class="wd">'+WD[d.wd]+' '+d.date.slice(8)+'/'+d.date.slice(5,7)+'</span>Day '+(i+1)+' <span style="opacity:.7">('+(placed[i]?placed[i].length:0)+')</span></div>').join("");}
+function lib(id){return LIB.find(x=>x.id===id);}
+function overlaps(arr){const s=arr.map((p,i)=>({i,a:p.start,b:p.start+lib(p.libId).dur})).sort((x,y)=>x.a-y.a);const bad=new Set();for(let i=1;i<s.length;i++){if(s[i].a<s[i-1].b){bad.add(s[i].i);bad.add(s[i-1].i);}}return bad;}
+function renderTL(){
+ const tl=document.getElementById("tl"),H=(H1-H0)*PXH;tl.style.height=H+"px";
+ let html='';for(let h=H0;h<=H1;h++){html+='<div class="hourlab" style="top:'+((h-H0)*PXH-6)+'px">'+String(h).padStart(2,"0")+":00</div>";}
+ html+='<div class="drop"></div>';
+ const arr=placed[curDay]||[],bad=overlaps(arr),wd=days[curDay]?days[curDay].wd:-1;
+ arr.forEach((p,idx)=>{const it=lib(p.libId);const top=(p.start-H0*60)/60*PXH,ht=Math.max(22,it.dur/60*PXH-3);const closed=it.closed.indexOf(wd)>=0;
+   html+='<div class="block '+it.type+(bad.has(idx)||closed?' bad':'')+'" draggable="true" ondragstart="drag(event,\'move\',\''+idx+'\')" style="top:'+top+'px;height:'+ht+'px"><span class="x" onclick="del('+idx+')">✕</span><b>'+it.name+'</b><div class="bt">'+fmt(p.start)+'–'+fmt(p.start+it.dur)+' · '+it.dur+'m'+(closed?' · <span style=\"color:#b4332b;font-weight:700\">CLOSED '+WD[wd]+'</span>':'')+'</div></div>';
+ });
+ tl.innerHTML=html;
+ renderWarns(arr,bad,wd);renderTabs();
+}
+function renderWarns(arr,bad,wd){
+ document.getElementById("dayLabel").textContent="Day "+(curDay+1)+" · "+(days[curDay]?WD[wd]:"");
+ let w=[];
+ if(bad.size)w.push(["red","⛔ "+(bad.size)+" overlapping block(s) — adjust the times."]);
+ arr.forEach(p=>{const it=lib(p.libId);if(it.closed.indexOf(wd)>=0)w.push(["red","⛔ "+it.name+" is closed on "+WD[wd]+" — move to another day."]);});
+ arr.forEach(p=>{const it=lib(p.libId);if(!it.dur)w.push(["amber","⚠ "+it.name+" has no duration set."]);});
+ arr.forEach(p=>{const it=lib(p.libId);if(it.type!=="transfer"&&it.type!=="meal"&&!it.fee)w.push(["amber","⚠ "+it.name+" has a $0 fee — check the cost before pricing."]);});
+ if(arr.length>7)w.push(["amber","⚠ "+arr.length+" activities — the day may be too packed."]);
+ const uniq=[...new Map(w.map(x=>[x[1],x])).values()];
+ document.getElementById("warns").innerHTML=uniq.length?uniq.map(x=>'<div class="warn '+x[0]+'">'+x[1]+'</div>').join(""):'<div class="warn ok">✓ No conflicts on this day.</div>';
+}
+function drag(e,src,id){e.dataTransfer.setData("text/plain",src+":"+id);}
+function drop(e){e.preventDefault();const d=e.dataTransfer.getData("text/plain"),ci=d.indexOf(":"),src=d.slice(0,ci),id=d.slice(ci+1);
+ const rect=document.getElementById("tl").getBoundingClientRect();let y=e.clientY-rect.top;let t=H0*60+Math.round((y/PXH)*60/30)*30;t=Math.max(H0*60,Math.min(H1*60-30,t));
+ if(src==="lib"){const it=lib(id);if(it)placed[curDay].push({libId:id,start:t});}
+ else{placed[curDay][+id].start=t;}
+ renderTL();renderLib();
+}
+function del(idx){placed[curDay].splice(idx,1);renderTL();renderLib();}
+onCountry();genDays();renderLib();
+</script></body></html>

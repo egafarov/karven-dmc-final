@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC Pricing Engine v4</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#6b7689;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1280px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.sub{color:var(--muted);font-size:12px}
+.banner{background:linear-gradient(135deg,#eaf1fb,#e7f6f2);border:1px solid #d4e2f5;border-radius:var(--radius);padding:11px 14px;margin-bottom:14px;font-size:12px}
+.banner b{color:var(--primary)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.card .hd h3{margin:0;font-size:13px}.card .hd .sub{font-size:11px}
+.card .bd{padding:11px 14px}
+.spacer{flex:1}
+.fieldrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.fieldrow:last-child{border-bottom:none}.fieldrow label{font-size:12px;color:var(--muted);font-weight:600}
+input,select{border:1px solid var(--line);border-radius:7px;padding:5px 7px;font-size:12px;font-family:inherit;color:var(--ink);background:#fff}
+input[type=number]{width:66px;text-align:right}input[type=date]{width:135px}
+input:focus,select:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font-weight:600;cursor:pointer;font-size:12px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.ghost{background:transparent}.btn.sm{padding:3px 8px;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:11.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:6px 7px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:5px 7px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+.num{text-align:right}
+.sell{font-weight:800;color:var(--primary);cursor:pointer;position:relative}.sell.ovr{color:var(--accent)}
+.sell:hover{background:#eef4ff}.sell .pen{opacity:.35;font-size:10px}.sell:hover .pen{opacity:.9}
+.sell.neg{color:var(--red)!important;background:var(--red-bg)}
+.sub-row td{background:#fafbfd;font-style:italic}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}
+.warn{background:var(--amber-bg);color:#9a5d0b;border:1px solid #f0d9ad;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:600;margin-top:6px}
+.warn.red{background:var(--red-bg);color:#a5332b;border-color:#f0c0bc}
+.help{font-size:10.5px;color:var(--muted);margin-top:4px}
+.mk{font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:5px}
+.mk.pct{background:#e8eefb;color:#2d4a7c}.mk.pp{background:#e6f6ef;color:#0d7a52}.mk.both{background:var(--red-bg);color:#b4332b}.mk.none{background:var(--grey-bg);color:#56607a}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:600}
+.cat{display:inline-block;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700}
+.cat.meal{background:#fdf2e2;color:#a5640d}.cat.museum{background:#e8eefb;color:#2d4a7c}.cat.guide{background:#e6f6ef;color:#0d7a52}.cat.exp{background:#f0eefb;color:#5b3fa5}.cat.other{background:var(--grey-bg);color:#56607a}
+.brk{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:11.5px}
+.brk .k{color:var(--muted)}.brk .v{text-align:right;font-weight:600}
+.brk .tot{border-top:1px solid var(--line);padding-top:4px;margin-top:3px;font-weight:800}
+input.cell{width:62px}input.cellc{width:44px}input.celln{width:160px;text-align:left}
+.flag-int{font-size:9.5px;font-weight:700;color:var(--accent)}
+.card.client-card{border:2px solid var(--green)}.card.internal-card{border-top:3px solid var(--red)}
+.badge{font-size:9.5px;font-weight:800;padding:2px 7px;border-radius:6px;letter-spacing:.3px}
+.badge.safe{background:var(--green-bg);color:#0d7a52}.badge.int{background:var(--red-bg);color:#b4332b}
+.mgn.pos{color:var(--green)}.mgn.warn{color:var(--amber)}.mgn.neg{color:var(--red)}
+.toggle{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer}
+body.client-only .hideclient{display:none!important}
+.ssline{background:#fafbfd;border-top:1px solid var(--line);padding:8px 14px;font-size:12px;font-weight:600}
+@media(max-width:980px){.cols{grid-template-columns:1fr}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Group Pricing <span class="sub">v4</span></h1><div class="sub">Universal line model · meals/museums per line · combos · per-leader cost · DBL PP + Single Supplement</div></div>
+    <div class="spacer"></div>
+    <label class="toggle"><input type="checkbox" id="clientView" onchange="document.body.classList.toggle('client-only',this.checked)"> Client view (hide internal)</label></div>
+  <div class="banner">Applied review feedback: <b>Single Supplement shown once</b> · <b>10+1 dual</b> (Sprinter ≤14 / Midi ≤32) · <b>each meal & museum its own line</b> · <b>combo tickets</b> · detailed <b>guide/driver expense</b> categories · <b>per-tour-leader cost</b> with manual override · <b>FOC=0 → no "+1"</b> · configurable <b>child policy</b> (default 10/20, adult 11).</div>
+
+  <div class="card hideclient"><div class="hd"><h3>Tour & group</h3><span id="seasonChip" class="pill blue">—</span><div class="spacer"></div><span id="topWarn"></span></div>
+    <div class="bd" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+      <div class="fieldrow"><label>Start date</label><input type="date" id="startDate" value="2026-05-03" onchange="calc()"></div>
+      <div class="fieldrow"><label>SS markup %</label><input type="number" id="ssPct" value="15" onchange="calc()"></div>
+      <div class="fieldrow"><label>Example tier</label><select id="exTier" onchange="renderBreakdown()"></select></div>
+    </div>
+    <div class="bd" style="border-top:1px solid var(--line)"><b style="font-size:11.5px">FX → USD (units per 1 USD):</b> <span id="fxInputs"></span></div>
+    <div class="bd" style="border-top:1px solid var(--line)"><b style="font-size:11.5px">Child policy (editable):</b>
+      3–11 + extra bed −<input type="number" id="cBed" value="10" style="width:50px" onchange="calc()">% ·
+      no extra bed −<input type="number" id="cNoBed" value="20" style="width:50px" onchange="calc()">% ·
+      adult from <input type="number" id="cAdult" value="11" style="width:50px" onchange="calc()"> yrs · 0–2 free</div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <div class="card hideclient"><div class="hd"><h3>Hotels (per stay)</h3><span class="sub">Single + Double-Suppl + Extra Bed / night</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="hotelTable"><thead><tr><th>Hotel</th><th>Cur</th><th>Nts</th><th>Single</th><th>DblSup</th><th>ExtBed</th><th></th></tr></thead><tbody id="hotelBody"></tbody></table></div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Service lines</h3><span class="sub">each meal/museum its own line</span><div class="spacer"></div><button class="btn sm ghost" onclick="addLine()">+ line</button></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="lineTable"><thead><tr><th>Service</th><th>Cat</th><th>Supplier</th><th>Scope</th><th>U</th><th>Price</th><th>Cur</th><th title="Tour leader also uses this">TL?</th><th></th></tr></thead><tbody id="lineBody"></tbody></table></div>
+        <div class="bd help" id="comboBox"></div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Transport (group, by vehicle)</h3></div><div class="bd" id="vehInputs"></div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Tour leaders (FOC)</h3><span class="sub">each leader's cost editable</span><div class="spacer"></div><button class="btn sm ghost" onclick="addLeader()">+ leader</button></div>
+        <div class="bd" id="leaderBox"></div></div>
+
+      <div class="card hideclient"><div class="hd"><h3>Pax tiers & markup</h3></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Pax</th><th>Vehicle</th><th>Label</th><th>%</th><th>$/pp</th><th>Mode</th><th></th></tr></thead><tbody id="tierBody"></tbody></table></div>
+        <div class="bd"><button class="btn sm ghost" onclick="addTier()">+ tier</button><span id="mkWarn"></span></div></div>
+    </div>
+
+    <div>
+      <div class="card client-card"><div class="hd"><h3>Selling price</h3><span class="badge safe">✓ SAFE TO SHOW CLIENT</span><span class="sub">per person · USD · DBL/TWN</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table id="sellTable"><thead><tr id="sellHead"></tr></thead><tbody id="sellBody"></tbody></table></div>
+        <div class="ssline" id="ssLine"></div>
+        <div class="bd help">3rd pax (DBL+EXB) sold at DBL PP — no separate price. ✎ click a price to set manually.</div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Cost breakdown (себестоимость)</h3><span class="badge int">INTERNAL</span><span class="sub" id="brkTier">—</span></div>
+        <div class="bd"><div class="brk" id="brkBox"></div></div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Triple (DBL+EXB) & children</h3><span class="badge int">INTERNAL</span></div>
+        <div class="bd" id="tripChild"></div></div>
+
+      <div class="card hideclient internal-card"><div class="hd"><h3>Supplier P/L (example tier)</h3><span class="badge int">INTERNAL</span></div>
+        <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Supplier</th><th class="num">Cost pp</th><th class="num">Share</th></tr></thead><tbody id="supBody"></tbody></table></div></div>
+    </div>
+  </div>
+</div>
+<script>
+const fx={USD:1, AZN:1.70, GEL:2.70, AMD:387, EUR:0.92};
+const CUR=Object.keys(fx);
+const SEASON_HIGH=[4,10];
+let hotels=[
+ {name:"Wyndham Baku 4*",sup:"Wyndham",cur:"USD",nts:2, single:110,suppl:20, exb:35},
+ {name:"Macara Sheki 4*",sup:"Macara",cur:"USD",nts:1, single:80, suppl:20,exb:25},
+ {name:"Episode Tbilisi 4*",sup:"Episode",cur:"USD",nts:3, single:90, suppl:25,exb:30},
+];
+// each meal & museum its own line. cat: meal/museum/guide/water/exp/airport/additional/extra
+let lines=[
+ {name:"Typical local lunch",cat:"meal",sup:"Restaurants",scope:"pp",units:1,price:28,cur:"AZN",foc:true},
+ {name:"Typical asian lunch",cat:"meal",sup:"Restaurants",scope:"pp",units:1,price:35,cur:"AZN",foc:true},
+ {name:"Typical open buffet lunch",cat:"meal",sup:"Restaurants",scope:"pp",units:1,price:40,cur:"AZN",foc:true},
+ {name:"Typical local dinner",cat:"meal",sup:"Restaurants",scope:"pp",units:2,price:30,cur:"AZN",foc:true},
+ {name:"Gobustan",cat:"museum",sup:"Museums",scope:"pp",units:1,price:15,cur:"AZN",foc:true},
+ {name:"Ateshgah",cat:"museum",sup:"Museums",scope:"pp",units:1,price:15,cur:"AZN",foc:true},
+ {name:"Yanardag",cat:"museum",sup:"Museums",scope:"pp",units:1,price:15,cur:"AZN",foc:true},
+ {name:"Water",cat:"water",sup:"—",scope:"pp",units:6,price:1,cur:"AZN",foc:true},
+ {name:"Full-day guide (5d)",cat:"guide",sup:"Guides",scope:"grp",units:5,price:120,cur:"USD",foc:false},
+ {name:"Guide airport transfer",cat:"guide",sup:"Guides",scope:"grp",units:1,price:50,cur:"USD",foc:false},
+ {name:"Guide&driver accommodation",cat:"exp",sup:"—",scope:"grp",units:1,price:80,cur:"USD",foc:false},
+ {name:"Guide&driver mealing",cat:"exp",sup:"—",scope:"grp",units:1,price:80,cur:"USD",foc:false},
+];
+// combo: members by line name; when applied, member museum fees replaced by combo price (per person)
+let combos=[{name:"Ateshgah + Yanardag combo",members:["Ateshgah","Yanardag"],price:25,cur:"AZN",applied:false}];
+let veh={cur:"USD", sedan:1100, sprinter:1850, midi:2300, bus:3050};
+// tiers: pax + vehicle; label auto from pax + leader count (+vehicle note for duplicates)
+let tiers=[
+ {pax:40,veh:"bus",pct:11,pp:0},
+ {pax:30,veh:"bus",pct:12,pp:0},
+ {pax:25,veh:"bus",pct:13,pp:0},
+ {pax:20,veh:"bus",pct:14,pp:0},
+ {pax:15,veh:"midi",pct:15,pp:0},
+ {pax:10,veh:"sprinter",pct:17,pp:0,note:"Sprinter"},
+ {pax:10,veh:"midi",pct:16,pp:0,note:"Midi-bus"},
+];
+let leaders=[{cost:null}];               // cost null = use computed default; per-leader editable
+let children=[{age:5,extraBed:true}];
+let overrides={};
+const ceil=x=>Math.ceil(x-1e-9), usd=x=>'$'+Math.round(x).toLocaleString('en-US');
+const toUSD=(amt,cur)=>amt/(fx[cur]||1);
+const vehLabel=k=>({sedan:"Sedan",sprinter:"Sprinter",midi:"Midi-bus",bus:"Big Bus"})[k];
+const vehCap=k=>({sedan:4,sprinter:14,midi:32,bus:55})[k];
+function season(){const m=new Date(document.getElementById('startDate').value+"T00:00:00").getMonth()+1;return (m>=SEASON_HIGH[0]&&m<=SEASON_HIGH[1])?"High":"Low";}
+const mgnCls=m=>m<0?'neg':m<10?'warn':'pos';
+function delRow(which,i){const m={hotels:[hotels,renderHotels],lines:[lines,renderLines]}[which];if(!confirm('Delete this row?'))return;m[0].splice(i,1);m[1]();calc();}
+function comboCovers(l){return l.cat==='museum'&&combos.some(c=>c.applied&&c.members.includes(l.name));}
+
+function hotelAgg(){let dblpp=0,single=0,exbed=0,nights=0;hotels.forEach(h=>{nights+=h.nts;dblpp+=toUSD(h.nts*(h.single+h.suppl)/2,h.cur);single+=toUSD(h.nts*h.single,h.cur);exbed+=toUSD(h.nts*h.exb,h.cur);});return {dblpp,single,exbed,nights};}
+function perPersonCost(focOnly){let s=0;lines.forEach(l=>{if(l.scope==='pp'&&(!focOnly||l.foc)){if(comboCovers(l))return;s+=toUSD(l.units*l.price,l.cur);}});combos.forEach(c=>{if(c.applied)s+=toUSD(c.price,c.cur);});return s;}
+function groupTotalUSD(){let s=0;lines.forEach(l=>{if(l.scope==='grp')s+=toUSD(l.units*l.price,l.cur);});return s;}
+function transportUSD(vk){return toUSD(veh[vk],veh.cur);}
+function computedLeaderCost(){return hotelAgg().single+perPersonCost(true);}
+function leaderCost(L){return L.cost!=null?L.cost:computedLeaderCost();}
+function focTotal(){return leaders.reduce((s,L)=>s+leaderCost(L),0);}
+function netCost(t){const H=hotelAgg();const grp=(groupTotalUSD()+transportUSD(t.veh))/t.pax;const focDist=focTotal()/t.pax;return H.dblpp+perPersonCost(false)+grp+focDist;}
+function ssCost(){const H=hotelAgg();return H.single-H.dblpp;}
+const baseSell=(net,t)=>t.pct>0?ceil(net*(1+t.pct/100)):t.pp>0?ceil(net+t.pp):ceil(net);
+function sell(ti){const k='t'+ti;if(overrides[k]!=null)return overrides[k];return baseSell(netCost(tiers[ti]),tiers[ti]);}
+function ssSell(){return ceil(ssCost()*(1+(+document.getElementById('ssPct').value||0)/100));}
+function tripleHotelPP(){const H=hotelAgg();return (H.dblpp*2+H.exbed)/3;}
+function tripleNet(t){const H=hotelAgg();return netCost(t)-H.dblpp+tripleHotelPP();}
+function childPol(){return {bed:+document.getElementById('cBed').value||0,noBed:+document.getElementById('cNoBed').value||0,adult:+document.getElementById('cAdult').value||11};}
+function childInfo(c,ti){const p=childPol(),s=sell(ti);if(c.age<=2)return {sale:0,rule:"0–2 free"};if(c.age>=p.adult)return {sale:s,rule:p.adult+"+ adult"};const d=c.extraBed?p.bed:p.noBed;return {sale:ceil(s*(1-d/100)),rule:"3–"+(p.adult-1)+(c.extraBed?" +bed −"+p.bed+"%":" no-bed −"+p.noBed+"%")};}
+function childCost(c,t){const p=childPol();if(c.age<=2)return 0;if(c.age>=p.adult)return netCost(t);const H=hotelAgg();return netCost(t)-H.dblpp+(c.extraBed?H.exbed:0);}
+function tierLabel(t){const L=leaders.length;return t.pax+(L>0?'+'+L:'');}
+
+function renderFx(){document.getElementById('fxInputs').innerHTML=CUR.map(c=>c+' <input type="number" step="0.01" value="'+fx[c]+'" style="width:58px" '+(c==='USD'?'disabled':'')+' onchange="fx[\''+c+'\']=+this.value;calc()">').join(' &nbsp; ');}
+function renderHotels(){document.getElementById('hotelBody').innerHTML=hotels.map((h,i)=>'<tr><td><input class="celln" value="'+h.name+'" onchange="hotels['+i+'].name=this.value"></td><td><select onchange="hotels['+i+'].cur=this.value;calc()">'+CUR.map(c=>'<option '+(c===h.cur?'selected':'')+'>'+c+'</option>').join('')+'</select></td><td><input class="cellc" type="number" value="'+h.nts+'" onchange="hotels['+i+'].nts=+this.value;calc()"></td><td><input class="cell" type="number" value="'+h.single+'" onchange="hotels['+i+'].single=+this.value;calc()"></td><td><input class="cell" type="number" value="'+h.suppl+'" onchange="hotels['+i+'].suppl=+this.value;calc()"></td><td><input class="cell" type="number" value="'+h.exb+'" onchange="hotels['+i+'].exb=+this.value;calc()"></td><td><button class="btn sm ghost" onclick="delRow(\'hotels\','+i+')">✕</button></td></tr>').join('');}
+function catCls(c){return {meal:'meal',museum:'museum',guide:'guide',exp:'exp'}[c]||'other';}
+function renderLines(){document.getElementById('lineBody').innerHTML=lines.map((l,i)=>{const cov=comboCovers(l);return '<tr style="'+(cov?'opacity:.5':'')+'"><td><input class="celln" value="'+l.name+'" onchange="lines['+i+'].name=this.value;renderLines()"></td><td><span class="cat '+catCls(l.cat)+'">'+l.cat+'</span></td><td><input style="width:84px" value="'+l.sup+'" onchange="lines['+i+'].sup=this.value;calc()"></td><td><select onchange="lines['+i+'].scope=this.value;calc()"><option value="pp" '+(l.scope==='pp'?'selected':'')+'>Per person</option><option value="grp" '+(l.scope==='grp'?'selected':'')+'>Per group</option></select></td><td><input class="cellc" type="number" value="'+l.units+'" onchange="lines['+i+'].units=+this.value;calc()"></td><td><input class="cell" type="number" value="'+l.price+'" onchange="lines['+i+'].price=+this.value;calc()"></td><td><select onchange="lines['+i+'].cur=this.value;calc()">'+CUR.map(c=>'<option '+(c===l.cur?'selected':'')+'>'+c+'</option>').join('')+'</select></td><td style="text-align:center"><input type="checkbox" '+(l.foc?'checked':'')+' onchange="lines['+i+'].foc=this.checked;calc()"></td><td><button class="btn sm ghost" onclick="delRow(\'lines\','+i+')">✕</button></td></tr>';}).join('');renderCombo();}
+function addLine(){lines.push({name:"New service",cat:"extra",sup:"—",scope:"pp",units:1,price:0,cur:"USD",foc:false});renderLines();calc();}
+function renderCombo(){const names=lines.filter(l=>l.cat==='museum').map(l=>l.name);document.getElementById('comboBox').innerHTML=combos.map((c,i)=>{const present=c.members.every(m=>names.includes(m));return '<label style="display:block;margin:2px 0"><input type="checkbox" '+(c.applied?'checked':'')+' '+(present?'':'disabled')+' onchange="combos['+i+'].applied=this.checked;calc()"> <b>'+c.name+'</b> — '+c.price+' '+c.cur+' '+(present?'<span class="pill amber">matching landmarks found — apply combo?</span>':'<span class="help">(members not all in program)</span>')+'</label>';}).join('');}
+function renderVeh(){document.getElementById('vehInputs').innerHTML='<div class="fieldrow"><label>Currency</label><select onchange="veh.cur=this.value;calc()">'+CUR.map(c=>'<option '+(c===veh.cur?'selected':'')+'>'+c+'</option>').join('')+'</select></div>'+['sedan','sprinter','midi','bus'].map(k=>'<div class="fieldrow"><label>'+vehLabel(k)+' <span class="help">(≤'+vehCap(k)+')</span></label><input type="number" value="'+veh[k]+'" onchange="veh[\''+k+'\']=+this.value;calc()"></div>').join('');}
+function renderLeaders(){document.getElementById('leaderBox').innerHTML=(leaders.length===0?'<div class="help">0 leaders — prices shown without "+1".</div>':'')+leaders.map((L,i)=>{const def=computedLeaderCost();return '<div class="fieldrow"><label>TL '+(i+1)+' cost (USD) <span class="help">default '+usd(def)+' = single room + per-person services</span></label><span><input type="number" placeholder="'+Math.round(def)+'" value="'+(L.cost!=null?L.cost:'')+'" onchange="leaders['+i+'].cost=this.value===\'\'?null:+this.value;calc()"> <button class="btn sm ghost" onclick="leaders.splice('+i+',1);renderLeaders();calc()">✕</button></span></div>';}).join('')+'<div class="help">Each leader is free to the client; their cost (single room + meals/museums) is spread across paying pax. Override e.g. when a hotel gives the TL room free.</div>';}
+function addLeader(){leaders.push({cost:null});renderLeaders();calc();}
+function renderTiers(){document.getElementById('tierBody').innerHTML=tiers.map((t,i)=>{let m='none',l='–';if(t.pct>0&&t.pp>0){m='both';l='⚠BOTH';}else if(t.pct>0){m='pct';l=t.pct+'%';}else if(t.pp>0){m='pp';l='$'+t.pp;}const cap=(t.pax+leaders.length)>vehCap(t.veh);return '<tr><td><input class="cellc" type="number" value="'+t.pax+'" onchange="tiers['+i+'].pax=+this.value;calc()"></td><td><select onchange="tiers['+i+'].veh=this.value;calc()">'+['sedan','sprinter','midi','bus'].map(k=>'<option value="'+k+'" '+(k===t.veh?'selected':'')+'>'+vehLabel(k)+'</option>').join('')+'</select>'+(cap?' <span class="pill red" title="pax exceeds vehicle capacity">⚠</span>':'')+'</td><td><input style="width:64px" value="'+(t.note||'')+'" placeholder="(label note)" onchange="tiers['+i+'].note=this.value;calc()"></td><td><input class="cellc" type="number" value="'+t.pct+'" onchange="tiers['+i+'].pct=+this.value;calc()"></td><td><input class="cellc" type="number" value="'+t.pp+'" onchange="tiers['+i+'].pp=+this.value;calc()"></td><td><span class="mk '+m+'">'+l+'</span></td><td><button class="btn sm ghost" onclick="tiers.splice('+i+',1);renderTiers();syncSel();calc()">✕</button></td></tr>';}).join('');const both=tiers.filter(t=>t.pct>0&&t.pp>0).length;document.getElementById('mkWarn').innerHTML=both?'<span class="warn red" style="display:inline-block;margin-left:8px">⚠ '+both+' tier(s) BOTH % and $/pp — using %.</span>':'';}
+function addTier(){tiers.push({pax:12,veh:"sprinter",pct:15,pp:0});renderTiers();syncSel();calc();}
+function syncSel(){const s=document.getElementById('exTier');const cur=s.value;s.innerHTML=tiers.map((t,i)=>'<option value="'+i+'">'+tierLabel(t)+(t.note?' '+t.note:'')+'</option>').join('');if(cur&&cur<tiers.length)s.value=cur;}
+
+function renderSell(){
+ document.getElementById('sellHead').innerHTML='<th>Pax tier</th>'+tiers.map(t=>'<th class="num">'+tierLabel(t)+(t.note?'<div class="help">'+t.note+'</div>':'')+'</th>').join('');
+ document.getElementById('sellBody').innerHTML='<tr><td><b>DBL PP</b></td>'+tiers.map((t,ti)=>{const ov=overrides['t'+ti]!=null,neg=sell(ti)<netCost(t);return '<td class="sell '+(ov?'ovr':'')+' '+(neg?'neg':'')+'" onclick="doOverride('+ti+')">'+usd(sell(ti))+' '+(ov?'<span class="pen">🔒</span>':'<span class="pen">✎</span>')+'</td>';}).join('')+'</tr>';
+ document.getElementById('ssLine').innerHTML='Single Supplement: <b style="color:var(--primary)">'+usd(ssSell())+'</b> per person <span class="help">(flat — same for every pax tier)</span>';
+}
+function renderBreakdown(){
+ const ti=+document.getElementById('exTier').value||0,t=tiers[ti];if(!t)return;
+ const H=hotelAgg(),ppS=perPersonCost(false),grp=(groupTotalUSD()+transportUSD(t.veh))/t.pax,focDist=focTotal()/t.pax;
+ const net=netCost(t),s=sell(ti),margin=(s-net)/s*100;
+ document.getElementById('brkTier').textContent=tierLabel(t)+(t.note?' '+t.note:'')+' · '+vehLabel(t.veh)+' · '+season();
+ document.getElementById('brkBox').innerHTML='<div class="k">Hotel DBL PP</div><div class="v">'+usd(H.dblpp)+'</div><div class="k">Per-person services (meals+museums+water'+(combos.some(c=>c.applied)?', combo applied':'')+')</div><div class="v">'+usd(ppS)+'</div><div class="k">Group (transport+guide+exp) ÷ '+t.pax+'</div><div class="v">'+usd(grp)+'</div><div class="k">'+leaders.length+' leader(s) ÷ '+t.pax+'</div><div class="v">'+usd(focDist)+'</div><div class="k tot">NET cost pp</div><div class="v tot">'+usd(net)+'</div><div class="k">Selling DBL PP ('+(t.pct>0?t.pct+'%':'$'+t.pp)+')</div><div class="v">'+usd(s)+'</div><div class="k">Margin</div><div class="v mgn '+mgnCls(margin)+'">'+margin.toFixed(1)+'% · '+usd((s-net)*t.pax)+' / group</div>';
+ renderTripChild(ti);renderSup(ti);
+}
+function renderTripChild(ti){
+ const t=tiers[ti],tnet=tripleNet(t),s=sell(ti),tm=(s-tnet)/s*100,dm=(s-netCost(t))/s*100;
+ let h='<table><thead><tr><th>Occupancy</th><th class="num">Cost pp</th><th class="num">Sells at</th><th class="num">Margin</th></tr></thead><tbody>';
+ h+='<tr><td>Double (DBL PP)</td><td class="num">'+usd(netCost(t))+'</td><td class="num">'+usd(s)+'</td><td class="num mgn '+mgnCls(dm)+'">'+dm.toFixed(1)+'%</td></tr>';
+ h+='<tr><td>3rd pax (DBL+EXB) <span class="flag-int">internal</span></td><td class="num">'+usd(tnet)+'</td><td class="num">'+usd(s)+'</td><td class="num mgn '+mgnCls(tm)+'">'+tm.toFixed(1)+'%</td></tr>';
+ children.forEach((c,ci)=>{const inf=childInfo(c,ti),cost=childCost(c,t),cm=inf.sale>0?(inf.sale-cost)/inf.sale*100:0;h+='<tr><td>Child age <input class="cellc" type="number" value="'+c.age+'" onchange="children['+ci+'].age=+this.value;calc()"> <label style="font-size:10.5px"><input type="checkbox" '+(c.extraBed?'checked':'')+' onchange="children['+ci+'].extraBed=this.checked;calc()">bed</label> <span class="help">'+inf.rule+'</span></td><td class="num">'+usd(cost)+'</td><td class="num">'+usd(inf.sale)+'</td><td class="num mgn '+(inf.sale>0?mgnCls(cm):'')+'">'+(inf.sale>0?cm.toFixed(1)+'%':'—')+'</td></tr>';});
+ h+='</tbody></table><div class="help" style="margin-top:6px"><button class="btn sm ghost" onclick="children.push({age:8,extraBed:true});calc()">+ child</button> · Child discount is off the whole-program price; cost adjusts hotel line only.</div>';
+ document.getElementById('tripChild').innerHTML=h;
+}
+function renderSup(ti){
+ const t=tiers[ti],map={};const add=(sup,v)=>{map[sup]=(map[sup]||0)+v;};
+ hotels.forEach(h=>add(h.sup,toUSD(h.nts*(h.single+h.suppl)/2,h.cur)));
+ lines.forEach(l=>{if(comboCovers(l))return;const c=l.scope==='pp'?toUSD(l.units*l.price,l.cur):toUSD(l.units*l.price,l.cur)/t.pax;add(l.sup,c);});
+ combos.forEach(c=>{if(c.applied)add('Museums',toUSD(c.price,c.cur));});
+ add('Transport',transportUSD(t.veh)/t.pax);
+ const tot=Object.values(map).reduce((a,b)=>a+b,0);
+ document.getElementById('supBody').innerHTML=Object.entries(map).filter(([s,v])=>v>0.01).sort((a,b)=>b[1]-a[1]).map(([s,v])=>'<tr><td>'+s+'</td><td class="num">'+usd(v)+'</td><td class="num">'+(v/tot*100).toFixed(0)+'%</td></tr>').join('')+'<tr class="sub-row"><td><b>Total cost pp</b></td><td class="num"><b>'+usd(tot)+'</b></td><td class="num">100%</td></tr>';
+}
+function doOverride(ti){const k='t'+ti,cur=sell(ti);const v=prompt('Manual selling DBL PP for '+tierLabel(tiers[ti])+' (USD). Empty = reset to auto.',overrides[k]!=null?overrides[k]:cur);if(v===null)return;if(v.trim()==='')delete overrides[k];else overrides[k]=Math.round(+v);calc();}
+function warnings(){let w=[];const H=hotelAgg();if(H.nights===0)w.push('no hotel nights');lines.forEach(l=>{if(l.price===0)w.push(l.name+': price 0');});tiers.forEach((t,i)=>{if(sell(i)<netCost(t))w.push(tierLabel(t)+': sell<cost');if((t.pax+leaders.length)>vehCap(t.veh))w.push(tierLabel(t)+': pax+TL>vehicle');});document.getElementById('seasonChip').textContent=season()+' season';document.getElementById('topWarn').innerHTML=w.length?'<span class="pill amber">⚠ '+w.length+': '+w.slice(0,3).join(' · ')+(w.length>3?'…':'')+'</span>':'<span class="pill green">✓ no warnings</span>';}
+function calc(){syncSel();renderSell();renderBreakdown();warnings();}
+renderFx();renderHotels();renderLines();renderVeh();renderLeaders();renderTiers();syncSel();calc();
+</script>
+</body>
+</html>

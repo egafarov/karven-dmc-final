@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Partners (CRM)</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1140px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters select,.filters input{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;font-family:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.red{background:var(--red-bg);color:#b4332b}.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.code{font-weight:800;letter-spacing:.5px;color:var(--primary)}
+.help{font-size:11px;color:var(--muted)}
+.view{display:none}.view.on{display:block}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select,.fld textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.frow{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:11px}
+.role{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.role select{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:11.5px}
+body.noprofit .profit{display:none!important}
+.summ{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:16px;display:block;margin-top:2px}
+.profitbox{border:1px solid #ecd9b0;background:#fffdf6;border-radius:10px;padding:10px 12px}
+.contact{border:1px solid var(--line);border-radius:9px;padding:8px 11px;margin-bottom:7px}
+.hist{margin-top:6px;padding-left:10px;border-left:2px solid var(--line)}
+.hrow{font-size:11.5px;color:var(--muted);padding:2px 0}
+.b2c .b2bonly{display:none}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Partners — CRM</h1><div class="crumb">B2B partners &amp; contacts — quotation history, follow-ups, brands, payment terms. Small embedded CRM, not a sales pipeline. Module access: Admin &amp; Master only.</div></div>
+    <div class="spacer"></div>
+    <span class="pill grey" title="module-level access">Access: Admin · Master only</span>
+    <span class="role">View as <select id="viewer" onchange="applyRole()">
+      <option value="admin">Admin (all offices)</option>
+      <option value="az_m">AZ office — Master</option>
+      <option value="ge_m">GE office — Master</option>
+    </select></span>
+    <button class="btn primary" onclick="addPartner()">+ New partner</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="card"><div class="hd"><h3>Partners</h3><span class="sub" id="count"></span><div class="spacer"></div>
+      <div class="filters">
+        <select id="fCountry" onchange="render()"><option value="">Country: all</option></select>
+        <select id="fBrand" onchange="render()"><option value="">Brand: all</option></select>
+        <select id="fType" onchange="render()"><option value="">Type: all</option><option>B2B</option><option>B2C</option></select>
+        <input id="q" placeholder="Search…" oninput="render()" style="width:150px">
+      </div></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Code</th><th>Partner</th><th>Country</th><th>Brand</th><th>Type</th><th>Payment terms</th><th>Contract</th><th class="num">Quotes</th><th class="num profit">Conv.</th><th>Owner</th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+      <div class="bd" style="border-top:1px solid var(--line)"><span class="help">Office staff see only their office\u2019s partners; Admin sees all offices. <b class="profit">Conversion &amp; pricing defaults are profit-sensitive.</b></span></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn" onclick="showList()">← Partners</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dType"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" onclick="delPartner()">Delete</button>
+      <button class="btn primary" onclick="save()">Save</button>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Partner profile</h3><div class="spacer"></div><span class="help">Brand default — overridable per quotation</span></div>
+      <div class="bd" id="profileBody">
+        <div class="frow">
+          <div class="fld" style="width:90px"><label>Code</label><input id="e-code" maxlength="5" oninput="this.value=this.value.toUpperCase()"></div>
+          <div class="fld" style="flex:2;min-width:200px"><label>Company / legal name</label><input id="e-name"></div>
+          <div class="fld"><label>Type</label><select id="e-type" onchange="onType()"><option>B2B</option><option>B2C</option></select></div>
+          <div class="fld"><label>Status</label><select id="e-status"><option value="active">Active</option><option value="off">Inactive</option></select></div>
+        </div>
+        <div class="frow">
+          <div class="fld"><label>Country</label><input id="e-country" list="ctryList"></div>
+          <div class="fld"><label>City</label><input id="e-city"></div>
+          <div class="fld" style="flex:1;min-width:180px"><label>Website</label><input id="e-web"></div>
+          <div class="fld"><label>Owner office</label><select id="e-owner"></select></div>
+        </div>
+        <div class="frow">
+          <div class="fld"><label>Default brand</label><select id="e-brand"></select></div>
+          <div class="fld b2bonly"><label>Contract</label><select id="e-contract"><option value="yes">Yes</option><option value="no">No</option></select></div>
+          <div class="fld b2bonly"><label>Contract expiry</label><input type="date" id="e-cexp" onchange="cexpBadge()"><span id="e-cexp-badge" class="help"></span></div>
+        </div>
+        <div class="frow">
+          <div class="fld"><label>Payment terms</label><select id="e-pt" onchange="onPT()"><option value="prepaid">Prepaid before tour</option><option value="deposit">Deposit % + balance</option><option value="credit">Credit N days (vadeli)</option></select></div>
+          <div class="fld" id="ptDepWrap"><label>Deposit %</label><input type="number" id="e-dep" min="0" max="100" style="width:80px"></div>
+          <div class="fld" id="ptCredWrap"><label>Credit days</label><input type="number" id="e-cred" min="0" style="width:80px"></div>
+        </div>
+        <div class="profitbox profit" style="margin-bottom:11px"><div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin-bottom:6px">🔒 Pricing defaults — auto-applied to quotations, editable per quote (Finance/Master/Admin)</div>
+          <div class="frow" style="margin:0">
+            <div class="fld"><label>Default markup %</label><input type="number" id="e-markup" min="0" step="0.5" style="width:90px"></div>
+            <div class="fld"><label>Default optional operator-commission %</label><input type="number" id="e-opcomm" min="0" step="0.5" style="width:90px"></div>
+          </div>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:2px 0 6px">Main office</div>
+        <div class="frow">
+          <div class="fld" style="flex:2;min-width:240px"><label>Address</label><input id="e-mo-addr"></div>
+          <div class="fld"><label>Office phone</label><input id="e-mo-phone"></div>
+          <div class="fld" style="flex:1;min-width:200px"><label>Office email</label><input id="e-mo-email"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:8px"><input type="checkbox" id="e-hasbranch" onchange="toggleBranch()"> Has branch office(s) — up to 5</label>
+        <div id="branchBox" style="margin-bottom:11px"></div>
+        <div class="fld"><label>Notes</label><textarea id="e-notes" rows="2"></textarea></div>
+      </div>
+    </div>
+
+    <div class="card profit"><div class="hd"><h3>Activity &amp; conversion</h3></div><div class="bd"><div class="summ">
+      <div class="kpi"><label>Quotations</label><b id="k-q"></b></div>
+      <div class="kpi"><label>Won</label><b id="k-w" class="pill green" style="font-size:16px"></b></div>
+      <div class="kpi"><label>Conversion</label><b id="k-c"></b></div>
+      <div class="kpi"><label>Last activity</label><b id="k-l" style="font-size:13px"></b></div>
+    </div></div></div>
+
+    <div class="card"><div class="hd"><h3>Profile &amp; segmentation</h3><span class="sub">tier · markets · languages · segment · niche</span></div><div class="bd" id="v2profile"></div></div>
+    <div class="card"><div class="hd"><h3>Commercial terms</h3><span class="sub">credit limit · commissions by destination/segment · cancellation</span></div><div class="bd" id="v2commercial"></div></div>
+    <div class="card profit"><div class="hd"><h3>Production &amp; analytics</h3><span class="sub">profit-sensitive · partner performance</span></div><div class="bd" id="v2analytics"></div></div>
+    <div class="card"><div class="hd"><h3>Inbound model &amp; governance</h3><span class="sub">series / sub-agent / desk · visibility · change log</span></div><div class="bd" id="v2gov"></div></div>
+
+    <div class="card"><div class="hd"><h3>Contacts</h3><span class="sub">shared with the supplier modules — moving employer keeps history, never deleted</span><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: add or link an existing contact')">+ Contact</button></div>
+      <div class="bd" id="contactsBox"></div>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Quotation history</h3><span class="sub">every offer sent — status pipeline</span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr><th>Date</th><th>Tour</th><th>Ver</th><th>Brand</th><th class="num profit">Value</th><th>Status</th><th>Follow-up</th></tr></thead><tbody id="quoteBody"></tbody></table></div>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Follow-ups</h3><div class="spacer"></div><button class="btn sm ghost" onclick="alert('Prototype: add a follow-up task')">+ Follow-up</button></div>
+      <div class="bd" id="followBox"></div>
+    </div>
+
+    <div class="card"><div class="hd"><h3>Meetings</h3><span class="sub">log meetings &amp; set a reminder so you don't forget what you promised</span></div>
+      <div class="bd">
+        <div id="meetBox"></div>
+        <div class="frow" style="margin-top:9px;align-items:flex-end">
+          <div class="fld"><label>Date</label><input type="date" id="m-date"></div>
+          <div class="fld" style="flex:1;min-width:150px"><label>Met with</label><input id="m-who" placeholder="name / contact"></div>
+          <div class="fld" style="flex:2;min-width:220px"><label>Meeting notes</label><input id="m-notes" placeholder="e.g. promised to send updated offer"></div>
+          <div class="fld"><label>Remind me on</label><input type="date" id="m-remind"></div>
+          <button class="btn sm" style="background:var(--primary);color:#fff;border-color:var(--primary)" onclick="addMeeting()">+ Add</button>
+        </div>
+        <div class="help" style="margin-top:5px">🔔 The reminder notifies the user who set it on the chosen date (e.g. "send Wingon the updated proposal").</div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h3>Activity log</h3><span class="sub">this partner only · Admin &amp; Master · every change is recorded</span></div>
+      <div class="bd" id="crmLog"></div></div>
+  </section>
+</div>
+<datalist id="ctryList"></datalist>
+
+<script>
+const BRANDS=["MICE&Travel","Tempel Travel Caucasus"];
+const OFFICES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia (virtual)"],["TR","Türkiye"]];
+const COUNTRIES=["Hong Kong","Türkiye","Vietnam","Thailand","China","Philippines","Indonesia","Georgia","Azerbaijan"];
+const viewerOffice={admin:null,az_m:"AZ",ge_m:"GE"};
+const viewerProfit={admin:true,az_m:true,ge_m:true};
+
+let contacts=[
+ {id:1,name:"Linda Cheung",role:"Sales Manager",email:"linda@wingon.hk",phone:"+852…",bday:"14 Mar",org:"Wingon Travel",history:[["Four Seasons Hong Kong","Groups Coordinator","2019","2022"]]},
+ {id:2,name:"Mehmet Yılmaz",role:"Owner",email:"mehmet@gezitours.com",phone:"+90…",bday:"02 Sep",org:"Gezi Tours",history:[]},
+ {id:3,name:"Ariunaa B.",role:"Product Manager",email:"ariunaa@asiapac.vn",phone:"+84…",bday:"—",org:"Asia Pacific",history:[["Siam Travel","Sales","2018","2021"]]},
+];
+contacts.forEach(c=>{c.dm=c.dm||false;c.channel=c.channel||"Email";c.lang=c.lang||"";c.emergency=c.emergency||false;});
+contacts[0].dm=true;contacts[0].channel="WhatsApp";contacts[0].lang="EN·ZH";
+contacts[1].dm=true;contacts[1].channel="Phone";contacts[1].lang="TR·EN";
+contacts[2].channel="Email";contacts[2].lang="EN·VI";
+let partners=[
+ {code:"WGN",name:"Wingon Travel",type:"B2B",country:"Hong Kong",city:"Hong Kong",web:"wingon.hk",owner:"AZ",brand:"MICE&Travel",contract:"yes",cexp:"2026-12-31",pt:"deposit",dep:30,cred:0,markup:12,opcomm:10,status:"active",notes:"Strong on cultural groups; prefers 4★/5★.",
+  contacts:[1],quotes:14,won:6,last:"03 Jun 2026",
+  quoteHist:[["03 Jun 2026","AZ·GE·AM Cultural 9D","v4","MICE&Travel",26800,"Won","—"],["18 May 2026","Baku 4D3N","v2","MICE&Travel",9100,"Sent","Follow-up 25 Jun"]],
+  follow:[["25 Jun 2026","Confirm Baku 4D3N option","open"]]},
+ {code:"GEZ",name:"Gezi Tours",type:"B2B",country:"Türkiye",city:"Istanbul",web:"gezitours.com",owner:"AZ",brand:"Tempel Travel Caucasus",contract:"yes",cexp:"2026-09-30",pt:"credit",dep:0,cred:30,markup:10,opcomm:10,status:"active",notes:"Turkish market; sends under Tempel Travel Caucasus brand.",
+  contacts:[2],quotes:9,won:3,last:"18 May 2026",
+  quoteHist:[["18 May 2026","Georgia Wine 5D","v1","Tempel Travel Caucasus",7100,"Lost","Chose competitor"]],
+  follow:[]},
+ {code:"APC",name:"Asia Pacific",type:"B2B",country:"Vietnam",city:"Hanoi",web:"asiapac.vn",owner:"AZ",brand:"MICE&Travel",contract:"no",cexp:"",pt:"prepaid",dep:0,cred:0,markup:14,opcomm:10,status:"active",notes:"",
+  contacts:[3],quotes:5,won:1,last:"02 May 2026",quoteHist:[],follow:[["28 Jun 2026","Send Q3 Caucasus ideas","open"]]},
+ {code:"BST",name:"Black Sea Tours",type:"B2B",country:"Georgia",city:"Batumi",web:"blackseatours.ge",owner:"GE",brand:"MICE&Travel",contract:"yes",cexp:"2027-01-31",pt:"deposit",dep:25,cred:0,markup:11,opcomm:8,status:"active",notes:"Georgia-office partner (visible only to GE office + Admin).",
+  contacts:[],quotes:7,won:4,last:"10 Jun 2026",quoteHist:[],follow:[]},
+ {code:"CHEN",name:"Mr. Chen (direct)",type:"B2C",country:"China",city:"Shanghai",web:"",owner:"AZ",brand:"MICE&Travel",contract:"no",cexp:"",pt:"prepaid",dep:0,cred:0,markup:18,opcomm:0,status:"active",notes:"Direct individual client — B2C.",
+  contacts:[],quotes:2,won:1,last:"20 Apr 2026",quoteHist:[],follow:[]},
+];
+let cur=null;
+partners.forEach(p=>{p.mainOffice=p.mainOffice||{addr:"",phone:"",email:""};p.branches=p.branches||[];p.meetings=p.meetings||[];
+ p.tier=p.tier||"Regular";p.markets=p.markets||[p.country];p.langs=p.langs||[];p.segments=p.segments||[];p.niches=p.niches||[];p.season=p.season||"";p.model=p.model||"ad-hoc";
+ p.creditLimit=p.creditLimit||0;p.creditCcy=p.creditCcy||"USD";p.cancelScale=p.cancelScale||"";p.commByDest=p.commByDest||[];
+ p.series=p.series||false;p.subAgentOf=p.subAgentOf||"";p.desk=p.desk||"—";p.secondary=p.secondary||[];p.visibility=p.visibility||"Office";p.analytics=p.analytics||null;p.lostReasons=p.lostReasons||[];p.changeLog=p.changeLog||[];p.contactLoc=p.contactLoc||{};});
+(function(){const set=(c,o)=>{const p=partners.find(x=>x.code===c);if(p)Object.assign(p,o);};
+ set("WGN",{tier:"Strategic",markets:["Hong Kong","Macau"],langs:["EN","ZH"],segments:["Group","MICE"],niches:["Cultural","Luxury"],season:"peak Apr–Jun, Sep–Oct",model:"series / allotment",creditLimit:30000,creditCcy:"USD",cancelScale:"30d 0% · 15d 50% · 7d 100%",commByDest:[{scope:"Azerbaijan",seg:"Group",pct:12},{scope:"Georgia",seg:"Group",pct:10}],series:true,desk:"Group desk",secondary:["GE"],visibility:"Global",analytics:{groups:6,pax:142,rev:118000,margin:31,repeat:"4 yrs · ~3/yr",leadTime:"47 d",onTime:92,ar:{c:7300,d30:0,d60:0,d90:0},complaints:1},changeLog:["Credit limit 20k→30k · Admin · 12 Jun 2026","Tier Regular→Strategic · Master·AZ · 02 May 2026"],activity:[{date:"12 Jun 2026",who:"Admin",act:"Credit limit raised 20k→30k USD"},{date:"12 Jun 2026",who:"Master·AZ",act:"Meeting logged with Linda Cheung"},{date:"02 May 2026",who:"Master·AZ",act:"Tier set Regular→Strategic"},{date:"15 Apr 2026",who:"Master·AZ",act:"Partner created"}]});
+ set("GEZ",{tier:"Regular",markets:["Türkiye"],langs:["TR","EN"],segments:["Group"],niches:["Cultural"],season:"spring / autumn",model:"ad-hoc",creditLimit:10000,creditCcy:"EUR",cancelScale:"21d 0% · 10d 50%",desk:"Group desk",analytics:{groups:3,pax:78,rev:42000,margin:28,repeat:"2 yrs",leadTime:"30 d",onTime:80,ar:{c:0,d30:4100,d60:0,d90:0},complaints:0},lostReasons:["Price (1)","Competitor DMC (1)"]});
+ set("BST",{tier:"Regular",markets:["Georgia"],langs:["EN","KA"],segments:["Group","FIT"],niches:["Cultural"],model:"ad-hoc",creditLimit:8000,creditCcy:"GEL",desk:"FIT desk",visibility:"Office",analytics:{groups:4,pax:96,rev:39000,margin:30,repeat:"3 yrs",leadTime:"21 d",onTime:100,ar:{c:0,d30:0,d60:0,d90:0},complaints:0}});
+})();
+(function(){const w=partners.find(p=>p.code==="WGN");if(w){w.mainOffice={addr:"21 Des Voeux Rd, Central, Hong Kong",phone:"+852 2850 1234",email:"ops@wingon.hk"};w.branches=[{addr:"Kowloon branch — Tsim Sha Tsui",phone:"+852 2730 0000",email:"kln@wingon.hk"}];w.meetings=[{date:"12 Jun 2026",who:"Linda Cheung",notes:"Promised to send the updated AZ+GE+AM proposal with a 5-star option.",remind:"2026-06-27",by:"You"}];}})();
+
+function csv(a){return (a||[]).join(", ");}
+function arbar(lbl,v){return '<div class="kpi" style="flex:1;min-width:88px"><label>'+lbl+'</label><b style="font-size:14px;'+(v>0?'color:#b4332b':'color:var(--muted)')+'">$'+(v||0).toLocaleString("en-US")+'</b></div>';}
+function renderV2(p){
+ const TIERS=["Strategic","Regular","Occasional","Test"],MODELS=["ad-hoc","series / allotment"],CCY=["USD","EUR","AZN","GEL"],DESKS=["—","Group desk","FIT desk","MICE / incentive desk","Online / API desk"],VIS=["Office","Region","Global"];
+ const txt=(lbl,val,fld,ph)=>'<div class="fld" style="flex:1;min-width:170px"><label>'+lbl+'</label><input value="'+(val||"").toString().replace(/"/g,"&quot;")+'" onchange="cur.'+fld+'=this.value" placeholder="'+(ph||"")+'"></div>';
+ const arr=(lbl,a,fld)=>'<div class="fld" style="flex:1;min-width:170px"><label>'+lbl+'</label><input value="'+csv(a).replace(/"/g,"&quot;")+'" onchange="cur.'+fld+'=this.value.split(\',\').map(s=>s.trim()).filter(Boolean)"></div>';
+ const sel=(lbl,opts,val,fld,xf)=>'<div class="fld"><label>'+lbl+'</label><select onchange="cur.'+fld+'='+(xf||'this.value')+'">'+opts.map(o=>'<option '+(o===val?"selected":"")+'>'+o+'</option>').join("")+'</select></div>';
+ document.getElementById("v2profile").innerHTML='<div class="frow">'+sel("Tier / rating",TIERS,p.tier,"tier")+sel("Working model",MODELS,p.model,"model")+arr("Source markets",p.markets,"markets")+'</div>'+
+  '<div class="frow">'+arr("Languages",p.langs,"langs")+arr("Segment focus",p.segments,"segments")+arr("Niche tags",p.niches,"niches")+'</div>'+
+  '<div class="frow">'+txt("Seasonality",p.season,"season","e.g. peak Apr–Jun, Sep–Oct")+'</div>';
+ document.getElementById("v2commercial").innerHTML='<div class="frow"><div class="fld"><label>Credit limit</label><input type="number" value="'+(p.creditLimit||0)+'" onchange="cur.creditLimit=+this.value" style="width:120px"></div>'+
+  sel("Currency",CCY,p.creditCcy,"creditCcy")+txt("Cancellation scale",p.cancelScale,"cancelScale","30d 0% · 15d 50% · 7d 100%")+'</div>'+
+  '<div class="profit"><div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:4px 0 6px">Commission / markup by destination &amp; segment</div>'+
+  '<div style="overflow:auto"><table><thead><tr><th>Destination</th><th>Segment</th><th class="num">%</th><th></th></tr></thead><tbody>'+
+   ((p.commByDest&&p.commByDest.length)?p.commByDest.map((c,i)=>'<tr><td>'+c.scope+'</td><td>'+c.seg+'</td><td class="num">'+c.pct+'%</td><td><button class="btn sm ghost" onclick="cur.commByDest.splice('+i+',1);renderV2(cur)">✕</button></td></tr>').join(""):'<tr><td colspan="4" class="help">No per-destination rule — falls back to default markup '+p.markup+'%.</td></tr>')+
+  '</tbody></table></div><button class="btn sm ghost" onclick="cur.commByDest=cur.commByDest||[];cur.commByDest.push({scope:\'Azerbaijan\',seg:\'Group\',pct:'+p.markup+'});renderV2(cur)">+ rule</button></div>';
+ const a=p.analytics;
+ document.getElementById("v2analytics").innerHTML=a?('<div class="summ">'+
+   '<div class="kpi"><label>Groups</label><b>'+a.groups+'</b></div><div class="kpi"><label>Pax</label><b>'+a.pax+'</b></div>'+
+   '<div class="kpi"><label>Revenue</label><b>$'+a.rev.toLocaleString("en-US")+'</b></div><div class="kpi"><label>Margin</label><b>'+a.margin+'%</b></div></div>'+
+  '<div class="frow" style="margin-top:9px"><div class="fld"><label>Conversion</label><b>'+conv(p)+'</b></div><div class="fld"><label>Repeat</label><b>'+a.repeat+'</b></div><div class="fld"><label>Avg lead time</label><b>'+a.leadTime+'</b></div><div class="fld"><label>On-time payment</label><b>'+a.onTime+'%</b></div><div class="fld"><label>Complaints</label><b>'+a.complaints+'</b></div></div>'+
+  '<div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:8px 0 4px">AR aging (outstanding)</div><div style="display:flex;gap:8px;flex-wrap:wrap">'+arbar("Current",a.ar.c)+arbar("31–60",a.ar.d30)+arbar("61–90",a.ar.d60)+arbar("90+",a.ar.d90)+'</div>'+
+  (p.lostReasons&&p.lostReasons.length?'<div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:8px 0 4px">Lost reasons</div>'+p.lostReasons.map(l=>'<span class="tag">'+l+'</span> ').join(""):'')
+ ):'<span class="help">No production data yet — analytics appear once this partner has confirmed reservations.</span>';
+ document.getElementById("v2gov").innerHTML='<div class="frow">'+sel("Series / allotment",["No","Yes"],p.series?"Yes":"No","series","this.value===\'Yes\'")+txt("Sub-agent of (parent)",p.subAgentOf,"subAgentOf","parent operator")+sel("Desk",DESKS,p.desk,"desk")+'</div>'+
+  '<div class="frow">'+arr("Secondary servicing office(s)",p.secondary,"secondary")+sel("Visibility",VIS,p.visibility,"visibility")+'</div>'+
+  '<div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;margin:4px 0 4px">Change log (key fields)</div>'+((p.changeLog&&p.changeLog.length)?p.changeLog.map(l=>'<div class="hrow">↳ '+l+'</div>').join(""):'<span class="help">No changes logged.</span>');
+}
+function actor(){const v=document.getElementById("viewer").value;return v==="admin"?"Admin":v==="az_m"?"Master·AZ":v==="ge_m"?"Master·GE":"User";}
+function logAct(act){if(!cur)return;cur.activity=cur.activity||[];const d=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});cur.activity.unshift({date:d,who:actor(),act:act});renderLog();}
+function renderLog(){const box=document.getElementById("crmLog");if(!box||!cur)return;const a=cur.activity||[];box.innerHTML=a.length?a.map(e=>'<div class="hrow" style="padding:5px 0;border-bottom:1px dashed var(--line);font-size:12px"><b>'+e.date+'</b> <span class="tag">'+e.who+'</span> — '+e.act+'</div>').join(""):'<span class="help">No activity recorded yet.</span>';}
+function brandPill(b){return b==="Tempel Travel Caucasus"?'<span class="pill purple">'+b+'</span>':'<span class="pill blue">'+b+'</span>';}
+function ptLabel(p){return p.pt==="prepaid"?"Prepaid":p.pt==="deposit"?("Deposit "+p.dep+"% + balance"):("Credit "+p.cred+" days");}
+function expState(cexp){if(!cexp)return["none",""];const d=(new Date(cexp)-new Date())/86400000;if(d<0)return["expired",cexp];if(d<45)return["soon",cexp];return["ok",cexp];}
+function contractCell(p){if(p.type==="B2C"||p.contract==="no")return '<span class="help">—</span>';const e=expState(p.cexp);return e[0]==="expired"?'<span class="pill red">expired</span>':e[0]==="soon"?'<span class="pill amber">expires soon</span>':'<span class="pill green">to '+p.cexp+'</span>';}
+function conv(p){return p.quotes?Math.round(p.won/p.quotes*100)+"%":"—";}
+
+function fillSelects(){
+ document.getElementById("fCountry").innerHTML='<option value="">Country: all</option>'+COUNTRIES.map(c=>'<option>'+c+'</option>').join("");
+ document.getElementById("fBrand").innerHTML='<option value="">Brand: all</option>'+BRANDS.map(b=>'<option>'+b+'</option>').join("");
+ document.getElementById("ctryList").innerHTML=COUNTRIES.map(c=>'<option value="'+c+'">').join("");
+ document.getElementById("e-brand").innerHTML=BRANDS.map(b=>'<option>'+b+'</option>').join("");
+ document.getElementById("e-owner").innerHTML=OFFICES.map(o=>'<option value="'+o[0]+'">'+o[0]+' — '+o[1]+'</option>').join("");
+}
+function applyRole(){const v=document.getElementById("viewer").value;document.body.classList.toggle("noprofit",!viewerProfit[v]);render();}
+function visible(p){const off=viewerOffice[document.getElementById("viewer").value];return !off||p.owner===off;}
+
+function render(){
+ const fc=document.getElementById("fCountry").value,fb=document.getElementById("fBrand").value,ft=document.getElementById("fType").value,q=(document.getElementById("q").value||"").toLowerCase();
+ const rows=partners.filter(p=>visible(p)&&(!fc||p.country===fc)&&(!fb||p.brand===fb)&&(!ft||p.type===ft)&&(!q||p.name.toLowerCase().includes(q)||p.code.toLowerCase().includes(q)));
+ document.getElementById("count").textContent=rows.length+" of "+partners.filter(visible).length;
+ document.getElementById("listBody").innerHTML=rows.map(p=>`<tr class="clk" onclick="openP('${p.code}')">
+   <td><span class="code">${p.code}</span></td>
+   <td><b>${p.name}</b>${p.status==="off"?' <span class="pill grey">inactive</span>':''}</td>
+   <td>${p.country}</td><td>${brandPill(p.brand)}</td>
+   <td><span class="tag">${p.type}</span></td>
+   <td class="help">${ptLabel(p)}</td>
+   <td>${contractCell(p)}</td>
+   <td class="num">${p.quotes}</td>
+   <td class="num profit"><b>${conv(p)}</b> <span class="help">(${p.won}w)</span></td>
+   <td><span class="tag">${p.owner}</span></td>
+ </tr>`).join("")||'<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:22px">No partners match.</td></tr>';
+}
+function openP(code){cur=partners.find(p=>p.code===code);const p=cur;
+ document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");
+ document.getElementById("title").textContent="Partners · "+p.code;
+ document.getElementById("dName").textContent=p.name;document.getElementById("dType").innerHTML='<span class="tag">'+p.type+'</span> '+brandPill(p.brand);
+ document.getElementById("profileBody").classList.toggle("b2c",p.type==="B2C");
+ document.getElementById("e-code").value=p.code;document.getElementById("e-name").value=p.name;document.getElementById("e-type").value=p.type;document.getElementById("e-status").value=p.status;
+ document.getElementById("e-country").value=p.country;document.getElementById("e-city").value=p.city;document.getElementById("e-web").value=p.web;document.getElementById("e-owner").value=p.owner;
+ document.getElementById("e-brand").value=p.brand;document.getElementById("e-contract").value=p.contract;document.getElementById("e-cexp").value=p.cexp;
+ document.getElementById("e-pt").value=p.pt;document.getElementById("e-dep").value=p.dep;document.getElementById("e-cred").value=p.cred;cexpBadge();
+ document.getElementById("e-markup").value=p.markup;document.getElementById("e-opcomm").value=p.opcomm;document.getElementById("e-notes").value=p.notes;
+ document.getElementById("k-q").textContent=p.quotes;document.getElementById("k-w").textContent=p.won;document.getElementById("k-c").textContent=conv(p);document.getElementById("k-l").textContent=p.last;
+ onType();onPT();renderContacts();renderQuotes();renderFollow();fillExtras(cur);renderV2(cur);renderLog();window.scrollTo(0,0);
+}
+function renderContacts(){
+ document.getElementById("contactsBox").innerHTML=(cur.contacts||[]).map(id=>{const c=contacts.find(x=>x.id===id);if(!c)return"";
+   return `<div class="contact"><div style="display:flex;align-items:center;gap:8px"><b>${c.name}</b><span class="tag">${c.role}</span><span class="help">${c.email} · ${c.phone}</span><span class="help">🎂 ${c.bday}</span><div class="spacer" style="flex:1"></div><span class="pill blue">${c.org}</span><label class="help" style="display:flex;align-items:center;gap:4px">📍<select onchange="setContactLoc(${c.id},this.value)" style="border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:11px">${officeOptions().map(o=>`<option value="${o[0]}" ${ (cur.contactLoc[c.id]||"mo")===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select></label><button class="btn sm ghost" onclick="moveOrg(${c.id})">↗ Move to another firm</button></div><div style="display:flex;gap:9px;align-items:center;margin-top:6px;flex-wrap:wrap;font-size:11.5px">${c.dm?'<span class="pill amber">★ decision-maker</span>':''}${c.emergency?'<span class="pill red">🚨 emergency / on-duty</span>':''}<label class="help" style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" ${c.dm?'checked':''} onchange="toggleDM(${c.id})"> decision-maker</label><span class="help">Channel</span><select onchange="setChannel(${c.id},this.value)" style="border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:11px">${["Email","WhatsApp","Phone","Telegram"].map(ch=>`<option ${ch===c.channel?"selected":""}>${ch}</option>`).join("")}</select><span class="help">Lang</span><input value="${(c.lang||'').replace(/"/g,'&quot;')}" onchange="setLang(${c.id},this.value)" placeholder="EN·…" style="width:72px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:11px"><label class="help" style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" ${c.emergency?'checked':''} onchange="toggleEmg(${c.id})"> emergency/on-duty</label></div>${c.history.length?'<div class="hist"><div class="hrow" style="font-weight:700;text-transform:uppercase;font-size:10px;color:var(--muted)">Previously worked at</div>'+c.history.map(h=>`<div class="hrow">↳ ${h[1]} @ <b>${h[0]}</b> <span class="help">(${h[2]||'?'}–${h[3]})</span></div>`).join("")+'</div>':''}</div>`;
+ }).join("")||'<span class="help">No contacts linked yet.</span>';
+}
+function toggleDM(id){const c=contacts.find(x=>x.id===id);c.dm=!c.dm;renderContacts();}
+function toggleEmg(id){const c=contacts.find(x=>x.id===id);c.emergency=!c.emergency;renderContacts();}
+function setChannel(id,v){const c=contacts.find(x=>x.id===id);c.channel=v;}
+function setLang(id,v){const c=contacts.find(x=>x.id===id);c.lang=v;}
+function officeOptions(){const o=[["mo","Main office"]];(cur.branches||[]).forEach((b,i)=>{const lbl=b.addr?b.addr.split("—")[0].split(",")[0].trim().slice(0,22):"";o.push(["b"+i,"Branch "+(i+1)+(lbl?" — "+lbl:"")]);});return o;}
+function setContactLoc(id,v){cur.contactLoc=cur.contactLoc||{};cur.contactLoc[id]=v;}
+function moveOrg(id){const c=contacts.find(x=>x.id===id);const n=prompt("Move "+c.name+" to which firm?\nThe current employer is kept in history — the contact is never deleted, so you can always see where they worked before.",c.org);if(!n||n===c.org)return;const y=new Date().getFullYear();c.history.unshift([c.org,c.role,(c.since||"?"),String(y)]);c.org=n;c.since=String(y);renderContacts();logAct("Contact "+c.name+" moved to "+n+" (prev. kept in history)");alert(c.name+" moved to "+n+". Previous firm ("+c.history[0][0]+") kept in employment history.");}
+function qpill(x){const m={Won:"green",Sent:"blue",Revised:"blue","Follow-up":"amber","Follow-up Needed":"amber",Draft:"grey",Lost:"red",Expired:"grey"};return '<span class="pill '+(m[x]||"grey")+'">'+x+'</span>';}
+function renderQuotes(){document.getElementById("quoteBody").innerHTML=(cur.quoteHist||[]).map(q=>`<tr><td>${q[0]}</td><td>${q[1]}</td><td>${q[2]}</td><td>${brandPill(q[3])}</td><td class="num profit">$${q[4].toLocaleString("en-US")}</td><td>${qpill(q[5])}</td><td class="help">${q[6]}</td></tr>`).join("")||'<tr><td colspan="7" class="help" style="padding:10px">No quotations yet.</td></tr>';}
+function renderFollow(){document.getElementById("followBox").innerHTML=(cur.follow||[]).map(f=>`<div style="display:flex;gap:9px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line)"><span class="pill ${f[2]==='open'?'amber':'green'}">${f[2]}</span><b>${f[0]}</b><span>${f[1]}</span></div>`).join("")||'<span class="help">No open follow-ups.</span>';}
+function fillExtras(p){document.getElementById("e-mo-addr").value=(p.mainOffice||{}).addr||"";document.getElementById("e-mo-phone").value=(p.mainOffice||{}).phone||"";document.getElementById("e-mo-email").value=(p.mainOffice||{}).email||"";document.getElementById("e-hasbranch").checked=(p.branches||[]).length>0;renderBranches();renderMeetings();}
+function toggleBranch(){const on=document.getElementById("e-hasbranch").checked;if(on&&cur.branches.length===0)cur.branches.push({addr:"",phone:"",email:""});if(!on)cur.branches=[];renderBranches();}
+function renderBranches(){const on=document.getElementById("e-hasbranch").checked,box=document.getElementById("branchBox");if(!on){box.innerHTML="";return;}box.innerHTML=cur.branches.map((b,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:7px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><b class="help" style="font-weight:700;text-transform:uppercase">Branch ${i+1}</b><button class="btn sm danger" onclick="delBranch(${i})">remove</button></div><div class="frow" style="margin:0"><div class="fld" style="flex:2;min-width:220px"><label>Address</label><input value="${(b.addr||'').replace(/"/g,'&quot;')}" oninput="syncBranch(${i},'addr',this.value)"></div><div class="fld"><label>Phone</label><input value="${(b.phone||'').replace(/"/g,'&quot;')}" oninput="syncBranch(${i},'phone',this.value)"></div><div class="fld" style="flex:1;min-width:180px"><label>Email</label><input value="${(b.email||'').replace(/"/g,'&quot;')}" oninput="syncBranch(${i},'email',this.value)"></div></div></div>`).join("")+(cur.branches.length<5?'<button class="btn sm ghost" onclick="addBranch()">+ Add branch ('+cur.branches.length+'/5)</button>':'<span class="help">Maximum 5 branches.</span>');}
+function syncBranch(i,k,v){cur.branches[i][k]=v;}
+function addBranch(){if(cur.branches.length<5){cur.branches.push({addr:"",phone:"",email:""});renderBranches();renderContacts();}}
+function delBranch(i){cur.branches.splice(i,1);if(cur.branches.length===0)document.getElementById("e-hasbranch").checked=false;renderBranches();renderContacts();}
+function renderMeetings(){document.getElementById("meetBox").innerHTML=(cur.meetings||[]).map((m,i)=>`<div class="contact"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill grey">${m.date}</span><b>${m.who}</b>${m.remind?'<span class="pill amber" title="reminds '+(m.by||'you')+'">🔔 '+m.remind+'</span>':''}<div class="spacer" style="flex:1"></div><button class="btn sm danger" onclick="delMeeting(${i})">remove</button></div>${m.notes?'<div class="help" style="margin-top:4px">'+m.notes+'</div>':''}</div>`).join("")||'<span class="help">No meetings logged yet.</span>';}
+function addMeeting(){const d=document.getElementById("m-date").value,w=document.getElementById("m-who").value.trim();if(!d||!w){alert("Enter at least the date and who you met.");return;}cur.meetings.unshift({date:new Date(d).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}),who:w,notes:document.getElementById("m-notes").value.trim(),remind:document.getElementById("m-remind").value||"",by:"You"});["m-date","m-who","m-notes","m-remind"].forEach(id=>document.getElementById(id).value="");renderMeetings();logAct("Meeting logged with "+w);}
+function delMeeting(i){cur.meetings.splice(i,1);renderMeetings();}
+function onType(){const b2c=document.getElementById("e-type").value==="B2C";document.getElementById("profileBody").classList.toggle("b2c",b2c);}
+function cexpBadge(){const v=document.getElementById("e-cexp").value;const b=document.getElementById("e-cexp-badge");if(!b)return;const e=expState(v);b.innerHTML=e[0]==="expired"?'<span class="pill red">expired</span>':e[0]==="soon"?'<span class="pill amber">expires soon</span>':e[0]==="ok"?'<span class="pill green">valid</span>':'';}
+function onPT(){const v=document.getElementById("e-pt").value;document.getElementById("ptDepWrap").style.display=v==="deposit"?"flex":"none";document.getElementById("ptCredWrap").style.display=v==="credit"?"flex":"none";}
+function save(){const code=document.getElementById("e-code").value.trim().toUpperCase();if(!code){alert("Code required");return;}if(partners.some(p=>p!==cur&&p.code===code)){alert("Code exists");return;}
+ if(!document.getElementById("e-hasbranch").checked)cur.branches=[];Object.assign(cur,{code,name:document.getElementById("e-name").value.trim(),type:document.getElementById("e-type").value,status:document.getElementById("e-status").value,country:document.getElementById("e-country").value.trim(),city:document.getElementById("e-city").value.trim(),web:document.getElementById("e-web").value.trim(),owner:document.getElementById("e-owner").value,brand:document.getElementById("e-brand").value,contract:document.getElementById("e-contract").value,cexp:document.getElementById("e-cexp").value,pt:document.getElementById("e-pt").value,dep:(document.getElementById("e-pt").value==="deposit"?(+document.getElementById("e-dep").value||0):0),cred:(document.getElementById("e-pt").value==="credit"?(+document.getElementById("e-cred").value||0):0),markup:+document.getElementById("e-markup").value||0,opcomm:+document.getElementById("e-opcomm").value||0,notes:document.getElementById("e-notes").value.trim(),mainOffice:{addr:document.getElementById("e-mo-addr").value.trim(),phone:document.getElementById("e-mo-phone").value.trim(),email:document.getElementById("e-mo-email").value.trim()}});
+ logAct("Partner profile / terms updated");showList();}
+function addPartner(){const v=document.getElementById('viewer').value;const p={code:"",name:"New partner",type:"B2B",country:"",city:"",web:"",owner:(viewerOffice[v]||"AZ"),brand:BRANDS[0],contract:"no",cexp:"",pt:"prepaid",dep:0,cred:0,markup:12,opcomm:10,status:"active",notes:"",contacts:[],quotes:0,won:0,last:"—",quoteHist:[],follow:[],mainOffice:{addr:"",phone:"",email:""},branches:[],meetings:[]};partners.push(p);openP2(p);}
+function openP2(p){cur=p;document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");document.getElementById("title").textContent="Partners · new";document.getElementById("dName").textContent=p.name;document.getElementById("dType").innerHTML="";
+ fillThenOpen(p);}
+function fillThenOpen(p){document.getElementById("e-code").value="";document.getElementById("e-name").value=p.name;document.getElementById("e-type").value="B2B";document.getElementById("e-status").value="active";document.getElementById("e-country").value="";document.getElementById("e-city").value="";document.getElementById("e-web").value="";document.getElementById("e-owner").value="AZ";document.getElementById("e-brand").value=BRANDS[0];document.getElementById("e-contract").value="no";document.getElementById("e-cexp").value="";document.getElementById("e-pt").value="prepaid";document.getElementById("e-dep").value=0;document.getElementById("e-cred").value=0;document.getElementById("e-markup").value=12;document.getElementById("e-opcomm").value=10;document.getElementById("e-notes").value="";document.getElementById("k-q").textContent=0;document.getElementById("k-w").textContent=0;document.getElementById("k-c").textContent="—";document.getElementById("k-l").textContent="—";onType();onPT();renderContacts();renderQuotes();renderFollow();fillExtras(cur);renderV2(cur);renderLog();window.scrollTo(0,0);}
+function delPartner(){if(confirm('Delete partner "'+cur.name+'"? (logged in Activity Log)')){partners=partners.filter(p=>p!==cur);showList();}}
+function showList(){partners=partners.filter(p=>p.code);document.getElementById("v-detail").classList.remove("on");document.getElementById("v-list").classList.add("on");document.getElementById("title").textContent="Partners — CRM";render();window.scrollTo(0,0);}
+fillSelects();applyRole();
+</script>
+</body>
+</html>

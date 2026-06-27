@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Guide Chart</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--cw:34px;--rh:48px;--nm:200px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.35}
+.wrap{max-width:1300px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:17px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;background:#fff;padding:6px 13px;font-weight:600;font-size:12.5px;cursor:pointer;color:var(--muted)}
+.seg button.on{background:var(--primary);color:#fff}
+.mnav{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.mnav button{border:1px solid var(--line);background:#fff;border-radius:7px;width:28px;height:28px;cursor:pointer;font-weight:700}
+.legend{display:flex;gap:13px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:10px;align-items:center}
+.sw{display:inline-block;width:12px;height:10px;border-radius:3px;vertical-align:middle;margin-right:4px}
+.kpis{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px;min-width:110px}.kpi label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi b{font-size:17px;display:block;margin-top:1px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);margin-bottom:12px}
+.una{padding:10px 13px;display:flex;gap:9px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.unaLbl{font-weight:700;font-size:12.5px;margin-right:4px}
+.chip{border:1.5px dashed #d9a838;background:var(--amber-bg);color:#8a5a12;border-radius:9px;padding:6px 10px;font-size:11.5px;cursor:grab}
+.chip b{display:block;font-size:12px;color:#7a4d0a}
+.board{overflow:auto;max-height:560px}
+.brow{display:flex;border-bottom:1px solid var(--line)}
+.brow:last-child{border-bottom:none}
+.gname{position:sticky;left:0;z-index:3;background:#fff;width:var(--nm);min-width:var(--nm);border-right:2px solid var(--line);padding:6px 11px}
+.gname b{font-size:12.5px}.gname .mt{font-size:10.5px;color:var(--muted)}
+.gname .load{font-size:10.5px;margin-top:2px}.gname .cf{color:#b4332b;font-weight:700}
+.hdr{position:sticky;top:0;z-index:4;background:#fafbfd}
+.hdr .gname{z-index:5;background:#fafbfd;display:flex;align-items:center;font-weight:700;color:var(--muted);text-transform:uppercase;font-size:10px;letter-spacing:.3px}
+.days{position:relative;height:var(--rh)}
+.dhead{height:34px}
+.dcell{position:absolute;top:0;bottom:0;width:var(--cw);border-right:1px solid #eef1f6}
+.dcell.we{background:#f5f7fb}.dcell.today{background:#fff7e6}
+.dnum{position:absolute;top:3px;width:var(--cw);text-align:center;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dnum .wd{display:block;font-size:8.5px;opacity:.75}
+.bar{position:absolute;top:6px;height:calc(var(--rh) - 12px);border-radius:7px;padding:3px 7px;font-size:10.5px;color:#fff;overflow:hidden;cursor:grab;box-shadow:0 1px 2px rgba(0,0,0,.15);white-space:nowrap}
+.bar b{font-size:10.5px}.bar .r{font-size:9px;opacity:.92}
+.conf{position:absolute;top:0;bottom:0;width:var(--cw);background:repeating-linear-gradient(45deg,rgba(210,69,61,.28),rgba(210,69,61,.28) 5px,rgba(210,69,61,.14) 5px,rgba(210,69,61,.14) 10px);z-index:1;pointer-events:none}
+.unav{position:absolute;top:0;bottom:0;width:var(--cw);background:repeating-linear-gradient(45deg,#e7e9ee,#e7e9ee 5px,#f2f3f6 5px,#f2f3f6 10px);z-index:1}
+.drop-hi{background:rgba(45,74,124,.07);outline:2px dashed var(--primary);outline-offset:-2px}
+.bar .bx{position:absolute;top:2px;right:4px;cursor:pointer;color:#fff;opacity:.55;font-size:11px;font-weight:700;line-height:1}
+.bar:hover .bx{opacity:1}
+.bar:active,.chip:active{opacity:.6}
+.help{font-size:11px;color:var(--muted);padding:9px 13px}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Guide Chart</h1><div class="crumb">Visual guide planner — drag an unassigned group onto a guide. Conflicts &amp; free days at a glance.</div></div>
+    <div class="spacer"></div>
+    <div class="seg" id="ctrySeg"></div>
+    <div class="mnav"><button onclick="alert('Prototype: previous month')">‹</button><span>June 2026</span><button onclick="alert('Prototype: next month')">›</button></div>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:#2d4a7c"></span>assigned</span>
+    <span><span class="sw" style="background:repeating-linear-gradient(45deg,#d2453d,#d2453d 4px,#f2b6b2 4px,#f2b6b2 8px)"></span>conflict (double-booked)</span>
+    <span><span class="sw" style="background:repeating-linear-gradient(45deg,#e7e9ee,#e7e9ee 4px,#f2f3f6 4px,#f2f3f6 8px)"></span>unavailable</span>
+    <span><span class="sw" style="background:#f5f7fb"></span>weekend</span>
+    <span><span class="sw" style="background:#fff7e6;border:1px solid #f0d8a0"></span>today</span>
+    <span><span class="sw" style="background:var(--amber-bg);border:1px dashed #d9a838"></span>needs a guide (TBA)</span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <div class="una" id="unaLane"></div>
+    <div class="board" id="board"></div>
+    <div class="help">Drag a TBA chip onto a guide to assign · drag a bar to another guide to reassign · click a bar to return it to “needs a guide”. Conflicts (a guide double-booked on a day) and unavailable days are flagged. Armenia is a <b>virtual office</b> — operationally a full page of its own (own guides &amp; segments), staffed by the Georgia office; only billing/bank goes via Georgia.</div>
+  </div>
+</div>
+
+<script>
+const DAYS=30, FIRSTWD=new Date("2026-06-01T00:00:00").getDay(), TODAY=26, WDL=["S","M","T","W","T","F","S"];
+const PAL=["#2d4a7c","#0b7a66","#5b3fa5","#a5640d","#1b6ca8","#7a4b8c","#2f7d4f","#9c5b2e"];
+function gcol(code){let h=0;for(let i=0;i<code.length;i++)h=(h*31+code.charCodeAt(i))%PAL.length;return PAL[h];}
+const COUNTRIES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia (virtual · operated by Georgia)"],["TR","Türkiye"]];
+const GUIDES={
+ AZ:[{id:"az1",name:"Samaya",ph:"+994 70 728 23 39",lang:"EN·RU",unav:[]},{id:"az2",name:"Elnur Aliyev",ph:"+994 55 …",lang:"EN·AR",unav:[[6,7]]},{id:"az3",name:"Vugar M.",ph:"+994 50 …",lang:"EN·TR",unav:[]}],
+ GE:[{id:"ge1",name:"Tami",ph:"+995 597 70 66 69",lang:"EN·RU",unav:[]},{id:"ge2",name:"Giorgi K.",ph:"+995 555 …",lang:"EN·DE",unav:[[20,21]]}],
+ AM:[{id:"am1",name:"Archi",ph:"+374 55 94 88 66",lang:"EN·RU",unav:[]},{id:"am2",name:"Aram K.",ph:"+374 91 …",lang:"EN·RU·FR",unav:[]}],
+ TR:[{id:"tr1",name:"Mehmet Y.",ph:"+90 532 …",lang:"EN·TR·AR",unav:[]}],
+};
+let ASG=[
+ {country:"AZ",guide:"az1",code:"WGN190626",route:"Baku · Gobustan",start:19,end:22,pax:11},
+ {country:"AZ",guide:"az2",code:"SIA100626",route:"Baku city",start:10,end:14,pax:20},
+ {country:"AZ",guide:"az1",code:"GEZ220626",route:"Baku · Sheki",start:22,end:25,pax:16},
+ {country:"GE",guide:"ge1",code:"BST120626",route:"Tbilisi · Kakheti",start:12,end:16,pax:24},
+ {country:"TR",guide:"tr1",code:"GEZ050626",route:"Istanbul",start:5,end:8,pax:30},
+ {country:"AM",guide:"am1",code:"RTT100626-2C",route:"Yerevan city · Echmiadzin",start:10,end:13,pax:14},
+];
+let UNA=[
+ {country:"AZ",code:"APC280626",seg:"AZ segment",route:"Baku",start:28,end:30,pax:12},
+ {country:"AM",code:"WGN170626-3C",seg:"Armenia segment",route:"Yerevan · Garni",start:17,end:19,pax:18},
+ {country:"GE",code:"RTT240626",seg:"GE segment",route:"Tbilisi",start:24,end:26,pax:14},
+];
+let CTRY="AZ";
+function weekendCol(d){const wd=(FIRSTWD+d-1)%7;return wd===0||wd===6;}
+function wdl(d){return WDL[(FIRSTWD+d-1)%7];}
+function guides(){return GUIDES[CTRY]||[];}
+function asgFor(gid){return ASG.map((a,i)=>({a,i})).filter(x=>x.a.country===CTRY&&x.a.guide===gid);}
+function conflictDays(gid){const cnt={};ASG.forEach(a=>{if(a.country===CTRY&&a.guide===gid)for(let d=a.start;d<=a.end;d++)cnt[d]=(cnt[d]||0)+1;});return Object.keys(cnt).filter(d=>cnt[d]>1).map(Number);}
+function unavDays(g){const s=new Set();(g.unav||[]).forEach(r=>{for(let d=r[0];d<=r[1];d++)s.add(d);});return s;}
+
+function ctrySeg(){document.getElementById("ctrySeg").innerHTML=COUNTRIES.map(c=>'<button class="'+(c[0]===CTRY?'on':'')+'" onclick="CTRY=\''+c[0]+'\';render()">'+c[0]+'</button>').join("");}
+function renderUna(){const list=UNA.map((u,i)=>({u,i})).filter(x=>x.u.country===CTRY);
+ document.getElementById("unaLane").innerHTML='<span class="unaLbl">Needs a guide ('+list.length+')</span>'+(list.length?list.map(x=>'<div class="chip" draggable="true" ondragstart="drag(event,\'una\','+x.i+')"><b>'+x.u.code+'</b>'+x.u.seg+' · '+x.u.start+'–'+x.u.end+' Jun · '+x.u.pax+' pax</div>').join(""):'<span class="help" style="padding:0;color:#0d7a52">All groups have a guide ✓</span>');
+}
+function dayCells(extraTop){let h="";for(let d=1;d<=DAYS;d++){const l=(d-1)+"*var(--cw)";h+='<div class="dcell'+(weekendCol(d)?' we':'')+(d===TODAY?' today':'')+'" style="left:calc('+(d-1)+'*var(--cw))"></div>';}return h;}
+function render(){
+ ctrySeg();renderUna();
+ const gs=guides();const W='calc('+DAYS+'*var(--cw))';
+ // header row
+ let html='<div class="brow hdr"><div class="gname">Guide</div><div class="days dhead" style="width:'+W+'">';
+ for(let d=1;d<=DAYS;d++)html+='<div class="dcell'+(weekendCol(d)?' we':'')+(d===TODAY?' today':'')+'" style="left:calc('+(d-1)+'*var(--cw))"></div><div class="dnum" style="left:calc('+(d-1)+'*var(--cw))">'+d+'<span class="wd">'+wdl(d)+'</span></div>';
+ html+='</div></div>';
+ // guide rows
+ gs.forEach(g=>{
+   const cf=conflictDays(g.id),unav=unavDays(g),mine=asgFor(g.id);
+   const booked=new Set();mine.forEach(x=>{for(let d=x.a.start;d<=x.a.end;d++)booked.add(d);});
+   const freeN=DAYS-booked.size-unav.size;
+   html+='<div class="brow"><div class="gname"><b>'+g.name+'</b><div class="mt">'+g.ph+' · '+g.lang+'</div><div class="load">'+booked.size+' booked · '+(freeN<0?0:freeN)+' free'+(cf.length?' · <span class="cf">⚠ conflict: '+cf.join(", ")+' Jun</span>':'')+'</div></div>';
+   html+='<div class="days" style="width:'+W+'" ondragover="ddover(event)" ondragleave="ddleave(event)" ondrop="drop(event,\''+g.id+'\')">';
+   for(let d=1;d<=DAYS;d++)html+='<div class="dcell'+(weekendCol(d)?' we':'')+(d===TODAY?' today':'')+'" style="left:calc('+(d-1)+'*var(--cw))"></div>';
+   unav.forEach(d=>html+='<div class="unav" style="left:calc('+(d-1)+'*var(--cw))"></div>');
+   cf.forEach(d=>html+='<div class="conf" style="left:calc('+(d-1)+'*var(--cw))"></div>');
+   mine.forEach(x=>{const a=x.a,left='calc('+(a.start-1)+'*var(--cw) + 2px)',wid='calc('+(a.end-a.start+1)+'*var(--cw) - 4px)';
+     html+='<div class="bar" draggable="true" ondragstart="drag(event,\'asg\','+x.i+')" title="'+a.code+' · '+a.route+' · '+a.start+'–'+a.end+' Jun · '+a.pax+' pax" style="left:'+left+';width:'+wid+';background:'+gcol(a.code)+'"><span class="bx" title="unassign" onclick="returnToUna('+x.i+')">✕</span><b>'+a.code+'</b><div class="r">'+a.route+'</div></div>';
+   });
+   html+='</div></div>';
+ });
+ if(!gs.length)html+='<div class="brow"><div class="gname"></div><div class="days" style="width:'+W+';display:flex;align-items:center;padding:0 14px;color:var(--muted)">No guides for '+CTRY+' — add one in the Guides module.</div></div>';
+ document.getElementById("board").innerHTML=html;
+ // KPIs
+ const needs=UNA.filter(u=>u.country===CTRY).length;
+ const confG=gs.filter(g=>conflictDays(g.id).length).length;
+ let bookedDays=0,availDays=0;gs.forEach(g=>{const b=new Set();asgFor(g.id).forEach(x=>{for(let d=x.a.start;d<=x.a.end;d++)b.add(d);});bookedDays+=b.size;availDays+=DAYS-unavDays(g).size;});
+ const util=availDays?Math.round(bookedDays/availDays*100):0;
+ document.getElementById("kpis").innerHTML='<div class="kpi"><label>Needs a guide</label><b style="color:#a5640d">'+needs+'</b></div><div class="kpi"><label>Guides w/ conflicts</label><b style="color:#b4332b">'+confG+'</b></div><div class="kpi"><label>Utilization</label><b>'+util+'%</b></div><div class="kpi"><label>Guides ('+CTRY+')</label><b>'+gs.length+'</b></div>';
+}
+function drag(e,src,i){e.dataTransfer.setData("text/plain",src+":"+i);}
+function ddover(e){e.preventDefault();e.currentTarget.classList.add("drop-hi");}
+function ddleave(e){e.currentTarget.classList.remove("drop-hi");}
+function drop(e,gid){e.preventDefault();e.currentTarget.classList.remove("drop-hi");const d=e.dataTransfer.getData("text/plain"),ci=d.indexOf(":"),src=d.slice(0,ci),i=+d.slice(ci+1);
+ if(src==="una"){const u=UNA[i];if(!u)return;ASG.push({country:u.country,guide:gid,code:u.code,route:u.route,start:u.start,end:u.end,pax:u.pax});UNA.splice(i,1);}
+ else{ASG[i].guide=gid;}
+ render();
+}
+function returnToUna(i){const a=ASG[i];if(!a)return;if(!confirm("Return "+a.code+" to “needs a guide” (unassign "+ (GUIDES[a.country].find(g=>g.id===a.guide)||{}).name +")?"))return;UNA.push({country:a.country,code:a.code,seg:a.country+" segment",route:a.route,start:a.start,end:a.end,pax:a.pax});ASG.splice(i,1);render();}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Guide Operation Sheet</title>
+<style>
+:root{--bg:#eef1f6;--paper:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--navy:#1b3a5c;--gold:#b1832f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--purple:#5b3fa5;--purple-bg:#f0eefb;--red:#d2453d;--red-bg:#fbe9e8;--shadow:0 1px 3px rgba(20,30,55,.08),0 10px 34px rgba(20,30,55,.10)}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.5}
+.wrap{max-width:980px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.opanel{background:#fff;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:11px;box-shadow:var(--shadow);padding:13px 16px;margin-bottom:16px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld select{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.amber{background:var(--amber-bg);color:#a5640d}.pill.green{background:var(--green-bg);color:#0d7a52}
+.help{font-size:11px;color:var(--muted)}
+.doc{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.ribbon{height:6px;background:linear-gradient(90deg,var(--navy),var(--primary) 55%,var(--gold))}
+.dhead{padding:22px 30px 14px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.blogo img{height:46px;width:auto;display:block}
+.vtitle{text-align:right}.vtitle .t{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:21px;letter-spacing:2px;color:var(--navy);font-weight:700}
+.vtitle .r{font-size:12px;margin-top:2px}.vtitle .r b{color:var(--ink)}
+.band{background:#f7f9fc;border-bottom:1px solid var(--line);padding:11px 30px;display:flex;flex-wrap:wrap;gap:20px}
+.band .kv label{display:block;font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}.band .kv b{font-size:13.5px;color:var(--navy)}
+.sec{padding:14px 30px 2px}
+.secttl{font-weight:700;color:var(--navy);letter-spacing:.4px;font-size:12.5px;text-transform:uppercase;border-bottom:2px solid var(--gold);display:inline-block;padding-bottom:3px;margin-bottom:9px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:2px solid var(--line);background:#fafbfd}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.prog td:first-child{white-space:nowrap;font-weight:600;width:110px}.prog td:nth-child(2){white-space:nowrap;color:var(--muted);width:60px}.prog td:nth-child(4){min-width:240px}
+.ml{padding:1px 0}.ml+.ml{border-top:1px dashed var(--line);margin-top:4px;padding-top:4px}.menu{font-size:12px;color:#3a4356;line-height:1.45;margin-top:1px}.rcall{font-size:11.5px;color:var(--primary);font-weight:600;margin-top:1px}.tbc{color:#a5640d;font-style:italic}
+tbody.rm{break-inside:avoid}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.three .c{background:#fff;padding:10px 14px}.three .c .h{font-weight:700;color:var(--navy);font-size:12px;margin-bottom:3px}
+.priv{margin:6px 30px 14px;border:1px solid #d9cef2;background:var(--purple-bg);border-radius:10px;padding:12px 15px}
+.priv .h{color:var(--purple);font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+.priv ul{margin:4px 0 0;padding-left:18px}.priv li{padding:2px 0;font-size:12.5px}
+.foot{padding:12px 30px;border-top:2px solid var(--navy);font-size:11px;color:var(--muted);text-align:center}
+@media print{.top,.opanel,.btn{display:none!important}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}body{background:#fff}.doc{border:none;box-shadow:none}table,tr{break-inside:avoid}@page{size:A4;margin:11mm}}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Guide Operation Sheet</h1><div class="crumb">Operational sheet for the guide — includes private guide-only instructions. One sheet per guide / country segment.</div></div>
+    <div class="spacer"></div>
+    <button class="btn primary" onclick="issueDoc('print')" title="Print → Save as PDF">⤓ PDF</button>
+    <button class="btn" onclick="exportWord('Guide_Operation_Sheet')" title="editable Word">⤓ Word</button>
+  </div>
+
+  <div class="opanel">
+    <div class="fld"><label>Guide / segment</label><select id="c-guide" onchange="render()"></select></div>
+    <div class="fld"><label>Cash advance to guide</label><div style="display:flex;gap:5px"><input id="c-cash" type="number" min="0" placeholder="amount" style="width:95px;border:1px solid var(--line);border-radius:8px;padding:6px 8px" oninput="render()"><select id="c-cashccy" onchange="render()" style="border:1px solid var(--line);border-radius:8px;padding:6px"><option>USD</option><option>EUR</option><option>AZN</option><option>GEL</option><option>AMD</option></select></div></div>
+    <div id="gstatus"></div>
+  </div>
+
+  <div class="doc">
+    <div class="ribbon"></div>
+    <div id="d-banner"></div>
+    <div class="dhead"><span class="blogo" id="d-logo"></span>
+      <div class="vtitle"><div class="t">GUIDE OPERATION SHEET</div><div class="r" id="d-sub"></div></div>
+    </div>
+    <div class="band" id="d-band"></div>
+
+    <div class="sec"><div class="secttl">Day-by-day operations</div>
+      <table class="prog"><thead><tr><th>Day / Date</th><th>Time</th><th>Programme</th><th>Meals (restaurant · menu)</th><th>Hotel</th><th>Transport</th></tr></thead><tbody id="d-days"></tbody></table>
+    </div>
+    <div class="sec"><div class="secttl">Other guides on this tour — contacts</div><div class="three" id="d-emerg"></div></div>
+    <div class="sec"><div class="secttl">Cash advance to guide</div><div id="d-cash"></div></div>
+
+    <div class="priv">
+      <div class="h">🔒 Private — for the guide only · do not share with the group</div>
+      <ul id="d-priv"></ul>
+    </div>
+    <div class="foot" id="d-foot"></div>
+  </div>
+</div>
+
+<script>
+const BRANDS={"MICE&Travel":{logo:"logo_micetravel_dark.png",txt:"M&T",web:"www.miceandtravel.com · info@miceandtravel.com"}};
+const CN={AZ:"Azerbaijan",GE:"Georgia",AM:"Armenia"};
+const res={
+ brand:"MICE&Travel",code:"WG-LMKIG11N-2026",group:"Wingon Travel",dates:"03 – 11 May 2026",paxLine:"11 pax + 1 FOC (12)",rooming:"4 TWN · 1 DBL · 2 SGL",
+ guides:{
+  AZ:{name:"Samaya",phone:"+994 70 728 23 39",driver:"AFN LLC driver [TBC]",vehicle:"Travego · 50 seats",
+      priv:["VIP: Mr Tsang (R-5) honeymoon — arrange room flowers at Wyndham, coordinate with reception.","Optional Gobustan 4x4 (Day 2): collect USD on site only if guests opt in; report headcount + cash to Baku office same evening.","Confirm welcome-dinner headcount (Day 1) with Great Wall by 16:00.","Daily report to Baku ops: Ertoghrul +994 50 250 08 80.","Tipping guidance to group at end of AZ segment: optional, USD 2 pp/day guide · USD 1 pp/day driver."]},
+  GE:{name:"Tami",phone:"+995 597 70 66 69",driver:"Happy Journey driver [TBC]",vehicle:"SETRA S 415 · 40+ seats",
+      priv:["Border AZ→GE (Day 4): have the group name-list ready; assist with formalities.","Optional Kakheti wine tasting (Day 4): collect on site; same tourist price; record uptake.","2 guests passport pending (see rooming) — verify at hotel check-in for any city tax registration.","Daily report to Tbilisi ops: Elene +995 599 45 88 99."]},
+  AM:{name:"",phone:"",tba:true,driver:"Happy Journey driver [TBC]",vehicle:"SETRA S 415",
+      priv:["Guide NOT YET ASSIGNED — confirm with Tbilisi office before Day 6.","Border GE→AM (Day 6): name-list ready.","Daily report to ops: Irina +995 964 68 899."]},
+ },
+ days:[
+  {cc:"AZ",n:1,date:"2026-05-03",time:"Eve",prog:"Airport meet & greet, transfer to hotel, welcome dinner.",meals:[{m:"D",rest:"Great Wall",cu:"Chinese",tel:"+994 12 555 12 34",who:"Mr. Li",menu:"Hot & sour soup · Cucumber in sauce · Kung Pao chicken · Sweet & sour pork · Fried rice · Fruit"}],hotel:"Wyndham Baku",transport:"Coach Travego"},
+  {cc:"AZ",n:2,date:"2026-05-04",time:"08:30",prog:"Gobustan (petroglyphs, mud volcanoes), Absheron (Ateshgah, Yanardag).",meals:[{m:"L",rest:"Khazar Fish",cu:"Azerbaijani",tel:"+994 12 555 23 45",who:"Elnur",menu:"Fresh vegetables · Mangal salad · Kuku · Grilled sturgeon · Bread · Tea"},{m:"D",rest:"Ateshgah",cu:"Azerbaijani",tel:"+994 12 555 34 56",who:"Rashad",menu:"Assorted starters · Dushbara · Lamb saj · Baklava · Tea"}],hotel:"Wyndham Baku",transport:"Coach Travego"},
+  {cc:"AZ",n:3,date:"2026-05-05",time:"08:00",prog:"Drive via Shamakhi (Juma Mosque), Gabala, to Sheki.",meals:[{m:"L",rest:"Khan Baghi",cu:"Azerbaijani",tel:"+994 24 244 55 66",who:"Vugar",menu:"Shepherd's salad · Pickles · Lentil soup · Sheki piti · Halva · Tea"},{m:"D",rest:"Hotel (HB)",cu:"",menu:"Half-board dinner at El Resort"}],hotel:"El Resort, Sheki",transport:"Coach Travego"},
+  {cc:"GE",n:4,date:"2026-05-06",time:"08:00",prog:"Sheki Khan's Palace, cross AZ–GE border, Sighnaghi (Kakheti), to Tbilisi.",meals:[{m:"L",rest:"Sighnaghi (en route)",cu:"Georgian",tel:"+995 355 55 11 22",who:"Nino",menu:"Cucumber-tomato salad · Khachapuri · Mtsvadi · House wine"},{m:"D",rest:"Tbilisi",cu:"Georgian",menu:"Pkhali · Khinkali · Shoti bread · Churchkhela"}],hotel:"Episode Tbilisi",transport:"Coach SETRA",border:true},
+  {cc:"GE",n:5,date:"2026-05-07",time:"09:00",prog:"Tbilisi city tour (Old Town, Narikala), Mtskheta (Jvari, Svetitskhoveli).",meals:[{m:"L",rest:"Qusikashvili",cu:"Georgian",tel:"+995 32 555 12 12",who:"Giorgi",menu:"Cucumber-tomato salad · Eggplant with walnut · Khinkali · Khachapuri · Wine"},{m:"D",rest:"Tbilisi",cu:"Georgian",menu:"Assorted salads · Ojakhuri · Bread · Dessert"}],hotel:"Episode Tbilisi",transport:"Coach SETRA"},
+  {cc:"GE",n:6,date:"2026-05-08",time:"08:00",prog:"Cross GE–AM border, Haghpat Monastery, to Dilijan.",meals:[{m:"L",rest:"En route",cu:"",menu:"Lunch en route"},{m:"D",rest:"Hotel (HB)",cu:"",menu:"Half-board dinner at Ani Forest Hills"}],hotel:"Ani Forest Hills, Dilijan",transport:"Coach SETRA",border:true},
+  {cc:"AM",n:7,date:"2026-05-09",time:"09:00",prog:"Garni Pagan Temple, Geghard Monastery, to Yerevan.",meals:[{m:"L",rest:"Local",cu:"Armenian",menu:"Lavash · Khorovats · Dolma · Salads"},{m:"D",rest:"Yerevan",cu:"Armenian",menu:"Spas soup · Ghapama · Grilled meats · Gata"}],hotel:"Ani Plaza Yerevan",transport:"Coach SETRA"},
+  {cc:"AM",n:8,date:"2026-05-10",time:"09:00",prog:"Yerevan city tour, Echmiadzin, Matenadaran. Farewell dinner.",meals:[{m:"L",rest:"Local",cu:"Armenian",menu:"Salads · Harissa · Trout · Bread"},{m:"D",rest:"Farewell dinner",cu:"Armenian",menu:"Festive set · folk music · Armenian wine & brandy"}],hotel:"Ani Plaza Yerevan",transport:"Coach SETRA"},
+  {cc:"AM",n:9,date:"2026-05-11",time:"AM",prog:"Transfer for departure.",meals:[{m:"B",rest:"Hotel",cu:"",menu:"Breakfast only"}],hotel:"—",transport:"Transfer"},
+ ],
+ emerg:[{cc:"AZ",c:"Azerbaijan",n:"Ertoghrul Gafarov",p:"+994 50 250 08 80"},{cc:"GE",c:"Georgia",n:"Elene Sozina",p:"+995 599 45 88 99"},{cc:"AM",c:"Armenia",n:"Irina Labadze",p:"+995 964 68 899"}],
+};
+
+function flag(cc){var w='width="18" height="12" viewBox="0 0 30 20" style="vertical-align:-2px;border-radius:2px;border:1px solid #d7dde6;margin-right:3px"';var F={
+ AZ:'<svg '+w+'><rect width="30" height="20" fill="#00a651"/><rect width="30" height="13.34" fill="#e4002b"/><rect width="30" height="6.67" fill="#0092bc"/><circle cx="13.5" cy="10" r="3" fill="#fff"/><circle cx="14.8" cy="10" r="2.4" fill="#e4002b"/><path d="M17.4 8.5l.45 1.1 1.15.05-.85.78.28 1.13-1.03-.66-1.03.66.28-1.13-.85-.78 1.15-.05z" fill="#fff"/></svg>',
+ GE:'<svg '+w+'><rect width="30" height="20" fill="#fff"/><rect x="12.5" width="5" height="20" fill="#e4002b"/><rect y="7.5" width="30" height="5" fill="#e4002b"/><g fill="#e4002b"><path d="M5.6 3h1.3v1.1h1.1v1.3H6.9v1.1H5.6V5.4H4.5V4.1h1.1z"/><path d="M22.1 3h1.3v1.1h1.1v1.3h-1.1v1.1h-1.3V5.4H21V4.1h1.1z"/><path d="M5.6 13h1.3v1.1h1.1v1.3H6.9v1.1H5.6v-1.1H4.5v-1.3h1.1z"/><path d="M22.1 13h1.3v1.1h1.1v1.3h-1.1v1.1h-1.3v-1.1H21v-1.3h1.1z"/></g></svg>',
+ AM:'<svg '+w+'><rect width="30" height="6.67" fill="#d90012"/><rect y="6.67" width="30" height="6.67" fill="#0033a0"/><rect y="13.34" width="30" height="6.66" fill="#f2a800"/></svg>'};return F[cc]||cc;}
+function logoErr(img){img.outerHTML='<b style="color:var(--navy);font-size:20px;letter-spacing:1px">'+(img.getAttribute("data-txt")||"")+'</b>';}
+function fmtD(d){return new Date(d+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short"});}
+
+function mealsHtml(ms){return ms.map(x=>'<div class="ml"><b>'+x.m+' · '+x.rest+'</b>'+(x.cu?' <span class="help">('+x.cu+')</span>':'')+(x.tel?'<div class="rcall">\u260e '+x.tel+' · ask for <b>'+(x.who||'reception')+'</b> \u2014 call ahead</div>':'')+'<div class="menu">'+x.menu+'</div></div>').join("");}
+function issueDoc(kind){var c=document.getElementById("c-cash").value;if(!c||+c<=0){var v=prompt("Cash handed to the guide for on-tour expenses (fuel, entries, tips, contingency)?\nEnter amount in "+document.getElementById("c-cashccy").value+":","");if(v===null)return;document.getElementById("c-cash").value=(+v||0);render();}if(kind==="print")window.print();else alert("Prototype: export PDF");}
+function fillGuides(){document.getElementById("c-guide").innerHTML=Object.keys(res.guides).map(cc=>'<option value="'+cc+'">'+CN[cc]+' — '+(res.guides[cc].tba?"(guide TBA)":res.guides[cc].name)+'</option>').join("");}
+function render(){
+ const b=BRANDS[res.brand];
+ document.getElementById("d-logo").innerHTML='<img src="'+b.logo+'" alt="logo" data-txt="'+b.txt+'" onerror="logoErr(this)">';
+ const cc=document.getElementById("c-guide").value||"AZ", g=res.guides[cc];
+ const tba=!!g.tba;
+ document.getElementById("gstatus").innerHTML=tba?'<span class="pill amber">⚠ guide not yet assigned (TBA)</span>':'<span class="pill green">✓ guide assigned</span>';
+ document.getElementById("d-sub").innerHTML=flag(cc)+' <b>'+CN[cc]+'</b> segment · '+res.group+' · '+res.code;
+ const gname=tba?'<span style="color:#a5640d;font-weight:700">TBA — to be assigned</span>':('<b>'+g.name+'</b> · '+g.phone);
+ document.getElementById("d-band").innerHTML=[["Guide",gname],["Driver",g.driver],["Vehicle",g.vehicle],["Dates",res.dates],["PAX",res.paxLine],["Rooming",res.rooming]].map(kv=>'<div class="kv"><label>'+kv[0]+'</label><b>'+kv[1]+'</b></div>').join("");
+ const days=res.days.filter(d=>d.cc===cc);
+ var bn='<div style="background:#eef1f6;color:#56607a;font-weight:700;letter-spacing:1.5px;text-align:center;padding:5px;font-size:11px;border-bottom:1px solid var(--line)">INTERNAL \u2014 GUIDE OPERATIONS \u00b7 NOT FOR THE GROUP</div>';if(tba)bn='<div style="background:var(--amber-bg);color:#8a5a12;font-weight:800;letter-spacing:1.5px;text-align:center;padding:6px;border-bottom:1px solid #f0d2a0">\u26a0 GUIDE NOT YET ASSIGNED (TBA)</div>'+bn;document.getElementById("d-banner").innerHTML=bn;
+ document.getElementById("d-days").innerHTML=days.map(d=>{return '<tr><td>Day '+d.n+'<div class="help">'+fmtD(d.date)+'</div></td><td>'+d.time+'</td><td>'+d.prog+(d.border?' <span class="pill amber">border</span>':'')+'</td><td>'+mealsHtml(d.meals)+'</td><td>'+d.hotel+'</td><td class="help">'+d.transport+'</td></tr>';}).join("")||'<tr><td colspan="6" class="help" style="padding:14px">No days in this segment.</td></tr>';
+ document.getElementById("d-emerg").innerHTML=Object.keys(res.guides).filter(k=>k!==cc).map(k=>{var gg=res.guides[k];return '<div class="c"><div class="h">'+flag(k)+' '+CN[k]+' guide</div>'+(gg.tba?'<span style="color:#a5640d;font-weight:700">TBA — to be assigned</span>':('<b>'+gg.name+'</b><div style="white-space:nowrap">'+gg.phone+'</div>'))+'</div>';}).join("");
+ var cash=document.getElementById("c-cash").value,ccy=document.getElementById("c-cashccy").value;document.getElementById("d-cash").innerHTML='<div style="border:1px solid var(--line);border-radius:9px;padding:11px 14px;background:#fafbfd">Cash advance handed to the guide for on-tour expenses (fuel · entries · tips · contingency): <b>'+(cash&&+cash>0?(Number(cash).toLocaleString("en-US")+' '+ccy):'<span class=&quot;tbc&quot;>[ enter amount before printing ]</span>')+'</b><div style="margin-top:12px;display:flex;gap:40px;font-size:12px;color:var(--muted)">Received by guide: ______________________  ·  Date: ____________</div></div>';
+ document.getElementById("d-priv").innerHTML=g.priv.map(p=>'<li>'+p+'</li>').join("");
+ document.getElementById("d-foot").innerHTML=res.group+' · '+res.code+'  —  Guide Operation Sheet · '+CN[cc]+' · '+b.web;
+}
+fillGuides();render();
+
+
+function _dl(blob,name){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},0);}
+function _styleCss(){var css="";document.querySelectorAll("style").forEach(function(s){css+=s.innerHTML;});return css;}
+function _exportDoc(){var src=document.querySelector(".doc");if(!src)return null;var orig=src.querySelectorAll("img");var clone=src.cloneNode(true);var ci=clone.querySelectorAll("img");orig.forEach(function(im,i){var data=null;try{var cv=document.createElement("canvas");cv.width=im.naturalWidth||im.width;cv.height=im.naturalHeight||im.height;cv.getContext("2d").drawImage(im,0,0);data=cv.toDataURL("image/png");}catch(e){}if(ci[i]){if(data)ci[i].setAttribute("src",data);else{try{ci[i].setAttribute("src",new URL(im.getAttribute("src"),document.baseURI).href);}catch(e2){}}}});return clone;}
+function exportWord(fn){var clone=_exportDoc();if(!clone){alert("Nothing to export");return;}var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>'+_styleCss()+'</style><style>@page{size:A4;margin:1.2cm}body{background:#fff;margin:0}.doc{box-shadow:none!important;margin:0 auto!important}</style></head><body>'+clone.outerHTML+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/msword"}),fn+".doc");}
+</script>
+</body>
+</html>

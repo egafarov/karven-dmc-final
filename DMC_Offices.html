@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Offices</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1c2433;--muted:#5b6677;--line:#e4e8f0;--primary:#2d4a7c;--primary-2:#3a5d99;--accent:#0f9d8f;--green:#1aa672;--green-bg:#e6f6ef;--amber:#d9881f;--amber-bg:#fdf2e2;--red:#d2453d;--red-bg:#fbe9e8;--grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;--shadow:0 1px 3px rgba(20,30,55,.06),0 6px 20px rgba(20,30,55,.05);--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+.wrap{max-width:1120px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,#0f9d8f,#39c2b3);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+h1{font-size:18px;margin:0}.crumb{color:var(--muted);font-size:12px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.btn:hover{border-color:#cfd6e4}.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.danger{color:var(--red);border-color:#f2c7c4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:14px}
+.card .hd{padding:11px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.card .hd h3{margin:0;font-size:13.5px}.card .hd .sub{color:var(--muted);font-size:11.5px}
+.card .bd{padding:13px 15px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:none}
+tbody tr.clk:hover{background:#fafbfd;cursor:pointer}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:700}
+.pill.blue{background:#e8eefb;color:#2d4a7c}.pill.purple{background:var(--purple-bg);color:var(--purple)}.pill.green{background:var(--green-bg);color:#0d7a52}.pill.grey{background:var(--grey-bg);color:#56607a}
+.tag{display:inline-block;background:var(--grey-bg);color:#56607a;border-radius:5px;padding:1px 7px;font-size:10px;font-weight:600;margin:1px}
+.code{font-weight:800;letter-spacing:.5px;color:var(--primary)}
+.help{font-size:11px;color:var(--muted);margin-top:4px}
+.view{display:none}.view.on{display:block}
+.fld{display:flex;flex-direction:column;gap:3px}.fld label{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.fld input,.fld select,.fld textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;font-family:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.12)}
+.frow{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:11px}
+.ccheck{display:flex;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.ccheck label{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:500}
+.info{background:#f0f7fb;border:1px solid #cfe4f2;border-radius:10px;padding:11px 14px;font-size:12.5px;color:#234b66;margin-bottom:14px}
+.info b{color:#16384f}
+.usdnote{font-size:11.5px;color:var(--muted)}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1 id="title">Offices</h1><div class="crumb">Each office is a profit center with its own currency &amp; suppliers — the basis for joint-office (co-work) operations &amp; settlement</div></div>
+    <div class="spacer"></div><span class="pill grey" title="who may edit offices">Managed by Admin only</span>
+    <button class="btn primary" onclick="addOffice()">+ New office</button></div>
+
+  <section class="view on" id="v-list">
+    <div class="info">
+      <b>Co-work model.</b> A multi-country tour is split into <b>segments, one per office</b>. The office that creates the reservation is the <b>lead office</b> — it invoices the partner and collects payment, then settles each other office at its segment price. <b>Real</b> offices have staff &amp; logins; a <b>Virtual</b> office (e.g. Armenia) has no staff of its own, but operationally works <b>almost like a full office</b>: it has its own page, builds its own <b>suppliers / hotels / restaurants / guides</b>, and keeps its own <b>supplier bookkeeping (AP)</b> and segment P&amp;L. It is <b>operated by a parent office</b> (Georgia operates Armenia) and <b>cannot be the lead office of a reservation nor issue partner invoices</b> — billing &amp; partner AR go through the parent. In reports the parent can view the books <b>by entity</b>: the virtual office alone, itself alone, or both combined. Costs &amp; margins stay private per office; consolidated profit (USD) is HQ-only.
+    </div>
+    <div class="card"><div class="hd"><h3>All offices</h3><span class="sub" id="count"></span></div>
+      <div class="bd" style="padding:0;overflow:auto"><table><thead><tr>
+        <th>Code</th><th>Office</th><th>Type</th><th>Currency</th><th>Countries / segments</th><th>Operated by</th><th>Status</th>
+      </tr></thead><tbody id="listBody"></tbody></table></div>
+      <div class="bd" style="border-top:1px solid var(--line)"><span class="usdnote">Each office keeps books in its local currency; management consolidation &amp; profit/loss reporting is in <b>USD</b> via stored FX.</span></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-detail">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <button class="btn" onclick="showList()">← Offices</button>
+      <h2 id="dName" style="margin:0;font-size:18px"></h2><span id="dType"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" onclick="delOffice()">Delete</button>
+      <button class="btn primary" onclick="save()">Save</button>
+    </div>
+    <div class="card"><div class="hd"><h3>Office details</h3></div>
+      <div class="bd">
+        <div class="frow">
+          <div class="fld" style="width:90px"><label>Code</label><input id="e-code" maxlength="4" placeholder="AZ" oninput="this.value=this.value.toUpperCase()"></div>
+          <div class="fld" style="flex:2;min-width:220px"><label>Office name</label><input id="e-name"></div>
+          <div class="fld"><label>HQ city</label><input id="e-city"></div>
+          <div class="fld"><label>Status</label><select id="e-status"><option value="active">Active</option><option value="off">Inactive</option></select></div>
+        </div>
+        <div class="frow">
+          <div class="fld"><label>Type</label><select id="e-type" onchange="onType()"><option value="real">Real (staff + logins)</option><option value="virtual">Virtual (accounting only)</option></select></div>
+          <div class="fld" id="parentWrap"><label>Operated by (parent office)</label><select id="e-parent"></select></div>
+          <div class="fld"><label>Local currency</label><select id="e-curr"></select></div>
+        </div>
+        <div class="fld" style="margin-bottom:11px"><label>Countries / segments this office is the accounting entity for</label><div class="ccheck" id="ccheck"></div></div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h3>Invoicing &amp; settlement details</h3><span class="sub">used on partner invoices (if lead) and for inter-office settlement</span></div>
+      <div class="bd">
+        <div class="frow">
+          <div class="fld" style="flex:1;min-width:220px"><label>Legal entity name</label><input id="e-legal"></div>
+          <div class="fld" style="flex:1;min-width:220px"><label>Contact (ops email/phone)</label><input id="e-contact"></div>
+        </div>
+        <div class="frow">
+          <div class="fld" style="flex:1;min-width:220px"><label>Registered address</label><input id="e-addr"></div>
+          <div class="fld" style="flex:1;min-width:220px"><label>Bank / settlement account</label><input id="e-bank"></div>
+        </div>
+        <div class="fld"><label>Notes</label><textarea id="e-notes" rows="2"></textarea></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const COUNTRIES=[["AZ","Azerbaijan"],["GE","Georgia"],["AM","Armenia"],["TR","Türkiye"]]; // master — add future countries here
+const CURRENCIES=["USD","EUR","AZN","GEL","TRY","AMD"];
+let offices=[
+ {code:"AZ",name:"Azerbaijan Office — Baku",city:"Baku",type:"real",parent:"",currency:"AZN",countries:["AZ"],status:"active",legal:"INTER SG LLC",addr:"Baku, Azerbaijan",bank:"Kapital Bank — USD / AZN",contact:"ops.az@micetravel.az",notes:""},
+ {code:"GE",name:"Georgia Office — Tbilisi",city:"Tbilisi",type:"real",parent:"",currency:"GEL",countries:["GE"],status:"active",legal:"M&T Georgia LLC",addr:"Tbilisi, Georgia",bank:"TBC Bank — USD / GEL",contact:"ops.ge@micetravel.az",notes:"Also operates the Armenia (virtual) office."},
+ {code:"TR",name:"Türkiye Office — Istanbul",city:"Istanbul",type:"real",parent:"",currency:"TRY",countries:["TR"],status:"active",legal:"M&T Türkiye Ltd.",addr:"Istanbul, Türkiye",bank:"İşbank — USD / TRY",contact:"ops.tr@micetravel.az",notes:""},
+ {code:"AM",name:"Armenia (virtual)",city:"Yerevan",type:"virtual",parent:"GE",currency:"AMD",countries:["AM"],status:"active",legal:"—",addr:"Yerevan, Armenia",bank:"settled via Georgia office",contact:"via Georgia office",notes:"No physical office or staff, but operationally a full entity — builds its own suppliers/hotels/guides and keeps its own supplier AP & segment P/L. Operated by the Georgia office. CANNOT be reservation lead or issue invoices — billed via Georgia. Georgia can view reports for Armenia-only, Georgia-only, or combined."},
+];
+let cur=null;
+
+function cName(c){const x=COUNTRIES.find(k=>k[0]===c);return x?x[1]:c;}
+function typePill(t){return t==="virtual"?'<span class="pill purple">Virtual</span>':'<span class="pill blue">Real</span>';}
+function flags(cs){return cs.map(c=>'<span class="tag">'+c+'</span>').join('');}
+function realOffices(exCode){return offices.filter(o=>o.type==="real"&&o.code!==exCode);}
+
+function render(){
+ document.getElementById("count").textContent=offices.length+" offices ("+offices.filter(o=>o.type==="real").length+" real · "+offices.filter(o=>o.type==="virtual").length+" virtual)";
+ document.getElementById("listBody").innerHTML=offices.map(o=>`<tr class="clk" onclick="openOffice('${o.code}')">
+   <td><span class="code">${o.code}</span></td>
+   <td><b>${o.name}</b><div class="help">${o.city}</div></td>
+   <td>${typePill(o.type)}</td>
+   <td>${o.currency} <span class="usdnote">→ USD</span></td>
+   <td>${flags(o.countries)}</td>
+   <td>${o.type==="virtual"?('<span class="pill grey">'+(o.parent||'—')+' office</span>'):'<span class="help">— own staff</span>'}</td>
+   <td>${o.status==="active"?'<span class="pill green">active</span>':'<span class="pill grey">inactive</span>'}</td>
+ </tr>`).join("");
+}
+function fillSelects(){
+ document.getElementById("e-curr").innerHTML=CURRENCIES.map(c=>'<option>'+c+'</option>').join("");
+}
+function buildCountryChecks(sel){
+ document.getElementById("ccheck").innerHTML=COUNTRIES.map(c=>`<label><input type="checkbox" class="cc" value="${c[0]}" ${sel.includes(c[0])?"checked":""}> ${c[1]} <span class="help">${c[0]}</span></label>`).join("");
+}
+function fillParent(exCode,val){
+ document.getElementById("e-parent").innerHTML=realOffices(exCode).map(o=>`<option value="${o.code}" ${o.code===val?"selected":""}>${o.code} — ${o.name}</option>`).join("")||'<option value="">(no real office)</option>';
+}
+function onType(){document.getElementById("parentWrap").style.display=document.getElementById("e-type").value==="virtual"?"flex":"none";}
+
+function openOffice(code){cur=offices.find(o=>o.code===code);const o=cur;
+ document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");
+ document.getElementById("title").textContent="Offices · "+o.code;
+ document.getElementById("dName").textContent=o.name;document.getElementById("dType").innerHTML=typePill(o.type);
+ document.getElementById("e-code").value=o.code;document.getElementById("e-name").value=o.name;document.getElementById("e-city").value=o.city;document.getElementById("e-status").value=o.status;
+ document.getElementById("e-type").value=o.type;fillParent(o.code,o.parent);document.getElementById("e-curr").value=o.currency;
+ buildCountryChecks(o.countries);
+ document.getElementById("e-legal").value=o.legal;document.getElementById("e-contact").value=o.contact;document.getElementById("e-addr").value=o.addr;document.getElementById("e-bank").value=o.bank;document.getElementById("e-notes").value=o.notes;
+ onType();window.scrollTo(0,0);
+}
+function save(){
+ const code=document.getElementById("e-code").value.trim().toUpperCase();
+ const type=document.getElementById("e-type").value;
+ const countries=[...document.querySelectorAll(".cc:checked")].map(c=>c.value);
+ if(!code){alert("Code is required.");return;}
+ if(offices.some(o=>o!==cur&&o.code===code)){alert("Code "+code+" already exists — codes must be unique.");return;}
+ if(type==="virtual"&&!document.getElementById("e-parent").value){alert("A virtual office must have a parent (operating) office.");return;}
+ if(!countries.length){alert("Select at least one country / segment for this office.");return;}
+ // warn (don't block) if a country is already owned by another office
+ const clash=countries.filter(c=>offices.some(o=>o!==cur&&o.countries.includes(c)));
+ if(clash.length&&!confirm("Country "+clash.join(", ")+" is already assigned to another office. Each country should map to exactly one accounting office. Save anyway?"))return;
+ Object.assign(cur,{code,name:document.getElementById("e-name").value.trim(),city:document.getElementById("e-city").value.trim(),status:document.getElementById("e-status").value,
+   type,parent:type==="virtual"?document.getElementById("e-parent").value:"",currency:document.getElementById("e-curr").value,countries,
+   legal:document.getElementById("e-legal").value.trim(),contact:document.getElementById("e-contact").value.trim(),addr:document.getElementById("e-addr").value.trim(),bank:document.getElementById("e-bank").value.trim(),notes:document.getElementById("e-notes").value.trim()});
+ showList();
+}
+function addOffice(){const o={code:"",name:"New office",city:"",type:"real",parent:"",currency:"USD",countries:[],status:"active",legal:"",addr:"",bank:"",contact:"",notes:""};offices.push(o);openOffice2(o);}
+function openOffice2(o){cur=o;
+ document.getElementById("v-list").classList.remove("on");document.getElementById("v-detail").classList.add("on");
+ document.getElementById("title").textContent="Offices · new";document.getElementById("dName").textContent=o.name;document.getElementById("dType").innerHTML=typePill(o.type);
+ document.getElementById("e-code").value="";document.getElementById("e-name").value=o.name;document.getElementById("e-city").value="";document.getElementById("e-status").value="active";
+ document.getElementById("e-type").value="real";fillParent("","");document.getElementById("e-curr").value="USD";buildCountryChecks([]);
+ document.getElementById("e-legal").value="";document.getElementById("e-contact").value="";document.getElementById("e-addr").value="";document.getElementById("e-bank").value="";document.getElementById("e-notes").value="";
+ onType();window.scrollTo(0,0);
+}
+function delOffice(){
+ const deps=offices.filter(o=>o.parent===cur.code);
+ if(deps.length){alert("Cannot delete "+cur.code+": it operates virtual office(s) "+deps.map(d=>d.code).join(", ")+". Reassign them first.");return;}
+ if(confirm('Delete office "'+cur.name+'"? (logged in Activity Log)')){offices=offices.filter(o=>o!==cur);showList();}
+}
+function showList(){
+ // drop a blank just-added office that was never saved with a code
+ offices=offices.filter(o=>o.code);
+ document.getElementById("v-detail").classList.remove("on");document.getElementById("v-list").classList.add("on");document.getElementById("title").textContent="Offices";render();window.scrollTo(0,0);
+}
+fillSelects();render();
+</script>
+</body>
+</html>

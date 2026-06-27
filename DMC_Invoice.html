@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMC — Invoice</title>
+<style>
+:root{
+ --bg:#eef1f6;--panel:#fff;--ink:#1a2433;--muted:#6a7587;--line:#e6eaf1;--hair:#eef1f6;
+ --primary:#2d4a7c;--primary-2:#3a5d99;--navy:#1b3a5c;--navy-deep:#142a44;
+ --gold:#b08a3e;--gold-soft:#c9a85f;--teal:#0f8d80;
+ --green:#1aa672;--green-bg:#e6f6ef;--amber:#c07a16;--amber-bg:#fbf1de;--red:#c93a31;--red-bg:#fbe9e8;
+ --grey-bg:#eef1f6;--purple:#5b3fa5;--purple-bg:#f0eefb;
+ --shadow:0 1px 2px rgba(20,30,55,.05),0 10px 40px rgba(20,30,55,.10);
+ --radius:10px;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:13.5px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 18px 48px}
+
+/* ---- App chrome (screen only) ---- */
+.top{display:flex;align-items:center;gap:13px;margin-bottom:16px}
+.logo{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,var(--navy),var(--primary-2));display:grid;place-items:center;color:#fff;font-weight:800;font-size:12.5px;letter-spacing:.3px;box-shadow:0 2px 8px rgba(27,58,92,.25)}
+h1{font-size:19px;margin:0;font-weight:700;letter-spacing:-.2px}
+.crumb{color:var(--muted);font-size:12px;margin-top:1px}.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:12.5px;color:var(--ink);transition:.15s}
+.btn:hover{border-color:#cfd7e4}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}.btn.primary:hover{background:var(--navy-deep)}
+.btn.ghost{background:transparent}.btn.sm{padding:4px 9px;font-size:11.5px}.btn.danger{color:var(--red);border-color:#f0cfcc}.btn.danger:hover{background:var(--red-bg)}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:13px 16px;margin-bottom:18px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px}
+.fld label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.fld select,.fld input{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12.5px;font-family:inherit;background:#fff;color:var(--ink)}
+select:focus,input:focus{outline:none;border-color:var(--primary-2);box-shadow:0 0 0 3px rgba(58,93,153,.14)}
+.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ink)}
+
+/* ---- The document (A4 paper feel) ---- */
+.doc{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;position:relative}
+.doc::before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:linear-gradient(90deg,var(--navy) 0%,var(--primary) 55%,var(--gold-soft) 100%)}
+
+/* Header band */
+.dhead{padding:34px 40px 24px;display:flex;justify-content:space-between;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.brand{display:flex;gap:20px;align-items:center;max-width:62%}
+.blogo{flex:0 0 auto;min-width:46px;height:46px;border-radius:9px;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:.3px}
+.bmeta b{font-size:16px;font-weight:700;color:var(--ink);display:block;letter-spacing:-.1px}
+.bmeta .help{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:4px}
+.invmeta{text-align:right;min-width:230px}
+.invmeta .ttl{font-family:var(--serif);font-size:30px;font-weight:700;letter-spacing:3px;color:var(--navy);line-height:1.05;margin-bottom:10px}
+.invmeta .row{font-size:12.5px;margin-top:4px;color:var(--muted)}
+.invmeta .row b{color:var(--ink);font-weight:600;margin-left:4px}
+
+/* Parties */
+.parties{display:flex;gap:0;flex-wrap:wrap;margin:0 40px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.party{flex:1;min-width:220px;padding:18px 26px 18px 0}
+.party:first-child{padding-right:30px;border-right:1px solid var(--hair)}
+.party:last-child{padding-left:30px}
+.party .lab{font-size:10px;color:var(--gold);font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
+.party b{font-size:14.5px;font-weight:700;color:var(--ink)}
+.party .help{font-size:11.5px;color:var(--muted);line-height:1.6;margin-top:3px}
+
+/* Line items */
+.dbody{padding:14px 40px 4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:700;font-size:9.5px;text-transform:uppercase;letter-spacing:.8px;padding:9px 10px;border-bottom:2px solid var(--navy)}
+td{padding:11px 10px;border-bottom:1px solid var(--hair);vertical-align:middle;color:var(--ink)}
+tbody tr:nth-child(even){background:#fafbfd}
+tbody tr:hover{background:#f4f7fb}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+td:first-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.lineinp{border:1px solid transparent;border-radius:6px;padding:6px 7px;font-size:13px;font-family:inherit;width:100%;background:transparent;color:var(--ink);transition:.12s}
+.lineinp:hover{border-color:var(--line);background:#fff}
+.lineinp:focus{outline:none;border-color:var(--primary-2);background:#fff;box-shadow:0 0 0 3px rgba(58,93,153,.1)}
+.qp{width:68px;text-align:right}
+
+/* Totals */
+.tot{padding:18px 40px 8px;display:flex;justify-content:flex-end}
+.totbox{width:320px;background:#fafbfd;border:1px solid var(--line);border-radius:10px;padding:16px 20px}
+.trow{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;font-size:13px;color:var(--ink)}
+.trow .help{color:var(--muted)}
+.trow.grand{border-top:2px solid var(--navy);margin-top:8px;padding-top:11px;font-weight:800;font-size:16px;color:var(--navy);font-family:var(--serif);letter-spacing:.3px}
+.trow.grand b{font-size:17px}
+.trow.bal{margin-top:8px;padding:10px 14px;background:var(--red-bg);border-radius:8px;color:#a8312a;font-weight:800;font-size:14.5px}
+.trow.bal b{font-size:15.5px}
+
+/* Signature + stamp */
+.signwrap{display:none;justify-content:flex-end;padding:8px 40px 22px}
+.signbox{width:300px;text-align:center}
+.signbox .help{font-size:11.5px;color:var(--muted);line-height:1.5}
+.signbox .help b{color:var(--ink)}
+.signbox .ph{width:170px;height:170px;border:1px dashed var(--gold-soft);border-radius:50%;display:grid;place-items:center;color:var(--gold);font-size:10.5px;line-height:1.4;padding:14px;margin:10px auto;background:#fdfaf2;text-align:center}
+.signbox img{width:175px;height:auto;max-width:100%;margin:8px auto;display:block;mix-blend-mode:multiply}
+
+/* Footer */
+.foot{padding:22px 40px 30px;border-top:1px solid var(--line);display:flex;gap:36px;flex-wrap:wrap;font-size:12px;color:var(--muted);line-height:1.65;background:#fafbfd}
+.foot b{color:var(--ink);font-weight:700;display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:3px;color:var(--gold)}
+.foot .blk{flex:1;min-width:230px}
+.foot .blk span,.foot .blk div{color:var(--muted)}
+
+/* Pills / status */
+.pill{display:inline-flex;align-items:center;gap:4px;padding:3px 11px;border-radius:20px;font-size:10.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+.pill.green{background:var(--green-bg);color:#0d7a52}.pill.amber{background:var(--amber-bg);color:#9a6310}.pill.red{background:var(--red-bg);color:#a8312a}.pill.blue{background:#e8eefb;color:var(--primary)}.pill.grey{background:var(--grey-bg);color:#56607a}.pill.purple{background:var(--purple-bg);color:var(--purple)}
+
+.warn{background:var(--amber-bg);border:1px solid #ecd49f;color:#8a5a12;border-radius:9px;padding:10px 14px;font-size:12px;margin:0 0 16px}
+.pf{font-size:11px;letter-spacing:2px;color:var(--amber);font-weight:800}
+.help{font-size:11.5px;color:var(--muted)}
+
+@media print{
+ @page{margin:14mm}
+ .top,.bar,#warnBox{display:none!important}
+ .btn{display:none!important}
+ .lineinp{border:none!important;background:transparent!important;box-shadow:none!important;padding:6px 0!important}
+ body{background:#fff;font-size:12px}
+ .wrap{padding:0;max-width:none}
+ .doc{border:none;box-shadow:none;border-radius:0}
+ .doc::before{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .foot,.totbox,.trow.bal,tbody tr:nth-child(even),.party .lab,.pill{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ td:last-child,th:last-child{display:none}
+}
+</style>
+<style>:focus-visible{outline:2px solid #16a9c7;outline-offset:2px;border-radius:6px}</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">M&amp;T</div><div><h1>Invoice</h1><div class="crumb">Generated from the reservation — editable lines before sending. Finance / Master / Admin (office-scoped).</div></div>
+    <div class="spacer"></div>
+    <button class="btn primary" onclick="window.print()" title="Print → Save as PDF">⤓ PDF</button>
+    <button class="btn" onclick="exportWord('Invoice')" title="editable Word">⤓ Word</button>
+    <button class="btn" onclick="exportExcel('Invoice')" title="editable Excel (line items)">⤓ Excel</button>
+    <button class="btn primary" onclick="alert('Prototype: saved')">Save</button>
+  </div>
+
+  <div class="bar">
+    <div class="fld"><label>Scope</label><select id="c-scope" onchange="renderInv()">
+      <option value="partner">Partner invoice (full tour)</option>
+      <option value="GE">Inter-office: Georgia → lead (AZ) — incl. Armenia (virtual)</option>
+    </select></div>
+    <div class="fld"><label title="Display only — amounts are not FX-converted in this prototype">Currency</label><select id="c-cur" onchange="renderInv()"><option>USD</option><option>EUR</option><option>RUB</option><option>TL</option><option>AZN</option><option>GEL</option></select></div>
+    <div class="fld"><label>Brand</label><select id="c-brand" onchange="renderInv()"></select></div>
+    <div class="fld"><label>Status</label><select id="c-status" onchange="renderInv()"><option>Draft</option><option>Created</option><option>Sent</option><option>Revised</option><option>Partially Paid</option><option>Paid</option><option>Cancelled</option></select></div>
+    <div class="fld"><label>Issue date</label><input type="date" id="c-date" value="2026-06-27" onchange="renderInv()"></div>
+    <label class="chk"><input type="checkbox" id="c-proforma" onchange="renderInv()"> Proforma</label>
+    <label class="chk" id="stampLab"><input type="checkbox" id="c-stamp" onchange="renderInv()"> Stamp &amp; signature</label>
+    <div class="spacer"></div>
+    <button class="btn sm ghost" id="addBtn" onclick="addLine()">+ Add line</button>
+  </div>
+
+  <div id="warnBox"></div>
+
+  <div class="doc">
+    <div class="dhead">
+      <div class="brand"><div class="blogo" id="d-logo"></div><div class="bmeta"><b id="d-legal"></b><div class="help" id="d-addr"></div><div class="help" id="d-bank"></div></div></div>
+      <div class="invmeta"><div class="ttl" id="d-title">INVOICE</div>
+        <div class="row">No. <b id="d-no"></b></div>
+        <div class="row">Date: <b id="d-date"></b></div>
+        <div class="row">Due: <b id="d-due"></b></div>
+        <div class="row" style="margin-top:8px"><span id="d-status"></span></div>
+      </div>
+    </div>
+    <div class="parties">
+      <div class="party"><div class="lab" id="bt-lab">Bill to</div><div id="d-billto"></div></div>
+      <div class="party"><div class="lab">Reservation</div><div id="d-resref"></div></div>
+    </div>
+    <div class="dbody"><table><thead><tr><th style="width:30px">#</th><th>Description</th><th class="num" style="width:60px">Qty</th><th class="num" style="width:120px">Unit price</th><th class="num" style="width:130px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="lineBody"></tbody></table></div>
+    <div id="lineNote" class="help" style="padding:2px 40px 10px;display:none"></div>
+    <div class="tot"><div class="totbox" id="totBox"></div></div>
+    <div class="signwrap" id="signWrap"><div class="signbox" id="signBox"></div></div>
+    <div class="foot">
+      <div class="blk"><b>Payment terms</b><span id="d-terms"></span><div style="margin-top:9px"><b>Bank details</b><span id="d-bank2"></span></div></div>
+      <div class="blk"><b>Notes</b><div class="help" id="d-notes">No VAT/tax applied (operational invoice). Please reference the invoice number on payment.</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BRANDS={"MICE&Travel":{legal:"\u201cINTER SG\u201d LLC",addr:"115 H.Aliyev ave., AZ1029 Arena Plaza, office 903, Baku, Azerbaijan",tel:"+994 50 2500880",tin:"2007367681",bank:"PASHA Bank OJSC · SWIFT PAHAAZ22",bankFull:"Beneficiary: \u201cINTER SG\u201d LLC · TIN 2007367681 · Account (IBAN): AZ43PAHA40160USDHC0100436571 · Beneficiary bank: PASHA Bank OJSC, 13 Yusif Mammadaliyev str, Baku, Azerbaijan · SWIFT: PAHAAZ22 · Correspondent: Raiffeisen Bank International AG, Am Stadtpark 9, 1030 Vienna · SWIFT BIC: RZBAATWW · Corr. acct: 70-55.081.095",logo:"M&T",logoImg:"logo_micetravel_dark.png",stamp:"stamp_intersg.png",stampRequired:true},
+ "Tempel Travel Caucasus":{legal:"Tempel Travel Caucasus LLC",addr:"Tbilisi, Georgia",tel:"",tin:"",bank:"TBC Bank · SWIFT TBCBGE22 · acct USD/GEL",logo:"TTC",logoImg:"logo_ttc.png",stamp:"stamp_ttc.png",stampRequired:false}};
+const OFFNAME={AZ:"Azerbaijan",GE:"Georgia",AM:"Armenia",TR:"Türkiye"};
+const OFFLEGAL={AZ:"INTER SG LLC — Azerbaijan office",GE:"M&T Georgia LLC — Georgia office",AM:"Armenia (virtual office, settled via Georgia)",TR:"M&T Türkiye Ltd. — Türkiye office"};
+const CURSYM={USD:"$",EUR:"€",RUB:"₽",TL:"₺",AZN:"₼",GEL:"₾"};
+const res={
+ partner:{name:"Wingon Travel",code:"WGN",addr:"21 Des Voeux Rd, Central, Hong Kong",country:"Hong Kong",terms:"Deposit 30% on confirmation + balance 14 days before arrival"},
+ rescode:"WGN030726-3C",route:"Azerbaijan → Georgia → Armenia",dates:"03–12 Jul 2026 · 9N/10D",pax:"24 + 1 FOC",brand:"MICE&Travel",lead:"AZ",
+ segPrices:{GE:11000,AM:4000},virtualParent:{AM:"GE"},leadMarkup:1500,received:18200,seqByPartner:3,
+};
+let partnerLines=[
+ {desc:"Tour package — Azerbaijan·Georgia·Armenia Cultural, 9N/10D, 24+1 pax (arr 03 Jul 2026)",qty:1,price:25500},
+ {desc:"International flight tickets — for the group",qty:1,price:3200},
+ {desc:"Azerbaijan e-visa",qty:25,price:18},
+ {desc:"Additional lunch — Sheki day",qty:25,price:24},
+];
+
+function fmt(n){return Math.round(n).toLocaleString("en-US");}
+function logoErr(img){const p=img.parentNode;const t=img.getAttribute("data-txt")||"";p.style.background="var(--navy)";p.style.color="#fff";p.style.width="46px";p.style.padding="0";p.innerHTML=t;}
+function stampErr(img){img.outerHTML='<div class="ph">[ company stamp &amp; signature ]<br>drop the seal file in the project folder, or upload it in Brands/Templates</div>';}
+function cur(){return document.getElementById("c-cur").value;}
+function money(n){return CURSYM[cur()]+fmt(n)+" "+cur();}
+function ddmm(){const d=document.getElementById("c-date").value;if(!d)return"0000";const x=new Date(d);return String(x.getDate()).padStart(2,"0")+String(x.getMonth()+1).padStart(2,"0");}
+function dueDate(){const d=document.getElementById("c-date").value;if(!d)return"—";const x=new Date(d);x.setDate(x.getDate()+14);return x.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}
+function fmtDate(d){return d?new Date(d).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}):"—";}
+function maskRoute(t,brand){if(brand!=="MICE&Travel")return t;const hasAM=/armenia/i.test(String(t))||/armenia/i.test(res.route)||(res.segPrices&&res.segPrices.AM!=null);if(!hasAM)return t;return String(t).replace(/Azerbaijan\s*[·\-\u2013\u2014\u2192\/,]\s*Georgia\s*[·\-\u2013\u2014\u2192\/,]\s*Armenia/gi,"Caucasus Tour");}
+function displayRoute(brand){return maskRoute(res.route,brand);} // MICE&Travel template rule: AZ·GE·AM → "Caucasus Tour" on any line
+
+function fillBrands(){document.getElementById("c-brand").innerHTML=Object.keys(BRANDS).map(b=>'<option'+(b===res.brand?" selected":"")+'>'+b+'</option>').join("");}
+
+function curLines(scope){
+ if(scope==="partner")return partnerLines;
+ const lines=[{desc:OFFNAME[scope]+" segment — operating services for reservation "+res.rescode,qty:1,price:res.segPrices[scope],fixed:true}];
+ Object.keys(res.virtualParent||{}).forEach(v=>{if(res.virtualParent[v]===scope&&res.segPrices[v]!=null)lines.push({desc:OFFNAME[v]+" (virtual office, operated by "+OFFNAME[scope]+") segment — reservation "+res.rescode,qty:1,price:res.segPrices[v],fixed:true});});
+ return lines;
+}
+function renderInv(){
+ const scope=document.getElementById("c-scope").value, brand=document.getElementById("c-brand").value, proforma=document.getElementById("c-proforma").checked, status=document.getElementById("c-status").value;
+ const lines=curLines(scope), io=scope!=="partner";
+ // brand block (header "from")
+ const b=BRANDS[brand]; const fromLegal=io?OFFLEGAL[scope]:b.legal, fromAddr=io?"":b.addr, fromBank=io?"settlement in USD via office account":b.bank, fromBankFull=io?"Inter-office settlement — netted via the parent office account.":(b.bankFull||b.bank), logo=io?scope:b.logo;
+ const lg=document.getElementById("d-logo");const limg=io?"":b.logoImg;if(limg){lg.style.background="#fff";lg.style.width="auto";lg.style.height="auto";lg.style.padding="0";lg.innerHTML='<img src="'+limg+'" alt="logo" data-txt="'+logo+'" style="height:52px;width:auto;max-width:180px;display:block" onerror="logoErr(this)">';}else{lg.style.background="";lg.style.width="";lg.style.height="";lg.style.padding="";lg.textContent=logo;}
+ document.getElementById("d-legal").textContent=fromLegal;
+ document.getElementById("d-addr").textContent=fromAddr;
+ const fromContact=io?"":(b.tel?("Tel "+b.tel):"");
+ document.getElementById("d-bank").textContent=fromContact;
+ document.getElementById("d-bank2").textContent=fromBankFull;
+ // title + number
+ document.getElementById("d-title").innerHTML=proforma?'<span style="color:var(--amber)">PROFORMA INVOICE</span>':'INVOICE';
+ const partyCode=io?scope:res.partner.code;
+ document.getElementById("d-no").textContent=partyCode+"-"+ddmm()+"-"+String(res.seqByPartner).padStart(2,"0");
+ document.getElementById("d-date").textContent=fmtDate(document.getElementById("c-date").value);
+ document.getElementById("d-due").textContent=io?"on settlement":dueDate();
+ const sc={Draft:"grey",Created:"blue",Sent:"blue",Revised:"amber","Partially Paid":"amber",Paid:"green",Cancelled:"red"}[status]||"grey";
+ document.getElementById("d-status").innerHTML='<span class="pill '+sc+'">'+status+'</span>'+(proforma?' <span class="pill amber">PROFORMA</span>':'');
+ // parties
+ document.getElementById("bt-lab").textContent=io?"Bill to (lead office)":"Bill to";
+ document.getElementById("d-billto").innerHTML=io
+   ? '<b>'+OFFLEGAL[res.lead]+'</b><div class="help">Inter-office settlement — '+OFFLEGAL[scope].split(" — ")[0]+' bills the lead office for its segment.</div>'
+   : '<b>'+res.partner.name+'</b><div class="help">'+res.partner.addr+'<br>'+res.partner.country+' · code '+res.partner.code+'</div>';
+ document.getElementById("d-resref").innerHTML='<b>'+res.rescode+'</b><div class="help">'+displayRoute(brand)+'<br>'+res.dates+' · '+res.pax+'</div>';
+ document.getElementById("d-terms").textContent=io?"Per inter-office agreement":res.partner.terms;
+ // lines
+ document.getElementById("addBtn").style.display=io?"none":"";
+ document.getElementById("lineBody").innerHTML=lines.map((l,i)=>{
+   const amt=(+l.qty||0)*(+l.price||0), zero=amt===0;
+   if(io)return `<tr><td>${i+1}</td><td>${maskRoute(l.desc,brand)}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num"><b>${money(amt)}</b></td><td></td></tr>`;
+   return `<tr id="row-${i}"${zero?' style="background:#fffaf0"':''}><td>${i+1}</td>
+     <td><input class="lineinp" value="${maskRoute((l.desc||''),brand).replace(/"/g,'&quot;')}" oninput="syncLine(${i},'desc',this.value)"></td>
+     <td class="num"><input class="lineinp qp" value="${l.qty}" oninput="syncLine(${i},'qty',this.value)"></td>
+     <td class="num"><input class="lineinp qp" style="width:90px" value="${l.price}" oninput="syncLine(${i},'price',this.value)"></td>
+     <td class="num" id="amt-${i}"><b>${money(amt)}</b>${zero?' <span class="pill amber">zero</span>':''}</td>
+     <td><button class="btn sm danger" title="Remove line" onclick="delLine(${i})">✕</button></td></tr>`;
+ }).join("");
+ // totals + warnings + notes
+ const subtotal=lines.reduce((a,l)=>a+(+l.qty||0)*(+l.price||0),0);
+ const received=io?0:res.received, bal=subtotal-received;
+ document.getElementById("totBox").innerHTML=totHTML(subtotal,received,bal,io);
+ updateWarn(lines,io);
+ document.getElementById("d-notes").textContent=io?"Inter-office settlement — netted against the lead office balance per agreement. No VAT/tax.":"No VAT/tax applied (operational invoice). Please reference the invoice number on payment.";
+ const brandObj=BRANDS[brand];const stampReq=!io&&!!brandObj.stampRequired;const sc2=document.getElementById("c-stamp");if(stampReq){sc2.checked=true;sc2.disabled=true;}else{sc2.disabled=false;}document.getElementById("stampLab").title=stampReq?"Mandatory for this brand (INTER SG LLC)":"Optional";
+ const showStamp=sc2.checked,sw=document.getElementById("signWrap");if(showStamp){sw.style.display="flex";const src=io?"":brandObj.stamp;document.getElementById("signBox").innerHTML='<div class="help">For and on behalf of <b>'+fromLegal+'</b></div>'+(src?'<img src="'+src+'" alt="stamp" onerror="stampErr(this)">':'<div class="ph">[ stamp &amp; signature ]</div>')+'<div class="help">Authorised signature &amp; company stamp</div>'+(stampReq?'<div class="help" style="color:#a5640d;font-weight:700">mandatory for this brand</div>':'');}else{sw.style.display="none";}
+ const ln=document.getElementById("lineNote");ln.style.display=io?"block":"none";ln.textContent=io?"Segment lines (incl. any virtual office operated by this office, e.g. Armenia under Georgia) — set in the reservation; one invoice under the parent office\u2019s requisites; not editable here.":"";
+}
+function totHTML(sub,received,bal,io){let tb='<div class="trow"><span>Subtotal</span><b>'+money(sub)+'</b></div><div class="trow"><span class="help">VAT / tax</span><b class="help">0% — operational invoice</b></div><div class="trow grand"><span>Total</span><b>'+money(sub)+'</b></div>';if(!io){tb+='<div class="trow"><span>Received</span><b style="color:#0d7a52">'+money(received)+'</b></div><div class="trow bal"><span>Balance due</span><b>'+money(bal)+'</b></div>';}return tb;}
+function updateWarn(lines,io){let w=[];lines.forEach((l,i)=>{if((+l.qty||0)*(+l.price||0)===0)w.push("Line "+(i+1)+" has a zero amount.");if(!io&&!String(l.desc).trim())w.push("Line "+(i+1)+" has no description.");});if(!io&&document.getElementById("c-proforma").checked&&document.getElementById("c-status").value==="Paid")w.push("Proforma cannot be Paid — issue a final invoice.");document.getElementById("warnBox").innerHTML=w.length?'<div class="warn">⚠ '+w.join(" ")+' You can still save a draft, but review before sending.</div>':'';}
+function recalc(){let sub=0;partnerLines.forEach((l,i)=>{const amt=(+l.qty||0)*(+l.price||0);sub+=amt;const c=document.getElementById("amt-"+i);if(c)c.innerHTML="<b>"+money(amt)+"</b>"+(amt===0?' <span class="pill amber">zero</span>':'');const r=document.getElementById("row-"+i);if(r)r.style.background=amt===0?"#fffaf0":"";});const bal=sub-res.received;document.getElementById("totBox").innerHTML=totHTML(sub,res.received,bal,false);updateWarn(partnerLines,false);}
+function syncLine(i,k,v){partnerLines[i][k]=(k==="desc")?v:(+v||0);recalc();}
+function addLine(){partnerLines.push({desc:"",qty:1,price:0});renderInv();}
+function delLine(i){partnerLines.splice(i,1);renderInv();}
+fillBrands();renderInv();
+
+
+function _dl(blob,name){var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},0);}
+function _styleCss(){var css="";document.querySelectorAll("style").forEach(function(s){css+=s.innerHTML;});return css;}
+function _exportDoc(){var src=document.querySelector(".doc");if(!src)return null;var orig=src.querySelectorAll("img");var clone=src.cloneNode(true);var ci=clone.querySelectorAll("img");orig.forEach(function(im,i){var data=null;try{var cv=document.createElement("canvas");cv.width=im.naturalWidth||im.width;cv.height=im.naturalHeight||im.height;cv.getContext("2d").drawImage(im,0,0);data=cv.toDataURL("image/png");}catch(e){}if(ci[i]){if(data)ci[i].setAttribute("src",data);else{try{ci[i].setAttribute("src",new URL(im.getAttribute("src"),document.baseURI).href);}catch(e2){}}}});return clone;}
+function exportWord(fn){var clone=_exportDoc();if(!clone){alert("Nothing to export");return;}var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>'+_styleCss()+'</style><style>@page{size:A4;margin:1.2cm}body{background:#fff;margin:0}.doc{box-shadow:none!important;margin:0 auto!important}</style></head><body>'+clone.outerHTML+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/msword"}),fn+".doc");}
+function exportExcel(fn){var ts=document.querySelectorAll(".doc table");if(!ts.length){alert("No table to export");return;}var t="";ts.forEach(function(x){t+=x.outerHTML+"<br>";});var html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><style>'+_styleCss()+'table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:3px 6px}</style><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body>'+t+"</body></html>";_dl(new Blob(["\ufeff"+html],{type:"application/vnd.ms-excel"}),fn+".xls");}
+</script>
+</body>
+</html>

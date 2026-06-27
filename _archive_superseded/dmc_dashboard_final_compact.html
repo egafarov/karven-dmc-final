@@ -1,0 +1,381 @@
+<style>
+.monitor-frame {
+  background: #1a1a1a;
+  border-radius: 14px;
+  padding: 14px 14px 22px;
+  box-shadow: 0 0 0 1px #2a2a2a, 0 30px 60px rgba(0,0,0,0.4);
+  position: relative;
+}
+.monitor-frame::after {
+  content: '';
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60px;
+  height: 4px;
+  background: #2a2a2a;
+  border-radius: 0 0 6px 6px;
+}
+.monitor-screen {
+  background: #0d0f15;
+  border-radius: 6px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  grid-template-columns: 178px 1fr;
+  font-family: 'DM Sans', sans-serif;
+  position: relative;
+}
+.mon-side { background: #14171f; border-right: 1px solid #232838; overflow: hidden; }
+.mon-brand { padding: 12px 14px 11px; border-bottom: 1px solid #232838; display: flex; align-items: center; gap: 7px; }
+.mon-logo { width: 18px; height: 18px; background: #5b8dff; border-radius: 4px; position: relative; flex-shrink: 0; }
+.mon-logo::after { content: ''; position: absolute; inset: 4px; background: #14171f; border-radius: 1px; }
+.mon-brand-name { font-size: 12px; font-weight: 500; color: #e8ecf4; letter-spacing: -0.01em; line-height: 1.2; }
+.mon-brand-sub { font-size: 9px; color: #5a6178; line-height: 1.2; }
+.mon-section { padding: 7px 0 5px; border-bottom: 1px solid #232838; }
+.mon-section:last-child { border-bottom: none; }
+.mon-label { padding: 3px 14px 2px; font-size: 8px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: #5a6178; }
+.mon-nav { display: flex; align-items: center; gap: 7px; padding: 5px 14px; font-size: 11px; color: #9097ad; }
+.mon-nav.active { background: #1a1e2a; color: #5b8dff; border-left: 2px solid #5b8dff; padding-left: 12px; }
+.mon-nav.muted { color: #6b7280; }
+.mon-nav .icon { width: 12px; text-align: center; font-size: 10px; }
+.mon-nav .badge-mini { margin-left: auto; font-size: 8px; padding: 1px 5px; background: #2a1a05; color: #f59e0b; border-radius: 7px; }
+
+.mon-main { padding: 14px 16px; overflow: hidden; }
+.mon-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 11px; }
+.mon-h1 { font-size: 16px; font-weight: 500; color: #e8ecf4; letter-spacing: -0.02em; line-height: 1.2; }
+.mon-sub { font-size: 10px; color: #9097ad; margin-top: 1px; }
+.mon-userpill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; background: #14171f; border: 1px solid #232838; border-radius: 14px; font-size: 10px; color: #e8ecf4; }
+.mon-userpill .dot { width: 5px; height: 5px; border-radius: 50%; background: #22c55e; }
+
+.mon-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 9px; }
+.mon-kpi { background: #14171f; border: 1px solid #232838; border-radius: 6px; padding: 7px 9px; }
+.mon-kpi-label { font-size: 8px; color: #5a6178; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 1px; line-height: 1.1; }
+.mon-kpi-val { font-size: 15px; font-weight: 500; font-family: 'DM Mono', monospace; line-height: 1.1; }
+
+.mon-card { background: #14171f; border: 1px solid #232838; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+.mon-filter { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid #232838; flex-wrap: wrap; }
+.mon-filter-label { font-size: 9px; color: #5a6178; margin-right: 4px; }
+.mon-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 11px; font-size: 9px; color: #9097ad; }
+.mon-pill.active { background: #1a1e2a; border: 1px solid #2f3548; color: #e8ecf4; }
+.mon-pill.urgent { color: #f59e0b; }
+.mon-pill .dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.mon-settings-link { margin-left: auto; font-size: 9px; color: #5b8dff; }
+
+/* USER-SPECIFIED WIDTHS */
+.mon-tbl-head, .mon-tbl-row {
+  display: grid;
+  grid-template-columns:
+    10px         /* status bar */
+    38px         /* Code */
+    60px         /* Dates */
+    minmax(0, 1fr)  /* Group · Route · Partner — gets all savings */
+    50px         /* Joint: GEO, TUR */
+    30px         /* PAX */
+    36px         /* Svc */
+    34px         /* Pay */
+    44px         /* Inv */
+    25px;        /* Starts */
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+}
+.mon-tbl-head { font-size: 8px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: #5a6178; border-bottom: 1px solid #232838; }
+.mon-tbl-row { font-size: 10px; border-bottom: 1px solid #1a1e2a; }
+.mon-tbl-row:last-child { border-bottom: none; }
+.mon-status-bar { width: 3px; height: 24px; border-radius: 1.5px; }
+/* Compact monospace для узких колонок */
+.mon-code { font-family: 'DM Mono', monospace; font-size: 9px; color: #9097ad; letter-spacing: -0.03em; }
+.mon-dates { font-family: 'DM Mono', monospace; font-size: 8.5px; color: #b8bccc; letter-spacing: -0.02em; }
+.mon-grp-name { color: #e8ecf4; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-grp-meta { font-size: 9px; color: #5a6178; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-joint { font-family: 'DM Mono', monospace; font-size: 9px; color: #a78bfa; letter-spacing: 0.02em; }
+.mon-joint-empty { color: #3a4055; }
+.mon-pax { font-family: 'DM Mono', monospace; color: #e8ecf4; font-size: 10px; }
+.mon-icon-cell { display: flex; align-items: center; gap: 2px; font-size: 9px; }
+.mon-num { font-family: 'DM Mono', monospace; font-size: 9px; }
+.mon-time { font-family: 'DM Mono', monospace; text-align: right; font-size: 9px; letter-spacing: -0.02em; }
+.mon-completed { opacity: 0.7; }
+.mon-completed .mon-grp-name { color: #b8bccc; }
+.mon-completed .mon-pax { color: #b8bccc; }
+
+.mon-archive { background: #14171f; border: 1px solid #232838; border-radius: 6px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.mon-archive-icon { width: 24px; height: 24px; border-radius: 5px; background: #251a05; border: 1px solid #3a2a08; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #f59e0b; flex-shrink: 0; }
+.mon-archive-title { font-size: 11px; color: #e8ecf4; margin-bottom: 1px; }
+.mon-archive-desc { font-size: 9px; color: #9097ad; line-height: 1.3; }
+.mon-archive-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #2f3548; border-radius: 5px; font-size: 10px; color: #9097ad; flex-shrink: 0; }
+
+.mon-rules { background: #14171f; border: 1px solid #232838; border-radius: 6px; padding: 8px 12px; }
+.mon-rules-head { display: flex; align-items: center; margin-bottom: 6px; }
+.mon-rules-title { font-size: 10px; color: #9097ad; font-weight: 500; }
+.mon-rules-sub { margin-left: auto; font-size: 9px; color: #5a6178; }
+.mon-rules-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.mon-rule-label { font-size: 8px; color: #5a6178; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 3px; }
+.mon-rule-row { display: flex; align-items: center; gap: 5px; }
+.mon-rule-num { display: inline-flex; padding: 3px 8px; background: #1a1e2a; border: 1px solid #2f3548; border-radius: 4px; font-size: 10px; color: #e8ecf4; font-family: 'DM Mono', monospace; }
+.mon-rule-desc { font-size: 9px; color: #9097ad; }
+</style>
+
+<div style="padding: 16px 0;">
+<div class="monitor-frame">
+<div class="monitor-screen">
+
+<div class="mon-side">
+<div class="mon-brand">
+<div class="mon-logo"></div>
+<div>
+<div class="mon-brand-name">DMC System</div>
+<div class="mon-brand-sub">MICE & Travel</div>
+</div>
+</div>
+
+<div class="mon-section">
+<div class="mon-label">Main</div>
+<div class="mon-nav active"><span class="icon">◉</span> Dashboard</div>
+<div class="mon-nav"><span class="icon">≡</span> All groups</div>
+<div class="mon-nav muted"><span class="icon">▦</span> Archive<span class="badge-mini">42</span></div>
+</div>
+
+<div class="mon-section">
+<div class="mon-label">Catalog</div>
+<div class="mon-nav"><span class="icon">◫</span> Services</div>
+<div class="mon-nav"><span class="icon">◇</span> Descriptions</div>
+<div class="mon-nav"><span class="icon">◆</span> Suppliers</div>
+</div>
+
+<div class="mon-section">
+<div class="mon-label">Sales</div>
+<div class="mon-nav"><span class="icon">$</span> Pricer & FOC</div>
+<div class="mon-nav"><span class="icon">▤</span> Documents</div>
+</div>
+
+<div class="mon-section">
+<div class="mon-label">Operations</div>
+<div class="mon-nav"><span class="icon">▣</span> Operations</div>
+</div>
+
+<div class="mon-section">
+<div class="mon-label">Analytics</div>
+<div class="mon-nav"><span class="icon">∎</span> Reports</div>
+</div>
+</div>
+
+<div class="mon-main">
+
+<div class="mon-head">
+<div>
+<div class="mon-h1">Active groups</div>
+<div class="mon-sub">Current tours · upcoming, in progress, or completed &lt;90 days ago</div>
+</div>
+<div class="mon-userpill">
+<span class="dot"></span>Leyla M. · <span style="color:#9097ad">Sales</span>
+</div>
+</div>
+
+<div class="mon-kpis">
+<div class="mon-kpi" style="border-left: 3px solid #f59e0b;">
+<div class="mon-kpi-label">Inquiries</div>
+<div class="mon-kpi-val" style="color:#f59e0b">7</div>
+</div>
+<div class="mon-kpi" style="border-left: 3px solid #5b8dff;">
+<div class="mon-kpi-label">Confirmed</div>
+<div class="mon-kpi-val" style="color:#5b8dff">12</div>
+</div>
+<div class="mon-kpi" style="border-left: 3px solid #ec4899;">
+<div class="mon-kpi-label">Deposit</div>
+<div class="mon-kpi-val" style="color:#ec4899">5</div>
+</div>
+<div class="mon-kpi" style="border-left: 3px solid #14b8a6;">
+<div class="mon-kpi-label">Paid in full</div>
+<div class="mon-kpi-val" style="color:#14b8a6">9</div>
+</div>
+<div class="mon-kpi" style="border-left: 3px solid #ef4444;">
+<div class="mon-kpi-label">Attention</div>
+<div class="mon-kpi-val" style="color:#ef4444">3</div>
+</div>
+</div>
+
+<div class="mon-card">
+
+<div class="mon-filter">
+<div class="mon-filter-label">Filter:</div>
+<div class="mon-pill active">All · 24</div>
+<div class="mon-pill urgent"><span class="dot"></span>Urgent · 3</div>
+<div class="mon-pill">Starting soon · 8</div>
+<div class="mon-pill">In progress · 2</div>
+<div class="mon-pill">Completed · 11</div>
+<div class="mon-settings-link">⚙ Archive settings</div>
+</div>
+
+<div class="mon-tbl-head">
+<div></div>
+<div>Code</div>
+<div>Dates</div>
+<div>Group · Route · Partner</div>
+<div>Joint</div>
+<div>PAX</div>
+<div>Svc</div>
+<div>Pay</div>
+<div>Inv</div>
+<div style="text-align:right">Start</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#ef4444"></div>
+<div class="mon-code">RKS 2C</div>
+<div class="mon-dates">14–20 May</div>
+<div>
+<div class="mon-grp-name">Müller Reisen · GYD–GYD · 6 days private MICE incentive trip for German tech distributor partners and senior management</div>
+<div class="mon-grp-meta">DE · <span style="color:#ef4444">⚠ 3 services unconfirmed · invoice in draft state · attention needed before tour start</span></div>
+</div>
+<div class="mon-joint mon-joint-empty">—</div>
+<div class="mon-pax">15+1</div>
+<div class="mon-icon-cell"><span style="color:#f59e0b">▤</span><span class="mon-num" style="color:#f59e0b">2/5</span></div>
+<div class="mon-icon-cell"><span style="color:#5a6178">$</span><span style="color:#5a6178">—</span></div>
+<div class="mon-icon-cell"><span style="color:#5a6178">○</span><span style="color:#5a6178">draft</span></div>
+<div class="mon-time" style="color:#ef4444;font-weight:500">3d</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#ec4899"></div>
+<div class="mon-code">STH 2C</div>
+<div class="mon-dates">8–13 May</div>
+<div>
+<div class="mon-grp-name">Cosmos Travel · TBS–TBS · cultural city tour to Tbilisi old town and Mtskheta historical region with food experience</div>
+<div class="mon-grp-meta">CIS · 20% deposit received on 2 May · awaiting balance payment by 5 May per contract terms</div>
+</div>
+<div class="mon-joint">GEO</div>
+<div class="mon-pax">37+1</div>
+<div class="mon-icon-cell"><span style="color:#f59e0b">▤</span><span class="mon-num" style="color:#f59e0b">3/6</span></div>
+<div class="mon-icon-cell"><span style="color:#ec4899">$</span><span style="color:#ec4899">20%</span></div>
+<div class="mon-icon-cell"><span style="color:#22c55e">✉</span><span style="color:#9097ad">sent</span></div>
+<div class="mon-time" style="color:#f59e0b">5d</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#5b8dff"></div>
+<div class="mon-code">WG 3C</div>
+<div class="mon-dates">3–11 May</div>
+<div>
+<div class="mon-grp-name">Orient Express · GYD–TBS · 9 days mixed Azerbaijan + Georgia premium itinerary with cultural and gastronomic focus</div>
+<div class="mon-grp-meta">TR · all services confirmed · transfers, hotels, guides ready · 50% deposit received · operations green light</div>
+</div>
+<div class="mon-joint">GEO</div>
+<div class="mon-pax">11+1</div>
+<div class="mon-icon-cell"><span style="color:#22c55e">▤</span><span class="mon-num" style="color:#22c55e">6/6</span></div>
+<div class="mon-icon-cell"><span style="color:#ec4899">$</span><span style="color:#ec4899">50%</span></div>
+<div class="mon-icon-cell"><span style="color:#22c55e">✉</span><span style="color:#9097ad">sent</span></div>
+<div class="mon-time" style="color:#f59e0b">5d</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#14b8a6"></div>
+<div class="mon-code">HHT 3C</div>
+<div class="mon-dates">8–16 May</div>
+<div>
+<div class="mon-grp-name">Nordic Tours · IST–IST · multi-segment AZ + GE + TR premium escorted tour with English-speaking guides throughout</div>
+<div class="mon-grp-meta">EU · paid in full on 25 Apr · operations ready · all 8 services confirmed by suppliers across three countries</div>
+</div>
+<div class="mon-joint">GEO, TUR</div>
+<div class="mon-pax">30+1</div>
+<div class="mon-icon-cell"><span style="color:#22c55e">▤</span><span class="mon-num" style="color:#22c55e">8/8</span></div>
+<div class="mon-icon-cell"><span style="color:#14b8a6">$</span><span style="color:#14b8a6">100%</span></div>
+<div class="mon-icon-cell"><span style="color:#22c55e">✉</span><span style="color:#9097ad">sent</span></div>
+<div class="mon-time" style="color:#9097ad">10d</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#f59e0b"></div>
+<div class="mon-code">HCT 3C</div>
+<div class="mon-dates">8–16 May</div>
+<div>
+<div class="mon-grp-name">Müller Reisen · GYD–TBS · cultural and history themed tour from Baku to Tbilisi with focus on Caucasus heritage sites</div>
+<div class="mon-grp-meta">DE · awaiting partner confirmation · proposal sent on 28 Apr · follow-up needed if no response by 6 May</div>
+</div>
+<div class="mon-joint">GEO</div>
+<div class="mon-pax">25+1</div>
+<div class="mon-icon-cell"><span style="color:#22c55e">▤</span><span class="mon-num" style="color:#22c55e">6/6</span></div>
+<div class="mon-icon-cell"><span style="color:#5a6178">$</span><span style="color:#5a6178">—</span></div>
+<div class="mon-icon-cell"><span style="color:#5a6178">✎</span><span style="color:#5a6178">draft</span></div>
+<div class="mon-time" style="color:#9097ad">10d</div>
+</div>
+
+<div class="mon-tbl-row">
+<div class="mon-status-bar" style="background:#5b8dff"></div>
+<div class="mon-code">WG 3C</div>
+<div class="mon-dates">3–11 May</div>
+<div>
+<div class="mon-grp-name">Cosmos Travel · GYD–TBS · parallel group with same itinerary as Orient Express WG 3C above, separately invoiced</div>
+<div class="mon-grp-meta">CIS · 30% deposit received · same supplier bookings as parallel group, separate billing and rooming list</div>
+</div>
+<div class="mon-joint">GEO</div>
+<div class="mon-pax">19+1</div>
+<div class="mon-icon-cell"><span style="color:#22c55e">▤</span><span class="mon-num" style="color:#22c55e">6/6</span></div>
+<div class="mon-icon-cell"><span style="color:#ec4899">$</span><span style="color:#ec4899">30%</span></div>
+<div class="mon-icon-cell"><span style="color:#22c55e">✉</span><span style="color:#9097ad">sent</span></div>
+<div class="mon-time" style="color:#9097ad">12d</div>
+</div>
+
+<div class="mon-tbl-row mon-completed">
+<div class="mon-status-bar" style="background:#14b8a6;opacity:0.7"></div>
+<div class="mon-code">WG 3C</div>
+<div class="mon-dates">23 Apr–1 May</div>
+<div>
+<div class="mon-grp-name">Orient Express · GYD–TBS · standard 9 day Azerbaijan and Georgia program with hotel category 4 star</div>
+<div class="mon-grp-meta">TR · <span style="color:#14b8a6">completed 5 days ago</span> · final settlement closed with all suppliers · post-tour reports done</div>
+</div>
+<div class="mon-joint">GEO</div>
+<div class="mon-pax">8+1</div>
+<div class="mon-icon-cell"><span style="color:#22c55e">▤</span><span class="mon-num" style="color:#22c55e">6/6</span></div>
+<div class="mon-icon-cell"><span style="color:#14b8a6">$</span><span style="color:#14b8a6">100%</span></div>
+<div class="mon-icon-cell"><span style="color:#22c55e">✉</span><span style="color:#9097ad">closed</span></div>
+<div class="mon-time" style="color:#14b8a6">+5d</div>
+</div>
+
+</div>
+
+<div class="mon-archive">
+<div class="mon-archive-icon">▦</div>
+<div style="flex:1">
+<div class="mon-archive-title">42 groups in archive</div>
+<div class="mon-archive-desc">Completed more than 90 days ago · view-only access for all, edits restricted to Admin</div>
+</div>
+<div class="mon-archive-btn">Open archive →</div>
+</div>
+
+<div class="mon-rules">
+<div class="mon-rules-head">
+<div class="mon-rules-title">⚙ Auto-archive rules</div>
+<div class="mon-rules-sub">editable by Owner only</div>
+</div>
+<div class="mon-rules-grid">
+<div>
+<div class="mon-rule-label">Completed tours</div>
+<div class="mon-rule-row">
+<div class="mon-rule-num">90</div>
+<div class="mon-rule-desc">days after completion</div>
+</div>
+</div>
+<div>
+<div class="mon-rule-label">Cancelled groups</div>
+<div class="mon-rule-row">
+<div class="mon-rule-num">30</div>
+<div class="mon-rule-desc">days after cancellation</div>
+</div>
+</div>
+<div>
+<div class="mon-rule-label">Stale inquiries</div>
+<div class="mon-rule-row">
+<div class="mon-rule-num">60</div>
+<div class="mon-rule-desc">days without activity</div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+
+</div>
+</div>
+</div>
