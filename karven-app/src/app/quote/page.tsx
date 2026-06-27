@@ -21,10 +21,15 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   if (from) {
     const { data: q } = await supabase
       .from("quotation")
-      .select("id,parent_quotation_id,version,title,partner_id,partner_name,market,start_date,snapshot")
+      .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,snapshot")
       .eq("id", from).single();
     if (q) loaded = q;
   }
 
-  return <QuoteClient hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded} />;
+  return (
+    <QuoteClient
+      key={loaded?.id ?? "new"}
+      hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
+    />
+  );
 }

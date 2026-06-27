@@ -11,7 +11,6 @@ import { setReservationStatus } from "../quote/actions";
 type Row = {
   id: string; code: string; title: string; partner_name: string | null; market: string;
   start_date: string | null; end_date: string | null; status: ReservationStatus; created_at: string;
-  snapshot: { results?: { pax: number; sell: number }[] } | null;
 };
 
 const badge = (s: ReservationStatus) => {

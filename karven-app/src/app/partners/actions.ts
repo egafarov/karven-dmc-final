@@ -1,23 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { actionContext as context } from "@/lib/supabase/actionContext";
 import { suggestPartnerCode, type Tier, type PartnerStatus, type ContactRole, type Channel } from "@/lib/partner/terms";
-
-async function context() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not signed in.");
-  const { data: profile } = await supabase.from("profile").select("tenant_id, office_id").eq("id", user.id).single();
-  if (!profile) throw new Error("No profile.");
-  let officeId = profile.office_id as string | null;
-  if (!officeId) {
-    const { data: off } = await supabase.from("office").select("id").order("code").limit(1).maybeSingle();
-    officeId = off?.id ?? null;
-  }
-  if (!officeId) throw new Error("No office to attach this record to.");
-  return { supabase, userId: user.id, tenantId: profile.tenant_id as string, officeId };
-}
 
 export interface CreatePartnerInput {
   name: string; code?: string; country?: string; tier?: Tier; status?: PartnerStatus;
@@ -53,8 +38,9 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
     "segment_focus", "credit_limit", "credit_days", "default_commission_pct", "payment_terms", "notes", "active"];
   const clean: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
-  const { error } = await supabase.from("partner").update(clean).eq("id", id);
+  const { data, error } = await supabase.from("partner").update(clean).eq("id", id).select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/partners/${id}`);
   revalidatePath("/partners");
 }
@@ -80,7 +66,8 @@ export async function addContact(input: AddContactInput): Promise<void> {
 /** Never hard-delete — deactivate. */
 export async function setContactActive(id: string, partnerId: string, active: boolean): Promise<void> {
   const { supabase } = await context();
-  const { error } = await supabase.from("partner_contact").update({ active }).eq("id", id);
+  const { data, error } = await supabase.from("partner_contact").update({ active }).eq("id", id).select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/partners/${partnerId}`);
 }

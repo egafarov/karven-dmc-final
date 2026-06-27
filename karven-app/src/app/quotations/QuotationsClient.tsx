@@ -11,7 +11,7 @@ import { setQuotationStatus, convertToReservation } from "../quote/actions";
 type Row = {
   id: string; title: string; partner_name: string | null; market: string;
   start_date: string | null; end_date: string | null; status: QuotationStatus;
-  version: number; created_at: string; snapshot: { results?: { pax: number; sell: number }[] } | null;
+  version: number; created_at: string; from_pp: number | null;
 };
 
 const badge = (s: QuotationStatus) => {
@@ -66,7 +66,7 @@ export default function QuotationsClient({ rows }: { rows: Row[] }) {
               </thead>
               <tbody>
                 {rows.map((r) => {
-                  const fromPp = r.snapshot?.results?.length ? Math.min(...r.snapshot.results.map((x) => x.sell)) : null;
+                  const fromPp = r.from_pp;
                   const nexts = nextQuotationStatuses(r.status);
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">

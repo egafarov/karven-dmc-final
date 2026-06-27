@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseSnapshot, nextVersion } from "./snapshot";
+import { parseSnapshot, nextVersion, snapshotHasStopSale } from "./snapshot";
+import { netCost } from "../pricing/engine";
 
 describe("parseSnapshot", () => {
   const good = {
@@ -44,5 +45,37 @@ describe("nextVersion", () => {
     expect(nextVersion([])).toBe(1);
     expect(nextVersion([1])).toBe(2);
     expect(nextVersion([1, 2, 5])).toBe(6);
+  });
+  it("ignores non-finite versions (NaN guard)", () => {
+    expect(nextVersion([1, NaN, 3])).toBe(4);
+    expect(nextVersion([NaN])).toBe(1);
+  });
+});
+
+describe("parseSnapshot deep-coerces tiers/lines so the engine never gets NaN", () => {
+  it("garbage tier does not produce a NaN net cost", () => {
+    const s = parseSnapshot({ stays: [{}], tiers: [{}], lines: [{}] })!;
+    // a coerced tier has pax 0 -> netCost divides by 0; guard against NaN specifically:
+    const t = { ...s.tiers[0], pax: 10 }; // give it pax so division is defined
+    const net = netCost(t, { hotels: [], lines: s.lines, combos: [], veh: { cur: "USD", sedan: 0, sprinter: 0, midi: 0, bus: 0 }, fx: s.fx, leaders: s.leaders, tiers: s.tiers, overrides: {} });
+    expect(Number.isNaN(net)).toBe(false);
+    expect(s.tiers[0].veh).toBe("bus"); // garbage veh defaulted to a valid key
+    expect(s.lines[0].scope === "pp" || s.lines[0].scope === "grp").toBe(true);
+  });
+  it("string-typed tier numbers are coerced, not passed through", () => {
+    const s = parseSnapshot({ stays: [], tiers: [{ pax: "40", pct: "11", veh: "zzz" }] })!;
+    expect(s.tiers[0].pax).toBe(0);   // non-number string -> default 0 (not NaN)
+    expect(s.tiers[0].veh).toBe("bus");
+  });
+});
+
+describe("snapshotHasStopSale", () => {
+  it("detects a stopped night", () => {
+    expect(snapshotHasStopSale({ nights: [{ stopped: false }, { stopped: true }] })).toBe(true);
+  });
+  it("false when no stopped night / no nights", () => {
+    expect(snapshotHasStopSale({ nights: [{ stopped: false }] })).toBe(false);
+    expect(snapshotHasStopSale({})).toBe(false);
+    expect(snapshotHasStopSale(null)).toBe(false);
   });
 });

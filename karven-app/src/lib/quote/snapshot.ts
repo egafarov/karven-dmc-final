@@ -1,7 +1,8 @@
 // Typed snapshot of a quotation calculation + tolerant parser to load jsonb back
 // into the editor. PURE. Tested in snapshot.test.ts.
 
-import type { Line, Tier, Leader, FxTable } from "../pricing/engine";
+import type { Line, Tier, Leader, FxTable, VehKey } from "../pricing/engine";
+import { VEH_CAP } from "../pricing/engine";
 import type { Market } from "../rates/resolve";
 
 export interface SnapStay {
@@ -37,7 +38,37 @@ function coerceStay(raw: unknown): SnapStay {
   };
 }
 
-/** Safely turn stored jsonb into editor state; null if it's not a usable snapshot. */
+const isVeh = (v: unknown): v is VehKey => typeof v === "string" && v in VEH_CAP;
+function coerceTier(raw: unknown): Tier {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    pax: Math.max(0, Math.floor(num(o.pax, 0))),
+    veh: isVeh(o.veh) ? o.veh : "bus",
+    pct: num(o.pct, 0),
+    pp: num(o.pp, 0),
+    ...(typeof o.note === "string" ? { note: o.note } : {}),
+  };
+}
+function coerceLine(raw: unknown): Line {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    name: str(o.name, "Service"),
+    cat: str(o.cat, "other"),
+    scope: o.scope === "grp" ? "grp" : "pp",
+    units: num(o.units, 0),
+    price: num(o.price, 0),
+    cur: str(o.cur, "USD"),
+    foc: Boolean(o.foc),
+  };
+}
+const coerceLeader = (raw: unknown): Leader => {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return { cost: typeof o.cost === "number" && Number.isFinite(o.cost) ? o.cost : null };
+};
+
+/** Safely turn stored jsonb into editor state; null if it's not a usable snapshot.
+ *  Every element is coerced (not just stays) so a garbage stored tier/line can never
+ *  reach the pricing engine and produce NaN. */
 export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
@@ -46,14 +77,23 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
     startDate: str(o.startDate, "2026-07-10"),
     market: o.market === "individual" ? "individual" : "group",
     stays: (o.stays as unknown[]).map(coerceStay),
-    lines: Array.isArray(o.lines) ? (o.lines as Line[]) : [],
+    lines: Array.isArray(o.lines) ? (o.lines as unknown[]).map(coerceLine) : [],
     fx: (o.fx && typeof o.fx === "object" ? (o.fx as FxTable) : { USD: 1 }),
-    leaders: Array.isArray(o.leaders) ? (o.leaders as Leader[]) : [{ cost: null }],
-    tiers: o.tiers as Tier[],
+    leaders: Array.isArray(o.leaders) ? (o.leaders as unknown[]).map(coerceLeader) : [{ cost: null }],
+    tiers: (o.tiers as unknown[]).map(coerceTier),
     overrides: (o.overrides && typeof o.overrides === "object" ? (o.overrides as Record<string, number>) : {}),
   };
 }
 
-/** Next version number for a quotation chain. */
-export const nextVersion = (existing: number[]): number =>
-  (existing.length ? Math.max(...existing) : 0) + 1;
+/** Next version number for a quotation chain (ignores non-finite versions). */
+export const nextVersion = (existing: number[]): number => {
+  const valid = existing.filter((v) => Number.isFinite(v));
+  return (valid.length ? Math.max(...valid) : 0) + 1;
+};
+
+/** True if any night in a stored snapshot is under a stop-sale (used to block convert). */
+export function snapshotHasStopSale(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const nights = (raw as Record<string, unknown>).nights;
+  return Array.isArray(nights) && nights.some((n) => n && typeof n === "object" && (n as Record<string, unknown>).stopped === true);
+}

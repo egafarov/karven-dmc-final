@@ -74,7 +74,7 @@ type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeo
 
 type PartnerOpt = { id: string; name: string; default_commission_pct: number };
 type Loaded = {
-  id: string; parent_quotation_id: string | null; version: number; title: string | null;
+  id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
   partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; snapshot: unknown;
 } | null;
 
@@ -116,7 +116,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [partnerId, setPartnerId] = useState(loaded?.partner_id ?? "");
   const [partnerName, setPartnerName] = useState(loaded?.partner_name ?? "");
   const [title, setTitle] = useState(loaded?.title ?? "");
-  const [qStatus, setQStatus] = useState<QuotationStatus>("draft");
+  const [qStatus, setQStatus] = useState<QuotationStatus>(
+    loaded?.status && loaded.status !== "won" && loaded.status !== "lost" ? loaded.status : "draft",
+  );
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 

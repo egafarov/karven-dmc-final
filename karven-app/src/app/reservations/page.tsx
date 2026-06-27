@@ -11,7 +11,7 @@ export default async function ReservationsPage() {
 
   const { data: rows } = await supabase
     .from("reservation")
-    .select("id,code,title,partner_name,market,start_date,end_date,status,created_at,snapshot")
+    .select("id,code,title,partner_name,market,start_date,end_date,status,created_at")
     .order("created_at", { ascending: false });
 
   return <ReservationsClient rows={rows ?? []} />;
