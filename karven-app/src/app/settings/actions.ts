@@ -9,7 +9,10 @@ export interface SettingsInput {
 }
 
 export async function saveSettings(input: SettingsInput): Promise<void> {
-  const { supabase, userId, tenantId } = await actionContext();
+  const { supabase, userId, tenantId, role } = await actionContext();
+  if (!["admin", "master"].includes(role)) throw new Error("Only Admin/Master can edit company settings.");
+  const logo = input.logo_url?.trim();
+  if (logo && !/^https?:\/\//i.test(logo)) throw new Error("Logo URL must start with http:// or https://");
   const row = {
     tenant_id: tenantId,
     brand_name: input.brand_name?.trim() || "MICE&Travel",
@@ -21,7 +24,7 @@ export async function saveSettings(input: SettingsInput): Promise<void> {
     website: input.website ?? null,
     bank_details: input.bank_details ?? null,
     invoice_notes: input.invoice_notes ?? null,
-    logo_url: input.logo_url ?? null,
+    logo_url: logo || null,
     updated_at: new Date().toISOString(),
     updated_by: userId,
   };

@@ -72,7 +72,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
   const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date }));
   const add = () => wrap(() => addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }));
-  const del = (id: string) => wrap(() => deleteCostLine(id, r.id));
+  const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
+  const del = (id: string) => confirmWrap("Delete this cost line?", () => deleteCostLine(id, r.id));
 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
@@ -121,7 +122,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <Stat label="Profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />
             <Stat label="Margin" value={`${pl.marginPct}%`} hintColor={pl.marginPct < 10 ? "text-amber-600" : "text-emerald-700"} />
           </div>
-          <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions. Costs/commissions converted to USD at the quotation&apos;s FX snapshot. Penalties not yet included.</p>
+          <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>
 
         {/* COST LINES */}
@@ -194,7 +195,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td>{p.method ?? "—"}</td>
                     <td className="text-xs">{p.reference ?? "—"}</td>
                     <td className="text-right tabular-nums">{p.currency} {Number(p.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-                    <td className="text-right">{!p.voided && <button onClick={() => wrap(() => voidReservationPayment(p.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
+                    <td className="text-right">{!p.voided && <button onClick={() => confirmWrap("Void this supplier payment?", () => voidReservationPayment(p.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -226,7 +227,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   <span className="rounded bg-[#1b2c46] px-2 py-0.5 text-xs font-bold text-white">Day {d.day_no}</span>
                   <input type="date" defaultValue={d.day_date ?? ""} onBlur={(e) => dayField(d.id, "day_date", e.target.value)} className={inp + " w-36"} />
                   <input defaultValue={d.title ?? ""} placeholder="Title (e.g. Baku city tour)" onBlur={(e) => dayField(d.id, "title", e.target.value)} className={inp + " flex-1 min-w-[12rem]"} />
-                  <button onClick={() => wrap(() => deleteDay(d.id, r.id))} disabled={busy} className="text-slate-400 hover:text-red-600">✕</button>
+                  <button onClick={() => confirmWrap("Delete this day?", () => deleteDay(d.id, r.id))} disabled={busy} className="text-slate-400 hover:text-red-600">✕</button>
                 </div>
                 <textarea defaultValue={d.summary ?? ""} placeholder="Programme / activities for the day…" rows={2} onBlur={(e) => dayField(d.id, "summary", e.target.value)} className={inp + " w-full"} />
                 <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -260,7 +261,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
                     <td><select defaultValue={c.status} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }))} className={inp + " w-28"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
-                    <td className="text-right"><button onClick={() => wrap(() => deleteCommission(c.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                    <td className="text-right"><button onClick={() => confirmWrap("Delete this commission line?", () => deleteCommission(c.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
                   </tr>
                 ))}
                 {props.commissions.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">No commissions yet.</td></tr>}
@@ -294,7 +295,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td><input defaultValue={t.room_no ?? ""} onBlur={(e) => e.target.value !== (t.room_no ?? "") && wrap(() => updateTraveler(t.id, r.id, { room_no: e.target.value || null }))} className={inp + " w-20"} /></td>
                     <td><select defaultValue={t.room_type ?? ""} onChange={(e) => wrap(() => updateTraveler(t.id, r.id, { room_type: e.target.value || null }))} className={inp + " w-24"}><option value="">—</option>{["sgl", "dbl", "twin", "trpl", "exb"].map((x) => <option key={x}>{x}</option>)}</select></td>
                     <td><input defaultValue={t.nationality ?? ""} onBlur={(e) => e.target.value !== (t.nationality ?? "") && wrap(() => updateTraveler(t.id, r.id, { nationality: e.target.value || null }))} className={inp + " w-28"} /></td>
-                    <td className="text-right"><button onClick={() => wrap(() => deleteTraveler(t.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                    <td className="text-right"><button onClick={() => confirmWrap("Remove this traveler?", () => deleteTraveler(t.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
                   </tr>
                 ))}
                 {props.travelers.length === 0 && <tr><td colSpan={6} className="py-3 text-center text-slate-400">No travelers yet.</td></tr>}

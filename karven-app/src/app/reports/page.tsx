@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
-import { sumPayments, balance } from "@/lib/payment/balance";
+import { balance } from "@/lib/payment/balance";
 import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
@@ -36,7 +36,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const [{ data: costs }, { data: invoices }, { data: payments }, { data: commissions }] = ids.length
     ? await Promise.all([
         supabase.from("reservation_cost").select("reservation_id, amount, currency, status").in("reservation_id", ids),
-        supabase.from("invoice").select("reservation_id, lines, status").in("reservation_id", ids),
+        supabase.from("invoice").select("reservation_id, lines, status, currency").in("reservation_id", ids),
         supabase.from("payment").select("reservation_id, invoice_id, kind, amount, currency, voided").in("reservation_id", ids),
         supabase.from("reservation_commission").select("reservation_id, amount, currency, status").in("reservation_id", ids),
       ])
@@ -53,9 +53,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const costUSD = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
     const inv = invBy.get(r.id);
     const myPays = paysBy.get(r.id) ?? [];
-    const revenue = r.status === "cancelled" ? 0 : inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(r.snapshot);
-    const clientPaid = sumPayments(myPays.filter((p) => p.kind === "client") as { amount: number; voided: boolean }[]);
-    const ar = inv ? Math.max(0, balance(revenue, clientPaid)) : 0;
+    const revenue = r.status === "cancelled" ? 0
+      : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
+      : quotedRevenueUSD(r.snapshot);
+    const clientPaidUSD = myPays.filter((p) => p.kind === "client" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+    const ar = inv ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
     const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
     const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
     const myComm = (commBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");

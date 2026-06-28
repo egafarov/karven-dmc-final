@@ -1,3 +1,4 @@
+import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /** Server-only Supabase client using the SERVICE ROLE key — bypasses RLS.

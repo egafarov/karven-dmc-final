@@ -55,6 +55,11 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id").eq("id", parentId).single();
   if (e0) throw new Error(e0.message);
   const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
+  if (input.partnerId) {
+    const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
+    if (!p) throw new Error("Partner not found or not visible.");
+    if (p.office_id !== orig.office_id) throw new Error("That partner belongs to another office.");
+  }
   const { data: chain } = await supabase
     .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
   const version = nextVersion((chain ?? []).map((r) => Number(r.version)));

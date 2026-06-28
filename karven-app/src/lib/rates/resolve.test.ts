@@ -50,6 +50,10 @@ describe("resolveRate — newest-created wins", () => {
     ];
     const r = resolveRate(tie, { date: "2026-07-10", market: "group" });
     expect(r.warnings.join(" ")).toContain("non-deterministic");
+    // deterministic id tiebreaker: same input order-independent pick
+    const r2 = resolveRate([...tie].reverse(), { date: "2026-07-10", market: "group" });
+    expect(r.rate?.id).toBe(r2.rate?.id);
+    expect(r.rate?.id).toBe("b"); // higher id wins by localeCompare
   });
   it("validity boundaries are inclusive", () => {
     expect(resolveRate(RATES, { date: "2026-06-01", market: "group" }).rate).not.toBeNull();

@@ -19,6 +19,8 @@ export async function createUser(input: CreateUserInput): Promise<void> {
   if (!input.password || input.password.length < 6) throw new Error("Password must be at least 6 characters.");
   if (!ROLES.includes(input.role)) throw new Error("Invalid role.");
   const admin = createAdminClient();
+  const { data: off } = await admin.from("office").select("id").eq("id", input.officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
+  if (!off) throw new Error("Selected office is not in your tenant.");
   const { data, error } = await admin.auth.admin.createUser({
     email: input.email.trim(), password: input.password, email_confirm: true,
     user_metadata: { full_name: input.fullName ?? "" },
@@ -39,6 +41,8 @@ export async function setUserRoleOffice(userId: string, role: string, officeId: 
   if (userId === ctx.userId && role !== "admin" && role !== "master")
     throw new Error("You cannot remove your own admin access.");
   const admin = createAdminClient();
+  const { data: off } = await admin.from("office").select("id").eq("id", officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
+  if (!off) throw new Error("Selected office is not in your tenant.");
   const { error } = await admin.from("profile").update({ role, office_id: officeId }).eq("id", userId).eq("tenant_id", ctx.tenantId);
   if (error) throw new Error(error.message);
   revalidatePath("/users");

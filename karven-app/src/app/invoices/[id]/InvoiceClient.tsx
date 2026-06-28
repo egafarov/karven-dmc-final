@@ -46,6 +46,7 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   async function void_(id: string) {
+    if (typeof window !== "undefined" && !window.confirm("Void this payment? The invoice balance will be recalculated.")) return;
     setBusy(true); setMsg(null);
     try { await voidPayment(id, invoice.id); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }

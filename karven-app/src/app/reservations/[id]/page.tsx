@@ -1,7 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
-import { quotedRevenueUSD } from "@/lib/reservation/pl";
+import { quotedRevenueUSD, costLineUSD } from "@/lib/reservation/pl";
 import ReservationDetailClient from "./ReservationDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!r) notFound();
 
   const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }] = await Promise.all([
-    supabase.from("invoice").select("lines, status, number").eq("reservation_id", id).maybeSingle(),
+    supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
     supabase.from("reservation_cost").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("payment").select("id, supplier_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
     supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
@@ -33,7 +33,9 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const snap = r.snapshot as Record<string, unknown> | null;
   const fx = (snap?.fx as Record<string, number>) ?? { USD: 1 };
   const cancelled = r.status === "cancelled";
-  const revenueUSD = cancelled ? 0 : inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(snap);
+  const revenueUSD = cancelled ? 0
+    : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
+    : quotedRevenueUSD(snap);
   const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : "quotation";
 
   return (

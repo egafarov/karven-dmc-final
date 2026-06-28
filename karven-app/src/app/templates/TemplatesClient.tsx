@@ -13,6 +13,7 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
   const [msg, setMsg] = useState<string | null>(null);
 
   async function del(id: string) {
+    if (typeof window !== "undefined" && !window.confirm("Delete this template? This cannot be undone.")) return;
     setBusy(id); setMsg(null);
     try { await deleteTemplate(id); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }

@@ -54,8 +54,8 @@ export function resolveRate(rates: RateRow[], q: RateQuery): ResolvedRate {
     return { rate: null, reason: "no active rate matches the date, market" + (q.board ? " and board" : ""), warnings, candidates: 0 };
   }
 
-  // newest created_at wins
-  const sorted = [...matches].sort((a, b) => day(b.created_at) - day(a.created_at));
+  // newest created_at wins; deterministic id tiebreaker so the priced rate is stable
+  const sorted = [...matches].sort((a, b) => day(b.created_at) - day(a.created_at) || b.id.localeCompare(a.id));
   const pick = sorted[0];
 
   // ambiguity guard: identical newest timestamps
