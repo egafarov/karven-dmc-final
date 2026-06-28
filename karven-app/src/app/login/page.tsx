@@ -11,7 +11,7 @@ export default async function LoginPage({
       <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="flex flex-col items-center gap-2 px-8 pt-8">
           {/* official Karven (software) brand */}
-          <img src="/karven-logo-vertical.png" alt="KARVEN" className="h-20 object-contain" />
+          <img src="/karven-logo-vertical.png" alt="KARVEN" className="h-24 object-contain" />
           <p className="text-sm text-slate-500">DMC Operations Platform</p>
         </div>
         <div className="p-8 pt-5">

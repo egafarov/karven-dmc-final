@@ -73,7 +73,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex items-center justify-between no-print">
           <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Reports — P&amp;L / AR / AP</h1>
             <p className="text-sm text-slate-600">By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking&apos;s FX.</p>
           </div>

@@ -48,7 +48,7 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Reservations</h1>
             <p className="text-sm text-slate-600">Confirmed bookings. Cancelled ones keep their history (never deleted).</p>
           </div>

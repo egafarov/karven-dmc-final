@@ -102,7 +102,7 @@ export default function PricingPage() {
         {/* header */}
         <div className="flex items-center justify-between">
           <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Pricing Engine</h1>
             <p className="text-sm text-slate-600">
               Live group pricing — verified rules brain. Edit anything; results recompute instantly.

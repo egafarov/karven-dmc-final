@@ -74,7 +74,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
       <div className="mx-auto max-w-5xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">{r.title} <span className="font-mono text-sm text-slate-400">{r.code}</span></h1>
             <p className="text-sm text-slate-600">{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · <span className="capitalize">{r.status}</span></p>
           </div>
