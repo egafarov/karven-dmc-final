@@ -73,6 +73,7 @@ export default function QuotationsClient({ rows }: { rows: Row[] }) {
                       <td className="py-2 font-medium text-[#1b2c46]">
                         <Link href={`/quote?from=${r.id}`} className="text-[#0c6f84] hover:underline">{r.title}</Link>
                         <span className="ml-1 text-xs text-slate-400">v{r.version}</span>
+                        <Link href={`/quotations/${r.id}/sales-itinerary`} className="ml-2 text-xs text-slate-400 hover:text-[#0c6f84] hover:underline">document ↗</Link>
                       </td>
                       <td>{r.partner_name ?? "—"}</td>
                       <td className="text-xs">{r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""}</td>

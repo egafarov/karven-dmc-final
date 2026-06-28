@@ -1,0 +1,165 @@
+import { redirect, notFound } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { addDaysStr } from "@/lib/quote/build";
+import PrintButton from "@/components/PrintButton";
+
+export const dynamic = "force-dynamic";
+
+const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "sales@miceandtravel.example · +994 …" };
+const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
+const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing & entrances", entrance: "Sightseeing & entrances", guide: "Professional guiding", transport: "Transport", water: "Water on board", exp: "Operational services", other: "Other services" };
+
+const fmtDate = (s?: string | null) =>
+  s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
+
+type Stay = { hotelName: string; nights: number; board?: string };
+type Line = { name: string; cat: string; scope: string };
+type Result = { pax: number; sell: number };
+type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[] };
+
+export default async function SalesItineraryPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: q } = await supabase
+    .from("quotation").select("title,partner_name,market,start_date,end_date,status,version,created_at,snapshot")
+    .eq("id", id).single();
+  if (!q) notFound();
+
+  const s = (q.snapshot ?? {}) as Snap;
+  const stays = Array.isArray(s.stays) ? s.stays : [];
+  const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];
+  const results = (Array.isArray(s.results) ? s.results : []).slice().sort((a, b) => b.pax - a.pax);
+  const lines = Array.isArray(s.lines) ? s.lines : [];
+  const totalNights = stays.reduce((n, st) => n + (Number(st.nights) || 0), 0);
+  const validUntil = q.created_at ? new Date(new Date(q.created_at).getTime() + 14 * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : null;
+
+  // inclusions grouped by service category (names only — commercial doc, no prices/costs)
+  const byCat = new Map<string, Set<string>>();
+  for (const l of lines) {
+    const key = CAT_LABEL[l.cat] ?? "Other services";
+    if (!byCat.has(key)) byCat.set(key, new Set());
+    byCat.get(key)!.add(l.name);
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
+      <style>{`@media print { .no-print{display:none!important} @page{margin:14mm} body{background:#fff} }`}</style>
+
+      <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
+        <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Quotations</Link>
+        <PrintButton />
+      </div>
+
+      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+        {/* header */}
+        <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
+          <div>
+            <div className="text-2xl font-extrabold tracking-tight text-[#1b2c46]">{BRAND.name}</div>
+            <div className="text-xs text-slate-500">{BRAND.tagline}</div>
+            <div className="mt-1 text-xs text-slate-500">{BRAND.contact}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Sales Itinerary</div>
+            <div className="text-xs text-slate-500">Quotation · v{q.version}</div>
+            {validUntil && <div className="mt-1 text-xs text-slate-500">Valid until <b>{validUntil}</b></div>}
+          </div>
+        </header>
+
+        {/* meta */}
+        <section className="mb-6 grid grid-cols-2 gap-y-1 text-sm">
+          <div><span className="text-slate-500">Prepared for:</span> <b>{q.partner_name ?? "—"}</b></div>
+          <div className="text-right"><span className="text-slate-500">Date:</span> {fmtDate(q.start_date)} → {fmtDate(q.end_date)}</div>
+          <div><span className="text-slate-500">Programme:</span> <b>{q.title}</b></div>
+          <div className="text-right"><span className="text-slate-500">Duration:</span> {totalNights} nights</div>
+          <div><span className="text-slate-500">Type:</span> {q.market === "individual" ? "Individual / FIT" : "Group"}</div>
+        </section>
+
+        {/* itinerary */}
+        <section className="mb-6">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Accommodation &amp; route</h2>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+              <th className="py-1.5">Nights</th><th>Dates</th><th>Hotel (or similar)</th><th>Basis</th></tr></thead>
+            <tbody>
+              {stays.map((st, i) => {
+                const cin = checkIns[i] ?? "";
+                const cout = cin ? addDaysStr(cin, Number(st.nights) || 0) : "";
+                return (
+                  <tr key={i} className="border-b border-slate-100 align-top">
+                    <td className="py-1.5 pr-2">{st.nights}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(cin)} → {fmtDate(cout)}</td>
+                    <td className="pr-2 font-medium text-[#1b2c46]">{st.hotelName} <span className="text-xs font-normal text-slate-400">or similar</span></td>
+                    <td className="text-slate-600">{BOARD[st.board ?? "any"] ?? "Bed & breakfast"}</td>
+                  </tr>
+                );
+              })}
+              {stays.length === 0 && <tr><td colSpan={4} className="py-3 text-center text-slate-400">No accommodation in this quotation.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+
+        {/* pricing */}
+        <section className="mb-6">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Price per person</h2>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+              <th className="py-1.5">Group size</th><th className="text-right">Per person (double/twin)</th></tr></thead>
+            <tbody>
+              {results.map((r, i) => (
+                <tr key={i} className="border-b border-slate-100">
+                  <td className="py-1.5">From {r.pax} paying pax</td>
+                  <td className="text-right font-bold text-[#1b2c46]">{usd(r.sell)}</td>
+                </tr>
+              ))}
+              {results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs text-slate-500">Net per person in USD, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
+        </section>
+
+        {/* inclusions / exclusions */}
+        <section className="mb-6 grid gap-6 sm:grid-cols-2">
+          <div>
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Package includes</h2>
+            <ul className="list-disc space-y-0.5 pl-5 text-sm">
+              <li>{totalNights} nights accommodation as above</li>
+              {[...byCat.entries()].map(([cat, names]) => (
+                <li key={cat}>{cat}: {[...names].join(", ")}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Package excludes</h2>
+            <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
+              <li>International &amp; domestic flights (unless stated)</li>
+              <li>Visa fees and travel insurance</li>
+              <li>Personal expenses, tips and gratuities</li>
+              <li>Optional tours and anything not listed under inclusions</li>
+            </ul>
+          </div>
+        </section>
+
+        {/* child policy + remarks */}
+        <section className="mb-2">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Child policy &amp; remarks</h2>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
+            <li>Children 0–2 years: free of charge (no separate bed).</li>
+            <li>Children 3–10 years: reduced rate sharing parents&apos; room; rates on request.</li>
+            <li>From 11 years: charged as adult.</li>
+            <li>Hotels shown as &ldquo;or similar&rdquo;; final hotels confirmed in the operational itinerary upon booking.</li>
+            <li>This is a commercial quotation, not a confirmed reservation. Prices subject to availability at the time of booking.</li>
+          </ul>
+        </section>
+
+        <footer className="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">
+          {BRAND.name} · {BRAND.tagline} — quotation generated on {fmtDate(q.created_at?.slice(0, 10))}
+        </footer>
+      </article>
+    </main>
+  );
+}
