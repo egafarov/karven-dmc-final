@@ -7,16 +7,19 @@ import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate } from "../costActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
+import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
+import { roomingList } from "@/lib/reservation/rooming";
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
+type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; fx: FxTable; revenueUSD: number; revenueSource: string }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
   const router = useRouter();
   const r = props.reservation;
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
@@ -37,6 +40,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [optDate, setOptDate] = useState(r.option_release_date ?? "");
   const opt = optionReleaseStatus(r.status, r.option_release_date, today);
   const saveOptDate = () => wrap(() => setOptionReleaseDate(r.id, optDate || null));
+
+  const rooming = roomingList(props.travelers);
+  const [tv, setTv] = useState({ fullName: "", kind: "adult", roomNo: "", roomType: "" });
+  const addTrav = () => wrap(async () => { await addTraveler(r.id, { fullName: tv.fullName || null, kind: tv.kind, roomNo: tv.roomNo || null, roomType: tv.roomType || null }); setTv({ fullName: "", kind: "adult", roomNo: "", roomType: "" }); });
 
   const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
   const recordSupPay = () => wrap(async () => {
@@ -66,6 +73,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </div>
           <div className="flex gap-2">
             <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
+            <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
             <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
           </div>
         </div>
@@ -187,6 +195,40 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Method<select value={sp.method} onChange={(e) => setSp({ ...sp, method: e.target.value })} className={inp + " block w-24"}><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
             <label className="text-xs text-slate-600">Ref<input value={sp.reference} onChange={(e) => setSp({ ...sp, reference: e.target.value })} className={inp + " block w-32"} /></label>
             <button onClick={recordSupPay} disabled={busy || !(parseFloat(sp.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
+          </div>
+        </section>
+
+        {/* TRAVELERS / ROOMING */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Travelers &amp; rooming</h2>
+            <span className="text-xs text-slate-500">{rooming.totals.pax} pax ({rooming.totals.adults} ad / {rooming.totals.children} ch) · {rooming.totals.rooms} rooms{Object.keys(rooming.totals.byType).length ? " · " + Object.entries(rooming.totals.byType).map(([t, n]) => `${n}×${t.toUpperCase()}`).join(", ") : ""}</span>
+          </div>
+          <p className="mb-2 text-xs text-slate-500">Names are optional — leave blank for a no-name placeholder; fill in later.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1.5" scope="col">Name</th><th scope="col">Type</th><th scope="col">Room</th><th scope="col">Room type</th><th scope="col">Nationality</th><th></th></tr></thead>
+              <tbody>
+                {props.travelers.map((t) => (
+                  <tr key={t.id} className="border-t border-slate-100">
+                    <td className="py-1.5 pr-2"><input defaultValue={t.full_name ?? ""} placeholder="(no name)" onBlur={(e) => e.target.value !== (t.full_name ?? "") && wrap(() => updateTraveler(t.id, r.id, { full_name: e.target.value || null }))} className={inp + " w-44"} /></td>
+                    <td><select defaultValue={t.kind} onChange={(e) => wrap(() => updateTraveler(t.id, r.id, { kind: e.target.value }))} className={inp + " w-24"}><option value="adult">adult</option><option value="child">child</option></select></td>
+                    <td><input defaultValue={t.room_no ?? ""} onBlur={(e) => e.target.value !== (t.room_no ?? "") && wrap(() => updateTraveler(t.id, r.id, { room_no: e.target.value || null }))} className={inp + " w-20"} /></td>
+                    <td><select defaultValue={t.room_type ?? ""} onChange={(e) => wrap(() => updateTraveler(t.id, r.id, { room_type: e.target.value || null }))} className={inp + " w-24"}><option value="">—</option>{["sgl", "dbl", "twin", "trpl", "exb"].map((x) => <option key={x}>{x}</option>)}</select></td>
+                    <td><input defaultValue={t.nationality ?? ""} onBlur={(e) => e.target.value !== (t.nationality ?? "") && wrap(() => updateTraveler(t.id, r.id, { nationality: e.target.value || null }))} className={inp + " w-28"} /></td>
+                    <td className="text-right"><button onClick={() => wrap(() => deleteTraveler(t.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                  </tr>
+                ))}
+                {props.travelers.length === 0 && <tr><td colSpan={6} className="py-3 text-center text-slate-400">No travelers yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <label className="text-xs text-slate-600">Name<input value={tv.fullName} onChange={(e) => setTv({ ...tv, fullName: e.target.value })} placeholder="(optional)" className={inp + " block w-44"} /></label>
+            <label className="text-xs text-slate-600">Type<select value={tv.kind} onChange={(e) => setTv({ ...tv, kind: e.target.value })} className={inp + " block w-24"}><option value="adult">adult</option><option value="child">child</option></select></label>
+            <label className="text-xs text-slate-600">Room<input value={tv.roomNo} onChange={(e) => setTv({ ...tv, roomNo: e.target.value })} className={inp + " block w-20"} /></label>
+            <label className="text-xs text-slate-600">Room type<select value={tv.roomType} onChange={(e) => setTv({ ...tv, roomType: e.target.value })} className={inp + " block w-24"}><option value="">—</option>{["sgl", "dbl", "twin", "trpl", "exb"].map((x) => <option key={x}>{x}</option>)}</select></label>
+            <button onClick={addTrav} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add traveler</button>
           </div>
         </section>
       </div>

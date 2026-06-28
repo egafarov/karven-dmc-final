@@ -16,10 +16,11 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, snapshot").eq("id", id).single();
   if (!r) notFound();
 
-  const [{ data: inv }, { data: costs }, { data: supplierPayments }] = await Promise.all([
+  const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }] = await Promise.all([
     supabase.from("invoice").select("lines, status, number").eq("reservation_id", id).maybeSingle(),
     supabase.from("reservation_cost").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("payment").select("id, supplier_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
+    supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
   ]);
 
   // names for any supplier referenced by a cost line or a supplier payment
@@ -38,6 +39,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       costs={costs ?? []}
       supplierPayments={supplierPayments ?? []}
       supplierNames={supplierNames}
+      travelers={travelers ?? []}
       fx={fx}
       revenueUSD={revenueUSD}
       revenueSource={revenueSource}
