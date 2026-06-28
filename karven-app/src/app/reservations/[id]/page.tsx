@@ -23,6 +23,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
   ]);
   const { data: commissions } = await supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at");
+  const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
 
   // names for any supplier referenced by a cost line or a supplier payment
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
@@ -42,6 +43,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       supplierNames={supplierNames}
       travelers={travelers ?? []}
       commissions={commissions ?? []}
+      days={days ?? []}
       fx={fx}
       revenueUSD={revenueUSD}
       revenueSource={revenueSource}

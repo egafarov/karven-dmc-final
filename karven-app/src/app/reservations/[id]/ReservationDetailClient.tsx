@@ -8,9 +8,11 @@ import { optionReleaseStatus } from "@/lib/reservation/option";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
+import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
 import { roomingList } from "@/lib/reservation/rooming";
 
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
+type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
@@ -21,7 +23,7 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
   const router = useRouter();
   const r = props.reservation;
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
@@ -47,6 +49,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); });
+
+  const genDays = () => wrap(async () => { const n = await generateDaysFromSnapshot(r.id); setMsg(n ? `Generated ${n}-day skeleton from the booking.` : "Day plan already exists."); });
+  const dayField = (id: string, field: string, val: string) => wrap(() => updateDay(id, r.id, { [field]: val || null }));
 
   const rooming = roomingList(props.travelers);
   const [tv, setTv] = useState({ fullName: "", kind: "adult", roomNo: "", roomType: "" });
@@ -82,6 +87,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
             <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
             <Link href={`/reservations/${r.id}/guide-sheet`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Guide sheet</Link>
+            <Link href={`/reservations/${r.id}/final-itinerary`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Final itinerary</Link>
             <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
           </div>
         </div>
@@ -205,6 +211,35 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Ref<input value={sp.reference} onChange={(e) => setSp({ ...sp, reference: e.target.value })} className={inp + " block w-32"} /></label>
             <button onClick={recordSupPay} disabled={busy || !(parseFloat(sp.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
           </div>
+        </section>
+
+        {/* DAY PLAN */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Day-by-day plan</h2>
+            {props.days.length === 0 && <button onClick={genDays} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Generate skeleton</button>}
+          </div>
+          <div className="space-y-3">
+            {props.days.map((d) => (
+              <div key={d.id} className="rounded-xl border border-slate-200 p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-[#1b2c46] px-2 py-0.5 text-xs font-bold text-white">Day {d.day_no}</span>
+                  <input type="date" defaultValue={d.day_date ?? ""} onBlur={(e) => dayField(d.id, "day_date", e.target.value)} className={inp + " w-36"} />
+                  <input defaultValue={d.title ?? ""} placeholder="Title (e.g. Baku city tour)" onBlur={(e) => dayField(d.id, "title", e.target.value)} className={inp + " flex-1 min-w-[12rem]"} />
+                  <button onClick={() => wrap(() => deleteDay(d.id, r.id))} disabled={busy} className="text-slate-400 hover:text-red-600">✕</button>
+                </div>
+                <textarea defaultValue={d.summary ?? ""} placeholder="Programme / activities for the day…" rows={2} onBlur={(e) => dayField(d.id, "summary", e.target.value)} className={inp + " w-full"} />
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="text-xs text-slate-500">Hotel<input defaultValue={d.hotel ?? ""} onBlur={(e) => dayField(d.id, "hotel", e.target.value)} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-500">Guide<input defaultValue={d.guide ?? ""} onBlur={(e) => dayField(d.id, "guide", e.target.value)} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-500">Transport<input defaultValue={d.transport ?? ""} onBlur={(e) => dayField(d.id, "transport", e.target.value)} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-500">Meals<input defaultValue={d.meals ?? ""} onBlur={(e) => dayField(d.id, "meals", e.target.value)} className={inp + " w-full"} /></label>
+                </div>
+              </div>
+            ))}
+            {props.days.length === 0 && <p className="py-3 text-center text-sm text-slate-400">No day plan yet. Generate a skeleton from the booking or add days.</p>}
+          </div>
+          <button onClick={() => wrap(() => addDay(r.id, {}))} disabled={busy} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add day</button>
         </section>
 
         {/* COMMISSIONS */}
