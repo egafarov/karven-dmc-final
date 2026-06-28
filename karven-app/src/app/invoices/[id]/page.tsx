@@ -12,7 +12,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   const { data: inv } = await supabase.from("invoice").select("*").eq("id", id).single();
   if (!inv) notFound();
-  const { data: res } = await supabase.from("reservation").select("code, start_date, end_date").eq("id", inv.reservation_id).single();
+  const [{ data: res }, { data: payments }] = await Promise.all([
+    supabase.from("reservation").select("code, start_date, end_date").eq("id", inv.reservation_id).single(),
+    supabase.from("payment").select("id, amount, currency, paid_on, method, reference, note, voided").eq("invoice_id", id).order("paid_on"),
+  ]);
 
-  return <InvoiceClient invoice={inv} reservation={res ?? null} />;
+  return <InvoiceClient invoice={inv} reservation={res ?? null} payments={payments ?? []} />;
 }

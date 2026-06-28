@@ -4,7 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type InvoiceLine, lineAmount, invoiceTotal } from "@/lib/invoice/lines";
-import { updateInvoice, setInvoiceStatus } from "../actions";
+import { sumPayments, balance, paymentStatus } from "@/lib/payment/balance";
+import { updateInvoice, setInvoiceStatus, addPayment, voidPayment } from "../actions";
+
+type Payment = { id: string; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; note: string | null; voided: boolean };
 
 const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "sales@miceandtravel.example · +994 …" };
 
@@ -15,7 +18,7 @@ const fmtDate = (s?: string | null) => s ? new Date(s + "T00:00:00Z").toLocaleDa
 const statusBadge: Record<string, string> = { draft: "bg-slate-100 text-slate-700", sent: "bg-sky-100 text-sky-700", paid: "bg-emerald-100 text-emerald-700", cancelled: "bg-red-100 text-red-700" };
 const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
 
-export default function InvoiceClient({ invoice, reservation }: { invoice: Invoice; reservation: Res }) {
+export default function InvoiceClient({ invoice, reservation, payments }: { invoice: Invoice; reservation: Res; payments: Payment[] }) {
   const router = useRouter();
   const editable = invoice.status === "draft";
   const cur = invoice.currency || "USD";
@@ -29,7 +32,25 @@ export default function InvoiceClient({ invoice, reservation }: { invoice: Invoi
   const [msg, setMsg] = useState<string | null>(null);
 
   const total = invoiceTotal(lines);
+  const paid = sumPayments(payments);
+  const due = balance(total, paid);
+  const payStat = paymentStatus(total, paid);
   const setLine = (i: number, p: Partial<InvoiceLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...p } : l)));
+
+  const [pay, setPay] = useState({ amount: "", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "", note: "" });
+  async function recordPayment() {
+    setBusy(true); setMsg(null);
+    try {
+      await addPayment(invoice.id, { amount: parseFloat(pay.amount) || 0, paidOn: pay.paidOn, method: pay.method, reference: pay.reference, note: pay.note });
+      setPay({ amount: "", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "", note: "" });
+      router.refresh();
+    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+  async function void_(id: string) {
+    setBusy(true); setMsg(null);
+    try { await voidPayment(id, invoice.id); router.refresh(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -124,6 +145,8 @@ export default function InvoiceClient({ invoice, reservation }: { invoice: Invoi
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-slate-300"><td colSpan={3} className="py-2 text-right font-bold uppercase text-slate-500">Total</td><td className="py-2 text-right text-lg font-extrabold text-[#1b2c46] tabular-nums">{money(total)}</td>{editable && <td className="no-print"></td>}</tr>
+            {paid > 0 && <tr><td colSpan={3} className="py-0.5 text-right text-slate-500">Paid</td><td className="py-0.5 text-right tabular-nums text-emerald-700">− {money(paid)}</td>{editable && <td className="no-print"></td>}</tr>}
+            <tr><td colSpan={3} className="py-1 text-right font-bold uppercase text-slate-500">Balance due</td><td className={`py-1 text-right text-base font-extrabold tabular-nums ${due <= 0 ? "text-emerald-700" : "text-[#1b2c46]"}`}>{money(due)}</td>{editable && <td className="no-print"></td>}</tr>
           </tfoot>
         </table>
         {editable && <button onClick={() => setLines((ls) => [...ls, { description: "", qty: 1, unitPrice: 0 }])} className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] no-print">+ Add line</button>}
@@ -138,6 +161,39 @@ export default function InvoiceClient({ invoice, reservation }: { invoice: Invoi
 
         <footer className="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">{BRAND.name} · {BRAND.tagline}</footer>
       </article>
+
+      {/* PAYMENTS (screen only) */}
+      <section className="no-print mx-auto mt-4 max-w-3xl rounded-xl bg-white p-6 text-sm shadow-sm">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Payments</h2>
+          <span className={`rounded px-2 py-0.5 text-xs font-bold capitalize ${due <= 0 && paid > 0 ? "bg-emerald-100 text-emerald-700" : paid > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{payStat} · {money(due)} due</span>
+        </div>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1">Date</th><th>Method</th><th>Reference</th><th className="text-right">Amount</th><th></th></tr></thead>
+          <tbody>
+            {payments.map((p) => (
+              <tr key={p.id} className={`border-t border-slate-100 ${p.voided ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                <td className="py-1.5">{p.paid_on}</td>
+                <td>{p.method ?? "—"}</td>
+                <td className="text-xs">{p.reference ?? "—"}</td>
+                <td className="text-right tabular-nums">{money(Number(p.amount))}</td>
+                <td className="text-right">{!p.voided && <button onClick={() => void_(p.id)} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
+              </tr>
+            ))}
+            {payments.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">No payments recorded.</td></tr>}
+          </tbody>
+        </table>
+
+        {invoice.status !== "cancelled" && (
+          <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} className="block w-28 rounded border border-slate-300 px-2 py-1 text-right text-sm tabular-nums" /></label>
+            <label className="text-xs text-slate-600">Date<input type="date" value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="block rounded border border-slate-300 px-2 py-1 text-sm" /></label>
+            <label className="text-xs text-slate-600">Method<select value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} className="block w-28 rounded border border-slate-300 px-2 py-1 text-sm"><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
+            <label className="text-xs text-slate-600">Reference<input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} className="block w-40 rounded border border-slate-300 px-2 py-1 text-sm" /></label>
+            <button onClick={recordPayment} disabled={busy || !(parseFloat(pay.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "…" : "Record payment"}</button>
+          </div>
+        )}
+      </section>
     </main>
   );
 }

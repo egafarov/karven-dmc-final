@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { type InvoiceLine, buildDefaultInvoiceLines, makeInvoiceNumber } from "@/lib/invoice/lines";
+import { type InvoiceLine, buildDefaultInvoiceLines, invoiceTotal, makeInvoiceNumber } from "@/lib/invoice/lines";
+import { sumPayments } from "@/lib/payment/balance";
 
 /** Create the invoice for a reservation (idempotent — returns the existing one if present).
  *  Office & tenant inherited from the reservation, not the actor. */
@@ -54,6 +55,47 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/invoices/${id}`);
+}
+
+/** Re-derive invoice status from payments: fully paid -> 'paid'; if it drops below total
+ *  again (a void) revert 'paid' -> 'sent'. Never touches cancelled invoices. */
+async function syncInvoicePaidStatus(supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], invoiceId: string) {
+  const { data: inv } = await supabase.from("invoice").select("lines, status").eq("id", invoiceId).single();
+  if (!inv || inv.status === "cancelled") return;
+  const total = invoiceTotal((inv.lines as InvoiceLine[]) ?? []);
+  const { data: pays } = await supabase.from("payment").select("amount, voided").eq("invoice_id", invoiceId);
+  const paid = sumPayments((pays ?? []) as { amount: number; voided: boolean }[]);
+  if (paid >= total && total > 0 && inv.status !== "paid")
+    await supabase.from("invoice").update({ status: "paid", updated_at: new Date().toISOString() }).eq("id", invoiceId);
+  else if (paid < total && inv.status === "paid")
+    await supabase.from("invoice").update({ status: "sent", updated_at: new Date().toISOString() }).eq("id", invoiceId);
+}
+
+export interface AddPaymentInput { amount: number; paidOn?: string; method?: string; reference?: string; note?: string }
+export async function addPayment(invoiceId: string, input: AddPaymentInput): Promise<void> {
+  const { supabase, userId } = await actionContext();
+  if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");
+  const { data: inv, error: ei } = await supabase
+    .from("invoice").select("tenant_id, office_id, reservation_id, currency").eq("id", invoiceId).single();
+  if (ei) throw new Error(ei.message);
+  const { error } = await supabase.from("payment").insert({
+    tenant_id: inv.tenant_id, office_id: inv.office_id, reservation_id: inv.reservation_id, invoice_id: invoiceId,
+    kind: "client", amount: Number(input.amount), currency: inv.currency,
+    paid_on: input.paidOn || new Date().toISOString().slice(0, 10),
+    method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
+  });
+  if (error) throw new Error(error.message);
+  await syncInvoicePaidStatus(supabase, invoiceId);
+  revalidatePath(`/invoices/${invoiceId}`);
+}
+
+export async function voidPayment(paymentId: string, invoiceId: string): Promise<void> {
+  const { supabase } = await actionContext();
+  const { data, error } = await supabase.from("payment").update({ voided: true }).eq("id", paymentId).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  await syncInvoicePaidStatus(supabase, invoiceId);
+  revalidatePath(`/invoices/${invoiceId}`);
 }
 
 const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
