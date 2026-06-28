@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; office?: string }> }) {
   const sp = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -20,10 +20,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const year = new Date().getUTCFullYear();
   const from = sp.from || `${year}-01-01`;
   const to = sp.to || `${year}-12-31`;
+  const office = sp.office || "";
 
-  const { data: reservations } = await supabase
-    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, snapshot")
-    .gte("start_date", from).lte("start_date", to).order("start_date");
+  const { data: offices } = await supabase.from("office").select("id, code").order("code");
+  const officeCode = Object.fromEntries((offices ?? []).map((o) => [o.id, o.code]));
+
+  let resQuery = supabase
+    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, snapshot")
+    .gte("start_date", from).lte("start_date", to);
+  if (office) resQuery = resQuery.eq("office_id", office);
+  const { data: reservations } = await resQuery.order("start_date");
   const res = reservations ?? [];
   const ids = res.map((r) => r.id);
 
@@ -82,6 +88,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <input type="date" name="from" defaultValue={from} className="rounded border border-slate-300 px-2 py-1 text-sm" /></label>
           <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">To</div>
             <input type="date" name="to" defaultValue={to} className="rounded border border-slate-300 px-2 py-1 text-sm" /></label>
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Office</div>
+            <select name="office" defaultValue={office} className="rounded border border-slate-300 px-2 py-1 text-sm">
+              <option value="">All offices</option>
+              {(offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}
+            </select></label>
           <button className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">Apply</button>
         </form>
 
@@ -91,13 +102,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-2" scope="col">Code</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
+                <th className="py-2" scope="col">Code</th><th scope="col">Office</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
                 <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Comm.</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
                 <th className="text-right" scope="col">AR</th><th className="text-right" scope="col">AP</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 text-slate-800">
                     <td className="py-1.5 font-mono text-xs"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
+                    <td className="text-xs font-semibold text-slate-600">{officeCode[r.office_id as string] ?? "—"}</td>
                     <td>{r.partner_name ?? "—"}</td>
                     <td className="text-xs">{r.start_date}</td>
                     <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
@@ -110,11 +122,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={11} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={12} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
-                  <td className="py-2" colSpan={4}>Total</td>
+                  <td className="py-2" colSpan={5}>Total</td>
                   <td className="text-right tabular-nums">{usd(T.revenue)}</td>
                   <td className="text-right tabular-nums">{usd(T.cost)}</td>
                   <td className="text-right tabular-nums">{usd(T.commission)}</td>
