@@ -37,7 +37,7 @@ export default function SettingsClient({ settings, canEdit }: { settings: Settin
       <div className="mx-auto max-w-3xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Settings — brand &amp; requisites</h1>
             <p className="text-sm text-slate-600">These appear on every generated document (itineraries, invoices, vouchers).</p>
           </div>

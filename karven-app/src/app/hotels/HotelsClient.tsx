@@ -87,7 +87,7 @@ export default function HotelsClient(props: {
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Hotels &amp; Rates</h1>
             <p className="text-sm text-slate-600">Supplier rate catalogue · newest-created rate wins · stop-sale &amp; allotment aware.</p>
           </div>

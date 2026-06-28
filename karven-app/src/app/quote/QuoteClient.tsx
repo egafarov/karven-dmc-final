@@ -185,7 +185,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-7 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
             <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
             {loaded && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
