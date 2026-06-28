@@ -20,6 +20,7 @@ export default function SettingsClient({ settings, canEdit }: { settings: Settin
     website: settings?.website ?? "",
     bank_details: settings?.bank_details ?? "",
     invoice_notes: settings?.invoice_notes ?? "",
+    logo_url: settings?.logo_url ?? "",
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -54,6 +55,10 @@ export default function SettingsClient({ settings, canEdit }: { settings: Settin
               <L label="Tagline"><input value={f.tagline} onChange={(e) => set("tagline", e.target.value)} className={inp} /></L>
               <L label="Website"><input value={f.website} onChange={(e) => set("website", e.target.value)} className={inp} /></L>
               <L label="Address"><input value={f.address} onChange={(e) => set("address", e.target.value)} className={inp} /></L>
+              <L label="Logo URL (shown on documents)"><input value={f.logo_url} onChange={(e) => set("logo_url", e.target.value)} placeholder="https://…/logo.png" className={inp} /></L>
+            </div>
+            {f.logo_url && <img src={f.logo_url} alt="logo preview" className="mt-3 h-12 object-contain" />}
+            <div className="hidden">
             </div>
           </section>
 

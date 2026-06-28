@@ -59,6 +59,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
         {/* header */}
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
+            {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
             <div className="text-2xl font-extrabold tracking-tight text-[#1b2c46]">{BRAND.name}</div>
             <div className="text-xs text-slate-500">{BRAND.tagline}</div>
             <div className="mt-1 text-xs text-slate-500">{BRAND.contact}</div>

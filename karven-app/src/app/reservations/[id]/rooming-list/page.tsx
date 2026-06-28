@@ -33,6 +33,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
       <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
+            {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
             <div className="text-2xl font-extrabold tracking-tight text-[#1b2c46]">{BRAND.name}</div>
             <div className="text-xs text-slate-500">{BRAND.tagline}</div>
           </div>

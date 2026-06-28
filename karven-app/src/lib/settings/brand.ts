@@ -11,6 +11,7 @@ export interface Brand {
   website: string;
   bank: string;         // bank details block (invoice)
   invoiceNotes: string; // default invoice payment terms
+  logo: string;         // optional logo URL for document headers
 }
 
 export const DEFAULT_BRAND: Brand = {
@@ -22,6 +23,7 @@ export const DEFAULT_BRAND: Brand = {
   website: "",
   bank: "",
   invoiceNotes: "",
+  logo: "",
 };
 
 const join = (...xs: (string | null | undefined)[]) => xs.map((x) => x?.trim()).filter(Boolean).join(" · ");
@@ -39,5 +41,6 @@ export async function loadBrand(supabase: DB): Promise<Brand> {
     website: data.website || "",
     bank: data.bank_details || "",
     invoiceNotes: data.invoice_notes || "",
+    logo: data.logo_url || "",
   };
 }

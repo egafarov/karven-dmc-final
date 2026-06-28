@@ -5,7 +5,7 @@ import { actionContext } from "@/lib/supabase/actionContext";
 
 export interface SettingsInput {
   brand_name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
-  emergency_contact?: string; address?: string; website?: string; bank_details?: string; invoice_notes?: string;
+  emergency_contact?: string; address?: string; website?: string; bank_details?: string; invoice_notes?: string; logo_url?: string;
 }
 
 export async function saveSettings(input: SettingsInput): Promise<void> {
@@ -21,6 +21,7 @@ export async function saveSettings(input: SettingsInput): Promise<void> {
     website: input.website ?? null,
     bank_details: input.bank_details ?? null,
     invoice_notes: input.invoice_notes ?? null,
+    logo_url: input.logo_url ?? null,
     updated_at: new Date().toISOString(),
     updated_by: userId,
   };
