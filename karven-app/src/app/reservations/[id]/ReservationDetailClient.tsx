@@ -19,7 +19,7 @@ type Cost = { id: string; supplier_id: string | null; category: string; descript
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 
-const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "other"];
+const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
@@ -245,7 +245,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {/* COMMISSIONS */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Commissions (income)</h2>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Commissions &amp; partner charges (income)</h2>
             <span className="text-xs text-slate-500">Total: <b className="text-emerald-700">{usd(commUSD)}</b></span>
           </div>
           <div className="overflow-x-auto">
@@ -268,7 +268,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             </table>
           </div>
           <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-            <label className="text-xs text-slate-600">Source<select value={cm.source} onChange={(e) => setCm({ ...cm, source: e.target.value })} className={inp + " block w-32"}>{["restaurant", "shop", "guide", "transport", "other"].map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="text-xs text-slate-600">Source<select value={cm.source} onChange={(e) => setCm({ ...cm, source: e.target.value })} className={inp + " block w-36"}>{["restaurant", "shop", "guide", "transport", "partner_penalty", "other"].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="text-xs text-slate-600">Description<input value={cm.description} onChange={(e) => setCm({ ...cm, description: e.target.value })} className={inp + " block w-48"} /></label>
             <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={cm.amount} onChange={(e) => setCm({ ...cm, amount: e.target.value })} className={inp + " block w-24 text-right"} /></label>
             <label className="text-xs text-slate-600">Cur<input value={cm.currency} onChange={(e) => setCm({ ...cm, currency: e.target.value })} className={inp + " block w-16"} /></label>

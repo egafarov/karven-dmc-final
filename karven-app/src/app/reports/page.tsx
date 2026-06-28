@@ -53,7 +53,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const costUSD = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
     const inv = invBy.get(r.id);
     const myPays = paysBy.get(r.id) ?? [];
-    const revenue = inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(r.snapshot);
+    const revenue = r.status === "cancelled" ? 0 : inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(r.snapshot);
     const clientPaid = sumPayments(myPays.filter((p) => p.kind === "client") as { amount: number; voided: boolean }[]);
     const ar = inv ? Math.max(0, balance(revenue, clientPaid)) : 0;
     const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);

@@ -32,8 +32,9 @@ export default async function ReservationDetailPage({ params }: { params: Promis
 
   const snap = r.snapshot as Record<string, unknown> | null;
   const fx = (snap?.fx as Record<string, number>) ?? { USD: 1 };
-  const revenueUSD = inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(snap);
-  const revenueSource = inv ? `invoice ${inv.number}` : "quotation";
+  const cancelled = r.status === "cancelled";
+  const revenueUSD = cancelled ? 0 : inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(snap);
+  const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : "quotation";
 
   return (
     <ReservationDetailClient
