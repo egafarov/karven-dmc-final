@@ -3,17 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { sumCostUSD, reservationPL, type FxTable } from "@/lib/reservation/pl";
+import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine } from "../costActions";
+import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
+type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; fx: FxTable; revenueUSD: number; revenueSource: string }) {
   const router = useRouter();
   const r = props.reservation;
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
@@ -24,6 +26,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const costUSD = sumCostUSD(activeLines, props.fx);
   const pl = reservationPL(props.revenueUSD, costUSD);
   const usd = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const supName = (k: string) => (k === "unassigned" ? "Unassigned" : props.supplierNames[k] ?? k.slice(0, 8));
+  const balances = supplierBalances(activeLines, props.supplierPayments, props.fx);
+  const supplierOptions = [...new Set(activeLines.map((l) => l.supplier_id).filter(Boolean))] as string[];
+  const totalPaidSup = props.supplierPayments.filter((p) => !p.voided).reduce((s, p) => s + Number(p.amount) / (props.fx[p.currency] ?? 1), 0);
+
+  const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
+  const recordSupPay = () => wrap(async () => {
+    await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
+    setSp({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
+  });
 
   const setField = (i: number, patch: Partial<Cost>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 
@@ -96,6 +109,62 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             </table>
           </div>
           <button onClick={add} disabled={busy} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+        </section>
+
+        {/* SUPPLIER PAYMENTS / AP */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Supplier payments (AP)</h2>
+            <span className="text-xs text-slate-500">Total paid to suppliers: <b>{usd(Math.round(totalPaidSup * 100) / 100)}</b></span>
+          </div>
+
+          {/* per-supplier balance summary */}
+          <div className="mb-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1.5" scope="col">Supplier</th><th className="text-right" scope="col">Cost (USD)</th><th className="text-right" scope="col">Paid (USD)</th><th className="text-right" scope="col">Balance (USD)</th></tr></thead>
+              <tbody>
+                {balances.map((b) => (
+                  <tr key={b.key} className="border-t border-slate-100">
+                    <td className="py-1.5">{supName(b.key)}</td>
+                    <td className="text-right tabular-nums">{usd(b.cost)}</td>
+                    <td className="text-right tabular-nums text-emerald-700">{usd(b.paid)}</td>
+                    <td className={`text-right font-semibold tabular-nums ${b.balance > 0 ? "text-[#1b2c46]" : "text-emerald-700"}`}>{usd(b.balance)}</td>
+                  </tr>
+                ))}
+                {balances.length === 0 && <tr><td colSpan={4} className="py-3 text-center text-slate-400">No supplier costs yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+
+          {/* payment history */}
+          {props.supplierPayments.length > 0 && (
+            <table className="mb-3 w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Date</th><th scope="col">Supplier</th><th scope="col">Method</th><th scope="col">Ref</th><th className="text-right" scope="col">Amount</th><th></th></tr></thead>
+              <tbody>
+                {props.supplierPayments.map((p) => (
+                  <tr key={p.id} className={`border-t border-slate-100 ${p.voided ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                    <td className="py-1.5">{p.paid_on}</td>
+                    <td>{supName(p.supplier_id ?? "unassigned")}</td>
+                    <td>{p.method ?? "—"}</td>
+                    <td className="text-xs">{p.reference ?? "—"}</td>
+                    <td className="text-right tabular-nums">{p.currency} {Number(p.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
+                    <td className="text-right">{!p.voided && <button onClick={() => wrap(() => voidReservationPayment(p.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {/* record supplier payment */}
+          <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <label className="text-xs text-slate-600">Supplier<select value={sp.supplierId} onChange={(e) => setSp({ ...sp, supplierId: e.target.value })} className={inp + " block w-44"}><option value="">Unassigned</option>{supplierOptions.map((id) => <option key={id} value={id}>{supName(id)}</option>)}</select></label>
+            <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={sp.amount} onChange={(e) => setSp({ ...sp, amount: e.target.value })} className={inp + " block w-28 text-right tabular-nums"} /></label>
+            <label className="text-xs text-slate-600">Cur<input value={sp.currency} onChange={(e) => setSp({ ...sp, currency: e.target.value })} className={inp + " block w-16"} /></label>
+            <label className="text-xs text-slate-600">Date<input type="date" value={sp.paidOn} onChange={(e) => setSp({ ...sp, paidOn: e.target.value })} className={inp + " block"} /></label>
+            <label className="text-xs text-slate-600">Method<select value={sp.method} onChange={(e) => setSp({ ...sp, method: e.target.value })} className={inp + " block w-24"}><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
+            <label className="text-xs text-slate-600">Ref<input value={sp.reference} onChange={(e) => setSp({ ...sp, reference: e.target.value })} className={inp + " block w-32"} /></label>
+            <button onClick={recordSupPay} disabled={busy || !(parseFloat(sp.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
+          </div>
         </section>
       </div>
     </main>

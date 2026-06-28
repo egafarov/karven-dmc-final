@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "./pl";
+import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL, supplierBalances } from "./pl";
 
 const fx = { USD: 1, AZN: 1.7, GEL: 2.7 };
 
@@ -36,5 +36,30 @@ describe("reservationPL", () => {
   });
   it("zero revenue -> 0% margin (no divide by zero)", () => {
     expect(reservationPL(0, 500)).toEqual({ revenue: 0, cost: 500, profit: -500, marginPct: 0 });
+  });
+});
+
+describe("supplierBalances (AP per supplier, USD)", () => {
+  const costs = [
+    { supplier_id: "A", amount: 170, currency: "AZN", status: "confirmed" }, // 100 USD
+    { supplier_id: "A", amount: 100, currency: "USD" },                       // 100 USD
+    { supplier_id: "B", amount: 270, currency: "GEL" },                       // 100 USD
+    { supplier_id: null, amount: 50, currency: "USD" },                       // unassigned 50
+    { supplier_id: "B", amount: 999, currency: "USD", status: "cancelled" },  // excluded
+  ];
+  const pays = [
+    { supplier_id: "A", amount: 150, currency: "USD" },
+    { supplier_id: "B", amount: 270, currency: "GEL", voided: true },          // excluded
+  ];
+  const fx = { USD: 1, AZN: 1.7, GEL: 2.7 };
+
+  it("groups cost & paid per supplier and computes balance", () => {
+    const b = supplierBalances(costs, pays, fx);
+    const A = b.find((x) => x.key === "A")!;
+    const B = b.find((x) => x.key === "B")!;
+    const U = b.find((x) => x.key === "unassigned")!;
+    expect(A).toEqual({ key: "A", cost: 200, paid: 150, balance: 50 });
+    expect(B).toEqual({ key: "B", cost: 100, paid: 0, balance: 100 }); // cancelled cost & voided pay excluded
+    expect(U).toEqual({ key: "unassigned", cost: 50, paid: 0, balance: 50 });
   });
 });

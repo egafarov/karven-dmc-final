@@ -28,3 +28,22 @@ export function reservationPL(revenueUSD: number, costUSD: number): PL {
   const profit = round2(revenue - cost);
   return { revenue, cost, profit, marginPct: revenue > 0 ? round2((profit / revenue) * 100) : 0 };
 }
+
+/* ---- supplier accounts payable (AP) ---- */
+export interface CostRow { supplier_id: string | null; amount: number; currency: string; status?: string }
+export interface PayRow { supplier_id?: string | null; amount: number; currency: string; voided?: boolean }
+export interface SupplierBalance { key: string; cost: number; paid: number; balance: number }
+
+const keyOf = (id: string | null | undefined) => id ?? "unassigned";
+
+/** Per-supplier cost vs paid vs balance, all in USD. Cancelled costs & voided payments excluded. */
+export function supplierBalances(costs: CostRow[], pays: PayRow[], fx: FxTable): SupplierBalance[] {
+  const m = new Map<string, { cost: number; paid: number }>();
+  const bump = (k: string, f: "cost" | "paid", v: number) => {
+    const e = m.get(k) ?? { cost: 0, paid: 0 };
+    e[f] += v; m.set(k, e);
+  };
+  for (const c of costs ?? []) if (c.status !== "cancelled") bump(keyOf(c.supplier_id), "cost", costLineUSD(c, fx));
+  for (const p of pays ?? []) if (!p.voided) bump(keyOf(p.supplier_id), "paid", costLineUSD(p, fx));
+  return [...m.entries()].map(([key, e]) => ({ key, cost: round2(e.cost), paid: round2(e.paid), balance: round2(e.cost - e.paid) }));
+}
