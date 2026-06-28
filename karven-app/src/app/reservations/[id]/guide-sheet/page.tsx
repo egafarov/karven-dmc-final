@@ -1,0 +1,137 @@
+import { redirect, notFound } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { addDaysStr } from "@/lib/quote/build";
+import { roomingList } from "@/lib/reservation/rooming";
+import PrintButton from "@/components/PrintButton";
+
+export const dynamic = "force-dynamic";
+
+const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", emergency: "+994 50 000 00 00 (24/7 operations)" };
+const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
+const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing & entrances", entrance: "Sightseeing & entrances", guide: "Guiding", transport: "Transport", water: "Water on board", exp: "Operational services", other: "Other services" };
+const fmtDate = (s?: string | null) =>
+  s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" }) : "—";
+
+type Stay = { hotelName: string; nights: number; board?: string };
+type Line = { name: string; cat: string };
+type Snap = { stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: { pax: number }[] };
+
+export default async function GuideSheetPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot").eq("id", id).single();
+  if (!r) notFound();
+  const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
+
+  const s = (r.snapshot ?? {}) as Snap;
+  const stays = s.stays ?? [];
+  const checkIns = s.checkIns ?? [];
+  const lines = s.lines ?? [];
+  const rooming = roomingList(travelers ?? []);
+  const topPax = (s.results ?? []).reduce((m, x) => Math.max(m, Number(x.pax) || 0), 0);
+  const pax = rooming.totals.pax || topPax;
+
+  const byCat = new Map<string, Set<string>>();
+  for (const l of lines) {
+    const key = CAT_LABEL[l.cat] ?? "Other services";
+    if (!byCat.has(key)) byCat.set(key, new Set());
+    byCat.get(key)!.add(l.name);
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
+      <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
+      <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
+        <Link href={`/reservations/${id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservation</Link>
+        <PrintButton />
+      </div>
+
+      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+        <header className="mb-5 flex items-start justify-between border-b border-slate-200 pb-4">
+          <div>
+            <div className="text-2xl font-extrabold tracking-tight text-[#1b2c46]">{BRAND.name}</div>
+            <div className="text-xs text-slate-500">{BRAND.tagline}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Guide Operation Sheet</div>
+            <div className="font-mono text-xs text-slate-600">{r.code}</div>
+          </div>
+        </header>
+
+        <section className="mb-4 grid grid-cols-2 gap-y-1 text-sm">
+          <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
+          <div className="text-right"><span className="text-slate-500">Dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
+          <div><span className="text-slate-500">Agent:</span> {r.partner_name ?? "—"}</div>
+          <div className="text-right"><span className="text-slate-500">Group:</span> {pax} pax ({rooming.totals.adults} ad / {rooming.totals.children} ch)</div>
+        </section>
+
+        <section className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm">
+          <span className="font-bold text-red-800">EMERGENCY / OPS:</span> {BRAND.emergency}
+        </section>
+
+        <section className="mb-4">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Accommodation schedule</h2>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500"><th className="py-1.5">Check-in</th><th>Check-out</th><th>Hotel</th><th>Nts</th><th>Basis</th></tr></thead>
+            <tbody>
+              {stays.map((st, i) => {
+                const cin = checkIns[i] ?? "";
+                const cout = cin ? addDaysStr(cin, Number(st.nights) || 0) : "";
+                return (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 pr-2 text-slate-600">{fmtDate(cin)}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(cout)}</td>
+                    <td className="pr-2 font-medium text-[#1b2c46]">{st.hotelName}</td>
+                    <td className="pr-2">{st.nights}</td>
+                    <td className="text-slate-600">{BOARD[st.board ?? "any"] ?? "Bed & breakfast"}</td>
+                  </tr>
+                );
+              })}
+              {stays.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">—</td></tr>}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="mb-4">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Included services</h2>
+          {byCat.size === 0 ? <p className="text-sm text-slate-400">As per programme.</p> : (
+            <ul className="list-disc space-y-0.5 pl-5 text-sm">
+              {[...byCat.entries()].map(([cat, names]) => <li key={cat}>{cat}: {[...names].join(", ")}</li>)}
+            </ul>
+          )}
+        </section>
+
+        <section className="mb-2">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Roll-call ({rooming.totals.pax} pax)</h2>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500"><th className="py-1 w-8">#</th><th>Name</th><th>Type</th><th>Room</th><th>Nationality</th><th className="w-16">Present</th></tr></thead>
+            <tbody>
+              {(travelers ?? []).map((t, i) => (
+                <tr key={i} className="border-b border-slate-100">
+                  <td className="py-1.5 text-slate-400">{i + 1}</td>
+                  <td>{t.full_name || <span className="text-slate-400">(no name)</span>}</td>
+                  <td>{t.kind === "child" ? "child" : "adult"}</td>
+                  <td>{t.room_no ?? "—"}{t.room_type ? ` (${t.room_type})` : ""}</td>
+                  <td>{t.nationality ?? "—"}</td>
+                  <td className="text-slate-300">▢</td>
+                </tr>
+              ))}
+              {(travelers ?? []).length === 0 && <tr><td colSpan={6} className="py-3 text-center text-slate-400">No traveler list entered.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="mt-4 text-sm">
+          <div className="text-xs uppercase text-slate-500">Operational notes</div>
+          <div className="mt-1 h-16 rounded border border-dashed border-slate-300"></div>
+        </section>
+
+        <footer className="mt-6 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">{BRAND.name} · internal operational document — not for the client</footer>
+      </article>
+    </main>
+  );
+}
