@@ -63,6 +63,7 @@ export default async function Dashboard() {
   const navCards: { href: string; label: string; desc: string }[] = [
     { href: "/quote", label: "New quotation", desc: "Build & price a tour from the catalogue" },
     { href: "/quotations", label: "Quotations", desc: "Saved offers, versions, convert to booking" },
+    { href: "/templates", label: "Templates", desc: "Reusable program itineraries" },
     { href: "/reservations", label: "Reservations", desc: "Operations, P&L, documents" },
     { href: "/partners", label: "Partners", desc: "B2B directory, terms, history" },
     { href: "/hotels", label: "Hotels & Rates", desc: "Supplier rate catalogue" },

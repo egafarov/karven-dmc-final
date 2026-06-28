@@ -11,7 +11,7 @@ import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
 import { DEMO_INPUT } from "../pricing/demoInput";
-import { saveQuotation, saveQuotationVersion } from "./actions";
+import { saveQuotation, saveQuotationVersion, saveTemplate } from "./actions";
 import { useRouter } from "next/navigation";
 
 /* ---------- helpers ---------- */
@@ -76,6 +76,7 @@ type PartnerOpt = { id: string; name: string; default_commission_pct: number };
 type Loaded = {
   id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
   partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; snapshot: unknown;
+  kind?: "version" | "template";
 } | null;
 
 export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded }) {
@@ -165,7 +166,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: tourEnd, status: qStatus, snapshot,
       };
-      if (loaded) {
+      if (loaded?.kind === "version") {
         const id = await saveQuotationVersion(loaded.id, payload);
         setSavedMsg(`Saved new version ✓ (id ${id.slice(0, 8)}…). Opening Quotations…`);
         router.push("/quotations");
@@ -180,6 +181,20 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     }
   }
 
+  async function onSaveTemplate() {
+    setSaving(true); setSavedMsg(null);
+    try {
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
+      const name = (title || partnerName || `Template · ${startDate}`).trim();
+      await saveTemplate({ name, market, snapshot });
+      setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
+    } catch (e) {
+      setSavedMsg(`Template save failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
@@ -188,9 +203,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
             <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
-            {loaded && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
+            {loaded?.kind === "version" && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
+            {loaded?.kind === "template" && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
           </div>
           <div className="flex gap-2">
+            <Link href="/templates" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Templates</Link>
             <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
             <Link href="/hotels" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Hotels</Link>
             <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
@@ -360,7 +377,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
             <button onClick={onSave} disabled={saving}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
-              {saving ? "Saving…" : loaded ? "Save new version" : "Save quotation"}
+              {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
+            </button>
+            <button onClick={onSaveTemplate} disabled={saving}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
+              Save as template
             </button>
             {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
           </div>

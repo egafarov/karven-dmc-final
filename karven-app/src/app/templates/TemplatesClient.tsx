@@ -1,0 +1,64 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { deleteTemplate } from "../quote/actions";
+
+type Row = { id: string; name: string; market: string; notes: string | null; created_at: string; from_pp: number | null; stays: number };
+
+export default function TemplatesClient({ rows }: { rows: Row[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function del(id: string) {
+    setBusy(id); setMsg(null);
+    try { await deleteTemplate(id); router.refresh(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-6">
+      <div className="mx-auto max-w-5xl space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
+            <h1 className="text-2xl font-bold text-[#1b2c46]">Program templates</h1>
+            <p className="text-sm text-slate-600">Reusable itineraries. &ldquo;Use&rdquo; loads a template into the builder and recalculates at current rates for a new partner.</p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/quote" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New quotation</Link>
+            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+          </div>
+        </div>
+
+        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-2" scope="col">Template</th><th scope="col">Market</th><th className="text-right" scope="col">Stays</th><th className="text-right" scope="col">From /pp</th><th scope="col">Action</th></tr></thead>
+              <tbody>
+                {rows.map((t) => (
+                  <tr key={t.id} className="border-t border-slate-100 align-middle text-slate-800">
+                    <td className="py-2 font-medium text-[#1b2c46]">{t.name}{t.notes ? <span className="ml-1 text-xs text-slate-400">· {t.notes}</span> : null}</td>
+                    <td className="capitalize">{t.market}</td>
+                    <td className="text-right tabular-nums">{t.stays}</td>
+                    <td className="text-right tabular-nums">{t.from_pp != null ? `$${t.from_pp.toLocaleString("en-US")}` : "—"}</td>
+                    <td className="whitespace-nowrap">
+                      <Link href={`/quote?template=${t.id}`} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">Use →</Link>
+                      <button onClick={() => del(t.id)} disabled={busy === t.id} className="ml-2 text-xs text-slate-400 hover:text-red-600 disabled:opacity-50">delete</button>
+                    </td>
+                  </tr>
+                ))}
+                {rows.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-slate-400">No templates yet. Build a quotation and click &ldquo;Save as template&rdquo;.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

@@ -4,8 +4,8 @@ import QuoteClient from "./QuoteClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
-  const { from } = await searchParams;
+export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string }> }) {
+  const { from, template } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -23,7 +23,14 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
       .from("quotation")
       .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,snapshot")
       .eq("id", from).single();
-    if (q) loaded = q;
+    if (q) loaded = { ...q, kind: "version" as const };
+  } else if (template) {
+    const { data: t } = await supabase
+      .from("program_template").select("id,name,market,snapshot").eq("id", template).single();
+    if (t) loaded = {
+      id: t.id, parent_quotation_id: null, version: 0, title: t.name, status: undefined,
+      partner_id: null, partner_name: null, market: t.market, start_date: null, snapshot: t.snapshot, kind: "template" as const,
+    };
   }
 
   return (

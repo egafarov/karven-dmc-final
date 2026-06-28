@@ -126,6 +126,26 @@ export async function convertToReservation(quotationId: string): Promise<string>
   return res.id as string;
 }
 
+export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown }
+export async function saveTemplate(input: SaveTemplateInput): Promise<string> {
+  const { supabase, userId, tenantId, officeId } = await actionContext();
+  if (!input.name?.trim()) throw new Error("Template name is required.");
+  const { data, error } = await supabase.from("program_template").insert({
+    tenant_id: tenantId, office_id: officeId, name: input.name.trim(),
+    market: input.market, notes: input.notes || null, snapshot: input.snapshot as object, created_by: userId,
+  }).select("id").single();
+  if (error) throw new Error(error.message);
+  revalidatePath("/templates");
+  return data.id as string;
+}
+export async function deleteTemplate(id: string): Promise<void> {
+  const { supabase } = await actionContext();
+  const { data, error } = await supabase.from("program_template").delete().eq("id", id).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  revalidatePath("/templates");
+}
+
 export async function setReservationStatus(id: string, to: ReservationStatus): Promise<void> {
   const { supabase } = await actionContext();
   const { data: cur, error: e1 } = await supabase.from("reservation").select("status").eq("id", id).single();
