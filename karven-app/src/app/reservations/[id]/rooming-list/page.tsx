@@ -3,10 +3,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { roomingList } from "@/lib/reservation/rooming";
 import PrintButton from "@/components/PrintButton";
+import { loadBrand } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
-
-const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia" };
 const fmtDate = (s?: string | null) =>
   s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
 
@@ -15,6 +14,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const BRAND = await loadBrand(supabase);
 
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,start_date,end_date").eq("id", id).single();
   if (!r) notFound();

@@ -3,10 +3,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
+import { loadBrand } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
-
-const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "sales@miceandtravel.example · +994 …" };
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
 const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing & entrances", entrance: "Sightseeing & entrances", guide: "Professional guiding", transport: "Transport", water: "Water on board", exp: "Operational services", other: "Other services" };
 
@@ -24,6 +23,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const BRAND = await loadBrand(supabase);
 
   const { data: q } = await supabase
     .from("quotation").select("title,partner_name,market,start_date,end_date,status,version,created_at,snapshot")

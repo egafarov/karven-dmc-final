@@ -1,0 +1,84 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { saveSettings } from "./actions";
+
+type Settings = Record<string, string | null> | null;
+const inp = "w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
+
+export default function SettingsClient({ settings, canEdit }: { settings: Settings; canEdit: boolean }) {
+  const router = useRouter();
+  const [f, setF] = useState({
+    brand_name: settings?.brand_name ?? "MICE&Travel",
+    tagline: settings?.tagline ?? "Incoming DMC · Azerbaijan & Georgia",
+    contact_email: settings?.contact_email ?? "",
+    contact_phone: settings?.contact_phone ?? "",
+    emergency_contact: settings?.emergency_contact ?? "",
+    address: settings?.address ?? "",
+    website: settings?.website ?? "",
+    bank_details: settings?.bank_details ?? "",
+    invoice_notes: settings?.invoice_notes ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
+
+  async function save() {
+    setBusy(true); setMsg(null);
+    try { await saveSettings(f); setMsg("Saved ✓ — documents will use these details."); router.refresh(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-6">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <h1 className="text-2xl font-bold text-[#1b2c46]">Settings — brand &amp; requisites</h1>
+            <p className="text-sm text-slate-600">These appear on every generated document (itineraries, invoices, vouchers).</p>
+          </div>
+          <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+        </div>
+
+        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {!canEdit && <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">Read-only — only Admin/Master can edit company settings.</div>}
+
+        <fieldset disabled={!canEdit} className="space-y-4">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Brand</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <L label="Company / brand name"><input value={f.brand_name} onChange={(e) => set("brand_name", e.target.value)} className={inp} /></L>
+              <L label="Tagline"><input value={f.tagline} onChange={(e) => set("tagline", e.target.value)} className={inp} /></L>
+              <L label="Website"><input value={f.website} onChange={(e) => set("website", e.target.value)} className={inp} /></L>
+              <L label="Address"><input value={f.address} onChange={(e) => set("address", e.target.value)} className={inp} /></L>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Contacts</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <L label="Sales email"><input value={f.contact_email} onChange={(e) => set("contact_email", e.target.value)} className={inp} /></L>
+              <L label="Phone"><input value={f.contact_phone} onChange={(e) => set("contact_phone", e.target.value)} className={inp} /></L>
+              <L label="Emergency / 24-7 ops contact"><input value={f.emergency_contact} onChange={(e) => set("emergency_contact", e.target.value)} className={inp} /></L>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Invoice defaults</h2>
+            <L label="Bank details (shown on invoices)"><textarea value={f.bank_details} onChange={(e) => set("bank_details", e.target.value)} rows={3} className={inp} /></L>
+            <div className="mt-3"><L label="Default invoice notes / payment terms"><textarea value={f.invoice_notes} onChange={(e) => set("invoice_notes", e.target.value)} rows={2} className={inp} /></L></div>
+          </section>
+
+          {canEdit && <button onClick={save} disabled={busy} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save settings"}</button>}
+        </fieldset>
+      </div>
+    </main>
+  );
+}
+
+function L({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">{label}</div>{children}</label>;
+}

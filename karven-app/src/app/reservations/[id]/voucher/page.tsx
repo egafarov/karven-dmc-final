@@ -3,10 +3,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
+import { loadBrand } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
-
-const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "ops@miceandtravel.example", emergency: "+994 50 000 00 00 (24/7 operations)" };
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
 const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing & entrances", entrance: "Sightseeing & entrances", guide: "Guiding", transport: "Transport", water: "Water on board", exp: "Operational services", other: "Other services" };
 
@@ -22,6 +21,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const BRAND = await loadBrand(supabase);
 
   const { data: r } = await supabase
     .from("reservation").select("code,title,partner_name,market,start_date,end_date,status,snapshot").eq("id", id).single();

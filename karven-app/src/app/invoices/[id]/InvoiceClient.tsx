@@ -6,10 +6,9 @@ import { useRouter } from "next/navigation";
 import { type InvoiceLine, lineAmount, invoiceTotal } from "@/lib/invoice/lines";
 import { sumPayments, balance, paymentStatus } from "@/lib/payment/balance";
 import { updateInvoice, setInvoiceStatus, addPayment, voidPayment } from "../actions";
+import type { Brand } from "@/lib/settings/brand";
 
 type Payment = { id: string; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; note: string | null; voided: boolean };
-
-const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "sales@miceandtravel.example · +994 …" };
 
 type Invoice = Record<string, unknown> & { id: string; number: string; status: string; currency: string; partner_name: string | null; issue_date: string; due_date: string | null; lines: InvoiceLine[]; notes: string | null; reservation_id: string };
 type Res = { code: string; start_date: string | null; end_date: string | null } | null;
@@ -18,14 +17,14 @@ const fmtDate = (s?: string | null) => s ? new Date(s + "T00:00:00Z").toLocaleDa
 const statusBadge: Record<string, string> = { draft: "bg-slate-100 text-slate-700", sent: "bg-sky-100 text-sky-700", paid: "bg-emerald-100 text-emerald-700", cancelled: "bg-red-100 text-red-700" };
 const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
 
-export default function InvoiceClient({ invoice, reservation, payments }: { invoice: Invoice; reservation: Res; payments: Payment[] }) {
+export default function InvoiceClient({ invoice, reservation, payments, brand: BRAND }: { invoice: Invoice; reservation: Res; payments: Payment[]; brand: Brand }) {
   const router = useRouter();
   const editable = invoice.status === "draft";
   const cur = invoice.currency || "USD";
   const money = (x: number) => `${cur} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const [lines, setLines] = useState<InvoiceLine[]>(Array.isArray(invoice.lines) ? invoice.lines : []);
-  const [notes, setNotes] = useState(invoice.notes ?? "");
+  const [notes, setNotes] = useState(invoice.notes ?? [BRAND.invoiceNotes, BRAND.bank].filter(Boolean).join("\n") ?? "");
   const [dueDate, setDueDate] = useState(invoice.due_date ?? "");
   const [partnerName, setPartnerName] = useState(invoice.partner_name ?? "");
   const [busy, setBusy] = useState(false);
