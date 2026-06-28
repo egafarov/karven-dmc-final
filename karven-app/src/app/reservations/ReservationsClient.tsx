@@ -74,7 +74,7 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
                   const dueArchive = r.end_date ? shouldArchive(r.status, r.end_date, today) : false;
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">
-                      <td className="py-2 font-mono text-xs font-semibold text-[#1b2c46]">{r.code}</td>
+                      <td className="py-2 font-mono text-xs font-semibold"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
                       <td className="font-medium">{r.title}</td>
                       <td>{r.partner_name ?? "—"}</td>
                       <td className="text-xs">{r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""}</td>
