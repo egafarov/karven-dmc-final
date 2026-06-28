@@ -69,6 +69,7 @@ export default async function Dashboard() {
     { href: "/hotels", label: "Hotels & Rates", desc: "Supplier rate catalogue" },
     { href: "/reports", label: "Reports", desc: "P&L / AR / AP by date range" },
     { href: "/settings", label: "Settings", desc: "Brand & requisites on documents" },
+    { href: "/users", label: "Users", desc: "Team accounts, roles & offices" },
     { href: "/pricing", label: "Pricing sandbox", desc: "Raw pricing engine" },
   ];
 
