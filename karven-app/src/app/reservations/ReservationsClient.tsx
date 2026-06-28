@@ -7,6 +7,7 @@ import {
   type ReservationStatus, RESERVATION_LABEL, nextReservationStatuses, shouldArchive,
 } from "@/lib/quote/status";
 import { setReservationStatus } from "../quote/actions";
+import { createInvoiceForReservation } from "../invoices/actions";
 
 type Row = {
   id: string; code: string; title: string; partner_name: string | null; market: string;
@@ -35,6 +36,12 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
     finally { setBusy(null); }
   }
 
+  async function openInvoice(id: string) {
+    setBusy(id); setMsg(null);
+    try { const invId = await createInvoiceForReservation(id); router.push(`/invoices/${invId}`); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setBusy(null); }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
@@ -58,7 +65,7 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                   <th className="py-2" scope="col">Code</th><th scope="col">Title</th><th scope="col">Partner</th>
-                  <th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Advance to</th>
+                  <th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Advance to</th><th scope="col">Invoice</th>
                 </tr>
               </thead>
               <tbody>
@@ -87,10 +94,16 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
                           </div>
                         ) : <span className="text-xs text-slate-400">terminal</span>}
                       </td>
+                      <td>
+                        <button disabled={busy === r.id} onClick={() => openInvoice(r.id)}
+                          className="rounded px-2 py-1 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">
+                          {busy === r.id ? "…" : "Invoice ↗"}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
-                {rows.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-slate-400">No reservations yet. Convert a quotation to create one.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-400">No reservations yet. Convert a quotation to create one.</td></tr>}
               </tbody>
             </table>
           </div>

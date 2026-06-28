@@ -1,0 +1,30 @@
+// Invoice line helpers — PURE, no DB. Tested in lines.test.ts.
+
+export interface InvoiceLine {
+  description: string;
+  qty: number;
+  unitPrice: number;
+}
+
+const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
+
+export const lineAmount = (l: InvoiceLine): number => round2((Number(l.qty) || 0) * (Number(l.unitPrice) || 0));
+export const invoiceTotal = (lines: InvoiceLine[]): number =>
+  round2((lines ?? []).reduce((s, l) => s + lineAmount(l), 0));
+
+/** A sensible default the user edits before sending: the largest pax tier as a per-person line. */
+export function buildDefaultInvoiceLines(snapshot: unknown, title = "Tour package"): InvoiceLine[] {
+  const results = (snapshot as { results?: { pax: number; sell: number }[] } | null)?.results;
+  if (!results?.length) return [{ description: title, qty: 1, unitPrice: 0 }];
+  const top = results.reduce((a, b) => (b.pax > a.pax ? b : a));
+  return [{ description: `${title} — per person (from ${top.pax} pax, double/twin)`, qty: top.pax, unitPrice: round2(top.sell) }];
+}
+
+/** Invoice number INV-YYMMDD-XXXX (injectable now/rand for tests). */
+export function makeInvoiceNumber(now = new Date(), rand = Math.random): string {
+  const yy = String(now.getUTCFullYear()).slice(2);
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const tail = Math.floor(rand() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
+  return `INV-${yy}${mm}${dd}-${tail}`;
+}
