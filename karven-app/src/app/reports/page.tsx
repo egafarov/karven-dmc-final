@@ -1,0 +1,137 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
+import { sumPayments, balance } from "@/lib/payment/balance";
+import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
+import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
+import PrintButton from "@/components/PrintButton";
+
+export const dynamic = "force-dynamic";
+
+const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
+
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
+  const sp = await searchParams;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const year = new Date().getUTCFullYear();
+  const from = sp.from || `${year}-01-01`;
+  const to = sp.to || `${year}-12-31`;
+
+  const { data: reservations } = await supabase
+    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, snapshot")
+    .gte("start_date", from).lte("start_date", to).order("start_date");
+  const res = reservations ?? [];
+  const ids = res.map((r) => r.id);
+
+  const [{ data: costs }, { data: invoices }, { data: payments }] = ids.length
+    ? await Promise.all([
+        supabase.from("reservation_cost").select("reservation_id, amount, currency, status").in("reservation_id", ids),
+        supabase.from("invoice").select("reservation_id, lines, status").in("reservation_id", ids),
+        supabase.from("payment").select("reservation_id, invoice_id, kind, amount, currency, voided").in("reservation_id", ids),
+      ])
+    : [{ data: [] }, { data: [] }, { data: [] }];
+
+  const costsBy = group(costs ?? [], "reservation_id");
+  const invBy = new Map((invoices ?? []).map((i) => [i.reservation_id as string, i]));
+  const paysBy = group(payments ?? [], "reservation_id");
+
+  const rows = res.map((r) => {
+    const fx = ((r.snapshot as { fx?: Record<string, number> } | null)?.fx) ?? { USD: 1 };
+    const myCosts = (costsBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
+    const costUSD = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
+    const inv = invBy.get(r.id);
+    const myPays = paysBy.get(r.id) ?? [];
+    const revenue = inv ? invoiceTotal((inv.lines as InvoiceLine[]) ?? []) : quotedRevenueUSD(r.snapshot);
+    const clientPaid = sumPayments(myPays.filter((p) => p.kind === "client") as { amount: number; voided: boolean }[]);
+    const ar = inv ? Math.max(0, balance(revenue, clientPaid)) : 0;
+    const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+    const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
+    const pl = reservationPL(revenue, costUSD);
+    return { ...r, revenue: pl.revenue, cost: pl.cost, profit: pl.profit, margin: pl.marginPct, ar, ap };
+  });
+
+  const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, profit: 0, ar: 0, ap: 0 });
+  const tMargin = T.revenue > 0 ? Math.round((T.profit / T.revenue) * 1000) / 10 : 0;
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-6 print:bg-white print:p-0">
+      <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
+      <div className="mx-auto max-w-6xl space-y-5">
+        <div className="flex items-center justify-between no-print">
+          <div>
+            <div className="text-xs font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <h1 className="text-2xl font-bold text-[#1b2c46]">Reports — P&amp;L / AR / AP</h1>
+            <p className="text-sm text-slate-600">By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking&apos;s FX.</p>
+          </div>
+          <div className="flex gap-2">
+            <PrintButton />
+            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+          </div>
+        </div>
+
+        <form method="get" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm no-print">
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">From</div>
+            <input type="date" name="from" defaultValue={from} className="rounded border border-slate-300 px-2 py-1 text-sm" /></label>
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">To</div>
+            <input type="date" name="to" defaultValue={to} className="rounded border border-slate-300 px-2 py-1 text-sm" /></label>
+          <button className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">Apply</button>
+        </form>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46] print:text-base">Management report</h2>
+          <p className="mb-3 text-xs text-slate-500">Period {from} → {to} · {rows.length} reservations</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-2" scope="col">Code</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
+                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
+                <th className="text-right" scope="col">AR</th><th className="text-right" scope="col">AP</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className="border-t border-slate-100 text-slate-800">
+                    <td className="py-1.5 font-mono text-xs"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
+                    <td>{r.partner_name ?? "—"}</td>
+                    <td className="text-xs">{r.start_date}</td>
+                    <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
+                    <td className="text-right tabular-nums">{usd(r.revenue)}</td>
+                    <td className="text-right tabular-nums">{usd(r.cost)}</td>
+                    <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
+                    <td className={`text-right tabular-nums ${r.margin < 10 ? "text-amber-600" : "text-emerald-700"}`}>{r.margin}%</td>
+                    <td className="text-right tabular-nums text-slate-600">{r.ar > 0 ? usd(r.ar) : "—"}</td>
+                    <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
+                  <td className="py-2" colSpan={4}>Total</td>
+                  <td className="text-right tabular-nums">{usd(T.revenue)}</td>
+                  <td className="text-right tabular-nums">{usd(T.cost)}</td>
+                  <td className="text-right tabular-nums">{usd(T.profit)}</td>
+                  <td className="text-right tabular-nums">{tMargin}%</td>
+                  <td className="text-right tabular-nums">{usd(T.ar)}</td>
+                  <td className="text-right tabular-nums">{usd(T.ap)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function group<T extends Record<string, unknown>>(rows: T[], key: keyof T): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = String(r[key]);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k)!.push(r);
+  }
+  return m;
+}
