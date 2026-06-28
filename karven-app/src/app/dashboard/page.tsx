@@ -76,7 +76,7 @@ export default async function Dashboard() {
       <div className="mx-auto max-w-5xl space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xl font-extrabold tracking-[0.25em] text-[#1b2c46]">KARVEN</div>
+            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <p className="text-sm text-slate-600">
               Signed in as <b>{profile?.full_name ?? user.email}</b> · role{" "}
               <span className="rounded bg-[#e7f6f9] px-2 py-0.5 text-xs font-bold text-[#0c6f84]">{profile?.role ?? "—"}</span>
