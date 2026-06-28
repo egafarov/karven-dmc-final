@@ -13,7 +13,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, snapshot").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, snapshot").eq("id", id).single();
   if (!r) notFound();
 
   const [{ data: inv }, { data: costs }, { data: supplierPayments }] = await Promise.all([

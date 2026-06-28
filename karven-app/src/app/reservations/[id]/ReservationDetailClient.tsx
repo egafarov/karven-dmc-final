@@ -4,10 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
-import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine } from "../costActions";
+import { optionReleaseStatus } from "@/lib/reservation/option";
+import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate } from "../costActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 
-type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null };
+type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 
@@ -31,6 +32,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const balances = supplierBalances(activeLines, props.supplierPayments, props.fx);
   const supplierOptions = [...new Set(activeLines.map((l) => l.supplier_id).filter(Boolean))] as string[];
   const totalPaidSup = props.supplierPayments.filter((p) => !p.voided).reduce((s, p) => s + Number(p.amount) / (props.fx[p.currency] ?? 1), 0);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const [optDate, setOptDate] = useState(r.option_release_date ?? "");
+  const opt = optionReleaseStatus(r.status, r.option_release_date, today);
+  const saveOptDate = () => wrap(() => setOptionReleaseDate(r.id, optDate || null));
 
   const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
   const recordSupPay = () => wrap(async () => {
@@ -65,6 +71,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         </div>
 
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+
+        {/* OPTION RELEASE DEADLINE (only while on option) */}
+        {r.status === "option" && (
+          <section className={`rounded-2xl border p-4 shadow-sm ${opt.state === "overdue" ? "border-red-300 bg-red-50" : opt.state === "due_soon" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Option release deadline</div>
+                <p className="text-sm text-slate-600">Confirm or release the held space by this date.</p>
+              </div>
+              <input type="date" value={optDate} onChange={(e) => setOptDate(e.target.value)} className={inp} />
+              <button onClick={saveOptDate} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">Save deadline</button>
+              {opt.state === "overdue" && <span className="rounded bg-red-100 px-2 py-1 text-xs font-bold text-red-700">⛔ Overdue by {Math.abs(opt.daysLeft ?? 0)} day(s) — release or confirm now</span>}
+              {opt.state === "due_soon" && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ Due in {opt.daysLeft} day(s)</span>}
+              {opt.state === "ok" && <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-700">{opt.daysLeft} day(s) left</span>}
+            </div>
+          </section>
+        )}
 
         {/* P&L */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

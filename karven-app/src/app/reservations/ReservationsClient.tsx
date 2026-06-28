@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import {
   type ReservationStatus, RESERVATION_LABEL, nextReservationStatuses, shouldArchive,
 } from "@/lib/quote/status";
+import { optionReleaseStatus } from "@/lib/reservation/option";
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
 
 type Row = {
   id: string; code: string; title: string; partner_name: string | null; market: string;
-  start_date: string | null; end_date: string | null; status: ReservationStatus; created_at: string;
+  start_date: string | null; end_date: string | null; status: ReservationStatus; option_release_date: string | null; created_at: string;
 };
 
 const badge = (s: ReservationStatus) => {
@@ -72,6 +73,7 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
                 {rows.map((r) => {
                   const nexts = nextReservationStatuses(r.status);
                   const dueArchive = r.end_date ? shouldArchive(r.status, r.end_date, today) : false;
+                  const opt = optionReleaseStatus(r.status, r.option_release_date, today);
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">
                       <td className="py-2 font-mono text-xs font-semibold"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
@@ -81,6 +83,8 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
                       <td>
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(r.status)}`}>{RESERVATION_LABEL[r.status]}</span>
                         {dueArchive && <span className="ml-1 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600" title="Completed +14 days">due archive</span>}
+                        {opt.state === "overdue" && <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700" title="Option release overdue">⛔ option overdue</span>}
+                        {opt.state === "due_soon" && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Option release soon">⚠ release {opt.daysLeft}d</span>}
                       </td>
                       <td>
                         {nexts.length > 0 ? (

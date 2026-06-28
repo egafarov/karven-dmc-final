@@ -87,3 +87,14 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/reservations/${reservationId}`);
 }
+
+/** Set (or clear) the option / waiting-confirmation release deadline. */
+export async function setOptionReleaseDate(reservationId: string, date: string | null): Promise<void> {
+  const { supabase } = await actionContext();
+  const { data, error } = await supabase.from("reservation")
+    .update({ option_release_date: date || null, updated_at: new Date().toISOString() }).eq("id", reservationId).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  revalidatePath(`/reservations/${reservationId}`);
+  revalidatePath("/reservations");
+}
