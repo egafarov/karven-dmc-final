@@ -88,6 +88,39 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
   revalidatePath(`/reservations/${reservationId}`);
 }
 
+/* ---- commissions (operational income) ---- */
+export interface CommissionInput { source?: string; description: string; amount: number; currency?: string; status?: string; note?: string }
+export async function addCommission(reservationId: string, input: CommissionInput): Promise<void> {
+  const { supabase, userId } = await actionContext();
+  const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
+  if (error) throw new Error(error.message);
+  const { error: ei } = await supabase.from("reservation_commission").insert({
+    tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
+    source: input.source || "other", description: input.description?.trim() || "Commission",
+    amount: Number(input.amount) || 0, currency: input.currency || "USD", status: input.status || "expected", note: input.note || null,
+    created_by: userId,
+  });
+  if (ei) throw new Error(ei.message);
+  revalidatePath(`/reservations/${reservationId}`);
+}
+export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
+  const { supabase } = await actionContext();
+  const allowed = ["source", "description", "amount", "currency", "status", "note"];
+  const clean: Record<string, unknown> = {};
+  for (const k of allowed) if (k in patch) clean[k] = patch[k];
+  const { data, error } = await supabase.from("reservation_commission").update(clean).eq("id", id).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  revalidatePath(`/reservations/${reservationId}`);
+}
+export async function deleteCommission(id: string, reservationId: string): Promise<void> {
+  const { supabase } = await actionContext();
+  const { data, error } = await supabase.from("reservation_commission").delete().eq("id", id).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  revalidatePath(`/reservations/${reservationId}`);
+}
+
 /** Set (or clear) the option / waiting-confirmation release deadline. */
 export async function setOptionReleaseDate(reservationId: string, date: string | null): Promise<void> {
   const { supabase } = await actionContext();

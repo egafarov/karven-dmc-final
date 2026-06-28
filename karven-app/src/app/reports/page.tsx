@@ -27,17 +27,19 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const res = reservations ?? [];
   const ids = res.map((r) => r.id);
 
-  const [{ data: costs }, { data: invoices }, { data: payments }] = ids.length
+  const [{ data: costs }, { data: invoices }, { data: payments }, { data: commissions }] = ids.length
     ? await Promise.all([
         supabase.from("reservation_cost").select("reservation_id, amount, currency, status").in("reservation_id", ids),
         supabase.from("invoice").select("reservation_id, lines, status").in("reservation_id", ids),
         supabase.from("payment").select("reservation_id, invoice_id, kind, amount, currency, voided").in("reservation_id", ids),
+        supabase.from("reservation_commission").select("reservation_id, amount, currency, status").in("reservation_id", ids),
       ])
-    : [{ data: [] }, { data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
   const costsBy = group(costs ?? [], "reservation_id");
   const invBy = new Map((invoices ?? []).map((i) => [i.reservation_id as string, i]));
   const paysBy = group(payments ?? [], "reservation_id");
+  const commBy = group(commissions ?? [], "reservation_id");
 
   const rows = res.map((r) => {
     const fx = ((r.snapshot as { fx?: Record<string, number> } | null)?.fx) ?? { USD: 1 };
@@ -50,11 +52,13 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const ar = inv ? Math.max(0, balance(revenue, clientPaid)) : 0;
     const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
     const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
-    const pl = reservationPL(revenue, costUSD);
-    return { ...r, revenue: pl.revenue, cost: pl.cost, profit: pl.profit, margin: pl.marginPct, ar, ap };
+    const myComm = (commBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
+    const commUSD = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
+    const pl = reservationPL(revenue, costUSD, commUSD);
+    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, margin: pl.marginPct, ar, ap };
   });
 
-  const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, profit: 0, ar: 0, ap: 0 });
+  const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
   const tMargin = T.revenue > 0 ? Math.round((T.profit / T.revenue) * 1000) / 10 : 0;
 
   return (
@@ -88,7 +92,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Code</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
-                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
+                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Comm.</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
                 <th className="text-right" scope="col">AR</th><th className="text-right" scope="col">AP</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -99,19 +103,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
                     <td className="text-right tabular-nums">{usd(r.revenue)}</td>
                     <td className="text-right tabular-nums">{usd(r.cost)}</td>
+                    <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
                     <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
                     <td className={`text-right tabular-nums ${r.margin < 10 ? "text-amber-600" : "text-emerald-700"}`}>{r.margin}%</td>
                     <td className="text-right tabular-nums text-slate-600">{r.ar > 0 ? usd(r.ar) : "—"}</td>
                     <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={11} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
                   <td className="py-2" colSpan={4}>Total</td>
                   <td className="text-right tabular-nums">{usd(T.revenue)}</td>
                   <td className="text-right tabular-nums">{usd(T.cost)}</td>
+                  <td className="text-right tabular-nums">{usd(T.commission)}</td>
                   <td className="text-right tabular-nums">{usd(T.profit)}</td>
                   <td className="text-right tabular-nums">{tMargin}%</td>
                   <td className="text-right tabular-nums">{usd(T.ar)}</td>

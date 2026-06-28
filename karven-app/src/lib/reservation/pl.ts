@@ -22,11 +22,13 @@ export function quotedRevenueUSD(snapshot: unknown): number {
   return round2((Number(top.pax) || 0) * (Number(top.sell) || 0));
 }
 
-export interface PL { revenue: number; cost: number; profit: number; marginPct: number }
-export function reservationPL(revenueUSD: number, costUSD: number): PL {
-  const revenue = round2(revenueUSD), cost = round2(costUSD);
-  const profit = round2(revenue - cost);
-  return { revenue, cost, profit, marginPct: revenue > 0 ? round2((profit / revenue) * 100) : 0 };
+export interface PL { revenue: number; cost: number; commission: number; profit: number; marginPct: number }
+/** Reservation P&L. Commissions (restaurant/shop/guide kickbacks) are operational INCOME:
+ *  profit = revenue − cost + commission. */
+export function reservationPL(revenueUSD: number, costUSD: number, commissionUSD = 0): PL {
+  const revenue = round2(revenueUSD), cost = round2(costUSD), commission = round2(commissionUSD);
+  const profit = round2(revenue - cost + commission);
+  return { revenue, cost, commission, profit, marginPct: revenue > 0 ? round2((profit / revenue) * 100) : 0 };
 }
 
 /* ---- supplier accounts payable (AP) ---- */

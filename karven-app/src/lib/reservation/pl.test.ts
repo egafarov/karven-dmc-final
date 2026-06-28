@@ -29,13 +29,16 @@ describe("quotedRevenueUSD", () => {
 
 describe("reservationPL", () => {
   it("profit and margin", () => {
-    expect(reservationPL(26320, 20000)).toEqual({ revenue: 26320, cost: 20000, profit: 6320, marginPct: 24.01 });
+    expect(reservationPL(26320, 20000)).toEqual({ revenue: 26320, cost: 20000, commission: 0, profit: 6320, marginPct: 24.01 });
+  });
+  it("commissions add to profit (operational income)", () => {
+    expect(reservationPL(26320, 20000, 650)).toEqual({ revenue: 26320, cost: 20000, commission: 650, profit: 6970, marginPct: 26.48 });
   });
   it("negative profit", () => {
     expect(reservationPL(1000, 1200).profit).toBe(-200);
   });
   it("zero revenue -> 0% margin (no divide by zero)", () => {
-    expect(reservationPL(0, 500)).toEqual({ revenue: 0, cost: 500, profit: -500, marginPct: 0 });
+    expect(reservationPL(0, 500)).toEqual({ revenue: 0, cost: 500, commission: 0, profit: -500, marginPct: 0 });
   });
 });
 

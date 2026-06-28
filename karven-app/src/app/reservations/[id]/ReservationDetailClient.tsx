@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
-import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate } from "../costActions";
+import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { roomingList } from "@/lib/reservation/rooming";
+
+type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
@@ -19,7 +21,7 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
   const router = useRouter();
   const r = props.reservation;
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
@@ -28,7 +30,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const activeLines = lines.filter((l) => l.status !== "cancelled");
   const costUSD = sumCostUSD(activeLines, props.fx);
-  const pl = reservationPL(props.revenueUSD, costUSD);
+  const activeComm = props.commissions.filter((c) => c.status !== "cancelled");
+  const commUSD = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
+  const pl = reservationPL(props.revenueUSD, costUSD, commUSD);
   const usd = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const supName = (k: string) => (k === "unassigned" ? "Unassigned" : props.supplierNames[k] ?? k.slice(0, 8));
@@ -40,6 +44,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [optDate, setOptDate] = useState(r.option_release_date ?? "");
   const opt = optionReleaseStatus(r.status, r.option_release_date, today);
   const saveOptDate = () => wrap(() => setOptionReleaseDate(r.id, optDate || null));
+
+  const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
+  const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); });
 
   const rooming = roomingList(props.travelers);
   const [tv, setTv] = useState({ fullName: "", kind: "adult", roomNo: "", roomType: "" });
@@ -101,13 +108,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {/* P&L */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Reservation P&amp;L (USD)</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <Stat label="Revenue" value={usd(pl.revenue)} hint={`from ${props.revenueSource}`} />
             <Stat label="Supplier cost" value={usd(pl.cost)} hint={`${activeLines.length} lines`} />
+            <Stat label="Commission" value={usd(pl.commission)} hintColor="text-emerald-700" />
             <Stat label="Profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />
             <Stat label="Margin" value={`${pl.marginPct}%`} hintColor={pl.marginPct < 10 ? "text-amber-600" : "text-emerald-700"} />
           </div>
-          <p className="mt-2 text-xs text-slate-500">Costs converted to USD at the quotation&apos;s FX snapshot. Commissions and penalties are not yet included.</p>
+          <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions. Costs/commissions converted to USD at the quotation&apos;s FX snapshot. Penalties not yet included.</p>
         </section>
 
         {/* COST LINES */}
@@ -196,6 +204,40 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Method<select value={sp.method} onChange={(e) => setSp({ ...sp, method: e.target.value })} className={inp + " block w-24"}><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
             <label className="text-xs text-slate-600">Ref<input value={sp.reference} onChange={(e) => setSp({ ...sp, reference: e.target.value })} className={inp + " block w-32"} /></label>
             <button onClick={recordSupPay} disabled={busy || !(parseFloat(sp.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
+          </div>
+        </section>
+
+        {/* COMMISSIONS */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Commissions (income)</h2>
+            <span className="text-xs text-slate-500">Total: <b className="text-emerald-700">{usd(commUSD)}</b></span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1.5" scope="col">Source</th><th scope="col">Description</th><th className="text-right" scope="col">Amount</th><th scope="col">Cur</th><th className="text-right" scope="col">USD</th><th scope="col">Status</th><th></th></tr></thead>
+              <tbody>
+                {props.commissions.map((c) => (
+                  <tr key={c.id} className={`border-t border-slate-100 ${c.status === "cancelled" ? "opacity-50" : ""}`}>
+                    <td className="py-1.5 capitalize">{c.source}</td>
+                    <td>{c.description}</td>
+                    <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
+                    <td>{c.currency}</td>
+                    <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
+                    <td><select defaultValue={c.status} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }))} className={inp + " w-28"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="text-right"><button onClick={() => wrap(() => deleteCommission(c.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                  </tr>
+                ))}
+                {props.commissions.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">No commissions yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <label className="text-xs text-slate-600">Source<select value={cm.source} onChange={(e) => setCm({ ...cm, source: e.target.value })} className={inp + " block w-32"}>{["restaurant", "shop", "guide", "transport", "other"].map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="text-xs text-slate-600">Description<input value={cm.description} onChange={(e) => setCm({ ...cm, description: e.target.value })} className={inp + " block w-48"} /></label>
+            <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={cm.amount} onChange={(e) => setCm({ ...cm, amount: e.target.value })} className={inp + " block w-24 text-right"} /></label>
+            <label className="text-xs text-slate-600">Cur<input value={cm.currency} onChange={(e) => setCm({ ...cm, currency: e.target.value })} className={inp + " block w-16"} /></label>
+            <button onClick={addCm} disabled={busy || !(parseFloat(cm.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add commission</button>
           </div>
         </section>
 
