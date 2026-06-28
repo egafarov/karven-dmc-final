@@ -65,7 +65,7 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                   <th className="py-2" scope="col">Code</th><th scope="col">Title</th><th scope="col">Partner</th>
-                  <th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Advance to</th><th scope="col">Invoice</th>
+                  <th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Advance to</th><th scope="col">Documents</th>
                 </tr>
               </thead>
               <tbody>
@@ -95,10 +95,13 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
                         ) : <span className="text-xs text-slate-400">terminal</span>}
                       </td>
                       <td>
-                        <button disabled={busy === r.id} onClick={() => openInvoice(r.id)}
-                          className="rounded px-2 py-1 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">
-                          {busy === r.id ? "…" : "Invoice ↗"}
-                        </button>
+                        <div className="flex flex-col items-start">
+                          <button disabled={busy === r.id} onClick={() => openInvoice(r.id)}
+                            className="rounded px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">
+                            {busy === r.id ? "…" : "Invoice ↗"}
+                          </button>
+                          <Link href={`/reservations/${r.id}/voucher`} className="rounded px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline">Voucher ↗</Link>
+                        </div>
                       </td>
                     </tr>
                   );

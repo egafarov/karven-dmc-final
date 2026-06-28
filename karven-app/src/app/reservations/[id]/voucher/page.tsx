@@ -1,0 +1,122 @@
+import { redirect, notFound } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { addDaysStr } from "@/lib/quote/build";
+import PrintButton from "@/components/PrintButton";
+
+export const dynamic = "force-dynamic";
+
+const BRAND = { name: "MICE&Travel", tagline: "Incoming DMC · Azerbaijan & Georgia", contact: "ops@miceandtravel.example", emergency: "+994 50 000 00 00 (24/7 operations)" };
+const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
+const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing & entrances", entrance: "Sightseeing & entrances", guide: "Guiding", transport: "Transport", water: "Water on board", exp: "Operational services", other: "Other services" };
+
+const fmtDate = (s?: string | null) =>
+  s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
+
+type Stay = { hotelName: string; nights: number; board?: string };
+type Line = { name: string; cat: string };
+type Snap = { stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: { pax: number }[] };
+
+export default async function VoucherPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: r } = await supabase
+    .from("reservation").select("code,title,partner_name,market,start_date,end_date,status,snapshot").eq("id", id).single();
+  if (!r) notFound();
+
+  const s = (r.snapshot ?? {}) as Snap;
+  const stays = Array.isArray(s.stays) ? s.stays : [];
+  const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];
+  const lines = Array.isArray(s.lines) ? s.lines : [];
+  const topPax = (s.results ?? []).reduce((m, x) => Math.max(m, Number(x.pax) || 0), 0);
+  const voucherNo = `VCH-${String(r.code).replace(/^R-/, "")}`;
+
+  const byCat = new Map<string, Set<string>>();
+  for (const l of lines) {
+    const key = CAT_LABEL[l.cat] ?? "Other services";
+    if (!byCat.has(key)) byCat.set(key, new Set());
+    byCat.get(key)!.add(l.name);
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
+      <style>{`@media print { .no-print{display:none!important} @page{margin:14mm} body{background:#fff} }`}</style>
+
+      <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
+        <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
+        <PrintButton />
+      </div>
+
+      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+        <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
+          <div>
+            <div className="text-2xl font-extrabold tracking-tight text-[#1b2c46]">{BRAND.name}</div>
+            <div className="text-xs text-slate-500">{BRAND.tagline}</div>
+            <div className="mt-1 text-xs text-slate-500">{BRAND.contact}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Service Voucher</div>
+            <div className="font-mono text-xs text-slate-600">{voucherNo}</div>
+            <div className="text-xs text-slate-500">Booking {r.code}</div>
+          </div>
+        </header>
+
+        <section className="mb-5 grid grid-cols-2 gap-y-1 text-sm">
+          <div><span className="text-slate-500">Agent / partner:</span> <b>{r.partner_name ?? "—"}</b></div>
+          <div className="text-right"><span className="text-slate-500">Travel dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
+          <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
+          <div className="text-right"><span className="text-slate-500">Group size:</span> {topPax ? `up to ${topPax} pax` : "—"}</div>
+          <div><span className="text-slate-500">Type:</span> {r.market === "individual" ? "Individual / FIT" : "Group"}</div>
+        </section>
+
+        <p className="mb-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          Please provide the services listed below to the above group. All services are confirmed and payable by <b>{BRAND.name}</b> as per our contract. Kindly contact our operations desk for any discrepancy before providing the service.
+        </p>
+
+        <section className="mb-5">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Accommodation</h2>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+              <th className="py-1.5">Hotel</th><th>Check-in</th><th>Check-out</th><th>Nights</th><th>Basis</th></tr></thead>
+            <tbody>
+              {stays.map((st, i) => {
+                const cin = checkIns[i] ?? "";
+                const cout = cin ? addDaysStr(cin, Number(st.nights) || 0) : "";
+                return (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{st.hotelName}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(cin)}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(cout)}</td>
+                    <td className="pr-2">{st.nights}</td>
+                    <td className="text-slate-600">{BOARD[st.board ?? "any"] ?? "Bed & breakfast"}</td>
+                  </tr>
+                );
+              })}
+              {stays.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">No accommodation.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="mb-5">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Included services</h2>
+          {byCat.size === 0 ? <p className="text-sm text-slate-400">As per programme.</p> : (
+            <ul className="list-disc space-y-0.5 pl-5 text-sm">
+              {[...byCat.entries()].map(([cat, names]) => <li key={cat}>{cat}: {[...names].join(", ")}</li>)}
+            </ul>
+          )}
+        </section>
+
+        <section className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+          <span className="font-semibold text-[#1b2c46]">Emergency / operations contact:</span> {BRAND.emergency}
+        </section>
+
+        <footer className="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">
+          {BRAND.name} · {BRAND.tagline} — one general voucher for the whole tour
+        </footer>
+      </article>
+    </main>
+  );
+}
