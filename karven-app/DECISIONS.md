@@ -34,7 +34,8 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ⛏️ Virtual office (AM under GE) has its own supplier AP/P&L; parent reports by **entity** (combined / parent-only / child-only) — not built.
 - ⛏️ Master/Finance should be **office-scoped**; only Admin sees consolidated/other-office financials — current RLS gives Master/Finance all-office (revisit with segment model).
 - ⛏️ FOC rooms **received** vs **granted** tracked separately (retained = margin) — not built.
-- ✅ Cost Sheet: Expected (sold calc) vs Actual per supplier, variance + reason codes — `reservation_cost.expected_amount` + `variance_reason` (migration 0029 applied), `lib/reservation/costsheet.ts` rules (3 tests), reconciliation panel on the reservation card (per-line expected/actual/variance/reason + by-supplier rollup + unexplained-variance warning) (fixed 2026-06-29). ⛏️ guide cash-float still not built.
+- ✅ Cost Sheet: Expected (sold calc) vs Actual per supplier, variance + reason codes — `reservation_cost.expected_amount` + `variance_reason` (migration 0029 applied), `lib/reservation/costsheet.ts` rules (3 tests), reconciliation panel on the reservation card (per-line expected/actual/variance/reason + by-supplier rollup + unexplained-variance warning) (fixed 2026-06-29).
+- ✅ Guide cash-float — `guide_cash` table (migration 0030 applied) + `lib/reservation/guidecash.ts` rules (3 tests); per-guide held-cash balance (advance + collection − expense − return) with settled/to-settle flag on the reservation card; operational only, not folded into P&L (fixed 2026-06-29).
 
 ## Documents & branding
 - ✅ MVP docs: Sales Itinerary, Final Itinerary, Invoice, Voucher, Rooming List, Guide Operation Sheet.

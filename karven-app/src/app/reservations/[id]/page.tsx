@@ -33,6 +33,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: holds } = await supabase.from("reservation_hold").select("*").eq("reservation_id", id).order("release_date");
   const { data: optionals } = await supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at");
+  const { data: guideCash } = await supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at");
   const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
 
@@ -64,6 +65,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       moneyEditable={moneyEditable}
       holds={holds ?? []}
       optionals={optionals ?? []}
+      guideCash={guideCash ?? []}
       brands={brands ?? []}
       blackouts={blackouts}
     />
