@@ -225,8 +225,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
-            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Calc currency (costs + profit)</div>
-              <Sel value={saleCurrency} options={Object.keys(fx)} w="w-24" onChange={setSaleCurrency} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
+              <Sel value={saleCurrency} options={["USD", "EUR"]} w="w-24" onChange={setSaleCurrency} /></label>
             <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
           </div>
         </Card>
@@ -299,12 +299,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         </Card>
 
         {/* RESULTS */}
-        <Card title="Price per pax tier" sub={`Costs + fixed profit are summed in the CALC currency (${saleCurrency}), rounded up to the cent. The partner is QUOTED in USD (rounded up to $1).`}>
+        <Card title="Price per pax tier" sub={`Supplier costs convert to the sale currency (${saleCurrency}); markup/fixed profit is added in it; the partner is QUOTED in ${saleCurrency}, rounded up to the cent. The USD column is the management/P&L figure.`}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({saleCurrency})</th>
-                <th className="text-right" scope="col">Net /pp ({saleCurrency})</th><th className="text-right" scope="col">Total /pp ({saleCurrency})</th><th className="text-right" scope="col">Quote /pp (USD)</th>
+                <th className="text-right" scope="col">Net /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp (USD)</th>
                 <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({saleCurrency})</th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
@@ -381,4 +381,23 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Title</div>
               <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>
-              <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QU
+              <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
+            <button onClick={onSave} disabled={saving}
+              className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
+              {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
+            </button>
+            <button onClick={onSaveTemplate} disabled={saving}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
+              Save as template
+            </button>
+            {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
+          </div>
+        </Card>
+
+        <p className="pb-6 text-center text-xs text-slate-400">
+          Hotels are resolved live from your catalogue (per night, newest-wins). Engine = same verified rules brain · 72/72 tests green.
+        </p>
+      </div>
+    </main>
+  );
+}

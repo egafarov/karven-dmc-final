@@ -158,4 +158,6 @@ export function allotmentAvailability(
     used,
     held: a.qty,
     released: false,
-  
+    note: available === 0 ? "fully picked up" : `${available} of ${a.qty} free`,
+  };
+}

@@ -119,4 +119,9 @@ describe("allotmentAvailability — pickups, fully-picked, auto-release", () => 
     expect(past.available).toBe(0);
   });
   it("dates outside the window are not held", () => {
-    expect(allotmen
+    expect(allotmentAvailability(a, movements, "2026-08-05", "2026-06-20").held).toBe(0);
+  });
+  it("cancelled/released allotments yield nothing", () => {
+    expect(allotmentAvailability({ ...a, status: "cancelled" }, movements, "2026-07-10", "2026-06-20").available).toBe(0);
+  });
+});

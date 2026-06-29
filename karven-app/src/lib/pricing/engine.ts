@@ -128,4 +128,37 @@ export function childInfo(c: Child, ti: number, i: PricingInput): { sale: number
   const d = c.extraBed ? p.bed : p.noBed;
   return {
     sale: ceilCents(s * (1 - d / 100)),
-    rule: `3–${p.adult - 1}${c.extraBed ? ` +bed −${p.bed}%` : ` no-be
+    rule: `3–${p.adult - 1}${c.extraBed ? ` +bed −${p.bed}%` : ` no-bed −${p.noBed}%`}`,
+  };
+}
+export function childCost(c: Child, t: Tier, i: PricingInput): number {
+  const p = i.childPolicy ?? DEFAULT_CHILD;
+  if (c.age <= 2) return 0;
+  if (c.age >= p.adult) return netCost(t, i);
+  const H = hotelAgg(i.hotels, i.fx);
+  return netCost(t, i) - H.dblpp + (c.extraBed ? H.exbed : 0);
+}
+
+export const marginPct = (sellPrice: number, net: number): number => ((sellPrice - net) / sellPrice) * 100;
+
+/** Validation warnings (missing nights, zero price, sell<cost, pax+TL>vehicle,
+ *  markup conflict, pax<=0, currency missing from FX). */
+export function warnings(i: PricingInput): string[] {
+  const w: string[] = [];
+  const H = hotelAgg(i.hotels, i.fx);
+  if (H.nights === 0) w.push("no hotel nights");
+  for (const l of i.lines) if (l.price === 0) w.push(`${l.name}: price 0`);
+
+  // any cost currency not in the FX table would be silently treated as USD
+  const used = new Set<Cur>([...i.hotels.map((h) => h.cur), ...i.lines.map((l) => l.cur), i.veh.cur]);
+  for (const c of used) if (i.fx[c] == null) w.push(`currency ${c} missing from FX — treated as USD`);
+
+  i.tiers.forEach((t, idx) => {
+    if (t.pax <= 0) { w.push(`tier ${idx}: pax must be > 0`); return; }
+    if (sell(idx, i) < netCost(t, i)) w.push(`tier ${idx}: sell<cost`);
+    if (t.pax + i.leaders.length > VEH_CAP[t.veh]) w.push(`tier ${idx}: pax+TL>vehicle`);
+  });
+  const both = i.tiers.filter((t) => t.pct > 0 && t.pp > 0).length;
+  if (both) w.push(`${both} tier(s) BOTH % and $/pp`);
+  return w;
+}

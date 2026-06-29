@@ -46,4 +46,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       supplierNames={supplierNames}
       travelers={travelers ?? []}
       commissions={commissions ?? []}
-      days={days 
+      days={days ?? []}
+      fx={fx}
+      revenueUSD={revenueUSD}
+      revenueSource={revenueSource}
+    />
+  );
+}

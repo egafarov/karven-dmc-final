@@ -315,4 +315,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   );
 }
 
-function Stat({ label, value, hint, hintColor }: { label: string; value: string; hint?: 
+function Stat({ label, value, hint, hintColor }: { label: string; value: string; hint?: string; hintColor?: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+      <div className={`text-lg font-bold tabular-nums ${hintColor ?? "text-[#1b2c46]"}`}>{value}</div>
+      {hint && <div className="text-[11px] text-slate-500">{hint}</div>}
+    </div>
+  );
+}

@@ -80,4 +80,7 @@ describe("pricing engine — matches the approved prototype exactly", () => {
     expect(warnings(PROTO)).toEqual([]);
   });
   it("manual override replaces the computed sell", () => {
-    const s = sell(0, { ...PROTO, overrides: { t0:
+    const s = sell(0, { ...PROTO, overrides: { t0: 700 } });
+    expect(s).toBe(700);
+  });
+});

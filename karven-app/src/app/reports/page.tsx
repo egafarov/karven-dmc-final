@@ -148,4 +148,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
 function group<T extends Record<string, unknown>>(rows: T[], key: keyof T): Map<string, T[]> {
   const m = new Map<string, T[]>();
-  
+  for (const r of rows) {
+    const k = String(r[key]);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k)!.push(r);
+  }
+  return m;
+}
