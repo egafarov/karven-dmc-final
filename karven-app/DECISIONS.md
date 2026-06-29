@@ -7,6 +7,8 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ DBL pp = `(single + suppl) / 2`. Triple is **sold at DBL pp**; triple **cost** = DBL + extra bed.
 - ✅ Profit is **always in the sale currency** (never USD-only, never local). Fixed markup added in the sale currency.
 - ✅ Sale/quote currency = **USD or EUR only** (never AZN/GEL/AMD). Supplier costs may be any currency. (UI selector restricted; engine emits a warning if violated.)
+- ✅ **The office that CREATES the booking sets the sale currency — one per quote/reservation, and other (participating) offices cannot change it.** (decided 2026-06-29)
+- ⛏️ **Multi-country / multi-segment calculation**: a quote = per-office/per-country **segments**, each with its OWN local cost currency and its OWN markup (per-segment, e.g. AZ ×1.12, AM ×1.10, GE ×1.07–1.20); each segment computed by the single-segment engine in the single sale currency; combined per-pax = Σ segment sells; SS = Σ segment SS. Engine layer `lib/pricing/multi.ts` (built + tested against the real WG LMKIG11N 3-country example); flags per-tier missing segments so blank tiers aren't silently summed as 0. UI + persistence pending.
 - ✅ Sale price rounds **UP to the cent** (`ceilCents`). Only cents are force-rounded.
 - ✅ Management / P&L always in **USD**: `toUSD = amount / fx[currency]` (fx = units per USD). `sell()` USD figure uses round2 by design — do not change to ceil (would break MOTUL reconciliation 1247.93 / 1280.18).
 - ✅ FOC / TL cost spread over the **paying** pax.
