@@ -99,8 +99,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // non-hotel pricing inputs reuse the verified demo fixture (or the loaded snapshot)
   const [startDate, setStartDate] = useState(init?.startDate ?? "2026-07-10");
   const [market, setMarket] = useState<Market>(init?.market ?? "group");
-  const initSnapCcy = (loaded?.snapshot as { calcCurrency?: string } | null)?.calcCurrency;
-  const [calcCurrency, setCalcCurrency] = useState<string>(initSnapCcy || "USD");
+  const initSnapCcy = (loaded?.snapshot as { saleCurrency?: string } | null)?.saleCurrency;
+  const [saleCurrency, setSaleCurrency] = useState<string>(initSnapCcy || "USD");
   const [stays, setStays] = useState<UIStay[]>(() => {
     if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb }));
     const seed = props.hotels.slice(0, 3);
@@ -149,12 +149,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
   }, [stays, checkIns, market, ratesByHotel, stopsByHotel]);
 
-  const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, calcCurrency };
+  const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, saleCurrency };
   const H = hotelAgg(input.hotels, input.fx);
   const allWarnings = [...built.warnings, ...engineWarnings(input)];
 
   const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
-  const localFmt = (x: number) => `${calcCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const localFmt = (x: number) => `${saleCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   async function onSave() {
     setSaving(true); setSavedMsg(null);
@@ -162,7 +162,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       const snapshot = {
         startDate, market, stays, checkIns,
         lines, fx, leaders, tiers, overrides,
-        nights: built.nights, hotelAgg: H, results, warnings: allWarnings, calcCurrency,
+        nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
         savedAt: new Date().toISOString(),
       };
       const payload = {
@@ -187,7 +187,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSaveTemplate() {
     setSaving(true); setSavedMsg(null);
     try {
-      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, calcCurrency, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
       const name = (title || partnerName || `Template · ${startDate}`).trim();
       await saveTemplate({ name, market, snapshot });
       setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
@@ -226,7 +226,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Calc currency (costs + profit)</div>
-              <Sel value={calcCurrency} options={Object.keys(fx)} w="w-24" onChange={setCalcCurrency} /></label>
+              <Sel value={saleCurrency} options={Object.keys(fx)} w="w-24" onChange={setSaleCurrency} /></label>
             <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
           </div>
         </Card>
@@ -299,17 +299,17 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         </Card>
 
         {/* RESULTS */}
-        <Card title="Price per pax tier" sub={`Costs + fixed profit are summed in the CALC currency (${calcCurrency}), rounded up to the cent. The partner is QUOTED in USD (rounded up to $1).`}>
+        <Card title="Price per pax tier" sub={`Costs + fixed profit are summed in the CALC currency (${saleCurrency}), rounded up to the cent. The partner is QUOTED in USD (rounded up to $1).`}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({calcCurrency})</th>
-                <th className="text-right" scope="col">Net /pp ({calcCurrency})</th><th className="text-right" scope="col">Total /pp ({calcCurrency})</th><th className="text-right" scope="col">Quote /pp (USD)</th>
-                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({calcCurrency})</th></tr></thead>
+                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({saleCurrency})</th>
+                <th className="text-right" scope="col">Net /pp ({saleCurrency})</th><th className="text-right" scope="col">Total /pp ({saleCurrency})</th><th className="text-right" scope="col">Quote /pp (USD)</th>
+                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({saleCurrency})</th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
                   const net = netCost(t, input); const s = sell(i, input); const sLocal = sellLocal(i, input); const m = marginPct(s, net);
-                  const netLocal = net * (fx[calcCurrency] ?? 1);
+                  const netLocal = net * (fx[saleCurrency] ?? 1);
                   const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
                   return (
                     <tr key={i} className="border-t border-slate-100 text-slate-800">
@@ -381,23 +381,4 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Title</div>
               <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>
-              <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
-            <button onClick={onSave} disabled={saving}
-              className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
-              {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
-            </button>
-            <button onClick={onSaveTemplate} disabled={saving}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
-              Save as template
-            </button>
-            {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
-          </div>
-        </Card>
-
-        <p className="pb-6 text-center text-xs text-slate-400">
-          Hotels are resolved live from your catalogue (per night, newest-wins). Engine = same verified rules brain · 72/72 tests green.
-        </p>
-      </div>
-    </main>
-  );
-}
+              <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QU

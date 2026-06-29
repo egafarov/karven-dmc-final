@@ -158,9 +158,3 @@ export async function setReservationStatus(id: string, to: ReservationStatus): P
   const from = cur.status as ReservationStatus;
   if (from === to) return;
   if (!isValidReservationTransition(from, to)) throw new Error(`Invalid reservation transition ${from} → ${to}`);
-  const { data, error } = await supabase.from("reservation")
-    .update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  revalidatePath("/reservations");
-}

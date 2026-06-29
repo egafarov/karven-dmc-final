@@ -254,8 +254,4 @@ describe("Scenario G — structural invariants", () => {
       expect(sell(0, { ...A, tiers: [t] })).toBeGreaterThanOrEqual(netCost(t, A));
     }
   });
-  it("single supplement is non-negative", () => {
-    expect(ssCost(A)).toBeGreaterThanOrEqual(0);
-    expect(ssCost(B)).toBeGreaterThanOrEqual(0);
-  });
-});
+  it("single supplement is non-negative", () =

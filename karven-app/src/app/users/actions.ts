@@ -41,9 +41,4 @@ export async function setUserRoleOffice(userId: string, role: string, officeId: 
   if (userId === ctx.userId && role !== "admin" && role !== "master")
     throw new Error("You cannot remove your own admin access.");
   const admin = createAdminClient();
-  const { data: off } = await admin.from("office").select("id").eq("id", officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
-  if (!off) throw new Error("Selected office is not in your tenant.");
-  const { error } = await admin.from("profile").update({ role, office_id: officeId }).eq("id", userId).eq("tenant_id", ctx.tenantId);
-  if (error) throw new Error(error.message);
-  revalidatePath("/users");
-}
+  co

@@ -191,10 +191,4 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
             <label className="text-xs text-slate-600">Date<input type="date" value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="block rounded border border-slate-300 px-2 py-1 text-sm" /></label>
             <label className="text-xs text-slate-600">Method<select value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} className="block w-28 rounded border border-slate-300 px-2 py-1 text-sm"><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
             <label className="text-xs text-slate-600">Reference<input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} className="block w-40 rounded border border-slate-300 px-2 py-1 text-sm" /></label>
-            <button onClick={recordPayment} disabled={busy || !(parseFloat(pay.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "…" : "Record payment"}</button>
-          </div>
-        )}
-      </section>
-    </main>
-  );
-}
+            <button onClick={recordPayment} disabled={busy || !(parseFloat(pay.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab

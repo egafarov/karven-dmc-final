@@ -25,10 +25,3 @@ export async function saveSettings(input: SettingsInput): Promise<void> {
     bank_details: input.bank_details ?? null,
     invoice_notes: input.invoice_notes ?? null,
     logo_url: logo || null,
-    updated_at: new Date().toISOString(),
-    updated_by: userId,
-  };
-  const { error } = await supabase.from("tenant_settings").upsert(row, { onConflict: "tenant_id" });
-  if (error) throw new Error(error.message);
-  revalidatePath("/settings");
-}

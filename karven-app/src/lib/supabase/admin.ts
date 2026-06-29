@@ -11,4 +11,4 @@ export function createAdminClient() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-export const hasServiceKey = () => !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+export const hasServiceKey = () => !!process.env.SUPAB
