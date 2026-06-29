@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; office?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; office?: string; mode?: string }> }) {
   const sp = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -22,14 +22,24 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const from = sp.from || `${year}-01-01`;
   const to = sp.to || `${year}-12-31`;
   const office = sp.office || "";
+  const mode = sp.mode || "combined"; // combined (office + sub-offices) | parent (this office only) | child (sub-offices only)
 
-  const { data: offices } = await supabase.from("office").select("id, code").order("code");
+  const { data: offices } = await supabase.from("office").select("id, code, parent_office_id").order("code");
   const officeCode = Object.fromEntries((offices ?? []).map((o) => [o.id, o.code]));
+  const childIds = (offices ?? []).filter((o) => o.parent_office_id === office).map((o) => o.id);
+
+  // Entity selection: a parent office can report combined with, only itself, or only its sub-offices.
+  let officeIds: string[] | null = null;
+  if (office) {
+    if (mode === "parent") officeIds = [office];
+    else if (mode === "child") officeIds = childIds.length ? childIds : ["00000000-0000-0000-0000-000000000000"];
+    else officeIds = [office, ...childIds];
+  }
 
   let resQuery = supabase
     .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, snapshot")
     .gte("start_date", from).lte("start_date", to);
-  if (office) resQuery = resQuery.eq("office_id", office);
+  if (officeIds) resQuery = resQuery.in("office_id", officeIds);
   const { data: reservations } = await resQuery.order("start_date");
   const res = reservations ?? [];
   const ids = res.map((r) => r.id);
@@ -73,6 +83,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
   const tMargin = T.revenue > 0 ? Math.round((T.profit / T.revenue) * 1000) / 10 : 0;
 
+  // P&L grouped by operating office (entity breakdown)
+  const byOffice = [...new Set(rows.map((r) => r.office_id as string))].map((oid) => {
+    const rs = rows.filter((r) => r.office_id === oid);
+    return {
+      oid, office: officeCode[oid] ?? "—", count: rs.length,
+      revenue: rs.reduce((a, r) => a + r.revenue, 0),
+      cost: rs.reduce((a, r) => a + r.cost, 0),
+      profit: rs.reduce((a, r) => a + r.profit, 0),
+    };
+  }).sort((a, b) => b.profit - a.profit);
+
   return (
     <main className="min-h-screen bg-slate-50 p-6 print:bg-white print:p-0">
       <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
@@ -99,8 +120,37 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               <option value="">All offices</option>
               {(offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}
             </select></label>
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Entity</div>
+            <select name="mode" defaultValue={mode} className="rounded border border-slate-300 px-2 py-1 text-sm">
+              <option value="combined">Office + sub-offices</option>
+              <option value="parent">This office only</option>
+              <option value="child">Sub-offices only</option>
+            </select></label>
           <button className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">Apply</button>
         </form>
+
+        {byOffice.length > 1 && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">P&amp;L by office / entity</h2>
+            <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th><th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></tr></thead>
+              <tbody>
+                {byOffice.map((o) => (
+                  <tr key={o.oid} className="border-t border-slate-100 text-slate-800">
+                    <td className="py-1.5 font-semibold text-slate-700">{o.office}</td>
+                    <td className="text-right tabular-nums">{o.count}</td>
+                    <td className="text-right tabular-nums">{usd(o.revenue)}</td>
+                    <td className="text-right tabular-nums">{usd(o.cost)}</td>
+                    <td className={`text-right font-semibold tabular-nums ${o.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(o.profit)}</td>
+                    <td className="text-right tabular-nums text-slate-600">{o.revenue > 0 ? Math.round((o.profit / o.revenue) * 1000) / 10 : 0}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46] print:text-base">Management report</h2>
