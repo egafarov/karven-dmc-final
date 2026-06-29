@@ -72,18 +72,18 @@ describe("Scenario A — single currency, 1 leader, % markup", () => {
   });
   it("net, sell, margin", () => {
     expect(netCost(A.tiers[0], A)).toBeCloseTo(276.5, 6);
-    expect(sell(0, A)).toBe(332);
-    expect(marginPct(sell(0, A), netCost(A.tiers[0], A))).toBeCloseTo(16.717, 2);
+    expect(sell(0, A)).toBe(331.8); // ceilCents(276.5 × 1.20)
+    expect(marginPct(sell(0, A), netCost(A.tiers[0], A))).toBeCloseTo(16.667, 2);
   });
   it("triple", () => {
     expect(tripleHotelPP(A)).toBeCloseTo(133.3333, 3);
     expect(tripleNet(A.tiers[0], A)).toBeCloseTo(269.8333, 3);
   });
   it("children", () => {
-    expect(childInfo({ age: 5, extraBed: true }, 0, A).sale).toBe(299);
+    expect(childInfo({ age: 5, extraBed: true }, 0, A).sale).toBe(298.62); // ceilCents(331.8 × 0.90)
     expect(childCost({ age: 5, extraBed: true }, A.tiers[0], A)).toBeCloseTo(256.5, 6);
     expect(childInfo({ age: 2, extraBed: false }, 0, A).sale).toBe(0);
-    expect(childInfo({ age: 11, extraBed: false }, 0, A).sale).toBe(332);
+    expect(childInfo({ age: 11, extraBed: false }, 0, A).sale).toBe(331.8); // adult = tier sell
   });
   it("clean — no warnings", () => {
     expect(warnings(A)).toEqual([]);
@@ -153,7 +153,7 @@ describe("Scenario C — 2 leaders + manual override", () => {
   it("two leaders raise net", () => {
     expect(focTotal(C)).toBeCloseTo(430, 6);
     expect(netCost(C.tiers[0], C)).toBeCloseTo(298, 6);
-    expect(sell(0, C)).toBe(358);
+    expect(sell(0, C)).toBe(357.6); // ceilCents(298 × 1.20)
   });
   it("override replaces computed sell", () => {
     expect(sell(0, { ...C, overrides: { t0: 400 } })).toBe(400);

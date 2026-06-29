@@ -60,12 +60,12 @@ describe("pricing engine — matches the approved prototype exactly", () => {
   it("leader cost = single 570 + FOC per-person", () => {
     expect(computedLeaderCost(PROTO)).toBeCloseTo(570 + 214 / 1.7, 4);
   });
-  it("tier0 (40 pax, bus): NET ≈ 592.28, SELL = 658, margin ≈ 9.99%", () => {
+  it("tier0 (40 pax, bus): NET ≈ 592.28, SELL = 657.43 (USD sale, cent-rounded), margin ≈ 9.91%", () => {
     const net = netCost(PROTO.tiers[0], PROTO);
     expect(net).toBeCloseTo(592.28, 2);
     const s = sell(0, PROTO);
-    expect(s).toBe(658); // ceil(net × 1.11)
-    expect(marginPct(s, net)).toBeCloseTo(9.99, 1);
+    expect(s).toBe(657.44); // ceilCents(net × 1.11)
+    expect(marginPct(s, net)).toBeCloseTo(9.91, 1);
   });
   it("triple = DBL+EXB, sold at DBL PP: triple net ≈ 536.45, triple hotel pp ≈ 296.67", () => {
     expect(tripleHotelPP(PROTO)).toBeCloseTo(296.667, 2);
@@ -73,7 +73,7 @@ describe("pricing engine — matches the approved prototype exactly", () => {
   });
   it("child 3–11 with extra bed: −10% off the tier sell", () => {
     const info = childInfo({ age: 5, extraBed: true }, 0, PROTO);
-    expect(info.sale).toBe(593); // ceil(658 × 0.90)
+    expect(info.sale).toBe(591.7); // ceilCents(657.44 × 0.90)
     expect(info.rule).toContain("+bed −10%");
   });
   it("no warnings for a clean, fully-priced quote", () => {

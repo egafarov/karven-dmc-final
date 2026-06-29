@@ -6,8 +6,10 @@ export type Cur = string;
 export type FxTable = Record<Cur, number>; // units of `cur` per 1 USD (USD:1, AZN:1.70, ...)
 
 export const toUSD = (amt: number, cur: Cur, fx: FxTable): number => amt / (fx[cur] ?? 1);
-/** prototype's ceil: rounds up with a tiny epsilon to avoid float noise. */
+/** round UP to a whole unit (tiny epsilon kills float noise). */
 export const ceil = (x: number): number => Math.ceil(x - 1e-9);
+/** round UP to the nearest cent (used for the sale price in the sale currency). */
+export const ceilCents = (x: number): number => Math.ceil((x - 1e-9) * 100) / 100;
 
 export interface Hotel { name: string; cur: Cur; nts: number; single: number; suppl: number; exb: number; }
 export interface Line { name: string; cat: string; scope: "pp" | "grp"; units: number; price: number; cur: Cur; foc: boolean; }
@@ -30,7 +32,8 @@ export interface PricingInput {
   leaders: Leader[];
   tiers: Tier[];
   childPolicy?: ChildPolicy;
-  overrides?: Record<string, number>; // key "t<index>" → manual sell override
+  overrides?: Record<string, number>; // key "t<index>" → manual sell override (in the sale currency)
+  calcCurrency?: Cur;                  // SALE currency: costs are summed & markup added here (default USD)
 }
 
 const DEFAULT_CHILD: ChildPolicy = { bed: 10, noBed: 20, adult: 11 };
@@ -85,14 +88,27 @@ export const ssCost = (i: PricingInput): number => {
   return H.single - H.dblpp;
 };
 
-/** Selling price from net + tier markup (% on cost, or fixed $/pp, else cost). */
-export const baseSell = (net: number, t: Tier): number =>
-  t.pct > 0 ? ceil(net * (1 + t.pct / 100)) : t.pp > 0 ? ceil(net + t.pp) : ceil(net);
+const saleCcy = (i: PricingInput): Cur => i.calcCurrency ?? "USD";
+const saleRate = (i: PricingInput): number => i.fx[saleCcy(i)] ?? 1; // units of sale ccy per USD
 
-export function sell(ti: number, i: PricingInput): number {
+/** Selling price in the SALE currency: net cost (converted to the sale currency) plus the
+ *  tier markup (% on cost, or a FIXED amount IN THE SALE CURRENCY, else cost), rounded UP to
+ *  the cent. A manual override (also in the sale currency) wins. */
+export function sellLocal(ti: number, i: PricingInput): number {
   const ov = i.overrides?.["t" + ti];
   if (ov != null) return ov;
-  return baseSell(netCost(i.tiers[ti], i), i.tiers[ti]);
+  const t = i.tiers[ti];
+  const netLocal = netCost(t, i) * saleRate(i);
+  const base = t.pct > 0 ? netLocal * (1 + t.pct / 100) : t.pp > 0 ? netLocal + t.pp : netLocal;
+  return ceilCents(base);
+}
+
+/** Selling price expressed in USD for management/P&L. If the sale currency is USD it is the
+ *  cent-rounded sale price; otherwise it is the sale price converted to USD and rounded UP to
+ *  the whole dollar. */
+export function sell(ti: number, i: PricingInput): number {
+  const local = sellLocal(ti, i);
+  return saleCcy(i) === "USD" ? local : ceil(local / saleRate(i));
 }
 
 export const tripleHotelPP = (i: PricingInput): number => {
@@ -106,12 +122,12 @@ export const tripleNet = (t: Tier, i: PricingInput): number => {
 
 export function childInfo(c: Child, ti: number, i: PricingInput): { sale: number; rule: string } {
   const p = i.childPolicy ?? DEFAULT_CHILD;
-  const s = sell(ti, i);
+  const s = sellLocal(ti, i); // child price in the sale currency
   if (c.age <= 2) return { sale: 0, rule: "0–2 free" };
   if (c.age >= p.adult) return { sale: s, rule: `${p.adult}+ adult` };
   const d = c.extraBed ? p.bed : p.noBed;
   return {
-    sale: ceil(s * (1 - d / 100)),
+    sale: ceilCents(s * (1 - d / 100)),
     rule: `3–${p.adult - 1}${c.extraBed ? ` +bed −${p.bed}%` : ` no-bed −${p.noBed}%`}`,
   };
 }
