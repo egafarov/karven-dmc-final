@@ -64,6 +64,6 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ MICE handled via custom / extra services (no separate MICE logic).
 - ✅ Transport pricing **manual** in MVP (per-km auto = v2).
 - ✅ UI in English; Karven palette reaches every screen.
-- ❌→⛏️ Extra-service price editable by any staff **before** tour start, **Master+ only after** start — gating **not enforced** (open: needs server-side phase+role gate).
+- ✅ Extra-service / cost-line price editable by any staff **before** tour start, **Master/Admin only after** start — server-side guard in `costActions.ts` + tested rules in `lib/reservation/phase.ts` + UI lock banner (fixed 2026-06-29).
 - ⛏️ Optional tours (on-site off-invoice vs operator-sold on-invoice; min-pax; guide/TL commission %) — not built.
 - ⛏️ Shared component library (inputs/cards) — currently copy-pasted; palette unified.
