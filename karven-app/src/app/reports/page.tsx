@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
 import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
+import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
 
@@ -33,19 +34,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const res = reservations ?? [];
   const ids = res.map((r) => r.id);
 
-  const [{ data: costs }, { data: invoices }, { data: payments }, { data: commissions }] = ids.length
+  const [{ data: costs }, { data: invoices }, { data: payments }, { data: commissions }, { data: optionals }] = ids.length
     ? await Promise.all([
         supabase.from("reservation_cost").select("reservation_id, amount, currency, status").in("reservation_id", ids),
         supabase.from("invoice").select("reservation_id, lines, status, currency").in("reservation_id", ids),
         supabase.from("payment").select("reservation_id, invoice_id, kind, amount, currency, voided").in("reservation_id", ids),
         supabase.from("reservation_commission").select("reservation_id, amount, currency, status").in("reservation_id", ids),
+        supabase.from("optional_tour").select("reservation_id, channel, price_pp, cost_pp, currency, min_pax, pax, guide_pct, tl_pct").in("reservation_id", ids),
       ])
-    : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
   const costsBy = group(costs ?? [], "reservation_id");
   const invBy = new Map((invoices ?? []).map((i) => [i.reservation_id as string, i]));
   const paysBy = group(payments ?? [], "reservation_id");
   const commBy = group(commissions ?? [], "reservation_id");
+  const optBy = group(optionals ?? [], "reservation_id");
 
   const rows = res.map((r) => {
     const fx = ((r.snapshot as { fx?: Record<string, number> } | null)?.fx) ?? { USD: 1 };
@@ -62,7 +65,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
     const myComm = (commBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
     const commUSD = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
-    const pl = reservationPL(revenue, costUSD, commUSD);
+    const optProfit = r.status === "cancelled" ? 0 : optionalsTotals((optBy.get(r.id) ?? []) as unknown as OptionalTour[], fx).profitUSD;
+    const pl = reservationPL(revenue, costUSD, commUSD + optProfit); // optionals net profit = operational income
     return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, margin: pl.marginPct, ar, ap };
   });
 
@@ -105,7 +109,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Code</th><th scope="col">Office</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
-                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Comm.</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
+                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
                 <th className="text-right" scope="col">AR</th><th className="text-right" scope="col">AP</th></tr></thead>
               <tbody>
                 {rows.map((r) => (

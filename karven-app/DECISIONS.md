@@ -65,5 +65,5 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ Transport pricing **manual** in MVP (per-km auto = v2).
 - ✅ UI in English; Karven palette reaches every screen.
 - ✅ Extra-service / cost-line price editable by any staff **before** tour start, **Master/Admin only after** start — server-side guard in `costActions.ts` + tested rules in `lib/reservation/phase.ts` + UI lock banner (fixed 2026-06-29).
-- ⛏️ Optional tours (on-site off-invoice vs operator-sold on-invoice; min-pax; guide/TL commission %) — not built.
+- ✅ Optional tours (on-site off-invoice vs operator-sold on-invoice; min-pax; guide/TL commission %) — `optional_tour` table (migration 0027 applied) + `lib/reservation/optionals.ts` rules (4 tests); optionals editor on reservation card; net profit (sell − cost − guide/TL commission, counted only at min-pax) folded into reservation **and** Reports operational income/P&L (fixed 2026-06-29).
 - ⛏️ Shared component library (inputs/cards) — currently copy-pasted; palette unified.

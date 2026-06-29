@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
+import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
+import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { setReservationBrand } from "../../settings/brandActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
@@ -23,12 +25,13 @@ type Cost = { id: string; supplier_id: string | null; category: string; descript
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null };
+type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; brands?: BrandOpt[] }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; brands?: BrandOpt[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -40,7 +43,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const costUSD = sumCostUSD(activeLines, props.fx);
   const activeComm = props.commissions.filter((c) => c.status !== "cancelled");
   const commUSD = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
-  const pl = reservationPL(props.revenueUSD, costUSD, commUSD);
+  const cancelledRes = r.status === "cancelled";
+  const optionals = props.optionals ?? [];
+  const optTotals = optionalsTotals(optionals, props.fx);
+  const optProfitUSD = cancelledRes ? 0 : optTotals.profitUSD; // optionals' net DMC profit = operational income
+  const pl = reservationPL(props.revenueUSD, costUSD, commUSD + optProfitUSD);
   const usd = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const supName = (k: string) => (k === "unassigned" ? "Unassigned" : props.supplierNames[k] ?? k.slice(0, 8));
@@ -61,6 +68,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); });
+
+  const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
+  const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); });
+  const optField = (id: string, patch: Record<string, unknown>) => wrap(() => updateOptional(id, r.id, patch));
 
   const genDays = () => wrap(async () => { const n = await generateDaysFromSnapshot(r.id); setMsg(n ? `Generated ${n}-day skeleton from the booking.` : "Day plan already exists."); });
   const dayField = (id: string, field: string, val: string) => wrap(() => updateDay(id, r.id, { [field]: val || null }));
@@ -345,6 +356,54 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={cm.amount} onChange={(e) => setCm({ ...cm, amount: e.target.value })} className={inp + " block w-24 text-right"} /></label>
             <label className="text-xs text-slate-600">Cur<input value={cm.currency} onChange={(e) => setCm({ ...cm, currency: e.target.value })} className={inp + " block w-16"} /></label>
             <button onClick={addCm} disabled={busy || lock || !(parseFloat(cm.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add commission</button>
+          </div>
+        </section>
+
+        {/* OPTIONAL TOURS */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Optional tours &amp; extras</h2>
+            <span className="text-xs text-slate-500">Net profit: <b className="text-emerald-700">{usd(optTotals.profitUSD)}</b></span>
+          </div>
+          <p className="mb-3 text-xs text-slate-500">On-site (guide collects cash, off the partner invoice) or operator-sold (on the invoice). Net profit = sell − cost − guide/TL commission, added to this reservation&apos;s operational P&amp;L. Sells count only when uptake reaches min pax.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1" scope="col">Name</th><th scope="col">Channel</th><th className="text-right" scope="col">Price/pp</th><th className="text-right" scope="col">Cost/pp</th><th scope="col">Cur</th><th className="text-right" scope="col">Min</th><th className="text-right" scope="col">Pax</th><th className="text-right" scope="col">Guide%</th><th className="text-right" scope="col">TL%</th><th className="text-right" scope="col">Profit</th><th></th></tr></thead>
+              <tbody>
+                {optionals.map((o) => {
+                  const e = optionalEcon(o);
+                  return (
+                    <tr key={o.id} className={`border-t border-slate-100 ${e.runs ? "" : "text-slate-400"}`}>
+                      <td className="py-1 pr-2"><input defaultValue={o.name} onBlur={(ev) => optField(o.id, { name: ev.target.value })} className={inp + " w-40"} /></td>
+                      <td><select defaultValue={o.channel} onChange={(ev) => optField(o.id, { channel: ev.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select></td>
+                      <td><input type="number" step="any" defaultValue={o.price_pp} onBlur={(ev) => optField(o.id, { price_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} /></td>
+                      <td><input type="number" step="any" defaultValue={o.cost_pp} onBlur={(ev) => optField(o.id, { cost_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} /></td>
+                      <td><input defaultValue={o.currency} onBlur={(ev) => optField(o.id, { currency: ev.target.value })} className={inp + " w-14"} /></td>
+                      <td><input type="number" defaultValue={o.min_pax} onBlur={(ev) => optField(o.id, { min_pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
+                      <td><input type="number" defaultValue={o.pax} onBlur={(ev) => optField(o.id, { pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
+                      <td><input type="number" step="any" defaultValue={o.guide_pct} onBlur={(ev) => optField(o.id, { guide_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
+                      <td><input type="number" step="any" defaultValue={o.tl_pct} onBlur={(ev) => optField(o.id, { tl_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
+                      <td className="text-right font-semibold tabular-nums text-[#1b2c46]">{e.runs ? `${o.currency} ${e.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : "below min"}</td>
+                      <td className="text-right"><button onClick={() => confirmWrap("Remove this optional?", () => deleteOptional(o.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                    </tr>
+                  );
+                })}
+                {optionals.length === 0 && <tr><td colSpan={11} className="py-3 text-center text-slate-400">No optional tours yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <input placeholder="Name" value={op.name} onChange={(e) => setOp({ ...op, name: e.target.value })} className={inp + " w-40"} />
+            <select value={op.channel} onChange={(e) => setOp({ ...op, channel: e.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select>
+            <input type="number" step="any" placeholder="Price/pp" value={op.price_pp} onChange={(e) => setOp({ ...op, price_pp: e.target.value })} className={inp + " w-20 text-right"} />
+            <input type="number" step="any" placeholder="Cost/pp" value={op.cost_pp} onChange={(e) => setOp({ ...op, cost_pp: e.target.value })} className={inp + " w-20 text-right"} />
+            <input placeholder="Cur" value={op.currency} onChange={(e) => setOp({ ...op, currency: e.target.value })} className={inp + " w-14"} />
+            <input type="number" placeholder="Min" value={op.min_pax} onChange={(e) => setOp({ ...op, min_pax: e.target.value })} className={inp + " w-14 text-right"} />
+            <input type="number" placeholder="Pax" value={op.pax} onChange={(e) => setOp({ ...op, pax: e.target.value })} className={inp + " w-14 text-right"} />
+            <input type="number" step="any" placeholder="Guide%" value={op.guide_pct} onChange={(e) => setOp({ ...op, guide_pct: e.target.value })} className={inp + " w-16 text-right"} />
+            <input type="number" step="any" placeholder="TL%" value={op.tl_pct} onChange={(e) => setOp({ ...op, tl_pct: e.target.value })} className={inp + " w-14 text-right"} />
+            <button onClick={addOp} disabled={busy || !op.name.trim()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add optional</button>
           </div>
         </section>
 
