@@ -83,7 +83,7 @@ export default function BrandsManager({ brands, canEdit }: { brands: BrandRow[];
                 <div className="flex items-center gap-2 text-xs">
                   {!b.is_default && <button onClick={run(() => setDefaultBrand(b.id))} disabled={busy} className="font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">Set default</button>}
                   <button onClick={() => setOpenId(openId === b.id ? null : b.id)} className="font-semibold text-slate-600 hover:underline">{openId === b.id ? "Close" : "Edit"}</button>
-                  {!b.is_default && <button onClick={run(() => deleteBrand(b.id))} disabled={busy} className="text-slate-400 hover:text-red-600 disabled:opacity-50">Delete</button>}
+                  {!b.is_default && <button onClick={run(() => deleteBrand(b.id))} disabled={busy} className="text-slate-500 hover:text-red-600 disabled:opacity-50">Delete</button>}
                 </div>
               )}
             </div>
@@ -94,7 +94,7 @@ export default function BrandsManager({ brands, canEdit }: { brands: BrandRow[];
             )}
           </div>
         ))}
-        {brands.length === 0 && <p className="py-3 text-center text-sm text-slate-400">No brands yet.</p>}
+        {brands.length === 0 && <p className="py-3 text-center text-sm text-slate-500">No brands yet.</p>}
       </div>
     </section>
   );

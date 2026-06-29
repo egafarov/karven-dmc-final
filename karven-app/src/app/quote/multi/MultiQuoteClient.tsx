@@ -116,7 +116,7 @@ export default function MultiQuoteClient() {
             <section key={s.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <input value={s.label} onChange={(e) => patch(s.id, { label: e.target.value })} placeholder="Country / office" className={inp + " w-full font-semibold"} />
-                {segs.length > 1 && <button onClick={() => setSegs((p) => p.filter((x) => x.id !== s.id))} className="text-xs text-slate-400 hover:text-red-600">✕</button>}
+                {segs.length > 1 && <button onClick={() => setSegs((p) => p.filter((x) => x.id !== s.id))} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button>}
               </div>
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-xs">
@@ -151,7 +151,7 @@ export default function MultiQuoteClient() {
                           ? <span className="tabular-nums font-semibold text-[#1b2c46]">{t.pax ? num(segSell(s, t)) : "—"}</span>
                           : <input type="number" step="any" value={t.sell} onChange={(e) => patchRow(s.id, i, { sell: e.target.value })} className={inp + " w-24 text-right"} />}
                       </td>
-                      <td className="text-right"><button onClick={() => delRow(s.id, i)} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                      <td className="text-right"><button onClick={() => delRow(s.id, i)} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -178,10 +178,10 @@ export default function MultiQuoteClient() {
                       return <td key={s.label} className="text-right tabular-nums text-slate-600">{ps ? num(ps.sellLocal) : <span className="text-red-500">—</span>}</td>;
                     })}
                     <td className="text-right font-bold tabular-nums text-[#1b2c46]">{money(t.totalLocal)}</td>
-                    <td className="text-right">{t.complete ? <span className="text-xs text-emerald-600">✓</span> : <span className="text-xs font-semibold text-amber-600" title={`Missing: ${t.missing.join(", ")}`}>⚠</span>}</td>
+                    <td className="text-right">{t.complete ? <span className="text-xs text-emerald-600" title="All segments included">✓<span className="sr-only">complete</span></span> : <span className="text-xs font-semibold text-amber-600" title={`Missing: ${t.missing.join(", ")}`}>⚠<span className="sr-only">incomplete — missing {t.missing.join(", ")}</span></span>}</td>
                   </tr>
                 ))}
-                {combined.tiers.length === 0 && <tr><td colSpan={segments.length + 3} className="py-3 text-center text-slate-400">Enter pax tiers and per-segment prices above.</td></tr>}
+                {combined.tiers.length === 0 && <tr><td colSpan={segments.length + 3} className="py-3 text-center text-slate-500">Enter pax tiers and per-segment prices above.</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-semibold text-[#1b2c46]">
@@ -195,7 +195,7 @@ export default function MultiQuoteClient() {
           {combined.tiers.some((t) => !t.complete) && (
             <p className="mt-2 text-xs text-amber-700">⚠ Some pax tiers are missing a segment (shown as —). Those totals exclude the missing country — add the matching pax tier to every segment for a complete price.</p>
           )}
-          <p className="mt-2 text-xs text-slate-400">Totals are summed across segments and rounded up to the cent in the sale currency. Single supplement is the sum of each segment&apos;s SS (each office&apos;s own convention).</p>
+          <p className="mt-2 text-xs text-slate-500">Totals are summed across segments and rounded up to the cent in the sale currency. Single supplement is the sum of each segment&apos;s SS (each office&apos;s own convention).</p>
         </section>
       </div>
     </main>

@@ -43,10 +43,10 @@ export default function BlackoutManager({ blackouts, canEdit }: { blackouts: Bla
                   : <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${b.kind === "hard" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{b.kind}</span>}</td>
                 <td className="pr-2">{canEdit ? <input type="date" defaultValue={b.from_date} onBlur={(e) => run(() => updateBlackout(b.id, { ...b, from_date: e.target.value }))()} className={inp} /> : b.from_date}</td>
                 <td className="pr-2">{canEdit ? <input type="date" defaultValue={b.to_date} onBlur={(e) => run(() => updateBlackout(b.id, { ...b, to_date: e.target.value }))()} className={inp} /> : b.to_date}</td>
-                <td className="text-right">{canEdit && <button onClick={run(() => deleteBlackout(b.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600 disabled:opacity-50">✕</button>}</td>
+                <td className="text-right">{canEdit && <button onClick={run(() => deleteBlackout(b.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Delete blackout">✕</button>}</td>
               </tr>
             ))}
-            {blackouts.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">No blackouts yet.</td></tr>}
+            {blackouts.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-500">No blackouts yet.</td></tr>}
           </tbody>
         </table>
       </div>
