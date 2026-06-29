@@ -16,7 +16,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
   if (!user) redirect("/login");
   const BRAND = await loadBrand(supabase);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,start_date,end_date").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,start_date,end_date").eq("id", id).single();
   if (!r) notFound();
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
 
@@ -46,7 +46,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
         <section className="mb-4 grid grid-cols-2 gap-y-1 text-sm">
           <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
           <div className="text-right"><span className="text-slate-500">Dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
-          <div><span className="text-slate-500">Agent:</span> {r.partner_name ?? "—"}</div>
+          <div><span className="text-slate-500">Group ref:</span> <span className="font-mono">{r.code}</span></div>
           <div className="text-right"><span className="text-slate-500">Total:</span> {rooming.totals.pax} pax · {rooming.totals.rooms} rooms</div>
         </section>
 

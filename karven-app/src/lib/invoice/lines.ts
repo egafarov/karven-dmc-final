@@ -12,12 +12,20 @@ export const lineAmount = (l: InvoiceLine): number => round2((Number(l.qty) || 0
 export const invoiceTotal = (lines: InvoiceLine[]): number =>
   round2((lines ?? []).reduce((s, l) => s + lineAmount(l), 0));
 
-/** A sensible default the user edits before sending: the largest pax tier as a per-person line. */
+/** The partner-facing sale currency frozen in the snapshot (USD or EUR; defaults USD). */
+export function invoiceCurrencyFromSnapshot(snapshot: unknown): "USD" | "EUR" {
+  return (snapshot as { saleCurrency?: string } | null)?.saleCurrency === "EUR" ? "EUR" : "USD";
+}
+
+/** A sensible default the user edits before sending: the largest pax tier as a per-person line.
+ *  Priced in the snapshot's sale currency — USD uses `sell`, EUR uses `sellLocal`. */
 export function buildDefaultInvoiceLines(snapshot: unknown, title = "Tour package"): InvoiceLine[] {
-  const results = (snapshot as { results?: { pax: number; sell: number }[] } | null)?.results;
+  const results = (snapshot as { results?: { pax: number; sell: number; sellLocal?: number }[] } | null)?.results;
   if (!results?.length) return [{ description: title, qty: 1, unitPrice: 0 }];
   const top = results.reduce((a, b) => (b.pax > a.pax ? b : a));
-  return [{ description: `${title} — per person (from ${top.pax} pax, double/twin)`, qty: top.pax, unitPrice: round2(top.sell) }];
+  const eur = invoiceCurrencyFromSnapshot(snapshot) === "EUR";
+  const price = eur ? (top.sellLocal ?? top.sell) : top.sell;
+  return [{ description: `${title} — per person (from ${top.pax} pax, double/twin)`, qty: top.pax, unitPrice: round2(price) }];
 }
 
 /** Invoice number INV-YYMMDD-XXXX (injectable now/rand for tests). */

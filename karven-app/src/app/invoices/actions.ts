@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { type InvoiceLine, buildDefaultInvoiceLines, invoiceTotal, makeInvoiceNumber } from "@/lib/invoice/lines";
+import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal, makeInvoiceNumber } from "@/lib/invoice/lines";
 import { sumPayments } from "@/lib/payment/balance";
 
 /** Create the invoice for a reservation (idempotent — returns the existing one if present).
@@ -17,9 +17,10 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   if (existing) return existing.id as string;
 
   const lines = buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
+  const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR)
   const { data, error } = await supabase.from("invoice").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: r.id,
-    number: makeInvoiceNumber(), partner_name: r.partner_name, lines, created_by: userId,
+    number: makeInvoiceNumber(), partner_name: r.partner_name, lines, currency, created_by: userId,
   }).select("id").single();
   if (error) {
     if (error.code === "23505") {

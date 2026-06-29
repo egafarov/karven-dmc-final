@@ -146,6 +146,8 @@ export const marginPct = (sellPrice: number, net: number): number => ((sellPrice
 export function warnings(i: PricingInput): string[] {
   const w: string[] = [];
   const H = hotelAgg(i.hotels, i.fx);
+  if (i.saleCurrency && i.saleCurrency !== "USD" && i.saleCurrency !== "EUR")
+    w.push(`sale currency ${i.saleCurrency} not allowed — partner is quoted in USD or EUR only`);
   if (H.nights === 0) w.push("no hotel nights");
   for (const l of i.lines) if (l.price === 0) w.push(`${l.name}: price 0`);
 

@@ -11,12 +11,12 @@ const CAT_LABEL: Record<string, string> = { meal: "Meals", museum: "Sightseeing 
 
 const fmtDate = (s?: string | null) =>
   s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
-const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
+const money = (x: number, ccy: string) => ccy + " " + Math.round(x).toLocaleString("en-US");
 
 type Stay = { hotelName: string; nights: number; board?: string };
 type Line = { name: string; cat: string; scope: string };
-type Result = { pax: number; sell: number };
-type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[] };
+type Result = { pax: number; sell: number; sellLocal?: number };
+type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[]; saleCurrency?: string };
 
 export default async function SalesItineraryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,6 +35,8 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];
   const results = (Array.isArray(s.results) ? s.results : []).slice().sort((a, b) => b.pax - a.pax);
   const lines = Array.isArray(s.lines) ? s.lines : [];
+  const saleCcy = s.saleCurrency === "EUR" ? "EUR" : "USD"; // partner-facing sale currency (USD or EUR)
+  const priceOf = (r: Result) => (saleCcy === "USD" ? r.sell : (r.sellLocal ?? r.sell));
   const totalNights = stays.reduce((n, st) => n + (Number(st.nights) || 0), 0);
   const validUntil = q.created_at ? new Date(new Date(q.created_at).getTime() + 14 * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : null;
 
@@ -114,13 +116,13 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
               {results.map((r, i) => (
                 <tr key={i} className="border-b border-slate-100">
                   <td className="py-1.5">From {r.pax} paying pax</td>
-                  <td className="text-right font-bold text-[#1b2c46]">{usd(r.sell)}</td>
+                  <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
                 </tr>
               ))}
               {results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
             </tbody>
           </table>
-          <p className="mt-1 text-xs text-slate-500">Net per person in USD, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
+          <p className="mt-1 text-xs text-slate-500">Net per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
         </section>
 
         {/* inclusions / exclusions */}

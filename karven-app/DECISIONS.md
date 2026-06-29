@@ -1,0 +1,69 @@
+# Karven — Confirmed Decisions Ledger (source of truth for conformance audits)
+
+Every owner-confirmed rule lives here as a **checkable** statement. Audits must verify CODE against THIS list (not code-vs-code). When the owner confirms a new decision, add it here in the same turn. Status: ✅ conforms · ⚠️ partial · ❌ violates · ⛏️ not built yet (roadmap). Last audited: 2026-06-29 (6-agent conformance pass).
+
+## Pricing engine (LOCKED)
+- ✅ Single Supplement = `single − DBL pp`. **FINAL — never change, never make configurable**, even if other calculators look different.
+- ✅ DBL pp = `(single + suppl) / 2`. Triple is **sold at DBL pp**; triple **cost** = DBL + extra bed.
+- ✅ Profit is **always in the sale currency** (never USD-only, never local). Fixed markup added in the sale currency.
+- ✅ Sale/quote currency = **USD or EUR only** (never AZN/GEL/AMD). Supplier costs may be any currency. (UI selector restricted; engine emits a warning if violated.)
+- ✅ Sale price rounds **UP to the cent** (`ceilCents`). Only cents are force-rounded.
+- ✅ Management / P&L always in **USD**: `toUSD = amount / fx[currency]` (fx = units per USD). `sell()` USD figure uses round2 by design — do not change to ceil (would break MOTUL reconciliation 1247.93 / 1280.18).
+- ✅ FOC / TL cost spread over the **paying** pax.
+- ✅ Markup: % on cost OR fixed per-pax (in sale ccy) OR manual override; warn if a tier has **both** % and pp.
+- ✅ Warn if rates are missing / expired.
+- ⚠️ Editable pax ranges + labels; custom pax (23+1 FOC); multiple options per pax range — engine supports it; **/quote has no add/remove-tier UI yet** (gap).
+- Regression-locked by the real MOTUL F1 case (`engine.motul.test.ts`).
+
+## Quotation ↔ Reservation lifecycle
+- ✅ Quotation statuses EXACTLY: Draft, Sent, Follow-up Needed, Revised, Won, Lost, Expired.
+- ✅ Reservation statuses EXACTLY: Option / Waiting Confirmation, Confirmed, In Operation, Completed, Cancelled, Archived.
+- ✅ A quotation/calc is **not** a reservation; saved under partner history; becomes a reservation only on client confirm (convert).
+- ✅ Convert ⇒ quotation auto-**WON**; reservation starts **Option**. WON not manually settable.
+- ✅ Completed reservations auto-**Archive 14 days after tour end** (daily cron).
+- ⛏️ Option release deadline should be **derived = earliest confirmed-hotel release date** (today it's a manual field — needs per-hotel hold model).
+- ⛏️ Group threshold ~10 rooms warning; partial reduce/increase ≠ cancel — not built in production (prototype only).
+
+## Finance / Co-office / P&L
+- ✅ Management P&L in USD; client + supplier payments, partials, dates, history, balances.
+- ✅ Cancelled reservations **never deleted**; keep all financial history.
+- ✅ Restaurant/shop/other commissions = operational profit of that reservation; show in reservation P/L **and** commission reports.
+- ✅ Supplier-side and partner-side penalty economics are **independent**.
+- ✅ No VAT/tax accounting in MVP.
+- ⛏️ Co-work **segments per office**; lead office invoices partner; inter-office settlement (lead owes each office its segment price); costs/margins **private per office** — not built (single `office_id` today).
+- ⛏️ Virtual office (AM under GE) has its own supplier AP/P&L; parent reports by **entity** (combined / parent-only / child-only) — not built.
+- ⛏️ Master/Finance should be **office-scoped**; only Admin sees consolidated/other-office financials — current RLS gives Master/Finance all-office (revisit with segment model).
+- ⛏️ FOC rooms **received** vs **granted** tracked separately (retained = margin) — not built.
+- ⛏️ Cost Sheet: Expected (sold calc) vs Actual (invoice/paid) per supplier, variance + reason codes, guide cash-float — prototype only.
+
+## Documents & branding
+- ✅ MVP docs: Sales Itinerary, Final Itinerary, Invoice, Voucher, Rooming List, Guide Operation Sheet.
+- ✅ Sales Itinerary = commercial (hotels "or similar", includes/excludes, pricing, child policy, validity, remarks; sell-side only).
+- ✅ Invoice has a default structure but lines are **editable before send**; locks on send.
+- ✅ Voucher = **one general voucher** for the whole tour in MVP.
+- ✅ Interface + generated documents in **English** this version.
+- ✅ Sale price on documents shown in the **sale currency** (USD or EUR) — Sales Itinerary + Invoice now read `saleCurrency`/`sellLocal` (fixed 2026-06-29).
+- ✅ Hotel-facing docs must **not show the partner/agency name** — Rooming List now shows the group ref instead (fixed 2026-06-29).
+- ✅ Branding two layers: **KARVEN** = permanent embedded software brand (login + app shell, non-removable); **MICE&Travel** = replaceable tenant brand on documents.
+- ⛏️ Per-partner default brand + per-reservation brand override (multi-brand) — not built (single tenant brand today).
+- ⛏️ Final Itinerary structured fields for flights / menus / emergency contacts — partly free-text.
+- ⛏️ Blackout calendar (country/city) + per-museum weekly open-day validation in Final Itinerary — not built.
+- Treat uploaded sample docs as understanding to **improve**, not replicate 1:1.
+
+## Security / roles / RLS
+- ✅ Roles EXACTLY: Admin, Master, Supervisor, Regular, Finance.
+- ✅ Office visibility rules are separate from roles; private costs/notes protected.
+- ✅ Profile self-escalation blocked server-side (column-grant revoke).
+- ✅ Convert / version inherit office+tenant from the source row, not the actor.
+- ✅ Enforcement server-side (RLS + server actions re-check affected rows).
+- ✅ Child-office reservations visible only to Master/Finance/Admin.
+- ✅ Tenant isolation via RLS holds; service-role admin client is server-only.
+
+## Scope discipline / UX
+- ✅ NOT a CRM — only a small B2B partner mini-CRM. No lead scoring, deal pipelines, marketing automation.
+- ✅ MICE handled via custom / extra services (no separate MICE logic).
+- ✅ Transport pricing **manual** in MVP (per-km auto = v2).
+- ✅ UI in English; Karven palette reaches every screen.
+- ❌→⛏️ Extra-service price editable by any staff **before** tour start, **Master+ only after** start — gating **not enforced** (open: needs server-side phase+role gate).
+- ⛏️ Optional tours (on-site off-invoice vs operator-sold on-invoice; min-pax; guide/TL commission %) — not built.
+- ⛏️ Shared component library (inputs/cards) — currently copy-pasted; palette unified.
