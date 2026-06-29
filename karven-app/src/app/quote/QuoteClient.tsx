@@ -225,7 +225,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
-            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Calc currency (costs + profit)</div>
               <Sel value={calcCurrency} options={Object.keys(fx)} w="w-24" onChange={setCalcCurrency} /></label>
             <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
           </div>
@@ -299,12 +299,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         </Card>
 
         {/* RESULTS */}
-        <Card title="Price per pax tier" sub={`Markup % OR a fixed amount per pax (in the sale currency, ${calcCurrency}). Sell price rounds up to the cent in ${calcCurrency}; USD is the management figure (rounded up to $1).`}>
+        <Card title="Price per pax tier" sub={`Costs + fixed profit are summed in the CALC currency (${calcCurrency}), rounded up to the cent. The partner is QUOTED in USD (rounded up to $1).`}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({calcCurrency})</th>
-                <th className="text-right" scope="col">Net /pp ({calcCurrency})</th><th className="text-right" scope="col">Sell /pp ({calcCurrency})</th><th className="text-right" scope="col">Sell /pp (USD)</th>
+                <th className="text-right" scope="col">Net /pp ({calcCurrency})</th><th className="text-right" scope="col">Total /pp ({calcCurrency})</th><th className="text-right" scope="col">Quote /pp (USD)</th>
                 <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({calcCurrency})</th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
