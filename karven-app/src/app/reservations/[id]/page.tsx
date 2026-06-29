@@ -16,7 +16,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, snapshot").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, snapshot").eq("id", id).single();
   if (!r) notFound();
   const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
   const { data: offices } = await supabase.from("office").select("id, code, name").order("code");
@@ -30,7 +30,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }] = await Promise.all([
     supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
     supabase.from("reservation_cost").select("*").eq("reservation_id", id).order("created_at"),
-    supabase.from("payment").select("id, supplier_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
+    supabase.from("payment").select("id, supplier_id, office_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
     supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
   ]);
   const { data: commissions } = await supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at");

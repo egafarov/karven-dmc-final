@@ -66,14 +66,14 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
   return rows.length;
 }
 
-export interface CostLineInput { supplierId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
+export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
 export async function addCostLine(reservationId: string, input: CostLineInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
   await assertCanEditMoney(supabase, role, reservationId);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_cost").insert({
-    tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
+    tenant_id: r.tenant_id, office_id: input.officeId || r.office_id, reservation_id: reservationId,
     supplier_id: input.supplierId || null, category: input.category || "other",
     description: input.description?.trim() || "Cost", amount: Number(input.amount) || 0, expected_amount: Number(input.amount) || 0,
     currency: input.currency || "USD", status: input.status || "pending", cost_date: input.costDate || null, note: input.note || null,
@@ -86,7 +86,7 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
 export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase, role } = await actionContext();
   await assertCanEditMoney(supabase, role, reservationId);
-  const allowed = ["supplier_id", "category", "description", "amount", "expected_amount", "currency", "cost_date", "status", "note", "variance_reason"];
+  const allowed = ["supplier_id", "office_id", "category", "description", "amount", "expected_amount", "currency", "cost_date", "status", "note", "variance_reason"];
   const clean: Record<string, unknown> = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");

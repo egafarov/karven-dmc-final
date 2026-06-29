@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
+import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
@@ -25,10 +25,10 @@ import { roomingList } from "@/lib/reservation/rooming";
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
 
-type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null };
+type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string };
 type BrandOpt = { id: string; name: string };
-type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
-type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
+type Cost = { id: string; supplier_id: string | null; office_id: string; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
+type SupPay = { id: string; supplier_id: string | null; office_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null };
 type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
@@ -51,6 +51,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const activeLines = lines.filter((l) => l.status !== "cancelled");
   const costUSD = sumCostUSD(activeLines, props.fx);
+  const coWork = (props.offices?.length ?? 0) > 1;
+  const apOffices = apByOffice(activeLines, props.supplierPayments, props.fx, r.office_id);
   const recon = reconcileBySupplier(lines, props.fx);
   const reconT = reconTotals(lines, props.fx);
   const activeComm = props.commissions.filter((c) => c.status !== "cancelled");
@@ -255,11 +257,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-1.5" scope="col">Category</th><th scope="col">Description</th><th className="text-right" scope="col">Amount</th><th scope="col">Cur</th><th className="text-right" scope="col">USD</th><th scope="col">Status</th><th></th></tr></thead>
+                <th className="py-1.5" scope="col">Category</th>{coWork && <th scope="col">Office</th>}<th scope="col">Description</th><th className="text-right" scope="col">Amount</th><th scope="col">Cur</th><th className="text-right" scope="col">USD</th><th scope="col">Status</th><th></th></tr></thead>
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { office_id: e.target.value })); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2"><input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} /></td>
                     <td><input type="number" step="any" value={l.amount} onChange={(e) => setField(i, { amount: parseFloat(e.target.value) || 0 })} className={inp + " w-24 text-right tabular-nums"} /></td>
                     <td><input value={l.currency} onChange={(e) => setField(i, { currency: e.target.value })} className={inp + " w-16"} /></td>
@@ -271,12 +274,26 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     </td>
                   </tr>
                 ))}
-                {lines.length === 0 && <tr><td colSpan={7} className="py-4 text-center text-slate-400">No cost lines yet. Draft from the quotation or add manually.</td></tr>}
+                {lines.length === 0 && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-400">No cost lines yet. Draft from the quotation or add manually.</td></tr>}
               </tbody>
-              <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
+              <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={coWork ? 5 : 4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
             </table>
           </div>
           <button onClick={add} disabled={busy || lock} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+          {coWork && showProfit && apOffices.length > 0 && (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <div className="mb-1 font-semibold uppercase tracking-wide text-slate-500">Supplier AP by office (co-work)</div>
+              <div className="flex flex-wrap gap-2">
+                {apOffices.map((o) => (
+                  <div key={o.officeId} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5">
+                    <div className="font-semibold text-slate-700">{officeName(o.officeId)}</div>
+                    <div className="text-slate-500">cost {usd(o.cost)} · paid {usd(o.paid)} · <span className={Math.abs(o.ap) < 0.01 ? "text-slate-500" : "font-semibold text-red-600"}>AP {usd(o.ap)}</span></div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1 text-slate-400">Each operating office&apos;s own supplier payables (incl. a virtual office). Assign a cost line&apos;s office in the table above.</p>
+            </div>
+          )}
         </section>
 
         {/* COST-SHEET RECONCILIATION */}

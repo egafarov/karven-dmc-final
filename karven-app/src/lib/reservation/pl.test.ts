@@ -1,7 +1,26 @@
 import { describe, it, expect } from "vitest";
-import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL, supplierBalances } from "./pl";
+import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL, supplierBalances, apByOffice } from "./pl";
 
 const fx = { USD: 1, AZN: 1.7, GEL: 2.7 };
+
+describe("AP by operating office (co-work)", () => {
+  it("groups supplier cost vs paid per office; null office_id falls back to lead", () => {
+    const costs = [
+      { office_id: "ge", amount: 300, currency: "USD" },
+      { office_id: null, amount: 200, currency: "USD" },           // → lead (az)
+      { office_id: "ge", amount: 100, currency: "USD", status: "cancelled" }, // excluded
+    ];
+    const pays = [
+      { office_id: "ge", amount: 100, currency: "USD" },
+      { office_id: "az", amount: 50, currency: "USD", voided: true }, // excluded
+    ];
+    const r = apByOffice(costs, pays, fx, "az");
+    const ge = r.find((x) => x.officeId === "ge")!;
+    const az = r.find((x) => x.officeId === "az")!;
+    expect(ge.cost).toBe(300); expect(ge.paid).toBe(100); expect(ge.ap).toBe(200);
+    expect(az.cost).toBe(200); expect(az.paid).toBe(0); expect(az.ap).toBe(200);
+  });
+});
 
 describe("cost conversion to USD", () => {
   it("divides by units-per-USD", () => {
