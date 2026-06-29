@@ -47,7 +47,7 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
       tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
       supplier_id: isUuid(st.hotelId) ? st.hotelId : null, category: "hotel",
       description: `Accommodation — ${st.hotelName} (${st.nights} nts, 1 DBL room — set rooms)`,
-      amount: Math.round(dblRoom * 100) / 100, currency: cur, created_by: userId,
+      amount: Math.round(dblRoom * 100) / 100, expected_amount: Math.round(dblRoom * 100) / 100, currency: cur, created_by: userId,
     });
   });
   for (const l of lines) {
@@ -56,7 +56,7 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
       tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
       supplier_id: null, category: CAT[l.cat] ?? "other",
       description: l.scope === "pp" ? `${l.name} (per pax — set total)` : l.name,
-      amount: Math.round(amt * 100) / 100, currency: l.cur || "USD", created_by: userId,
+      amount: Math.round(amt * 100) / 100, expected_amount: Math.round(amt * 100) / 100, currency: l.cur || "USD", created_by: userId,
     });
   }
   if (rows.length === 0) return 0;
@@ -75,7 +75,7 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
   const { error: ei } = await supabase.from("reservation_cost").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     supplier_id: input.supplierId || null, category: input.category || "other",
-    description: input.description?.trim() || "Cost", amount: Number(input.amount) || 0,
+    description: input.description?.trim() || "Cost", amount: Number(input.amount) || 0, expected_amount: Number(input.amount) || 0,
     currency: input.currency || "USD", status: input.status || "pending", cost_date: input.costDate || null, note: input.note || null,
     created_by: userId,
   });
@@ -86,7 +86,7 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
 export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase, role } = await actionContext();
   await assertCanEditMoney(supabase, role, reservationId);
-  const allowed = ["supplier_id", "category", "description", "amount", "currency", "cost_date", "status", "note"];
+  const allowed = ["supplier_id", "category", "description", "amount", "expected_amount", "currency", "cost_date", "status", "note", "variance_reason"];
   const clean: Record<string, unknown> = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");

@@ -8,6 +8,7 @@ import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
+import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REASONS } from "@/lib/reservation/costsheet";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
@@ -22,7 +23,7 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null };
 type BrandOpt = { id: string; name: string };
-type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
+type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null };
@@ -36,12 +37,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
-  const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
+  const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const activeLines = lines.filter((l) => l.status !== "cancelled");
   const costUSD = sumCostUSD(activeLines, props.fx);
+  const recon = reconcileBySupplier(lines, props.fx);
+  const reconT = reconTotals(lines, props.fx);
   const activeComm = props.commissions.filter((c) => c.status !== "cancelled");
   const commUSD = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
   const cancelledRes = r.status === "cancelled";
@@ -94,7 +97,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     try { await fn(); router.refresh(); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
-  const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date }));
+  const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }));
   const add = () => wrap(() => addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }));
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   const del = (id: string) => confirmWrap("Delete this cost line?", () => deleteCostLine(id, r.id));
@@ -250,6 +253,60 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             </table>
           </div>
           <button onClick={add} disabled={busy || lock} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+        </section>
+
+        {/* COST-SHEET RECONCILIATION */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Cost-sheet reconciliation</h2>
+            {reconT.unexplained > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {reconT.unexplained} variance(s) need a reason</span>}
+          </div>
+          <p className="mb-3 text-xs text-slate-500">Expected = the sold/calculated cost; Actual = what the supplier charged (the amount above). Set a reason for any variance.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1" scope="col">Line</th><th className="text-right" scope="col">Expected</th><th className="text-right" scope="col">Actual</th><th className="text-right" scope="col">Variance (USD)</th><th scope="col">Reason</th></tr></thead>
+              <tbody>
+                {activeLines.map((l) => {
+                  const i = lines.findIndex((x) => x.id === l.id);
+                  const rc = lineRecon(l, props.fx);
+                  const off = Math.abs(rc.varianceUSD) >= 0.01;
+                  return (
+                    <tr key={l.id} className="border-t border-slate-100">
+                      <td className="py-1 pr-2 text-slate-700">{l.description}</td>
+                      <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-400">{l.currency}</span></td>
+                      <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
+                      <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-400" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { variance_reason: e.target.value })); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                    </tr>
+                  );
+                })}
+                {activeLines.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">No cost lines to reconcile.</td></tr>}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
+                  <td className="py-2">Total (USD)</td>
+                  <td className="text-right tabular-nums">{usd(reconT.expectedUSD)}</td>
+                  <td className="text-right tabular-nums">{usd(reconT.actualUSD)}</td>
+                  <td className={`text-right tabular-nums ${Math.abs(reconT.varianceUSD) < 0.01 ? "" : reconT.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{usd(reconT.varianceUSD)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {recon.length > 0 && (
+            <div className="mt-3">
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">By supplier (USD)</div>
+              <div className="flex flex-wrap gap-2">
+                {recon.map((s) => (
+                  <div key={s.supplierId} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">
+                    <div className="font-semibold text-slate-700">{supName(s.supplierId)}</div>
+                    <div className="text-slate-500">exp {usd(s.expectedUSD)} · act {usd(s.actualUSD)} · <span className={Math.abs(s.varianceUSD) < 0.01 ? "text-slate-500" : s.varianceUSD > 0 ? "font-semibold text-red-600" : "font-semibold text-emerald-700"}>var {usd(s.varianceUSD)}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* SUPPLIER PAYMENTS / AP */}
