@@ -21,8 +21,8 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ A quotation/calc is **not** a reservation; saved under partner history; becomes a reservation only on client confirm (convert).
 - ✅ Convert ⇒ quotation auto-**WON**; reservation starts **Option**. WON not manually settable.
 - ✅ Completed reservations auto-**Archive 14 days after tour end** (daily cron).
-- ⛏️ Option release deadline should be **derived = earliest confirmed-hotel release date** (today it's a manual field — needs per-hotel hold model).
-- ⛏️ Group threshold ~10 rooms warning; partial reduce/increase ≠ cancel — not built in production (prototype only).
+- ✅ Option release deadline **derived = earliest confirmed-hotel release date** — `reservation_hold` table + `lib/reservation/holds.ts` rules + holds editor on the reservation card; recomputed on every hold change; manual field used only when no holds exist (fixed 2026-06-29).
+- ✅ Group threshold ~10 rooms warning (below-threshold + group flags from confirmed rooms); reduce/increase framed as allotment change, not cancellation (fixed 2026-06-29).
 
 ## Finance / Co-office / P&L
 - ✅ Management P&L in USD; client + supplier payments, partials, dates, history, balances.

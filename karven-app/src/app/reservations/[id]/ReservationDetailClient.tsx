@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
+import { holdsSummary } from "@/lib/reservation/holds";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
+import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
@@ -18,12 +20,13 @@ type Reservation = { id: string; code: string; title: string; partner_name: stri
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
+type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -47,6 +50,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [optDate, setOptDate] = useState(r.option_release_date ?? "");
   const opt = optionReleaseStatus(r.status, r.option_release_date, today);
   const saveOptDate = () => wrap(() => setOptionReleaseDate(r.id, optDate || null));
+
+  const holds = props.holds ?? [];
+  const holdSum = holdsSummary(holds);
+  const [hd, setHd] = useState({ hotelName: "", rooms: "", releaseDate: "" });
+  const addHd = () => wrap(async () => { await addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, releaseDate: hd.releaseDate || null }); setHd({ hotelName: "", rooms: "", releaseDate: "" }); });
+  const draftHolds = () => wrap(() => createDefaultHolds(r.id));
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); });
@@ -102,13 +111,55 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Option release deadline</div>
-                <p className="text-sm text-slate-600">Confirm or release the held space by this date.</p>
+                <p className="text-sm text-slate-600">{holds.length > 0 ? "Derived automatically — the earliest confirmed hotel hold below." : "Confirm or release the held space by this date."}</p>
               </div>
-              <input type="date" value={optDate} onChange={(e) => setOptDate(e.target.value)} className={inp} />
-              <button onClick={saveOptDate} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">Save deadline</button>
+              {holds.length === 0 ? (
+                <>
+                  <input type="date" value={optDate} onChange={(e) => setOptDate(e.target.value)} className={inp} />
+                  <button onClick={saveOptDate} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">Save deadline</button>
+                </>
+              ) : (
+                <div className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold text-[#1b2c46]">{holdSum.derivedRelease ?? "— no confirmed hold yet"}</div>
+              )}
               {opt.state === "overdue" && <span className="rounded bg-red-100 px-2 py-1 text-xs font-bold text-red-700">⛔ Overdue by {Math.abs(opt.daysLeft ?? 0)} day(s) — release or confirm now</span>}
               {opt.state === "due_soon" && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ Due in {opt.daysLeft} day(s)</span>}
               {opt.state === "ok" && <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-700">{opt.daysLeft} day(s) left</span>}
+            </div>
+
+            {/* HOTEL HOLDS — deadline is derived from the earliest confirmed hold */}
+            <div className="mt-4 border-t border-slate-200/70 pt-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {holdSum.belowThreshold && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
+                  {holdSum.isGroup && <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Group · {holdSum.confirmedRooms} rooms</span>}
+                  {holds.length === 0 && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Hotel</th><th className="text-right" scope="col">Rooms</th><th scope="col">Release date</th><th scope="col">Confirmed</th><th></th></tr></thead>
+                  <tbody>
+                    {holds.map((h) => (
+                      <tr key={h.id} className={`border-t border-slate-100 ${h.confirmed ? "" : "text-slate-500"}`}>
+                        <td className="py-1 pr-2"><input defaultValue={h.hotel_name} onBlur={(e) => wrap(() => updateHold(h.id, r.id, { hotel_name: e.target.value }))} className={inp + " w-44"} /></td>
+                        <td className="text-right"><input type="number" defaultValue={h.rooms} onBlur={(e) => wrap(() => updateHold(h.id, r.id, { rooms: parseInt(e.target.value) || 0 }))} className={inp + " w-16 text-right"} /></td>
+                        <td><input type="date" defaultValue={h.release_date ?? ""} onChange={(e) => wrap(() => updateHold(h.id, r.id, { release_date: e.target.value || null }))} className={inp} /></td>
+                        <td><input type="checkbox" checked={h.confirmed} onChange={(e) => wrap(() => updateHold(h.id, r.id, { confirmed: e.target.checked }))} className="h-4 w-4 accent-[#16a9c7]" /></td>
+                        <td className="text-right"><button onClick={() => confirmWrap("Remove this hold?", () => deleteHold(h.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                      </tr>
+                    ))}
+                    {holds.length === 0 && <tr><td colSpan={5} className="py-2 text-center text-slate-400">No holds yet. Draft from the booking or add one below.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <input placeholder="Hotel" value={hd.hotelName} onChange={(e) => setHd({ ...hd, hotelName: e.target.value })} className={inp + " w-44"} />
+                <input type="number" placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
+                <input type="date" value={hd.releaseDate} onChange={(e) => setHd({ ...hd, releaseDate: e.target.value })} className={inp} />
+                <button onClick={addHd} disabled={busy || !hd.hotelName.trim()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add hold</button>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">Deadline = earliest release date among <b>confirmed</b> holds; waiting holds don&apos;t bind yet. Reducing or increasing rooms is a normal allotment change, not a cancellation.</p>
             </div>
           </section>
         )}
