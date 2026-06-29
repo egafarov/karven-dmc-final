@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { loadBrand } from "@/lib/settings/brand";
+import { loadBrandForReservation } from "@/lib/settings/brand";
 import InvoiceClient from "./InvoiceClient";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     supabase.from("payment").select("id, amount, currency, paid_on, method, reference, note, voided").eq("invoice_id", id).order("paid_on"),
   ]);
 
-  const brand = await loadBrand(supabase);
+  const brand = await loadBrandForReservation(supabase, inv.reservation_id);
   return <InvoiceClient invoice={inv} reservation={res ?? null} payments={payments ?? []} brand={brand} />;
 }

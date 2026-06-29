@@ -8,6 +8,7 @@ import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
+import { setReservationBrand } from "../../settings/brandActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
@@ -16,7 +17,8 @@ import { roomingList } from "@/lib/reservation/rooming";
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
 
-type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null };
+type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null };
+type BrandOpt = { id: string; name: string };
 type Cost = { id: string; supplier_id: string | null; category: string; description: string; amount: number; currency: string; status: string; cost_date: string | null };
 type SupPay = { id: string; supplier_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
@@ -26,7 +28,7 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty"
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[] }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; brands?: BrandOpt[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -102,6 +104,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
           </div>
         </div>
+
+        {(props.brands?.length ?? 0) > 1 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Document brand</span>
+            <select value={r.brand_id ?? ""} disabled={busy} onChange={(e) => wrap(() => setReservationBrand(r.id, e.target.value || null))} className={inp + " w-60"}>
+              <option value="">Default (partner / tenant)</option>
+              {props.brands!.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+            <span className="text-xs text-slate-400">Overrides which brand appears on this reservation&apos;s documents.</span>
+          </div>
+        )}
 
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { roomingList } from "@/lib/reservation/rooming";
 import PrintButton from "@/components/PrintButton";
-import { loadBrand } from "@/lib/settings/brand";
+import { loadBrandForReservation } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
 const fmtDate = (s?: string | null) =>
@@ -14,7 +14,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const BRAND = await loadBrand(supabase);
+  const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase.from("reservation").select("code,title,start_date,end_date").eq("id", id).single();
   if (!r) notFound();

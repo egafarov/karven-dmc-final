@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import { roomingList } from "@/lib/reservation/rooming";
 import PrintButton from "@/components/PrintButton";
-import { loadBrand } from "@/lib/settings/brand";
+import { loadBrandForReservation } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -21,7 +21,7 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const BRAND = await loadBrand(supabase);
+  const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot").eq("id", id).single();
   if (!r) notFound();

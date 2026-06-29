@@ -1,7 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { loadBrand } from "@/lib/settings/brand";
+import { loadBrandForReservation } from "@/lib/settings/brand";
 import PrintButton from "@/components/PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const BRAND = await loadBrand(supabase);
+  const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date").eq("id", id).single();
   if (!r) notFound();

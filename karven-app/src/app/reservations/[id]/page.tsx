@@ -14,8 +14,9 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, snapshot").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, snapshot").eq("id", id).single();
   if (!r) notFound();
+  const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
 
   const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
   const today = new Date().toISOString().slice(0, 10);
@@ -58,6 +59,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       revenueSource={revenueSource}
       moneyEditable={moneyEditable}
       holds={holds ?? []}
+      brands={brands ?? []}
     />
   );
 }

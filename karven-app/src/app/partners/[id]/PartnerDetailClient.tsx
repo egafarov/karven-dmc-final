@@ -9,6 +9,7 @@ import {
 } from "@/lib/partner/terms";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import { updatePartner, addContact, setContactActive } from "../actions";
+import { setPartnerDefaultBrand } from "../../settings/brandActions";
 
 type Partner = Record<string, unknown> & { id: string; code: string; name: string };
 type Contact = Record<string, unknown> & { id: string; name: string; role: ContactRole; active: boolean };
@@ -17,7 +18,7 @@ type Res = { id: string; code: string; title: string; status: ReservationStatus;
 
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[] }) {
+export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[] }) {
   const router = useRouter();
   const p = props.partner;
   const [busy, setBusy] = useState(false);
@@ -79,6 +80,18 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           </div>
           <F label="Notes" className="mt-3"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inp + " w-full"} rows={2} /></F>
           <button onClick={save} disabled={busy} className="mt-3 rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>
+          {props.brands.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Default document brand</span>
+              <select defaultValue={(p.default_brand_id as string) ?? ""} disabled={busy}
+                onChange={(e) => { setBusy(true); setMsg(null); setPartnerDefaultBrand(p.id, e.target.value || null).then(() => { setMsg("Brand updated ✓"); router.refresh(); }).catch((err) => setMsg(err instanceof Error ? err.message : "Error")).finally(() => setBusy(false)); }}
+                className={inp + " w-60"}>
+                <option value="">Tenant default</option>
+                {props.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+              <span className="text-xs text-slate-400">Used on this partner&apos;s documents unless a reservation overrides it.</span>
+            </div>
+          )}
         </section>
 
         {/* CONTACTS */}

@@ -45,7 +45,7 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ Sale price on documents shown in the **sale currency** (USD or EUR) — Sales Itinerary + Invoice now read `saleCurrency`/`sellLocal` (fixed 2026-06-29).
 - ✅ Hotel-facing docs must **not show the partner/agency name** — Rooming List now shows the group ref instead (fixed 2026-06-29).
 - ✅ Branding two layers: **KARVEN** = permanent embedded software brand (login + app shell, non-removable); **MICE&Travel** = replaceable tenant brand on documents.
-- ⛏️ Per-partner default brand + per-reservation brand override (multi-brand) — not built (single tenant brand today).
+- ✅ Per-partner default brand + per-reservation brand override (multi-brand white-label) — `brand` table (migration 0026, applied) + `partner.default_brand_id` + `reservation.brand_id`; Brands manager in Settings, default-brand picker on partner, override picker on reservation; every doc resolves via `loadBrandForReservation`/`loadBrandForQuotation` (override → partner default → tenant default) (fixed 2026-06-29).
 - ⛏️ Final Itinerary structured fields for flights / menus / emergency contacts — partly free-text.
 - ⛏️ Blackout calendar (country/city) + per-museum weekly open-day validation in Final Itinerary — not built.
 - Treat uploaded sample docs as understanding to **improve**, not replicate 1:1.
