@@ -10,13 +10,12 @@ import {
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import { updatePartner, addContact, setContactActive } from "../actions";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
+import { inp } from "@/components/ui";
 
 type Partner = Record<string, unknown> & { id: string; code: string; name: string };
 type Contact = Record<string, unknown> & { id: string; name: string; role: ContactRole; active: boolean };
 type Quote = { id: string; title: string; market: string; start_date: string | null; end_date: string | null; status: QuotationStatus; created_at: string };
 type Res = { id: string; code: string; title: string; status: ReservationStatus; start_date: string | null; end_date: string | null; created_at: string };
-
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
 export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[] }) {
   const router = useRouter();

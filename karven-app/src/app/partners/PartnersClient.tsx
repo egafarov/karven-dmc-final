@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TIERS, PARTNER_STATUSES, type Tier, type PartnerStatus } from "@/lib/partner/terms";
 import { createPartner } from "./actions";
+import { inp } from "@/components/ui";
 
 type Row = {
   id: string; code: string; name: string; country: string | null;
@@ -97,7 +98,6 @@ export default function PartnersClient({ rows }: { rows: Row[] }) {
   );
 }
 
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 function L({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">{label}</div>{children}</label>;
 }

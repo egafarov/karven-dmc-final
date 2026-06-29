@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { combineQuote, type Segment } from "@/lib/pricing/multi";
 import { sell as engineSell, type PricingInput } from "@/lib/pricing/engine";
 import { saveQuotation } from "../actions";
+import { inp } from "@/components/ui";
 
 type Row = { pax: string; sell: string; transport: string };
 type Mode = "manual" | "engine";
@@ -15,7 +16,6 @@ type Seg = {
   tiers: Row[];
 };
 
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 let _id = 1;
 const row = (pax: string): Row => ({ pax, sell: "", transport: "" });
 const newSeg = (label = "", cur = ""): Seg => ({

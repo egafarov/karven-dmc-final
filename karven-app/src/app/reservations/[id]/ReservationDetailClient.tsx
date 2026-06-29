@@ -17,6 +17,7 @@ import { addOptional, updateOptional, deleteOptional } from "../optionalActions"
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
 import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
 import { setReservationBrand } from "../../settings/brandActions";
+import { inp } from "@/components/ui";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
@@ -38,7 +39,6 @@ type OfficeOpt = { id: string; code: string; name: string };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
 export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean }) {
   const router = useRouter();

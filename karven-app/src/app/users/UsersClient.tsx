@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { UsersResult } from "@/lib/users/list";
 import { createUser, setUserRoleOffice } from "./actions";
+import { inp } from "@/components/ui";
 
 type Office = { id: string; code: string; name: string };
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
 export default function UsersClient({ result, offices }: { result: UsersResult; offices: Office[] }) {
   const router = useRouter();

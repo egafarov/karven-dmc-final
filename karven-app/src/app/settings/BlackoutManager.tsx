@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createBlackout, updateBlackout, deleteBlackout, type BlackoutInput } from "./blackoutActions";
+import { inp } from "@/components/ui";
 
 export type BlackoutRow = BlackoutInput & { id: string };
 
-const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 const empty: BlackoutInput = { country: "", city: "", name: "", kind: "warning", from_date: "", to_date: "", note: "" };
 
 export default function BlackoutManager({ blackouts, canEdit }: { blackouts: BlackoutRow[]; canEdit: boolean }) {
