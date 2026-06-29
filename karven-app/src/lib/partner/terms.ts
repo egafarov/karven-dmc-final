@@ -14,7 +14,7 @@ const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 /** Suggest a unique 3-letter partner code from the name (A–Z only), avoiding collisions. */
 export function suggestPartnerCode(name: string, existing: string[] = []): string {
   const letters = (name || "").replace(/[^a-zA-Z]/g, "").toUpperCase();
-  let base = (letters.slice(0, 3) || "PRT").padEnd(3, "X");
+  const base = (letters.slice(0, 3) || "PRT").padEnd(3, "X");
   const taken = new Set(existing.map((c) => c.toUpperCase()));
   if (!taken.has(base)) return base;
   for (let i = 2; i < 1000; i++) {

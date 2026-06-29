@@ -377,7 +377,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
           {/* payment history */}
           {props.supplierPayments.length > 0 && (
-            <table className="mb-3 w-full text-sm">
+            <div className="mb-3 overflow-x-auto">
+            <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Date</th><th scope="col">Supplier</th><th scope="col">Method</th><th scope="col">Ref</th><th className="text-right" scope="col">Amount</th><th></th></tr></thead>
               <tbody>
                 {props.supplierPayments.map((p) => (
@@ -392,6 +393,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 ))}
               </tbody>
             </table>
+            </div>
           )}
 
           {/* record supplier payment */}

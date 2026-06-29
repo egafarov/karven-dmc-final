@@ -3,6 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney } from "@/lib/reservation/phase";
+import { nonNeg, cap, oneOf } from "@/lib/validate";
+
+const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
+const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
+const COMM_SOURCES = ["restaurant", "shop", "guide", "transport", "partner_penalty", "other"] as const;
+const COMM_STATUS = ["expected", "received", "cancelled"] as const;
 
 type Night = { stayIndex: number; cur: string; single: number; suppl: number };
 type Stay = { hotelId: string; hotelName: string; nights: number };
@@ -74,9 +80,9 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_cost").insert({
     tenant_id: r.tenant_id, office_id: input.officeId || r.office_id, reservation_id: reservationId,
-    supplier_id: input.supplierId || null, category: input.category || "other",
-    description: input.description?.trim() || "Cost", amount: Number(input.amount) || 0, expected_amount: Number(input.amount) || 0,
-    currency: input.currency || "USD", status: input.status || "pending", cost_date: input.costDate || null, note: input.note || null,
+    supplier_id: input.supplierId || null, category: oneOf(input.category, COST_CATS, "other"),
+    description: cap(input.description, 300) || "Cost", amount: nonNeg(input.amount), expected_amount: nonNeg(input.amount),
+    currency: cap(input.currency, 8) || "USD", status: oneOf(input.status, COST_STATUS, "pending"), cost_date: input.costDate || null, note: cap(input.note, 1000) || null,
     created_by: userId,
   });
   if (ei) throw new Error(ei.message);
@@ -86,9 +92,18 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
 export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase, role } = await actionContext();
   await assertCanEditMoney(supabase, role, reservationId);
-  const allowed = ["supplier_id", "office_id", "category", "description", "amount", "expected_amount", "currency", "cost_date", "status", "note", "variance_reason"];
   const clean: Record<string, unknown> = {};
-  for (const k of allowed) if (k in patch) clean[k] = patch[k];
+  if ("supplier_id" in patch) clean.supplier_id = patch.supplier_id;
+  if ("office_id" in patch) clean.office_id = patch.office_id;
+  if ("category" in patch) clean.category = oneOf(patch.category, COST_CATS, "other");
+  if ("description" in patch) clean.description = cap(patch.description, 300) || "Cost";
+  if ("amount" in patch) clean.amount = nonNeg(patch.amount);
+  if ("expected_amount" in patch) clean.expected_amount = nonNeg(patch.expected_amount);
+  if ("currency" in patch) clean.currency = cap(patch.currency, 8) || "USD";
+  if ("cost_date" in patch) clean.cost_date = patch.cost_date || null;
+  if ("status" in patch) clean.status = oneOf(patch.status, COST_STATUS, "pending");
+  if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
+  if ("variance_reason" in patch) clean.variance_reason = cap(patch.variance_reason, 40) || null;
   const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
@@ -113,8 +128,8 @@ export async function addCommission(reservationId: string, input: CommissionInpu
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_commission").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    source: input.source || "other", description: input.description?.trim() || "Commission",
-    amount: Number(input.amount) || 0, currency: input.currency || "USD", status: input.status || "expected", note: input.note || null,
+    source: oneOf(input.source, COMM_SOURCES, "other"), description: cap(input.description, 300) || "Commission",
+    amount: nonNeg(input.amount), currency: cap(input.currency, 8) || "USD", status: oneOf(input.status, COMM_STATUS, "expected"), note: cap(input.note, 1000) || null,
     created_by: userId,
   });
   if (ei) throw new Error(ei.message);
@@ -123,9 +138,13 @@ export async function addCommission(reservationId: string, input: CommissionInpu
 export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase, role } = await actionContext();
   await assertCanEditMoney(supabase, role, reservationId);
-  const allowed = ["source", "description", "amount", "currency", "status", "note"];
   const clean: Record<string, unknown> = {};
-  for (const k of allowed) if (k in patch) clean[k] = patch[k];
+  if ("source" in patch) clean.source = oneOf(patch.source, COMM_SOURCES, "other");
+  if ("description" in patch) clean.description = cap(patch.description, 300) || "Commission";
+  if ("amount" in patch) clean.amount = nonNeg(patch.amount);
+  if ("currency" in patch) clean.currency = cap(patch.currency, 8) || "USD";
+  if ("status" in patch) clean.status = oneOf(patch.status, COMM_STATUS, "expected");
+  if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
   const { data, error } = await supabase.from("reservation_commission").update(clean).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

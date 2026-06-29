@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
+import { nonNeg, cap } from "@/lib/validate";
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
@@ -51,9 +52,9 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_hold").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    supplier_id: input.supplierId || null, hotel_name: input.hotelName?.trim() || "Hotel",
-    rooms: Number(input.rooms) || 0, release_date: input.releaseDate || null,
-    confirmed: !!input.confirmed, note: input.note || null, created_by: userId,
+    supplier_id: input.supplierId || null, hotel_name: cap(input.hotelName, 160) || "Hotel",
+    rooms: nonNeg(input.rooms), release_date: input.releaseDate || null,
+    confirmed: !!input.confirmed, note: cap(input.note, 1000) || null, created_by: userId,
   });
   if (ei) throw new Error(ei.message);
   await recomputeOptionRelease(supabase, reservationId);

@@ -42,7 +42,7 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 ## Documents & branding
 - ✅ MVP docs: Sales Itinerary, Final Itinerary, Invoice, Voucher, Rooming List, Guide Operation Sheet.
 - ✅ Sales Itinerary = commercial (hotels "or similar", includes/excludes, pricing, child policy, validity, remarks; sell-side only).
-- ✅ Invoice has a default structure but lines are **editable before send**; locks on send.
+- ✅ Invoice has a default structure but lines are **editable before send**; **locks on send — enforced server-side** in `updateInvoice` (rejects edits unless status='draft'), not only the hidden UI button (fixed 2026-06-29 audit).
 - ✅ Voucher = **one general voucher** for the whole tour in MVP.
 - ✅ Interface + generated documents in **English** this version.
 - ✅ Sale price on documents shown in the **sale currency** (USD or EUR) — Sales Itinerary + Invoice now read `saleCurrency`/`sellLocal` (fixed 2026-06-29).

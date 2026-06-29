@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal, makeInvoiceNumber } from "@/lib/invoice/lines";
 import { sumPayments } from "@/lib/payment/balance";
+import { saleCcy, cap } from "@/lib/validate";
 
 /** Create the invoice for a reservation (idempotent — returns the existing one if present).
  *  Office & tenant inherited from the reservation, not the actor. */
@@ -42,16 +43,21 @@ export interface UpdateInvoiceInput {
 }
 export async function updateInvoice(id: string, input: UpdateInvoiceInput): Promise<void> {
   const { supabase } = await actionContext();
+  // Locks on send: an invoice may only be edited while it is a draft (server-side enforcement,
+  // not just the hidden UI button).
+  const { data: cur, error: ce } = await supabase.from("invoice").select("status").eq("id", id).single();
+  if (ce) throw new Error(ce.message);
+  if (cur.status !== "draft") throw new Error("This invoice is locked — only draft invoices can be edited.");
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.lines !== undefined) {
     patch.lines = input.lines
       .filter((l) => l && (l.description?.trim() || l.qty || l.unitPrice))
       .map((l) => ({ description: String(l.description ?? "").slice(0, 300), qty: Number(l.qty) || 0, unitPrice: Number(l.unitPrice) || 0 }));
   }
-  if (input.notes !== undefined) patch.notes = input.notes;
+  if (input.notes !== undefined) patch.notes = cap(input.notes, 4000);
   if (input.dueDate !== undefined) patch.due_date = input.dueDate;
-  if (input.partnerName !== undefined) patch.partner_name = input.partnerName;
-  if (input.currency !== undefined) patch.currency = input.currency;
+  if (input.partnerName !== undefined) patch.partner_name = cap(input.partnerName, 200);
+  if (input.currency !== undefined) patch.currency = saleCcy(input.currency);
   const { data, error } = await supabase.from("invoice").update(patch).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

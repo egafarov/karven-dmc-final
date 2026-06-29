@@ -1,4 +1,4 @@
-import { login, signup } from "./actions";
+import { login } from "./actions";
 
 export default async function LoginPage({
   searchParams,
@@ -20,10 +20,6 @@ export default async function LoginPage({
           )}
           <form className="space-y-3">
             <div>
-              <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Full name (sign-up only)</label>
-              <input name="name" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" />
-            </div>
-            <div>
               <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Work email</label>
               <input name="email" type="email" required className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" />
             </div>
@@ -31,11 +27,11 @@ export default async function LoginPage({
               <label className="text-xs font-bold uppercase tracking-wide text-slate-500">Password</label>
               <input name="password" type="password" required minLength={6} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" />
             </div>
-            <div className="flex gap-2 pt-2">
-              <button formAction={login} className="flex-1 rounded-lg bg-[#16a9c7] px-4 py-2 font-semibold text-white hover:brightness-110">Sign in</button>
-              <button formAction={signup} className="flex-1 rounded-lg border border-slate-300 px-4 py-2 font-semibold text-[#1b2c46] hover:border-[#16a9c7]">Create account</button>
+            <div className="pt-2">
+              <button formAction={login} className="w-full rounded-lg bg-[#16a9c7] px-4 py-2 font-semibold text-white hover:brightness-110">Sign in</button>
             </div>
           </form>
+          <p className="mt-3 text-center text-xs text-slate-400">Accounts are created by your administrator.</p>
           <p className="mt-5 text-center text-xs text-slate-400">© 2026 Karven Soft · karvensoft.com · operated by MICE&amp;Travel</p>
         </div>
       </div>

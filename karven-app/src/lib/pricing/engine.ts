@@ -78,8 +78,9 @@ export const focTotal = (i: PricingInput): number => i.leaders.reduce((s, L) => 
 /** Net cost per paying person for a tier (FOC/TL spread over paying pax). */
 export function netCost(t: Tier, i: PricingInput): number {
   const H = hotelAgg(i.hotels, i.fx);
-  const grp = (groupTotalUSD(i.lines, i.fx) + transportUSD(i.veh, t.veh, i.fx)) / t.pax;
-  const focDist = focTotal(i) / t.pax;
+  const pax = t.pax > 0 ? t.pax : 0; // guard: pax<=0 would divide-by-zero → Infinity; spread to 0 instead
+  const grp = pax ? (groupTotalUSD(i.lines, i.fx) + transportUSD(i.veh, t.veh, i.fx)) / pax : 0;
+  const focDist = pax ? focTotal(i) / pax : 0;
   return H.dblpp + perPersonCost(i.lines, i.combos, i.fx, false) + grp + focDist;
 }
 

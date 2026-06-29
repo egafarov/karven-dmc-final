@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { nonNeg, cap, oneOf } from "@/lib/validate";
 
-const KINDS = new Set(["advance", "collection", "expense", "return"]);
+const KINDS = ["advance", "collection", "expense", "return"] as const;
 export interface GuideCashInput { guideName: string; kind?: string; amount?: number; currency?: string; spentOn?: string | null; note?: string }
 
 export async function addGuideCash(reservationId: string, input: GuideCashInput): Promise<void> {
@@ -12,8 +13,8 @@ export async function addGuideCash(reservationId: string, input: GuideCashInput)
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("guide_cash").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    guide_name: input.guideName?.trim() || "Guide", kind: KINDS.has(input.kind ?? "") ? input.kind : "advance",
-    amount: Number(input.amount) || 0, currency: input.currency || "USD", spent_on: input.spentOn || null, note: input.note || null,
+    guide_name: cap(input.guideName, 120) || "Guide", kind: oneOf(input.kind, KINDS, "advance"),
+    amount: nonNeg(input.amount), currency: cap(input.currency, 8) || "USD", spent_on: input.spentOn || null, note: cap(input.note, 1000) || null,
     created_by: userId,
   });
   if (ei) throw new Error(ei.message);
@@ -22,10 +23,14 @@ export async function addGuideCash(reservationId: string, input: GuideCashInput)
 
 export async function updateGuideCash(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase } = await actionContext();
-  const allowed = ["guide_name", "kind", "amount", "currency", "spent_on", "note"];
-  const clean: Record<string, unknown> = {};
-  for (const k of allowed) if (k in patch) clean[k] = patch[k];
-  const { data, error } = await supabase.from("guide_cash").update(clean).eq("id", id).select("id");
+  const c: Record<string, unknown> = {};
+  if ("guide_name" in patch) c.guide_name = cap(patch.guide_name, 120) || "Guide";
+  if ("kind" in patch) c.kind = oneOf(patch.kind, KINDS, "advance");
+  if ("amount" in patch) c.amount = nonNeg(patch.amount);
+  if ("currency" in patch) c.currency = cap(patch.currency, 8) || "USD";
+  if ("spent_on" in patch) c.spent_on = patch.spent_on || null;
+  if ("note" in patch) c.note = cap(patch.note, 1000) || null;
+  const { data, error } = await supabase.from("guide_cash").update(c).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/reservations/${reservationId}`);
