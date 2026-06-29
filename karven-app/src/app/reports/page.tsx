@@ -5,6 +5,7 @@ import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
 import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
 import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
+import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
 
@@ -17,6 +18,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
+  const canP = canSeeProfit(prof?.role);
 
   const year = new Date().getUTCFullYear();
   const from = sp.from || `${year}-01-01`;
@@ -129,7 +132,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <button className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">Apply</button>
         </form>
 
-        {byOffice.length > 1 && (
+        {!canP && <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Profit, cost and margin are visible to Master, Finance and Admin only. You see operational figures (revenue, receivables).</div>}
+
+        {canP && byOffice.length > 1 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">P&amp;L by office / entity</h2>
             <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
@@ -159,8 +164,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Code</th><th scope="col">Office</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
-                <th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th>
-                <th className="text-right" scope="col">AR</th><th className="text-right" scope="col">AP</th></tr></thead>
+                <th className="text-right" scope="col">Revenue</th>{canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></>}
+                <th className="text-right" scope="col">AR</th>{canP && <th className="text-right" scope="col">AP</th>}</tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 text-slate-800">
@@ -170,26 +175,30 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-xs">{r.start_date}</td>
                     <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
                     <td className="text-right tabular-nums">{usd(r.revenue)}</td>
-                    <td className="text-right tabular-nums">{usd(r.cost)}</td>
-                    <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
-                    <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
-                    <td className={`text-right tabular-nums ${r.margin < 10 ? "text-amber-600" : "text-emerald-700"}`}>{r.margin}%</td>
+                    {canP && <>
+                      <td className="text-right tabular-nums">{usd(r.cost)}</td>
+                      <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
+                      <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
+                      <td className={`text-right tabular-nums ${r.margin < 10 ? "text-amber-600" : "text-emerald-700"}`}>{r.margin}%</td>
+                    </>}
                     <td className="text-right tabular-nums text-slate-600">{r.ar > 0 ? usd(r.ar) : "—"}</td>
-                    <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>
+                    {canP && <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>}
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={12} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={canP ? 12 : 7} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
                   <td className="py-2" colSpan={5}>Total</td>
                   <td className="text-right tabular-nums">{usd(T.revenue)}</td>
-                  <td className="text-right tabular-nums">{usd(T.cost)}</td>
-                  <td className="text-right tabular-nums">{usd(T.commission)}</td>
-                  <td className="text-right tabular-nums">{usd(T.profit)}</td>
-                  <td className="text-right tabular-nums">{tMargin}%</td>
+                  {canP && <>
+                    <td className="text-right tabular-nums">{usd(T.cost)}</td>
+                    <td className="text-right tabular-nums">{usd(T.commission)}</td>
+                    <td className="text-right tabular-nums">{usd(T.profit)}</td>
+                    <td className="text-right tabular-nums">{tMargin}%</td>
+                  </>}
                   <td className="text-right tabular-nums">{usd(T.ar)}</td>
-                  <td className="text-right tabular-nums">{usd(T.ap)}</td>
+                  {canP && <td className="text-right tabular-nums">{usd(T.ap)}</td>}
                 </tr>
               </tfoot>
             </table>

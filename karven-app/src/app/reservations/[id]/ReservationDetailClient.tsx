@@ -40,7 +40,7 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty"
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[] }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -213,7 +213,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </section>
         )}
 
-        {/* P&L */}
+        {/* P&L — finance roles only (Admin/Master/Finance) */}
+        {props.showProfit !== false && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Reservation P&amp;L (USD)</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -225,6 +226,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </div>
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>
+        )}
 
         {(props.blackouts?.length ?? 0) > 0 && (
           <div className={`rounded-xl border px-4 py-2.5 text-sm ${props.blackouts!.some((b) => b.kind === "hard") ? "border-red-300 bg-red-50 text-red-800" : "border-amber-300 bg-amber-50 text-amber-800"}`}>
