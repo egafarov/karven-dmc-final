@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { combineQuote, type Segment } from "@/lib/pricing/multi";
+import { saveQuotation } from "../actions";
 
 type Row = { pax: string; sell: string };
 type Seg = { id: number; label: string; costCurrency: string; ss: string; tiers: Row[] };
@@ -12,8 +14,12 @@ let _id = 1;
 const newSeg = (label = "", cur = ""): Seg => ({ id: _id++, label, costCurrency: cur, ss: "", tiers: [{ pax: "30", sell: "" }, { pax: "20", sell: "" }, { pax: "10", sell: "" }] });
 
 export default function MultiQuoteClient() {
+  const router = useRouter();
   const [saleCurrency, setSaleCurrency] = useState("USD");
   const [segs, setSegs] = useState<Seg[]>([newSeg("Azerbaijan", "AZN"), newSeg("Georgia", "GEL"), newSeg("Armenia", "AMD")]);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
 
   const patch = (id: number, f: Partial<Seg>) => setSegs((p) => p.map((s) => (s.id === id ? { ...s, ...f } : s)));
   const patchRow = (id: number, i: number, f: Partial<Row>) =>
@@ -34,6 +40,22 @@ export default function MultiQuoteClient() {
   const combined = combineQuote(segments, saleCurrency);
   const money = (x: number) => `${saleCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+  async function onSave() {
+    setBusy(true); setMsg(null);
+    try {
+      const snapshot = {
+        multi: true, saleCurrency, segments, savedAt: new Date().toISOString(),
+        // map the combined tiers into the standard `results` shape so /quotations + the Sales
+        // Itinerary render the combined per-pax price (sale-currency aware).
+        results: combined.tiers.map((t) => ({ pax: t.pax, note: `${t.pax}+1`, sell: t.totalUSD, sellLocal: t.totalLocal })),
+        singleSupp: combined.singleSuppLocal,
+      };
+      const id = await saveQuotation({ title: title || "Multi-country quote", market: "group", snapshot });
+      setMsg("Saved ✓");
+      router.push(`/quotations/${id}/sales-itinerary`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Error"); } finally { setBusy(false); }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
@@ -48,6 +70,12 @@ export default function MultiQuoteClient() {
               <select value={saleCurrency} onChange={(e) => setSaleCurrency(e.target.value)} className={inp + " w-24"}>{["USD", "EUR"].map((c) => <option key={c}>{c}</option>)}</select></label>
             <Link href="/quote" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Single quote</Link>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Quotation title (e.g. WG LMKIG11N 3-country)" className={inp + " min-w-64 flex-1"} />
+          <button onClick={onSave} disabled={busy || combined.tiers.length === 0} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save quotation"}</button>
+          {msg && <span className="text-sm text-slate-600">{msg}</span>}
         </div>
         <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">The sale currency is set by the office that creates the booking and is the same for the whole quote. Segments keep their own local cost currency only. Enter each segment&apos;s per-pax selling price (already incl. that office&apos;s markup) in the sale currency.</p>
 
