@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { canEditMoney } from "@/lib/reservation/phase";
 
 type Night = { stayIndex: number; cur: string; single: number; suppl: number };
 type Stay = { hotelId: string; hotelName: string; nights: number };
@@ -9,6 +10,18 @@ type SLine = { name: string; cat: string; scope: string; units: number; price: n
 
 const CAT: Record<string, string> = { meal: "restaurant", museum: "entrance", entrance: "entrance", guide: "guide", transport: "transport", water: "other", exp: "other", other: "other" };
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+
+/** Decision: cost / selling-price lines are editable by ANY staff BEFORE the tour starts,
+ *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
+async function assertCanEditMoney(
+  supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], role: string, reservationId: string,
+): Promise<void> {
+  const { data: r } = await supabase.from("reservation").select("start_date, status").eq("id", reservationId).single();
+  if (!r) throw new Error("Not found or not permitted.");
+  const today = new Date().toISOString().slice(0, 10);
+  if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
+    throw new Error("Tour has started — only Master or Admin can edit prices/costs.");
+}
 
 /** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet). */
 export async function createDefaultCostLines(reservationId: string): Promise<number> {
@@ -55,7 +68,8 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
 
 export interface CostLineInput { supplierId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
 export async function addCostLine(reservationId: string, input: CostLineInput): Promise<void> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_cost").insert({
@@ -70,7 +84,8 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
 }
 
 export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const allowed = ["supplier_id", "category", "description", "amount", "currency", "cost_date", "status", "note"];
   const clean: Record<string, unknown> = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
@@ -81,7 +96,8 @@ export async function updateCostLine(id: string, reservationId: string, patch: R
 }
 
 export async function deleteCostLine(id: string, reservationId: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const { data, error } = await supabase.from("reservation_cost").delete().eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
@@ -91,7 +107,8 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
 /* ---- commissions (operational income) ---- */
 export interface CommissionInput { source?: string; description: string; amount: number; currency?: string; status?: string; note?: string }
 export async function addCommission(reservationId: string, input: CommissionInput): Promise<void> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_commission").insert({
@@ -104,7 +121,8 @@ export async function addCommission(reservationId: string, input: CommissionInpu
   revalidatePath(`/reservations/${reservationId}`);
 }
 export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const allowed = ["source", "description", "amount", "currency", "status", "note"];
   const clean: Record<string, unknown> = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
@@ -114,7 +132,8 @@ export async function updateCommission(id: string, reservationId: string, patch:
   revalidatePath(`/reservations/${reservationId}`);
 }
 export async function deleteCommission(id: string, reservationId: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  await assertCanEditMoney(supabase, role, reservationId);
   const { data, error } = await supabase.from("reservation_commission").delete().eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

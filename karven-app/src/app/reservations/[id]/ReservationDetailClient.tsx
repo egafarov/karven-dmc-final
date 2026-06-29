@@ -23,9 +23,10 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty"
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean }) {
   const router = useRouter();
   const r = props.reservation;
+  const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount) })));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -125,6 +126,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>
 
+        {lock && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+            🔒 Tour has started — prices and costs are locked for your role. Only <b>Master</b> or <b>Admin</b> can edit them now.
+          </div>
+        )}
+
         {/* COST LINES */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
@@ -145,8 +152,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums text-slate-500">{(Number(l.amount) / (props.fx[l.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
                     <td><select value={l.status} onChange={(e) => setField(i, { status: e.target.value })} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="whitespace-nowrap text-right">
-                      <button onClick={() => saveLine(l)} disabled={busy} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
-                      <button onClick={() => del(l.id)} disabled={busy} className="ml-1 text-xs text-slate-400 hover:text-red-600">✕</button>
+                      <button onClick={() => saveLine(l)} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
+                      <button onClick={() => del(l.id)} disabled={busy || lock} className="ml-1 text-xs text-slate-400 hover:text-red-600 disabled:opacity-50">✕</button>
                     </td>
                   </tr>
                 ))}
@@ -155,7 +162,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
             </table>
           </div>
-          <button onClick={add} disabled={busy} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+          <button onClick={add} disabled={busy || lock} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
         </section>
 
         {/* SUPPLIER PAYMENTS / AP */}
@@ -260,8 +267,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }))} className={inp + " w-28"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
-                    <td className="text-right"><button onClick={() => confirmWrap("Delete this commission line?", () => deleteCommission(c.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                    <td><select defaultValue={c.status} disabled={lock} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }))} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="text-right"><button onClick={() => confirmWrap("Delete this commission line?", () => deleteCommission(c.id, r.id))} disabled={busy || lock} className="text-xs text-slate-400 hover:text-red-600 disabled:opacity-50">✕</button></td>
                   </tr>
                 ))}
                 {props.commissions.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">No commissions yet.</td></tr>}
@@ -273,7 +280,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Description<input value={cm.description} onChange={(e) => setCm({ ...cm, description: e.target.value })} className={inp + " block w-48"} /></label>
             <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={cm.amount} onChange={(e) => setCm({ ...cm, amount: e.target.value })} className={inp + " block w-24 text-right"} /></label>
             <label className="text-xs text-slate-600">Cur<input value={cm.currency} onChange={(e) => setCm({ ...cm, currency: e.target.value })} className={inp + " block w-16"} /></label>
-            <button onClick={addCm} disabled={busy || !(parseFloat(cm.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add commission</button>
+            <button onClick={addCm} disabled={busy || lock || !(parseFloat(cm.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add commission</button>
           </div>
         </section>
 

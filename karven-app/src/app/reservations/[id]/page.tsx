@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { quotedRevenueUSD, costLineUSD } from "@/lib/reservation/pl";
+import { canEditMoney } from "@/lib/reservation/phase";
 import ReservationDetailClient from "./ReservationDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const { data: r } = await supabase
     .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, snapshot").eq("id", id).single();
   if (!r) notFound();
+
+  const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
+  const today = new Date().toISOString().slice(0, 10);
+  const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
 
   const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }] = await Promise.all([
     supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
@@ -50,6 +55,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       fx={fx}
       revenueUSD={revenueUSD}
       revenueSource={revenueSource}
+      moneyEditable={moneyEditable}
     />
   );
 }
