@@ -10,10 +10,12 @@ import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REASONS } from "@/lib/reservation/costsheet";
 import { guideBalances } from "@/lib/reservation/guidecash";
+import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
+import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
 import { setReservationBrand } from "../../settings/brandActions";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
@@ -31,12 +33,14 @@ type Trav = { id: string; full_name: string | null; kind: string; room_no: strin
 type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null };
 type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
 type GCash = { id: string; guide_name: string; kind: string; amount: number; currency: string; spent_on: string | null; note: string | null };
+type RSeg = { id: string; office_id: string; country: string | null; label: string; segment_sell: number; currency: string; is_lead: boolean };
+type OfficeOpt = { id: string; code: string; name: string };
 
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[] }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -85,6 +89,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [gc, setGc] = useState({ guideName: "", kind: "advance", amount: "", currency: "USD" });
   const addGc = () => wrap(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); });
   const gcField = (id: string, patch: Record<string, unknown>) => wrap(() => updateGuideCash(id, r.id, patch));
+
+  const offices = props.offices ?? [];
+  const officeName = (id: string) => { const o = offices.find((x) => x.id === id); return o ? (o.code || o.name) : id.slice(0, 6); };
+  const rsegs = props.segments ?? [];
+  const settle = settlement(rsegs.map((s) => ({ officeId: s.office_id, label: s.label, segmentSell: Number(s.segment_sell), isLead: s.is_lead } as CoSeg)), props.revenueUSD);
+  const [sg, setSg] = useState({ officeId: "", label: "", segmentSell: "", isLead: false });
+  const addSg = () => wrap(async () => { await addSegment(r.id, { officeId: sg.officeId, label: sg.label || "Segment", segmentSell: parseFloat(sg.segmentSell) || 0, isLead: sg.isLead, currency: "USD" }); setSg({ officeId: "", label: "", segmentSell: "", isLead: false }); });
+  const sgField = (id: string, patch: Record<string, unknown>) => wrap(() => updateSegment(id, r.id, patch));
 
   const genDays = () => wrap(async () => { const n = await generateDaysFromSnapshot(r.id); setMsg(n ? `Generated ${n}-day skeleton from the booking.` : "Day plan already exists."); });
   const dayField = (id: string, field: string, val: string) => wrap(() => updateDay(id, r.id, { [field]: val || null }));
@@ -526,6 +538,50 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <input placeholder="Cur" value={gc.currency} onChange={(e) => setGc({ ...gc, currency: e.target.value })} className={inp + " w-14"} />
             <button onClick={addGc} disabled={busy || !(parseFloat(gc.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add cash entry</button>
           </div>
+        </section>
+
+        {/* CO-WORK SEGMENTS (inter-office settlement) */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Co-work segments &amp; inter-office settlement</h2>
+          <p className="mb-3 text-xs text-slate-500">Split a multi-office tour into segments. The <b>lead</b> office invoices the partner (revenue {usd(props.revenueUSD)}) and owes each other office its segment selling price. Each office&apos;s own costs/margins stay private.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1" scope="col">Office</th><th scope="col">Label / country</th><th className="text-right" scope="col">Segment sell</th><th scope="col">Lead</th><th></th></tr></thead>
+              <tbody>
+                {rsegs.map((s) => (
+                  <tr key={s.id} className="border-t border-slate-100">
+                    <td className="py-1 pr-2"><select defaultValue={s.office_id} onChange={(e) => sgField(s.id, { office_id: e.target.value })} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>
+                    <td className="pr-2"><input defaultValue={s.label} onBlur={(e) => sgField(s.id, { label: e.target.value })} className={inp + " w-40"} /></td>
+                    <td className="text-right"><input type="number" step="any" defaultValue={s.segment_sell} onBlur={(e) => sgField(s.id, { segment_sell: parseFloat(e.target.value) || 0 })} className={inp + " w-24 text-right"} /></td>
+                    <td><input type="checkbox" checked={s.is_lead} onChange={(e) => sgField(s.id, { is_lead: e.target.checked })} className="h-4 w-4 accent-[#16a9c7]" /></td>
+                    <td className="text-right"><button onClick={() => confirmWrap("Remove this segment?", () => deleteSegment(s.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
+                  </tr>
+                ))}
+                {rsegs.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">No co-work segments — single-office reservation.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+            <select value={sg.officeId} onChange={(e) => setSg({ ...sg, officeId: e.target.value })} className={inp + " w-32"}><option value="">Office…</option>{offices.map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select>
+            <input placeholder="Label / country" value={sg.label} onChange={(e) => setSg({ ...sg, label: e.target.value })} className={inp + " w-40"} />
+            <input type="number" step="any" placeholder="Segment sell" value={sg.segmentSell} onChange={(e) => setSg({ ...sg, segmentSell: e.target.value })} className={inp + " w-28 text-right"} />
+            <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={sg.isLead} onChange={(e) => setSg({ ...sg, isLead: e.target.checked })} className="h-4 w-4 accent-[#16a9c7]" /> lead</label>
+            <button onClick={addSg} disabled={busy || !sg.officeId} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add segment</button>
+          </div>
+          {rsegs.length > 0 && (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Settlement (USD)</div>
+              {settle.owes.length > 0
+                ? <ul className="space-y-0.5">{settle.owes.map((o) => <li key={o.officeId}>Lead owes <b>{officeName(o.officeId)}</b>: {usd(o.amount)}</li>)}</ul>
+                : <p className="text-slate-500">No other offices to settle.</p>}
+              <div className="mt-1 border-t border-slate-200 pt-1">
+                <span className="text-slate-600">Lead retains: </span><b className="text-[#1b2c46]">{usd(settle.leadRetains)}</b>
+                <span className="ml-3 text-slate-600">Segments total: </span>{usd(settle.segmentsTotal)}
+                {Math.abs(settle.unbalanced) >= 0.01 && <span className={`ml-3 ${settle.unbalanced < 0 ? "font-semibold text-red-600" : "text-emerald-700"}`}>{settle.unbalanced > 0 ? "Lead markup" : "Shortfall"}: {usd(Math.abs(settle.unbalanced))}</span>}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* TRAVELERS / ROOMING */}
