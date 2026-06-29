@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { saveSettings } from "./actions";
 import BrandsManager, { type BrandRow } from "./BrandsManager";
+import BlackoutManager, { type BlackoutRow } from "./BlackoutManager";
 
 type Settings = Record<string, string | null> | null;
 const inp = "w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function SettingsClient({ settings, canEdit, brands }: { settings: Settings; canEdit: boolean; brands: BrandRow[] }) {
+export default function SettingsClient({ settings, canEdit, brands, blackouts, canEditBlackout }: { settings: Settings; canEdit: boolean; brands: BrandRow[]; blackouts: BlackoutRow[]; canEditBlackout: boolean }) {
   const router = useRouter();
   const [f, setF] = useState({
     brand_name: settings?.brand_name ?? "MICE&Travel",
@@ -82,6 +83,7 @@ export default function SettingsClient({ settings, canEdit, brands }: { settings
         </fieldset>
 
         <BrandsManager brands={brands} canEdit={canEdit} />
+        <BlackoutManager blackouts={blackouts} canEdit={canEditBlackout} />
       </div>
     </main>
   );

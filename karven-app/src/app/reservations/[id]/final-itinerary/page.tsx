@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadBrandForReservation } from "@/lib/settings/brand";
+import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 import PrintButton from "@/components/PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,8 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date").eq("id", id).single();
   if (!r) notFound();
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
+  const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
+  const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
 
   return (
     <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
@@ -47,6 +50,17 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
           <div><span className="text-slate-500">Agent:</span> {r.partner_name ?? "—"}</div>
           <div className="text-right"><span className="text-slate-500">Type:</span> {r.market === "individual" ? "Individual / FIT" : "Group"}</div>
         </section>
+
+        {blackouts.length > 0 && (
+          <section className="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+            <div className="font-bold uppercase tracking-wide">Operational notes — blackout dates</div>
+            <ul className="mt-1 space-y-0.5">
+              {blackouts.map((b, i) => (
+                <li key={i}>{b.kind === "hard" ? "⛔" : "•"} <b>{b.name}</b> — {blackoutPlace(b)} · {fmtDate(b.from_date)} → {fmtDate(b.to_date)}{b.note ? ` (${b.note})` : ""}</li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="space-y-3">
           {(days ?? []).map((d) => (

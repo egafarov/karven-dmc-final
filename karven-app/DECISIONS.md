@@ -47,7 +47,8 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ Branding two layers: **KARVEN** = permanent embedded software brand (login + app shell, non-removable); **MICE&Travel** = replaceable tenant brand on documents.
 - ✅ Per-partner default brand + per-reservation brand override (multi-brand white-label) — `brand` table (migration 0026, applied) + `partner.default_brand_id` + `reservation.brand_id`; Brands manager in Settings, default-brand picker on partner, override picker on reservation; every doc resolves via `loadBrandForReservation`/`loadBrandForQuotation` (override → partner default → tenant default) (fixed 2026-06-29).
 - ⛏️ Final Itinerary structured fields for flights / menus / emergency contacts — partly free-text.
-- ⛏️ Blackout calendar (country/city) + per-museum weekly open-day validation in Final Itinerary — not built.
+- ✅ Blackout calendar (country/city, Hard/Warning, one-off periods) — `blackout` table (migration 0028 applied) + `lib/blackout.ts` overlap rules (4 tests); manager in Settings; overlaps surfaced on the reservation card, Final Itinerary (operational note) and Sales Itinerary (client remark) (fixed 2026-06-29).
+- ⛏️ Per-museum weekly open-day validation in Final Itinerary — still not built (needs a museum catalogue + structured day-activity links; Final Itinerary days are free-text today).
 - Treat uploaded sample docs as understanding to **improve**, not replicate 1:1.
 
 ## Security / roles / RLS

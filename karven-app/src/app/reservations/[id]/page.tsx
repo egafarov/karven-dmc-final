@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { quotedRevenueUSD, costLineUSD } from "@/lib/reservation/pl";
 import { canEditMoney } from "@/lib/reservation/phase";
+import { blackoutsForRange, type Blackout } from "@/lib/blackout";
 import ReservationDetailClient from "./ReservationDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: holds } = await supabase.from("reservation_hold").select("*").eq("reservation_id", id).order("release_date");
   const { data: optionals } = await supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at");
+  const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
+  const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
 
   // names for any supplier referenced by a cost line or a supplier payment
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
@@ -62,6 +65,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       holds={holds ?? []}
       optionals={optionals ?? []}
       brands={brands ?? []}
+      blackouts={blackouts}
     />
   );
 }

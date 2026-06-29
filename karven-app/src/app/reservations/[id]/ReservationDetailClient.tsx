@@ -7,6 +7,7 @@ import { sumCostUSD, reservationPL, supplierBalances, type FxTable } from "@/lib
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
+import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { createDefaultHolds, addHold, updateHold, deleteHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
@@ -31,7 +32,7 @@ const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty"
 const STATUSES = ["pending", "confirmed", "cancelled"];
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; brands?: BrandOpt[] }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; brands?: BrandOpt[]; blackouts?: Blackout[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -200,6 +201,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </div>
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>
+
+        {(props.blackouts?.length ?? 0) > 0 && (
+          <div className={`rounded-xl border px-4 py-2.5 text-sm ${props.blackouts!.some((b) => b.kind === "hard") ? "border-red-300 bg-red-50 text-red-800" : "border-amber-300 bg-amber-50 text-amber-800"}`}>
+            <div className="font-semibold">⚠ Blackout dates overlap this tour</div>
+            <ul className="mt-1 space-y-0.5">
+              {props.blackouts!.map((b, i) => (
+                <li key={i}>{b.kind === "hard" ? "⛔" : "•"} <b>{b.name}</b> — {blackoutPlace(b)} · {b.from_date} → {b.to_date}{b.note ? ` (${b.note})` : ""}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {lock && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">

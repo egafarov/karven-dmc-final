@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
 import { loadBrandForQuotation } from "@/lib/settings/brand";
+import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -37,6 +38,8 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const lines = Array.isArray(s.lines) ? s.lines : [];
   const saleCcy = s.saleCurrency === "EUR" ? "EUR" : "USD"; // partner-facing sale currency (USD or EUR)
   const priceOf = (r: Result) => (saleCcy === "USD" ? r.sell : (r.sellLocal ?? r.sell));
+  const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
+  const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], q.start_date, q.end_date);
   const totalNights = stays.reduce((n, st) => n + (Number(st.nights) || 0), 0);
   const validUntil = q.created_at ? new Date(new Date(q.created_at).getTime() + 14 * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : null;
 
@@ -156,6 +159,9 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
             <li>From 11 years: charged as adult.</li>
             <li>Hotels shown as &ldquo;or similar&rdquo;; final hotels confirmed in the operational itinerary upon booking.</li>
             <li>This is a commercial quotation, not a confirmed reservation. Prices subject to availability at the time of booking.</li>
+            {blackouts.map((b, i) => (
+              <li key={i}>Please note: <b>{b.name}</b> ({blackoutPlace(b)}, {fmtDate(b.from_date)} → {fmtDate(b.to_date)}) falls within these dates{b.kind === "hard" ? " — availability and prices may be significantly affected" : ""}.</li>
+            ))}
           </ul>
         </section>
 

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import SettingsClient from "./SettingsClient";
 import { type BrandRow } from "./BrandsManager";
+import { type BlackoutRow } from "./BlackoutManager";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,9 @@ export default async function SettingsPage() {
   const { data: profile } = await supabase.from("profile").select("role").eq("id", user.id).single();
   const { data: settings } = await supabase.from("tenant_settings").select("*").maybeSingle();
   const { data: brands } = await supabase.from("brand").select("*").order("is_default", { ascending: false }).order("name");
+  const { data: blackouts } = await supabase.from("blackout").select("*").order("from_date");
   const canEdit = ["admin", "master"].includes(profile?.role ?? "");
+  const canEditBlackout = ["admin", "master", "supervisor"].includes(profile?.role ?? "");
 
-  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} />;
+  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} blackouts={(blackouts ?? []) as BlackoutRow[]} canEditBlackout={canEditBlackout} />;
 }
