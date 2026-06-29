@@ -44,6 +44,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
+  const showProfit = props.showProfit !== false; // profit/margin visible to Admin/Master/Finance only
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -455,7 +456,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-1 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Optional tours &amp; extras</h2>
-            <span className="text-xs text-slate-500">Net profit: <b className="text-emerald-700">{usd(optTotals.profitUSD)}</b></span>
+            {showProfit && <span className="text-xs text-slate-500">Net profit: <b className="text-emerald-700">{usd(optTotals.profitUSD)}</b></span>}
           </div>
           <p className="mb-3 text-xs text-slate-500">On-site (guide collects cash, off the partner invoice) or operator-sold (on the invoice). Net profit = sell − cost − guide/TL commission, added to this reservation&apos;s operational P&amp;L. Sells count only when uptake reaches min pax.</p>
           <div className="overflow-x-auto">
@@ -476,7 +477,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td><input type="number" defaultValue={o.pax} onBlur={(ev) => optField(o.id, { pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
                       <td><input type="number" step="any" defaultValue={o.guide_pct} onBlur={(ev) => optField(o.id, { guide_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
                       <td><input type="number" step="any" defaultValue={o.tl_pct} onBlur={(ev) => optField(o.id, { tl_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
-                      <td className="text-right font-semibold tabular-nums text-[#1b2c46]">{e.runs ? `${o.currency} ${e.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : "below min"}</td>
+                      <td className="text-right font-semibold tabular-nums text-[#1b2c46]">{showProfit ? (e.runs ? `${o.currency} ${e.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : "below min") : "—"}</td>
                       <td className="text-right"><button onClick={() => confirmWrap("Remove this optional?", () => deleteOptional(o.id, r.id))} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">✕</button></td>
                     </tr>
                   );
@@ -571,7 +572,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={sg.isLead} onChange={(e) => setSg({ ...sg, isLead: e.target.checked })} className="h-4 w-4 accent-[#16a9c7]" /> lead</label>
             <button onClick={addSg} disabled={busy || !sg.officeId} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add segment</button>
           </div>
-          {rsegs.length > 0 && (
+          {rsegs.length > 0 && showProfit && (
             <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
               <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Settlement (USD)</div>
               {settle.owes.length > 0
