@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   type PricingInput, type VehKey, type Line,
-  hotelAgg, ssCost, netCost, sell, marginPct, tripleNet, warnings as engineWarnings, VEH_CAP,
+  hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, tripleNet, warnings as engineWarnings, VEH_CAP,
 } from "@/lib/pricing/engine";
 import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
@@ -99,6 +99,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // non-hotel pricing inputs reuse the verified demo fixture (or the loaded snapshot)
   const [startDate, setStartDate] = useState(init?.startDate ?? "2026-07-10");
   const [market, setMarket] = useState<Market>(init?.market ?? "group");
+  const initSnapCcy = (loaded?.snapshot as { calcCurrency?: string } | null)?.calcCurrency;
+  const [calcCurrency, setCalcCurrency] = useState<string>(initSnapCcy || "USD");
   const [stays, setStays] = useState<UIStay[]>(() => {
     if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb }));
     const seed = props.hotels.slice(0, 3);
@@ -147,11 +149,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
   }, [stays, checkIns, market, ratesByHotel, stopsByHotel]);
 
-  const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides };
+  const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, calcCurrency };
   const H = hotelAgg(input.hotels, input.fx);
   const allWarnings = [...built.warnings, ...engineWarnings(input)];
 
-  const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, net: netCost(t, input), sell: sell(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
+  const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
+  const localFmt = (x: number) => `${calcCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   async function onSave() {
     setSaving(true); setSavedMsg(null);
@@ -159,7 +162,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       const snapshot = {
         startDate, market, stays, checkIns,
         lines, fx, leaders, tiers, overrides,
-        nights: built.nights, hotelAgg: H, results, warnings: allWarnings,
+        nights: built.nights, hotelAgg: H, results, warnings: allWarnings, calcCurrency,
         savedAt: new Date().toISOString(),
       };
       const payload = {
@@ -184,7 +187,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSaveTemplate() {
     setSaving(true); setSavedMsg(null);
     try {
-      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, calcCurrency, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
       const name = (title || partnerName || `Template · ${startDate}`).trim();
       await saveTemplate({ name, market, snapshot });
       setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
@@ -222,6 +225,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
+              <Sel value={calcCurrency} options={Object.keys(fx)} w="w-24" onChange={setCalcCurrency} /></label>
             <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
           </div>
         </Card>
@@ -294,27 +299,29 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         </Card>
 
         {/* RESULTS */}
-        <Card title="Price per pax tier" sub="Net / selling price / margin from the verified engine, using the resolved hotel costs above.">
+        <Card title="Price per pax tier" sub={`Markup % OR a fixed amount per pax (in the sale currency, ${calcCurrency}). Sell price rounds up to the cent in ${calcCurrency}; USD is the management figure (rounded up to $1).`}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th>
-                <th className="text-right" scope="col">Net /pp</th><th className="text-right" scope="col">Sell /pp</th>
-                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Triple net</th><th className="text-right" scope="col">Override $</th></tr></thead>
+                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({calcCurrency})</th>
+                <th className="text-right" scope="col">Net /pp ({calcCurrency})</th><th className="text-right" scope="col">Sell /pp ({calcCurrency})</th><th className="text-right" scope="col">Sell /pp (USD)</th>
+                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({calcCurrency})</th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
-                  const net = netCost(t, input); const s = sell(i, input); const m = marginPct(s, net);
+                  const net = netCost(t, input); const s = sell(i, input); const sLocal = sellLocal(i, input); const m = marginPct(s, net);
+                  const netLocal = net * (fx[calcCurrency] ?? 1);
                   const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
                   return (
                     <tr key={i} className="border-t border-slate-100 text-slate-800">
                       <td className="py-2"><NumIn w="w-16" value={t.pax} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pax: v } : x))} /></td>
                       <td><Sel value={t.veh} options={VEHS} w="w-24" onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, veh: v } : x))} />
                         <span className={`ml-1 text-[11px] ${overCap ? "font-bold text-red-600" : "text-slate-400"}`}>cap {VEH_CAP[t.veh]}</span></td>
-                      <td><NumIn w="w-16" value={t.pct} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pct: v } : x))} /></td>
-                      <td className="text-right font-medium tabular-nums">{fmt(net)}</td>
-                      <td className="text-right font-bold tabular-nums text-[#1b2c46]">{fmt(s)}</td>
+                      <td><NumIn w="w-14" value={t.pct} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pct: v } : x))} /></td>
+                      <td><NumIn w="w-20" value={t.pp} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pp: v } : x))} /></td>
+                      <td className="text-right tabular-nums text-slate-500">{localFmt(netLocal)}</td>
+                      <td className="text-right font-bold tabular-nums text-[#1b2c46]">{localFmt(sLocal)}</td>
+                      <td className="text-right tabular-nums text-slate-600">{fmt(s)}</td>
                       <td className="text-right"><span className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${m < 0 ? "bg-red-100 text-red-700" : m < 10 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>{num(m, 1)}%</span></td>
-                      <td className="text-right tabular-nums text-slate-600">{fmt(tripleNet(t, input))}</td>
                       <td className="text-right"><NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
                         onChange={(v) => setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; })} /></td>
                     </tr>
