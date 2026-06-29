@@ -153,8 +153,24 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const H = hotelAgg(input.hotels, input.fx);
   const allWarnings = [...built.warnings, ...engineWarnings(input)];
 
-  const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
+  const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, note: t.note ?? "", net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
   const localFmt = (x: number) => `${saleCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  // Add / remove a pax option. Overrides are keyed by tier index ("t<i>"), so a removal
+  // must drop t<i> and shift higher keys down by one to stay aligned with the tiers array.
+  const addTier = () => setTiers((p) => [...p, { pax: 10, veh: "sprinter", pct: 0, pp: 0, note: "" }]);
+  const removeTier = (i: number) => {
+    setTiers((p) => p.filter((_, k) => k !== i));
+    setOverrides((o) => {
+      const nx: Record<string, number> = {};
+      for (const key of Object.keys(o)) {
+        const idx = Number(key.slice(1));
+        if (idx === i) continue;
+        nx["t" + (idx > i ? idx - 1 : idx)] = o[key];
+      }
+      return nx;
+    });
+  };
 
   async function onSave() {
     setSaving(true); setSavedMsg(null);
@@ -303,9 +319,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-2" scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({saleCurrency})</th>
+                <th className="py-2" scope="col">Label</th><th scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({saleCurrency})</th>
                 <th className="text-right" scope="col">Net /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp (USD)</th>
-                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({saleCurrency})</th></tr></thead>
+                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({saleCurrency})</th><th></th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
                   const net = netCost(t, input); const s = sell(i, input); const sLocal = sellLocal(i, input); const m = marginPct(s, net);
@@ -313,7 +329,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                   const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
                   return (
                     <tr key={i} className="border-t border-slate-100 text-slate-800">
-                      <td className="py-2"><NumIn w="w-16" value={t.pax} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pax: v } : x))} /></td>
+                      <td className="py-2"><input value={t.note ?? ""} placeholder="e.g. 23+1 FOC" onChange={(e) => setTiers((p) => p.map((x, k) => k === i ? { ...x, note: e.target.value } : x))} className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></td>
+                      <td><NumIn w="w-16" value={t.pax} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pax: v } : x))} /></td>
                       <td><Sel value={t.veh} options={VEHS} w="w-24" onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, veh: v } : x))} />
                         <span className={`ml-1 text-[11px] ${overCap ? "font-bold text-red-600" : "text-slate-400"}`}>cap {VEH_CAP[t.veh]}</span></td>
                       <td><NumIn w="w-14" value={t.pct} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pct: v } : x))} /></td>
@@ -324,12 +341,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       <td className="text-right"><span className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${m < 0 ? "bg-red-100 text-red-700" : m < 10 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>{num(m, 1)}%</span></td>
                       <td className="text-right"><NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
                         onChange={(v) => setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; })} /></td>
+                      <td className="text-right"><button type="button" onClick={() => removeTier(i)} disabled={tiers.length <= 1} title="Remove option" className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30">✕</button></td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          <button type="button" onClick={addTier} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add pax option</button>
+          <p className="mt-1 text-xs text-slate-500">Add multiple options for the same pax range (e.g. <b>10+1 FOC Sprinter</b> vs <b>10+1 FOC coach</b>) or a custom group like <b>23+1 FOC</b>. The +1 FOC / tour leader is set in the leaders section, not the pax count.</p>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="Hotel DBL pp" value={fmt(H.dblpp)} hint={`${H.nights} nights`} />
             <Stat label="Single suppl." value={fmt(ssCost(input))} />

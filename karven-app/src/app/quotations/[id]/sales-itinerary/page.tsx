@@ -15,7 +15,7 @@ const money = (x: number, ccy: string) => ccy + " " + Math.round(x).toLocaleStri
 
 type Stay = { hotelName: string; nights: number; board?: string };
 type Line = { name: string; cat: string; scope: string };
-type Result = { pax: number; sell: number; sellLocal?: number };
+type Result = { pax: number; sell: number; sellLocal?: number; note?: string };
 type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[]; saleCurrency?: string };
 
 export default async function SalesItineraryPage({ params }: { params: Promise<{ id: string }> }) {
@@ -115,7 +115,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
             <tbody>
               {results.map((r, i) => (
                 <tr key={i} className="border-b border-slate-100">
-                  <td className="py-1.5">From {r.pax} paying pax</td>
+                  <td className="py-1.5">{r.note?.trim() ? r.note : `From ${r.pax} paying pax`}</td>
                   <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
                 </tr>
               ))}

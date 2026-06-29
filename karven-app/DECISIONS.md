@@ -12,7 +12,7 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ FOC / TL cost spread over the **paying** pax.
 - ✅ Markup: % on cost OR fixed per-pax (in sale ccy) OR manual override; warn if a tier has **both** % and pp.
 - ✅ Warn if rates are missing / expired.
-- ⚠️ Editable pax ranges + labels; custom pax (23+1 FOC); multiple options per pax range — engine supports it; **/quote has no add/remove-tier UI yet** (gap).
+- ✅ Editable pax ranges + labels; custom pax (23+1 FOC); multiple options per pax range — /quote now has add/remove pax-option + a Label field; label persists into the snapshot and shows on the Sales Itinerary (fixed 2026-06-29).
 - Regression-locked by the real MOTUL F1 case (`engine.motul.test.ts`).
 
 ## Quotation ↔ Reservation lifecycle
