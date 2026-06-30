@@ -13,7 +13,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | 1 | Hotels Module — full management (add/edit, contacts, rooms & occupancy, policies) — not just rate tester | PARTIAL | full CRUD | ⛔ |
 | 2 | Restaurants Module — catalogue (menus, halal, cuisine, min-pax, commission) | NOT PORTED | full | ✅ (mig 0042, /restaurants, +6 tests, commit 218cf51) |
 | 3 | Guides Module — catalogue (languages, guide/driver, per-service rates, ratings, expenses) | NOT PORTED | full | ✅ (mig 0043, /guides, +3 tests, commit 11ba3d1) |
-| 4 | Transport Module — vehicle types + companies + routes/distances | NOT PORTED | full | ⛔ |
+| 4 | Transport Module — vehicle types + companies + routes/distances | NOT PORTED | full | ✅ (mig 0044, /transport, +4 tests, commit 8fe6745) |
 | 5 | Landmarks Module — fees, durations, **working/closed days**, museum-guide, combo tickets | NOT PORTED | full | ✅ (mig 0041, /landmarks, +7 tests, commit 12059ee) |
 | 6 | Offices — management UI (real/virtual, parent, currency, countries, settlement requisites) | NOT PORTED | full | ⛔ |
 | 7 | Extra Services — reusable supplier catalogue (MICE/one-off, unit types, lead-time) | PARTIAL | full catalogue | ⛔ |
