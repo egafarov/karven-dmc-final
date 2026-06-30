@@ -18,7 +18,14 @@ export interface SaveQuotationInput {
   endDate?: string | null;
   status?: QuotationStatus;
   snapshot: unknown;   // frozen calc (itinerary + inputs + results)
+  countries?: string[];        // tour countries (Tour Library filter)
+  halalFriendly?: boolean;     // halal-friendly tour (Tour Library filter)
+  templateId?: string | null;  // tour identity across partners (links to program_template)
 }
+
+const COUNTRY_CODES = ["AZ", "GE", "AM", "TR"] as const;
+const cleanCountries = (v: unknown): string[] =>
+  Array.isArray(v) ? [...new Set(v.map((c) => String(c).toUpperCase()).filter((c) => (COUNTRY_CODES as readonly string[]).includes(c)))] : [];
 
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
   const { supabase, userId, tenantId, officeId } = await actionContext();
@@ -38,6 +45,9 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     end_date: input.endDate ?? null,
     status: input.status ?? "draft",
     snapshot: input.snapshot as object,
+    countries: cleanCountries(input.countries),
+    halal_friendly: Boolean(input.halalFriendly),
+    template_id: input.templateId || null,
     created_by: userId,
   }).select("id, partner_id").single();
   if (error) throw new Error(error.message);
@@ -52,7 +62,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
   const { supabase, userId } = await actionContext();
   const { data: orig, error: e0 } = await supabase
-    .from("quotation").select("id, parent_quotation_id, tenant_id, office_id").eq("id", parentId).single();
+    .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id").eq("id", parentId).single();
   if (e0) throw new Error(e0.message);
   const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
   if (input.partnerId) {
@@ -71,7 +81,11 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market, start_date: input.startDate ?? null, end_date: input.endDate ?? null,
-    status: input.status ?? "draft", snapshot: input.snapshot as object, created_by: userId,
+    status: input.status ?? "draft", snapshot: input.snapshot as object,
+    countries: cleanCountries(input.countries),
+    halal_friendly: Boolean(input.halalFriendly),
+    template_id: (orig.template_id as string | null) ?? input.templateId ?? null,
+    created_by: userId,
   }).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/quotations");
@@ -131,17 +145,52 @@ export async function convertToReservation(quotationId: string): Promise<string>
   return res.id as string;
 }
 
-export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown }
+export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown; countries?: string[]; halalFriendly?: boolean }
 export async function saveTemplate(input: SaveTemplateInput): Promise<string> {
   const { supabase, userId, tenantId, officeId } = await actionContext();
   if (!input.name?.trim()) throw new Error("Template name is required.");
   const { data, error } = await supabase.from("program_template").insert({
     tenant_id: tenantId, office_id: officeId, name: input.name.trim(),
-    market: input.market, notes: input.notes || null, snapshot: input.snapshot as object, created_by: userId,
-  }).select("id").single();
+    market: input.market, notes: input.notes || null, snapshot: input.snapshot as object,
+    countries: cleanCountries(input.countries), halal_friendly: Boolean(input.halalFriendly),
+    version: 1, created_by: userId,
+  }).select("id, office_id").single();
   if (error) throw new Error(error.message);
+  // seed version history v1 (so the full lineage is preserved from the start)
+  await supabase.from("program_template_version").insert({
+    tenant_id: tenantId, office_id: data.office_id, template_id: data.id, version: 1,
+    snapshot: input.snapshot as object, note: "initial", created_by: userId,
+  });
   revalidatePath("/templates");
   return data.id as string;
+}
+
+/** Recalculate a template at current rates: archive nothing destructively — bump the
+ *  template version, store the NEW snapshot, and append it to version history. The prior
+ *  versions stay in program_template_version (never deleted). */
+export async function recalcTemplate(templateId: string, input: { snapshot: unknown; market?: "group" | "individual"; countries?: string[]; halalFriendly?: boolean; note?: string }): Promise<number> {
+  const { supabase, userId } = await actionContext();
+  const { data: tpl, error: e0 } = await supabase
+    .from("program_template").select("id, tenant_id, office_id, version, market").eq("id", templateId).single();
+  if (e0) throw new Error(e0.message);
+  const nextVer = (Number(tpl.version) || 1) + 1;
+  const { data: upd, error: e1 } = await supabase.from("program_template").update({
+    snapshot: input.snapshot as object, version: nextVer,
+    market: input.market ?? tpl.market,
+    countries: cleanCountries(input.countries),
+    halal_friendly: Boolean(input.halalFriendly),
+    updated_at: new Date().toISOString(),
+  }).eq("id", templateId).select("id");
+  if (e1) throw new Error(e1.message);
+  if (!upd?.length) throw new Error("Template not found or not permitted.");
+  const { error: e2 } = await supabase.from("program_template_version").insert({
+    tenant_id: tpl.tenant_id, office_id: tpl.office_id, template_id: templateId, version: nextVer,
+    snapshot: input.snapshot as object, note: (input.note || "recalculated — current rates").slice(0, 300), created_by: userId,
+  });
+  if (e2) throw new Error(e2.message);
+  revalidatePath("/templates");
+  revalidatePath(`/templates/${templateId}`);
+  return nextVer;
 }
 export async function deleteTemplate(id: string): Promise<void> {
   const { supabase } = await actionContext();

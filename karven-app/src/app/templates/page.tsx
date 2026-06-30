@@ -11,7 +11,7 @@ export default async function TemplatesPage() {
 
   const { data: rows } = await supabase
     .from("program_template")
-    .select("id, name, market, notes, snapshot, created_at")
+    .select("id, name, market, notes, countries, halal_friendly, version, snapshot, created_at")
     .order("name");
 
   // headline "from /pp" computed server-side; do not ship full snapshot to the client

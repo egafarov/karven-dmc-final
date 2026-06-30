@@ -22,10 +22,10 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 ## Wave 2 — Planning & quotation
 | # | Module | Now | Target | Status |
 |---|--------|-----|--------|--------|
-| 9 | **Itinerary Constructor** — drag-and-drop day-by-day hour timeline + activity library + live conflict/closed-day checks | NOT PORTED | full | ⛔ |
+| 9 | **Itinerary Constructor** — drag-and-drop day-by-day hour timeline + activity library + live conflict/closed-day checks | NOT PORTED | full | ✅ (mig 0048, /constructor, lib from catalogues, +6 tests, commit 19c04e5) |
 | 10 | Quotation Screen — per-day item composition + "option of the day" (beyond hotel-stays) | PARTIAL | full | ⛔ |
-| 11 | Program Templates — stored pricing snapshot, version history, season recalc preview, rate-expiry | PARTIAL | full | ⛔ |
-| 12 | Tour Library — reusable tours, multi-filter, per-tour send history, version/recalc | NOT PORTED | full | ⛔ |
+| 11 | Program Templates — stored pricing snapshot, version history, season recalc preview, rate-expiry | PARTIAL | full | ✅ (mig 0049, /templates/[id] version history, recalc→new version, countries/halal capture, commit pending) |
+| 12 | Tour Library — reusable tours, multi-filter, per-tour send history, version/recalc | NOT PORTED | full | ✅ (mig 0049, /library lib+19 tests, tour=template/quote-root, send history, all faithful filters, commit pending) |
 | 13 | Quotation Pipeline — KPI tiles, win-rate, dated/overdue follow-ups, filters, office view | PARTIAL | full | ⛔ |
 
 ## Wave 3 — Operations & documents (complete them)

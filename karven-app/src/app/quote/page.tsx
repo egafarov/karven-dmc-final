@@ -4,8 +4,8 @@ import QuoteClient from "./QuoteClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string }> }) {
-  const { from, template } = await searchParams;
+export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string; recalc?: string }> }) {
+  const { from, template, recalc } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -21,15 +21,16 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   if (from) {
     const { data: q } = await supabase
       .from("quotation")
-      .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,snapshot")
+      .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,snapshot,countries,halal_friendly,template_id")
       .eq("id", from).single();
     if (q) loaded = { ...q, kind: "version" as const };
   } else if (template) {
     const { data: t } = await supabase
-      .from("program_template").select("id,name,market,snapshot").eq("id", template).single();
+      .from("program_template").select("id,name,market,snapshot,countries,halal_friendly").eq("id", template).single();
     if (t) loaded = {
       id: t.id, parent_quotation_id: null, version: 0, title: t.name, status: undefined,
-      partner_id: null, partner_name: null, market: t.market, start_date: null, snapshot: t.snapshot, kind: "template" as const,
+      partner_id: null, partner_name: null, market: t.market, start_date: null, snapshot: t.snapshot,
+      countries: t.countries, halal_friendly: t.halal_friendly, template_id: t.id, kind: "template" as const,
     };
   }
 
@@ -37,6 +38,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     <QuoteClient
       key={loaded?.id ?? "new"}
       hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
+      templateRecalc={Boolean(template && recalc)}
     />
   );
 }

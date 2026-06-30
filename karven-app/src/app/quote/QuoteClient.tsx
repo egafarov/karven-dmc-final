@@ -11,7 +11,7 @@ import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
 import { DEMO_INPUT } from "../pricing/demoInput";
-import { saveQuotation, saveQuotationVersion, saveTemplate } from "./actions";
+import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { useRouter } from "next/navigation";
 
 /* ---------- helpers ---------- */
@@ -76,10 +76,13 @@ type PartnerOpt = { id: string; name: string; default_commission_pct: number };
 type Loaded = {
   id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
   partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; snapshot: unknown;
+  countries?: string[] | null; halal_friendly?: boolean | null; template_id?: string | null;
   kind?: "version" | "template";
 } | null;
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded }) {
+const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
+
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   const init = loaded ? parseSnapshot(loaded.snapshot) : null;
@@ -119,6 +122,14 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [partnerId, setPartnerId] = useState(loaded?.partner_id ?? "");
   const [partnerName, setPartnerName] = useState(loaded?.partner_name ?? "");
   const [title, setTitle] = useState(loaded?.title ?? "");
+  // tour attributes (captured for the Tour Library filters)
+  const [countries, setCountries] = useState<string[]>(loaded?.countries ?? []);
+  const [halalFriendly, setHalalFriendly] = useState<boolean>(loaded?.halal_friendly ?? false);
+  // a quotation built from a template stays linked to it (tour identity across partners).
+  // A "version" recalc inherits its link server-side; here we forward a template load.
+  const templateId = loaded?.kind === "template" ? loaded.id : (loaded?.template_id ?? null);
+  const toggleCountry = (c: string) =>
+    setCountries((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
   const [qStatus, setQStatus] = useState<QuotationStatus>(
     loaded?.status && loaded.status !== "won" && loaded.status !== "lost" ? loaded.status : "draft",
   );
@@ -179,11 +190,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         startDate, market, stays, checkIns,
         lines, fx, leaders, tiers, overrides,
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
+        countries, halalFriendly,
         savedAt: new Date().toISOString(),
       };
       const payload = {
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: tourEnd, status: qStatus, snapshot,
+        countries, halalFriendly, templateId,
       };
       if (loaded?.kind === "version") {
         const id = await saveQuotationVersion(loaded.id, payload);
@@ -203,10 +216,16 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSaveTemplate() {
     setSaving(true); setSavedMsg(null);
     try {
-      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, savedAt: new Date().toISOString() };
-      const name = (title || partnerName || `Template · ${startDate}`).trim();
-      await saveTemplate({ name, market, snapshot });
-      setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, savedAt: new Date().toISOString() };
+      if (props.templateRecalc && templateId) {
+        const ver = await recalcTemplate(templateId, { snapshot, market, countries, halalFriendly });
+        setSavedMsg(`Template recalculated ✓ — saved as version v${ver} (old versions kept).`);
+        router.push(`/templates/${templateId}`);
+      } else {
+        const name = (title || partnerName || `Template · ${startDate}`).trim();
+        await saveTemplate({ name, market, snapshot, countries, halalFriendly });
+        setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
+      }
     } catch (e) {
       setSavedMsg(`Template save failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -223,7 +242,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
             <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
             {loaded?.kind === "version" && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
-            {loaded?.kind === "template" && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
+            {loaded?.kind === "template" && !props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
+            {props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Recalculating template &ldquo;{loaded?.title}&rdquo; at current rates — &ldquo;Save template version&rdquo; stores a new version (old versions kept).</p>}
           </div>
           <div className="flex gap-2">
             <Link href="/quote/multi" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Multi-country</Link>
@@ -403,13 +423,26 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>
               <Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")} labels={QUOTATION_LABEL} w="w-44" onChange={setQStatus} /></label>
+            <div className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Countries <span className="font-normal normal-case text-slate-400">(for the library)</span></div>
+              <div className="flex flex-wrap gap-1.5">
+                {COUNTRY_OPTS.map(([code, label]) => (
+                  <button key={code} type="button" onClick={() => toggleCountry(code)} title={label}
+                    className={`rounded-md border px-2 py-1 text-xs font-semibold ${countries.includes(code) ? "border-[#16a9c7] bg-[#e7f6f9] text-[#0c6f84]" : "border-slate-300 bg-white text-slate-600 hover:border-[#16a9c7]"}`}>
+                    {code}
+                  </button>
+                ))}
+              </div></div>
+            <label className="flex cursor-pointer items-center gap-2 self-end pb-1.5 text-sm text-slate-700">
+              <input type="checkbox" checked={halalFriendly} onChange={(e) => setHalalFriendly(e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" />
+              <span className="font-semibold">Halal-friendly</span>
+            </label>
             <button onClick={onSave} disabled={saving}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
             </button>
             <button onClick={onSaveTemplate} disabled={saving}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
-              Save as template
+              {props.templateRecalc ? "Save template version" : "Save as template"}
             </button>
             {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
           </div>

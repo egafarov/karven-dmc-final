@@ -64,6 +64,7 @@ export default async function Dashboard() {
     { href: "/quote", label: "New quotation", desc: "Build & price a tour from the catalogue" },
     { href: "/quotations", label: "Quotations", desc: "Saved offers, versions, convert to booking" },
     { href: "/templates", label: "Templates", desc: "Reusable program itineraries" },
+    { href: "/library", label: "Tour Library", desc: "Every tour calculated — filter, reuse, recalc" },
     { href: "/constructor", label: "Itinerary Constructor", desc: "Drag-and-drop day-by-day planner" },
     { href: "/reservations", label: "Reservations", desc: "Operations, P&L, documents" },
     { href: "/partners", label: "Partners", desc: "B2B directory, terms, history" },
