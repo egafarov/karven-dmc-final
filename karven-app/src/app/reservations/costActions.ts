@@ -21,12 +21,20 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
  *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
 async function assertCanEditMoney(
   supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], role: string, reservationId: string,
-): Promise<void> {
+): Promise<string> {
   const { data: r } = await supabase.from("reservation").select("start_date, status").eq("id", reservationId).single();
   if (!r) throw new Error("Not found or not permitted.");
   const today = new Date().toISOString().slice(0, 10);
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
-    throw new Error("Tour has started — only Master or Admin can edit prices/costs.");
+    throw new Error("Tour has started — only Finance, Master or Admin can edit prices/costs.");
+  return r.status as string;
+}
+
+/** A non-empty correction reason is required when adding adjustment entries to an archived
+ *  reservation (the only financial change archived bookings allow — see migration 0037). */
+function assertAdjustmentReason(status: string, reason: string | null | undefined): void {
+  if (status === "archived" && !(reason && reason.trim()))
+    throw new Error("This reservation is archived — an adjustment entry requires a reason (fill the note).");
 }
 
 /** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet). */
@@ -75,7 +83,8 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
 export async function addCostLine(reservationId: string, input: CostLineInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+  const status = await assertCanEditMoney(supabase, role, reservationId);
+  assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_cost").insert({
@@ -123,7 +132,8 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
 export interface CommissionInput { source?: string; description: string; amount: number; currency?: string; status?: string; note?: string }
 export async function addCommission(reservationId: string, input: CommissionInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+  const status = await assertCanEditMoney(supabase, role, reservationId);
+  assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   const { error: ei } = await supabase.from("reservation_commission").insert({

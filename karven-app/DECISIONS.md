@@ -38,6 +38,10 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ⛏️ FOC rooms **received** vs **granted** tracked separately (retained = margin) — **not built**.
 - ✅ Cost Sheet: Expected (sold calc) vs Actual per supplier, variance + reason codes — `reservation_cost.expected_amount` + `variance_reason` (migration 0029 applied), `lib/reservation/costsheet.ts` rules (3 tests), reconciliation panel on the reservation card (per-line expected/actual/variance/reason + by-supplier rollup + unexplained-variance warning) (fixed 2026-06-29).
 - ✅ Guide cash-float — `guide_cash` table (migration 0030 applied) + `lib/reservation/guidecash.ts` rules (3 tests); per-guide held-cash balance (advance + collection − expense − return) with settled/to-settle flag on the reservation card; operational only, not folded into P&L (fixed 2026-06-29).
+- ✅ **Audit log** — append-only `audit_log` (migration 0036) via SECURITY DEFINER trigger on reservation/cost/commission/payment/invoice/segment/optional/guide_cash/profile; records actor, time, table, row, action, before/after JSON, reason; read-only to admin/master/finance, no client writes; verified live (2026-06-30).
+- ✅ **Financial locking** — Regular/Supervisor cannot edit financial values after tour start; **Finance** added to Master/Admin as allowed post-start correctors (`phase.ts`). Archived reservations are immutable: DB trigger (migration 0037) blocks UPDATE/DELETE on cost/commission/segment/invoice for all roles — corrections go in as adjustment INSERTs, which require a reason; verified live (2026-06-30).
+- ⚠️ **Invoice correction (sent)** — RECOMMENDED Option A (cancel + reissue, reason → audit) for the no-tax MVP; credit notes deferred to the tax milestone. Not yet coded — pending owner confirmation (see ALPHA_READINESS_REPORT.md §5).
+- ✅ **Backup/rollback + cron monitoring** — documented in DEPLOY.md §5/§6 (pg_dump before each migration, app redeploy rollback, no DB down-migrations; `cron.job_run_details` inspection for the auto-archive job).
 
 ## Documents & branding
 - ✅ MVP docs: Sales Itinerary, Final Itinerary, Invoice, Voucher, Rooming List, Guide Operation Sheet.

@@ -19,10 +19,10 @@ describe("reservation phase rules", () => {
     for (const role of ["regular", "supervisor", "finance", "master", "admin"])
       expect(canEditMoney(role, "option", "2026-07-10", "2026-06-29")).toBe(true);
   });
-  it("canEditMoney: after start only master/admin", () => {
+  it("canEditMoney: after start only finance/master/admin (corrections); regular/supervisor blocked", () => {
     expect(canEditMoney("regular", "in_operation", "2026-06-20", "2026-06-29")).toBe(false);
     expect(canEditMoney("supervisor", "in_operation", "2026-06-20", "2026-06-29")).toBe(false);
-    expect(canEditMoney("finance", "in_operation", "2026-06-20", "2026-06-29")).toBe(false);
+    expect(canEditMoney("finance", "in_operation", "2026-06-20", "2026-06-29")).toBe(true);
     expect(canEditMoney("master", "in_operation", "2026-06-20", "2026-06-29")).toBe(true);
     expect(canEditMoney("admin", "in_operation", "2026-06-20", "2026-06-29")).toBe(true);
   });
