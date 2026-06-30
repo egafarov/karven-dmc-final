@@ -32,10 +32,10 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ Restaurant/shop/other commissions = operational profit of that reservation; show in reservation P/L **and** commission reports.
 - ✅ Supplier-side and partner-side penalty economics are **independent**.
 - ✅ No VAT/tax accounting in MVP.
-- ⛏️ Co-work **segments per office**; lead office invoices partner; inter-office settlement (lead owes each office its segment price); costs/margins **private per office** — not built (single `office_id` today).
-- ⛏️ Virtual office (AM under GE) has its own supplier AP/P&L; parent reports by **entity** (combined / parent-only / child-only) — not built.
-- ⛏️ Master/Finance should be **office-scoped**; only Admin sees consolidated/other-office financials — current RLS gives Master/Finance all-office (revisit with segment model).
-- ⛏️ FOC rooms **received** vs **granted** tracked separately (retained = margin) — not built.
+- ✅ Co-work **segments per office**; lead office invoices partner; inter-office settlement (lead owes each office its segment price) — `reservation_segment` (mig 0031) + `lib/reservation/segments.ts` + Co-work panel on reservation card (built 2026-06-29). See also the full Co-work block lower in this file.
+- ✅ Virtual office own supplier AP + parent reports by **entity** (combined / parent-only / child-only) — `apByOffice` (pl.ts) per operating office + Reports Entity filter & by-office P&L (built 2026-06-29).
+- ✅ Master/Finance **office-scoped** (own office + sub-offices); only Admin sees all offices — RLS `auth_can_see_office`/`auth_can_manage_office` (migs 0032/0033, built 2026-06-29).
+- ⛏️ FOC rooms **received** vs **granted** tracked separately (retained = margin) — **not built**.
 - ✅ Cost Sheet: Expected (sold calc) vs Actual per supplier, variance + reason codes — `reservation_cost.expected_amount` + `variance_reason` (migration 0029 applied), `lib/reservation/costsheet.ts` rules (3 tests), reconciliation panel on the reservation card (per-line expected/actual/variance/reason + by-supplier rollup + unexplained-variance warning) (fixed 2026-06-29).
 - ✅ Guide cash-float — `guide_cash` table (migration 0030 applied) + `lib/reservation/guidecash.ts` rules (3 tests); per-guide held-cash balance (advance + collection − expense − return) with settled/to-settle flag on the reservation card; operational only, not folded into P&L (fixed 2026-06-29).
 
