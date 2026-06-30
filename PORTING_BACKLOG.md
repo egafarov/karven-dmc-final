@@ -32,7 +32,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | # | Module | Now | Target | Status |
 |---|--------|-----|--------|--------|
 | 14 | Reservations cockpit — KPIs, filters/search, segment confirm dots, payment column, 6-doc grid, attention flags | PARTIAL | full | ✅ (cockpit lib+15 tests, KPIs+attention filter, country/status/search filters, countdown, PAX+FOC, real payment status role-gated, doc-links grid+invoice tick, data-backed attention flags; segment confirm-dots deferred = supplier confirmations are future scope) |
-| 15 | Reservation Card — add visibility-scoped Notes + per-reservation activity-log tab | BUILT (2 gaps) | full | ⛔ |
+| 15 | Reservation Card — add visibility-scoped Notes + per-reservation activity-log tab | BUILT (2 gaps) | full | ✅ (mig 0051 reservation_note private/office/shared + RLS, noteActions, NotesActivity tabs on card: notes w/ visibility + audit-log activity for managers from audit_log) |
 | 16 | Final Itinerary — museum open/closed-day check + alt-day, [TBC]/DRAFT, structured guide/transport/menu, Word | PARTIAL | full | ⛔ |
 | 17 | Guide Operation Sheet — per-guide select, day programme, restaurant call-ahead+menus, cash-advance, private notes | PARTIAL | full | ⛔ |
 | 18 | Voucher — stamp/signature block + Word export | BUILT (minor) | full | ⛔ |

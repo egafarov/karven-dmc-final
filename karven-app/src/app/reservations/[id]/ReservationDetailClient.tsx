@@ -23,6 +23,7 @@ import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
 import { roomingList } from "@/lib/reservation/rooming";
+import NotesActivity, { type NoteRow, type AuditRow } from "./NotesActivity";
 
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
@@ -41,7 +42,7 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -653,6 +654,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <button onClick={addTrav} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add traveler</button>
           </div>
         </section>
+
+        <NotesActivity
+          reservationId={r.id}
+          notes={props.notes ?? []}
+          audit={props.audit ?? []}
+          canSeeAudit={props.canSeeAudit ?? false}
+          canDeleteAny={props.canDeleteAny ?? false}
+        />
       </div>
     </main>
   );
