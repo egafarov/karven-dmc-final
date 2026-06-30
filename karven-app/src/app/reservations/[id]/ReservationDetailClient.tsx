@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { tourStarted } from "@/lib/reservation/phase";
 import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
@@ -45,6 +46,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
   const showProfit = props.showProfit !== false; // profit/margin visible to Admin/Master/Finance only
+  // After the tour starts, financial corrections by privileged roles require a reason (recorded in
+  // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
+  const started = tourStarted(r.status, r.start_date, new Date().toISOString().slice(0, 10));
+  const correctionReasonRef = useRef<string | null>(null);
+  function correctionReason(): string | undefined {
+    if (!started) return undefined;
+    if (correctionReasonRef.current) return correctionReasonRef.current;
+    const v = typeof window !== "undefined"
+      ? window.prompt("The tour has started. Enter a reason for this correction (it is recorded in the audit log; reused for further edits this session):")
+      : null;
+    if (v && v.trim()) { correctionReasonRef.current = v.trim(); return correctionReasonRef.current; }
+    return undefined;
+  }
   const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -99,7 +113,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const settle = settlement(rsegs.map((s) => ({ officeId: s.office_id, label: s.label, segmentSell: Number(s.segment_sell), isLead: s.is_lead } as CoSeg)), props.revenueUSD);
   const [sg, setSg] = useState({ officeId: "", label: "", segmentSell: "", isLead: false });
   const addSg = () => wrap(async () => { await addSegment(r.id, { officeId: sg.officeId, label: sg.label || "Segment", segmentSell: parseFloat(sg.segmentSell) || 0, isLead: sg.isLead, currency: "USD" }); setSg({ officeId: "", label: "", segmentSell: "", isLead: false }); });
-  const sgField = (id: string, patch: Record<string, unknown>) => wrap(() => updateSegment(id, r.id, patch));
+  const sgField = (id: string, patch: Record<string, unknown>) => wrap(() => updateSegment(id, r.id, patch, correctionReason()));
 
   const genDays = () => wrap(async () => { const n = await generateDaysFromSnapshot(r.id); setMsg(n ? `Generated ${n}-day skeleton from the booking.` : "Day plan already exists."); });
   const dayField = (id: string, field: string, val: string) => wrap(() => updateDay(id, r.id, { [field]: val || null }));
@@ -121,7 +135,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     try { await fn(); router.refresh(); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
-  const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }));
+  const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()));
   const add = () => wrap(() => addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }));
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   const del = (id: string) => confirmWrap("Delete this cost line?", () => deleteCostLine(id, r.id));
@@ -262,7 +276,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { office_id: e.target.value })); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { office_id: e.target.value }, correctionReason())); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2"><input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} /></td>
                     <td><input type="number" step="any" value={l.amount} onChange={(e) => setField(i, { amount: parseFloat(e.target.value) || 0 })} className={inp + " w-24 text-right tabular-nums"} /></td>
                     <td><input value={l.currency} onChange={(e) => setField(i, { currency: e.target.value })} className={inp + " w-16"} /></td>
@@ -318,7 +332,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { variance_reason: e.target.value })); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { variance_reason: e.target.value }, correctionReason())); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}
@@ -454,7 +468,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} disabled={lock} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }))} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td><select defaultValue={c.status} disabled={lock} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()))} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="text-right"><button onClick={() => confirmWrap("Delete this commission line?", () => deleteCommission(c.id, r.id))} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}

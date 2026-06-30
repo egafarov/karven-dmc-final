@@ -2,36 +2,46 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal, makeInvoiceNumber } from "@/lib/invoice/lines";
+import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
 import { sumPayments } from "@/lib/payment/balance";
 import { saleCcy, cap } from "@/lib/validate";
 
-/** Create the invoice for a reservation (idempotent — returns the existing one if present).
- *  Office & tenant inherited from the reservation, not the actor. */
+/** Create (or re-issue) the invoice for a reservation. Returns the existing LIVE invoice if one
+ *  exists; if the only invoices are cancelled (or none exist), issues a NEW one (Option A re-issue).
+ *  The invoice number is assigned by the DB sequence (migration 0038). Office & tenant inherited
+ *  from the reservation, not the actor. */
 export async function createInvoiceForReservation(reservationId: string): Promise<string> {
   const { supabase, userId } = await actionContext();
   const { data: r, error: er } = await supabase
     .from("reservation").select("id, tenant_id, office_id, partner_name, title, snapshot").eq("id", reservationId).single();
   if (er) throw new Error(er.message);
 
-  const { data: existing } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).maybeSingle();
-  if (existing) return existing.id as string;
+  // a live (non-cancelled) invoice already exists → return it (idempotent)
+  const { data: live } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
+  if (live) return live.id as string;
 
   const lines = buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
   const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR)
   const { data, error } = await supabase.from("invoice").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: r.id,
-    number: makeInvoiceNumber(), partner_name: r.partner_name, lines, currency, created_by: userId,
+    partner_name: r.partner_name, lines, currency, created_by: userId, // number assigned by DB sequence trigger
   }).select("id").single();
-  if (error) {
-    if (error.code === "23505") {
-      const { data: again } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).single();
-      if (again) return again.id as string;
-    }
-    throw new Error(error.message);
-  }
+  if (error) throw new Error(error.message);
   revalidatePath("/reservations");
+  revalidatePath(`/reservations/${reservationId}`);
   return data.id as string;
+}
+
+/** Cancel a sent/draft invoice with a REQUIRED reason (Option A). The cancelled invoice is kept in
+ *  history; a corrected one can then be re-issued via createInvoiceForReservation. The reason is
+ *  recorded in audit_log.reason (the RPC sets the audit GUC inside the cancelling transaction). */
+export async function cancelInvoice(invoiceId: string, reservationId: string, reason: string): Promise<void> {
+  const { supabase } = await actionContext();
+  if (!reason || !reason.trim()) throw new Error("A cancellation reason is required.");
+  const { error } = await supabase.rpc("cancel_invoice", { p_invoice_id: invoiceId, p_reason: reason.trim().slice(0, 500) });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/invoices/${invoiceId}`);
+  revalidatePath(`/reservations/${reservationId}`);
 }
 
 export interface UpdateInvoiceInput {
@@ -105,7 +115,9 @@ export async function voidPayment(paymentId: string, invoiceId: string): Promise
   revalidatePath(`/invoices/${invoiceId}`);
 }
 
-const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
+// Cancellation is intentionally NOT here — it must go through cancelInvoice() so a reason is
+// captured into audit_log. setInvoiceStatus only moves draft→sent and sent→paid.
+const NEXT: Record<string, string[]> = { draft: ["sent"], sent: ["paid"], paid: [], cancelled: [] };
 export async function setInvoiceStatus(id: string, to: string): Promise<void> {
   const { supabase } = await actionContext();
   const { data: cur, error: e1 } = await supabase.from("invoice").select("status").eq("id", id).single();

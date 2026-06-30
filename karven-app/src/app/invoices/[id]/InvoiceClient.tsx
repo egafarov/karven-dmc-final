@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type InvoiceLine, lineAmount, invoiceTotal } from "@/lib/invoice/lines";
 import { sumPayments, balance, paymentStatus } from "@/lib/payment/balance";
-import { updateInvoice, setInvoiceStatus, addPayment, voidPayment } from "../actions";
+import { updateInvoice, setInvoiceStatus, addPayment, voidPayment, cancelInvoice, createInvoiceForReservation } from "../actions";
 import type { Brand } from "@/lib/settings/brand";
 
 type Payment = { id: string; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; note: string | null; voided: boolean };
@@ -62,6 +62,19 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
     try { await setInvoiceStatus(invoice.id, to); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
+  async function cancel_() {
+    const reason = typeof window !== "undefined" ? window.prompt("Cancel this invoice? Enter the reason (required — it is recorded in the audit log):") : "";
+    if (reason === null) return;            // user dismissed
+    if (!reason.trim()) { setMsg("A cancellation reason is required."); return; }
+    setBusy(true); setMsg(null);
+    try { await cancelInvoice(invoice.id, invoice.reservation_id, reason); router.refresh(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+  async function reissue() {
+    setBusy(true); setMsg(null);
+    try { const newId = await createInvoiceForReservation(invoice.reservation_id); router.push(`/invoices/${newId}`); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  }
 
   return (
     <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
@@ -73,12 +86,23 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
           <span className={`rounded px-2 py-0.5 text-xs font-bold capitalize ${statusBadge[invoice.status]}`}>{invoice.status}</span>
           {editable && <button onClick={save} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">{busy ? "…" : "Save"}</button>}
           {(NEXT[invoice.status] ?? []).map((s) => (
-            <button key={s} onClick={() => status(s)} disabled={busy} className={`rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50 ${s === "cancelled" ? "border border-red-200 text-red-700 hover:bg-red-50" : "bg-[#16a9c7] text-white hover:bg-[#1391ab]"}`}>Mark {s}</button>
+            <button key={s} onClick={() => status(s)} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Mark {s}</button>
           ))}
+          {(invoice.status === "draft" || invoice.status === "sent") && (
+            <button onClick={cancel_} disabled={busy} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Cancel…</button>
+          )}
+          {invoice.status === "cancelled" && (
+            <button onClick={reissue} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "…" : "Re-issue invoice"}</button>
+          )}
           <button onClick={() => window.print()} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Print / PDF</button>
         </div>
       </div>
       {msg && <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 no-print">{msg}</div>}
+      {invoice.status === "cancelled" && (
+        <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 no-print">
+          <b>Cancelled.</b> {String(invoice.cancel_reason ?? "") || "No reason recorded."} Use <b>Re-issue invoice</b> to create a corrected one for this reservation.
+        </div>
+      )}
 
       <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">

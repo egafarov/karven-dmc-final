@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { canEditMoney } from "@/lib/reservation/phase";
+import { canEditMoney, tourStarted } from "@/lib/reservation/phase";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
@@ -21,13 +21,19 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
  *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
 async function assertCanEditMoney(
   supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], role: string, reservationId: string,
-): Promise<string> {
+): Promise<{ status: string; started: boolean }> {
   const { data: r } = await supabase.from("reservation").select("start_date, status").eq("id", reservationId).single();
   if (!r) throw new Error("Not found or not permitted.");
   const today = new Date().toISOString().slice(0, 10);
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
     throw new Error("Tour has started — only Finance, Master or Admin can edit prices/costs.");
-  return r.status as string;
+  return { status: r.status as string, started: tourStarted(r.status as string, r.start_date as string | null, today) };
+}
+
+/** Post-start (and non-archived) financial corrections require a reason, which is recorded in
+ *  audit_log.reason via the correction RPC. Returns true when the RPC path was used. */
+function needsCorrectionReason(started: boolean, status: string): boolean {
+  return started && status !== "archived";
 }
 
 /** A non-empty correction reason is required when adding adjustment entries to an archived
@@ -83,7 +89,7 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
 export async function addCostLine(reservationId: string, input: CostLineInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
-  const status = await assertCanEditMoney(supabase, role, reservationId);
+  const { status } = await assertCanEditMoney(supabase, role, reservationId);
   assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
@@ -98,9 +104,9 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
   revalidatePath(`/reservations/${reservationId}`);
 }
 
-export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
+export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<void> {
   const { supabase, role } = await actionContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+  const { status, started } = await assertCanEditMoney(supabase, role, reservationId);
   const clean: Record<string, unknown> = {};
   if ("supplier_id" in patch) clean.supplier_id = patch.supplier_id;
   if ("office_id" in patch) clean.office_id = patch.office_id;
@@ -113,9 +119,15 @@ export async function updateCostLine(id: string, reservationId: string, patch: R
   if ("status" in patch) clean.status = oneOf(patch.status, COST_STATUS, "pending");
   if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
   if ("variance_reason" in patch) clean.variance_reason = cap(patch.variance_reason, 40) || null;
-  const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  if (needsCorrectionReason(started, status)) {
+    if (!reason || !reason.trim()) throw new Error("The tour has started — a correction reason is required (it is recorded in the audit log).");
+    const { error } = await supabase.rpc("correct_reservation_cost", { p_id: id, p_patch: clean, p_reason: reason.trim().slice(0, 500) });
+    if (error) throw new Error(error.message);
+  } else {
+    const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("Not found or not permitted.");
+  }
   revalidatePath(`/reservations/${reservationId}`);
 }
 
@@ -132,7 +144,7 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
 export interface CommissionInput { source?: string; description: string; amount: number; currency?: string; status?: string; note?: string }
 export async function addCommission(reservationId: string, input: CommissionInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
-  const status = await assertCanEditMoney(supabase, role, reservationId);
+  const { status } = await assertCanEditMoney(supabase, role, reservationId);
   assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
@@ -145,9 +157,9 @@ export async function addCommission(reservationId: string, input: CommissionInpu
   if (ei) throw new Error(ei.message);
   revalidatePath(`/reservations/${reservationId}`);
 }
-export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
+export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<void> {
   const { supabase, role } = await actionContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+  const { status, started } = await assertCanEditMoney(supabase, role, reservationId);
   const clean: Record<string, unknown> = {};
   if ("source" in patch) clean.source = oneOf(patch.source, COMM_SOURCES, "other");
   if ("description" in patch) clean.description = cap(patch.description, 300) || "Commission";
@@ -155,9 +167,15 @@ export async function updateCommission(id: string, reservationId: string, patch:
   if ("currency" in patch) clean.currency = cap(patch.currency, 8) || "USD";
   if ("status" in patch) clean.status = oneOf(patch.status, COMM_STATUS, "expected");
   if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
-  const { data, error } = await supabase.from("reservation_commission").update(clean).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  if (needsCorrectionReason(started, status)) {
+    if (!reason || !reason.trim()) throw new Error("The tour has started — a correction reason is required (it is recorded in the audit log).");
+    const { error } = await supabase.rpc("correct_reservation_commission", { p_id: id, p_patch: clean, p_reason: reason.trim().slice(0, 500) });
+    if (error) throw new Error(error.message);
+  } else {
+    const { data, error } = await supabase.from("reservation_commission").update(clean).eq("id", id).select("id");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("Not found or not permitted.");
+  }
   revalidatePath(`/reservations/${reservationId}`);
 }
 export async function deleteCommission(id: string, reservationId: string): Promise<void> {
