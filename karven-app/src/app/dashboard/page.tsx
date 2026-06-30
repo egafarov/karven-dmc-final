@@ -73,6 +73,7 @@ export default async function Dashboard() {
     { href: "/transport", label: "Transport", desc: "Vehicles, companies & routes" },
     { href: "/reports", label: "Reports", desc: "P&L / AR / AP by date range" },
     { href: "/settings", label: "Settings", desc: "Brand & requisites on documents" },
+    { href: "/offices", label: "Offices", desc: "Real & virtual offices, co-work" },
     { href: "/users", label: "Users", desc: "Team accounts, roles & offices" },
     { href: "/pricing", label: "Pricing sandbox", desc: "Raw pricing engine" },
   ];

@@ -10,7 +10,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 ## Wave 1 — Catalogue & master-data foundation (everything else depends on these)
 | # | Module | Now | Target | Status |
 |---|--------|-----|--------|--------|
-| 1 | Hotels Module — full management (add/edit, contacts, rooms & occupancy, policies) — not just rate tester | PARTIAL | full CRUD | ⛔ |
+| 1 | Hotels Module — full management (add/edit, contacts, rooms & occupancy, policies) — not just rate tester | PARTIAL | full CRUD | ✅ (mig 0045, /hotels manager + resolver tab, +3 tests, commit 1cab13c) |
 | 2 | Restaurants Module — catalogue (menus, halal, cuisine, min-pax, commission) | NOT PORTED | full | ✅ (mig 0042, /restaurants, +6 tests, commit 218cf51) |
 | 3 | Guides Module — catalogue (languages, guide/driver, per-service rates, ratings, expenses) | NOT PORTED | full | ✅ (mig 0043, /guides, +3 tests, commit 11ba3d1) |
 | 4 | Transport Module — vehicle types + companies + routes/distances | NOT PORTED | full | ✅ (mig 0044, /transport, +4 tests, commit 8fe6745) |
