@@ -16,8 +16,8 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | 4 | Transport Module — vehicle types + companies + routes/distances | NOT PORTED | full | ✅ (mig 0044, /transport, +4 tests, commit 8fe6745) |
 | 5 | Landmarks Module — fees, durations, **working/closed days**, museum-guide, combo tickets | NOT PORTED | full | ✅ (mig 0041, /landmarks, +7 tests, commit 12059ee) |
 | 6 | Offices — management UI (real/virtual, parent, currency, countries, settlement requisites) | NOT PORTED | full | ✅ (mig 0046, /offices admin-only, commit c4b9617) |
-| 7 | Extra Services — reusable supplier catalogue (MICE/one-off, unit types, lead-time) | PARTIAL | full catalogue | ⛔ |
-| 8 | Optionals Catalog — reusable catalog + operator commission + multi-cost + P/L preview | PARTIAL | full catalogue | ⛔ |
+| 7 | Extra Services — reusable supplier catalogue (MICE/one-off, unit types, lead-time) | PARTIAL | full catalogue | ✅ (mig 0047, /extra-services, commit 9a974f9) |
+| 8 | Optionals Catalog — reusable catalog + operator commission + multi-cost + P/L preview | PARTIAL | full catalogue | ✅ (mig 0047, /optionals, +5 tests, commit 9a974f9) |
 
 ## Wave 2 — Planning & quotation
 | # | Module | Now | Target | Status |
