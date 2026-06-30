@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { roomingList } from "@/lib/reservation/rooming";
 import PrintButton from "@/components/PrintButton";
+import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
 
   const { data: r } = await supabase.from("reservation").select("code,title,start_date,end_date").eq("id", id).single();
   if (!r) notFound();
-  const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
+  const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality, passport").eq("reservation_id", id);
 
   const rooming = roomingList(travelers ?? []);
 
@@ -27,10 +28,10 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
       <style>{`@media print { .no-print{display:none!important} @page{margin:14mm} body{background:#fff} }`}</style>
       <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
         <Link href={`/reservations/${id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservation</Link>
-        <PrintButton />
+        <div className="flex gap-2"><WordExportButton targetId="roomingdoc" filename={`Rooming-List-${r.code}`} /><PrintButton /></div>
       </div>
 
-      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+      <article id="roomingdoc" className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
             {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
@@ -52,24 +53,28 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
 
         <table className="w-full border-collapse text-sm">
           <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
-            <th className="py-1.5 w-20">Room</th><th className="w-24">Type</th><th>Guests</th></tr></thead>
+            <th className="py-1.5 w-16">Room</th><th className="w-20">Type</th><th>Guest</th><th className="w-40">Passport</th><th className="w-28">Nationality</th></tr></thead>
           <tbody>
-            {rooming.rooms.map((room) => (
-              <tr key={room.roomNo} className="border-b border-slate-100 align-top">
-                <td className="py-1.5 font-semibold text-[#1b2c46]">{room.roomNo}</td>
-                <td className="uppercase text-slate-600">{room.type}</td>
-                <td>{room.occupants.map((o, i) => (
-                  <span key={i}>{o.full_name || <span className="text-slate-400">(no name)</span>}{o.kind === "child" ? " (child)" : ""}{o.nationality ? ` · ${o.nationality}` : ""}{i < room.occupants.length - 1 ? "; " : ""}</span>
-                ))}</td>
+            {rooming.rooms.flatMap((room) =>
+              room.occupants.map((o, i) => (
+                <tr key={`${room.roomNo}-${i}`} className="border-b border-slate-100 align-top">
+                  <td className="py-1.5 font-semibold text-[#1b2c46]">{i === 0 ? room.roomNo : ""}</td>
+                  <td className="uppercase text-slate-600">{i === 0 ? room.type : ""}</td>
+                  <td>{o.full_name || <span className="text-slate-400">(no name)</span>}{o.kind === "child" ? " (child)" : ""}</td>
+                  <td className="font-mono text-xs text-slate-600">{o.passport ?? <span className="text-slate-300">—</span>}</td>
+                  <td className="text-slate-600">{o.nationality ?? "—"}</td>
+                </tr>
+              )),
+            )}
+            {rooming.unassigned.length > 0 && rooming.unassigned.map((o, i) => (
+              <tr key={`un-${i}`} className="border-b border-slate-100 align-top">
+                <td className="py-1.5 text-amber-700">{i === 0 ? "Unassigned" : ""}</td><td>—</td>
+                <td className="text-amber-700">{o.full_name || "(no name)"}</td>
+                <td className="font-mono text-xs text-slate-600">{o.passport ?? "—"}</td>
+                <td className="text-slate-600">{o.nationality ?? "—"}</td>
               </tr>
             ))}
-            {rooming.unassigned.length > 0 && (
-              <tr className="border-b border-slate-100 align-top">
-                <td className="py-1.5 text-amber-700">Unassigned</td><td>—</td>
-                <td className="text-amber-700">{rooming.unassigned.map((o, i) => (o.full_name || "(no name)") + (i < rooming.unassigned.length - 1 ? "; " : "")).join("")}</td>
-              </tr>
-            )}
-            {rooming.rooms.length === 0 && rooming.unassigned.length === 0 && <tr><td colSpan={3} className="py-4 text-center text-slate-400">No travelers entered.</td></tr>}
+            {rooming.rooms.length === 0 && rooming.unassigned.length === 0 && <tr><td colSpan={5} className="py-4 text-center text-slate-400">No travelers entered.</td></tr>}
           </tbody>
         </table>
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
+import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
@@ -47,10 +48,10 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
 
       <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
         <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
-        <PrintButton />
+        <div className="flex gap-2"><WordExportButton targetId="voucherdoc" filename={`Voucher-${r.code}`} /><PrintButton /></div>
       </div>
 
-      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+      <article id="voucherdoc" className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
             {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
@@ -110,8 +111,21 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
           )}
         </section>
 
-        <section className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+        <section className="mb-5 rounded-lg border border-slate-200 px-3 py-2 text-sm">
           <span className="font-semibold text-[#1b2c46]">Emergency / operations contact:</span> {BRAND.emergency}
+        </section>
+
+        <section className="mt-8 grid grid-cols-2 gap-8 text-sm">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-slate-500">Issued by</div>
+            <div className="mt-1 font-semibold text-[#1b2c46]">{BRAND.name}</div>
+            <div className="mt-10 border-t border-slate-300 pt-1 text-xs text-slate-500">Authorised signature &amp; stamp</div>
+          </div>
+          <div className="text-right">
+            <div className="text-xs uppercase tracking-wide text-slate-500">Date of issue</div>
+            <div className="mt-1 text-slate-700">{fmtDate(new Date().toISOString().slice(0, 10))}</div>
+            <div className="mt-10 inline-block rounded-lg border-2 border-dashed border-slate-300 px-6 py-4 text-[11px] uppercase tracking-widest text-slate-400">Company stamp</div>
+          </div>
         </section>
 
         <footer className="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">

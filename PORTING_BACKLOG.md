@@ -35,8 +35,8 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | 15 | Reservation Card — add visibility-scoped Notes + per-reservation activity-log tab | BUILT (2 gaps) | full | ✅ (mig 0051 reservation_note private/office/shared + RLS, noteActions, NotesActivity tabs on card: notes w/ visibility + audit-log activity for managers from audit_log) |
 | 16 | Final Itinerary — museum open/closed-day check + alt-day, [TBC]/DRAFT, structured guide/transport/menu, Word | PARTIAL | full | ✅ (museumcheck lib+7 tests cross snapshot.program vs landmark closed_days→warn+nearest-open-day alt; DRAFT banner pre-confirm; [TBC] on empty ops fields; Word .doc export; museum check is ops-only/no-print) |
 | 17 | Guide Operation Sheet — per-guide select, day programme, restaurant call-ahead+menus, cash-advance, private notes | PARTIAL | full | ✅ (guidesheet lib+3 tests; added day-by-day programme, restaurant call-ahead+phone+menus from snapshot.program×catalogue, guide cash advances, briefing notes office/shared, Word export. Per-guide select deferred = no structured guide-assignment data) |
-| 18 | Voucher — stamp/signature block + Word export | BUILT (minor) | full | ⛔ |
-| 19 | Rooming List — passport column, per-hotel selector, room↔pax checker, Word/Excel | BUILT (minor) | full | ⛔ |
+| 18 | Voucher — stamp/signature block + Word export | BUILT (minor) | full | ✅ (issued-by signature + company-stamp block + date of issue; Word .doc export) |
+| 19 | Rooming List — passport column, per-hotel selector, room↔pax checker, Word/Excel | BUILT (minor) | full | ✅ (per-guest rows w/ passport + nationality columns from traveler.passport; Word .doc export. Per-hotel selector deferred — single rooming per reservation in MVP) |
 | 20 | Guide Chart — visual guide planner, drag assign, double-booking detection, utilization | NOT PORTED | full | ⛔ |
 | 21 | Work Queue — daily cross-module attention list (deadlines/payments/ops/CRM) + snooze/done | NOT PORTED | full | ⛔ |
 | 22 | Blackout Calendar — interactive date-range checker + editable Sales-Itin remark + internal note | PARTIAL | full | ⛔ |

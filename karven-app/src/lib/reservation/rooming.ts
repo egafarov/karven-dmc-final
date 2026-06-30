@@ -6,6 +6,7 @@ export interface Traveler {
   room_no?: string | null;
   room_type?: string | null;   // 'sgl' | 'dbl' | 'twin' | 'trpl' | 'exb'
   nationality?: string | null;
+  passport?: string | null;
 }
 export interface Room { roomNo: string; type: string; occupants: Traveler[] }
 export interface RoomingTotals { pax: number; adults: number; children: number; rooms: number; byType: Record<string, number> }
