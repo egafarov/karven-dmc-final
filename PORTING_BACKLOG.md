@@ -31,7 +31,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 ## Wave 3 — Operations & documents (complete them)
 | # | Module | Now | Target | Status |
 |---|--------|-----|--------|--------|
-| 14 | Reservations cockpit — KPIs, filters/search, segment confirm dots, payment column, 6-doc grid, attention flags | PARTIAL | full | ⛔ |
+| 14 | Reservations cockpit — KPIs, filters/search, segment confirm dots, payment column, 6-doc grid, attention flags | PARTIAL | full | ✅ (cockpit lib+15 tests, KPIs+attention filter, country/status/search filters, countdown, PAX+FOC, real payment status role-gated, doc-links grid+invoice tick, data-backed attention flags; segment confirm-dots deferred = supplier confirmations are future scope) |
 | 15 | Reservation Card — add visibility-scoped Notes + per-reservation activity-log tab | BUILT (2 gaps) | full | ⛔ |
 | 16 | Final Itinerary — museum open/closed-day check + alt-day, [TBC]/DRAFT, structured guide/transport/menu, Word | PARTIAL | full | ⛔ |
 | 17 | Guide Operation Sheet — per-guide select, day programme, restaurant call-ahead+menus, cash-advance, private notes | PARTIAL | full | ⛔ |

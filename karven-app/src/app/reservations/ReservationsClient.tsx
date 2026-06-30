@@ -1,34 +1,44 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type ReservationStatus, RESERVATION_LABEL, nextReservationStatuses, shouldArchive,
 } from "@/lib/quote/status";
-import { optionReleaseStatus } from "@/lib/reservation/option";
+import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, type CockpitRes } from "@/lib/reservation/cockpit";
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
 
-type Row = {
-  id: string; code: string; title: string; partner_name: string | null; market: string;
-  start_date: string | null; end_date: string | null; status: ReservationStatus; option_release_date: string | null; created_at: string;
+export type CockpitRow = {
+  id: string; code: string; title: string; partner_name: string | null; source_market: string | null; market: string;
+  countries: string[]; start_date: string | null; end_date: string | null; status: ReservationStatus;
+  option_release_date: string | null; pax: number; foc: number;
+  invoiceTotal: number; paid: number; hasInvoice: boolean;
 };
 
-const badge = (s: ReservationStatus) => {
-  const map: Record<ReservationStatus, string> = {
-    option: "bg-amber-100 text-amber-800", confirmed: "bg-sky-100 text-sky-700",
-    in_operation: "bg-violet-100 text-violet-700", completed: "bg-emerald-100 text-emerald-700",
-    cancelled: "bg-red-100 text-red-700", archived: "bg-zinc-200 text-zinc-600",
-  };
-  return map[s];
-};
+const badge = (s: ReservationStatus) => ({
+  option: "bg-amber-100 text-amber-800", confirmed: "bg-sky-100 text-sky-700",
+  in_operation: "bg-violet-100 text-violet-700", completed: "bg-emerald-100 text-emerald-700",
+  cancelled: "bg-red-100 text-red-700", archived: "bg-zinc-200 text-zinc-600",
+}[s]);
+const usd = (x: number) => "$" + Math.round(x).toLocaleString("en-US");
+const ALL_COUNTRIES = ["AZ", "GE", "AM", "TR"];
 
-export default function ReservationsClient({ rows }: { rows: Row[] }) {
+export default function ReservationsClient({ rows, canSeeFinance }: { rows: CockpitRow[]; canSeeFinance: boolean }) {
   const router = useRouter();
   const today = new Date().toISOString().slice(0, 10);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [fStatus, setFStatus] = useState("");
+  const [fCountry, setFCountry] = useState("");
+  const [fAtt, setFAtt] = useState(false);
+  const [q, setQ] = useState("");
+
+  const asCockpit = (r: CockpitRow): CockpitRes => ({
+    status: r.status, startDate: r.start_date, endDate: r.end_date, optionReleaseDate: r.option_release_date,
+    invoiceTotal: r.invoiceTotal, paid: r.paid, hasInvoice: r.hasInvoice,
+  });
 
   async function run(id: string, to: ReservationStatus) {
     setBusy(id); setMsg(null);
@@ -36,21 +46,38 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   }
-
   async function openInvoice(id: string) {
     setBusy(id); setMsg(null);
     try { const invId = await createInvoiceForReservation(id); router.push(`/invoices/${invId}`); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setBusy(null); }
   }
 
+  const kpis = useMemo(() => {
+    const dep = rows.filter((r) => departingSoon(asCockpit(r), today)).length;
+    const awaiting = rows.filter((r) => r.status === "option").length;
+    const due = rows.filter((r) => ["confirmed", "in_operation"].includes(r.status)).reduce((a, r) => a + balanceDue(asCockpit(r)), 0);
+    const att = rows.filter((r) => needsAttention(asCockpit(r), today)).length;
+    return { dep, awaiting, due, att };
+  }, [rows, today]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filtered = useMemo(() => rows.filter((r) => {
+    if (fStatus && r.status !== fStatus) return false;
+    if (fCountry && !r.countries.includes(fCountry)) return false;
+    if (fAtt && !needsAttention(asCockpit(r), today)) return false;
+    if (q && !(r.code.toLowerCase().includes(q.toLowerCase()) || (r.partner_name ?? "").toLowerCase().includes(q.toLowerCase()) || r.title.toLowerCase().includes(q.toLowerCase()))) return false;
+    return true;
+  }), [rows, fStatus, fCountry, fAtt, q, today]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const colCount = canSeeFinance ? 9 : 8;
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="mx-auto max-w-7xl space-y-5">
         <div className="flex items-center justify-between">
           <div>
             <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
             <h1 className="text-2xl font-bold text-[#1b2c46]">Reservations</h1>
-            <p className="text-sm text-slate-600">Confirmed bookings. Cancelled ones keep their history (never deleted).</p>
+            <p className="text-sm text-slate-600">Operational cockpit — every group, status, payments &amp; what needs attention. Cancelled ones keep their history.</p>
           </div>
           <div className="flex gap-2">
             <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
@@ -58,64 +85,122 @@ export default function ReservationsClient({ rows }: { rows: Row[] }) {
           </div>
         </div>
 
+        {/* KPIs */}
+        <div className="flex flex-wrap gap-2">
+          <Kpi label="Departures < 30d" value={String(kpis.dep)} />
+          <Kpi label="Awaiting confirmation" value={String(kpis.awaiting)} />
+          {canSeeFinance && <Kpi label="Balance due" value={usd(kpis.due)} accent />}
+          <button onClick={() => setFAtt((v) => !v)} className={`min-w-[120px] rounded-xl border bg-white px-3 py-2 text-left shadow-sm ${fAtt ? "border-amber-400 ring-1 ring-amber-300" : "border-amber-200 hover:border-amber-400"}`}>
+            <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Need attention</div>
+            <div className="text-lg font-extrabold tabular-nums text-amber-700">{kpis.att}</div>
+          </button>
+        </div>
+
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
+            <span className="text-xs text-slate-500">{filtered.length} groups</span>
+            <div className="flex-1" />
+            <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none">
+              <option value="">Status: all</option>
+              {(["option", "confirmed", "in_operation", "completed", "cancelled", "archived"] as ReservationStatus[]).map((s) => <option key={s} value={s}>{RESERVATION_LABEL[s]}</option>)}
+            </select>
+            <select value={fCountry} onChange={(e) => setFCountry(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none">
+              <option value="">Country: all</option>
+              {ALL_COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-40 rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:border-[#16a9c7] focus:outline-none" />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                  <th className="py-2" scope="col">Code</th><th scope="col">Title</th><th scope="col">Partner</th>
-                  <th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Advance to</th><th scope="col">Documents</th>
+                  <th className="px-4 py-2" scope="col">Code</th><th scope="col">Partner</th><th scope="col">Route</th>
+                  <th scope="col">Travel</th><th className="text-right" scope="col">PAX</th><th scope="col">Status / advance</th>
+                  {canSeeFinance && <th scope="col">Payment</th>}<th scope="col">Docs</th><th scope="col">Attention</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => {
+                {filtered.map((r) => {
+                  const c = asCockpit(r);
+                  const d = countdown(r.start_date, today);
                   const nexts = nextReservationStatuses(r.status);
                   const dueArchive = r.end_date ? shouldArchive(r.status, r.end_date, today) : false;
-                  const opt = optionReleaseStatus(r.status, r.option_release_date, today);
+                  const flags = attentionFlags(c, today);
+                  const bal = balanceDue(c);
+                  const ended = ["completed", "cancelled", "archived"].includes(r.status);
+                  const payState = !r.hasInvoice ? null : r.paid <= 0 ? ["UNPAID", "bg-red-100 text-red-700"] : bal > 0 ? ["PARTLY", "bg-amber-100 text-amber-800"] : ["PAID", "bg-emerald-100 text-emerald-700"];
                   return (
-                    <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">
-                      <td className="py-2 font-mono text-xs font-semibold"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
-                      <td className="font-medium">{r.title}</td>
-                      <td>{r.partner_name ?? "—"}</td>
-                      <td className="text-xs">{r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""}</td>
+                    <tr key={r.id} className="border-t border-slate-100 align-top text-slate-800">
+                      <td className="px-4 py-2 font-mono text-xs font-semibold">
+                        <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link>
+                        <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
+                      </td>
+                      <td className="whitespace-nowrap">{r.partner_name ?? "—"}{r.source_market && <div className="text-[10px] text-slate-400">{r.source_market}</div>}</td>
+                      <td>{r.countries.length ? r.countries.map((x) => <span key={x} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>) : <span className="text-slate-300">—</span>}</td>
+                      <td className="whitespace-nowrap text-xs">
+                        {r.start_date ?? "—"}
+                        <div className={ended ? "text-slate-400" : d == null ? "text-slate-400" : d < 0 ? "text-slate-400" : d < 7 ? "font-bold text-red-600" : d < 30 ? "font-semibold text-amber-700" : "text-slate-400"}>
+                          {ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
+                        </div>
+                      </td>
+                      <td className="text-right tabular-nums">{r.pax}{r.foc ? `+${r.foc}` : ""}</td>
                       <td>
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(r.status)}`}>{RESERVATION_LABEL[r.status]}</span>
                         {dueArchive && <span className="ml-1 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600" title="Completed +14 days">due archive</span>}
-                        {opt.state === "overdue" && <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700" title="Option release overdue">⛔ option overdue</span>}
-                        {opt.state === "due_soon" && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Option release soon">⚠ release {opt.daysLeft}d</span>}
-                      </td>
-                      <td>
-                        {nexts.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
+                        {nexts.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
                             {nexts.map((s) => (
                               <button key={s} disabled={busy === r.id} onClick={() => run(r.id, s)}
-                                className={`rounded px-2 py-1 text-xs font-semibold disabled:opacity-50 ${s === "cancelled" ? "border border-red-200 text-red-700 hover:bg-red-50" : "border border-slate-300 text-slate-700 hover:border-[#16a9c7]"}`}>
+                                className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${s === "cancelled" ? "border border-red-200 text-red-700 hover:bg-red-50" : "border border-slate-300 text-slate-700 hover:border-[#16a9c7]"}`}>
                                 {RESERVATION_LABEL[s]}
                               </button>
                             ))}
                           </div>
-                        ) : <span className="text-xs text-slate-400">terminal</span>}
+                        )}
+                      </td>
+                      {canSeeFinance && (
+                        <td>
+                          {payState ? (
+                            <>
+                              <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${payState[1]}`}>{payState[0]}</span>
+                              {bal > 0 && <div className="text-[11px] font-semibold text-red-600">{usd(bal)} due</div>}
+                            </>
+                          ) : <span className="text-xs text-slate-400">—</span>}
+                        </td>
+                      )}
+                      <td className="whitespace-nowrap text-[11px]">
+                        <button disabled={busy === r.id} onClick={() => openInvoice(r.id)} title="Invoice" className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
+                        <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
+                        <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
+                        <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
+                        <Link href={`/reservations/${r.id}/guide-sheet`} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
                       </td>
                       <td>
-                        <div className="flex flex-col items-start">
-                          <button disabled={busy === r.id} onClick={() => openInvoice(r.id)}
-                            className="rounded px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">
-                            {busy === r.id ? "…" : "Invoice ↗"}
-                          </button>
-                          <Link href={`/reservations/${r.id}/voucher`} className="rounded px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline">Voucher ↗</Link>
-                        </div>
+                        {flags.length ? flags.map((f, i) => (
+                          <span key={i} className={`mr-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${f.level === "red" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{f.text}</span>
+                        )) : <span className="text-xs text-slate-300">—</span>}
                       </td>
                     </tr>
                   );
                 })}
-                {rows.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-slate-400">No reservations yet. Convert a quotation to create one.</td></tr>}
+                {filtered.length === 0 && <tr><td colSpan={colCount} className="py-8 text-center text-slate-400">No groups match.</td></tr>}
               </tbody>
             </table>
           </div>
+          <p className="px-4 py-2 text-[11px] text-slate-400">Docs: <b>I</b>nvoice · <b>F</b>inal Itinerary · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide sheet (green = invoice raised). PAX = paying + FOC/leaders. Office users see only their groups; payment hidden for Regular/Supervisor. Completed groups auto-archive 14 days after the end date.</p>
         </section>
       </div>
     </main>
+  );
+}
+
+function Kpi({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div className={`min-w-[120px] rounded-xl border px-3 py-2 shadow-sm ${accent ? "border-[#16a9c7]/40 bg-[#f3fbfc]" : "border-slate-200 bg-white"}`}>
+      <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-lg font-extrabold tabular-nums text-[#1b2c46]">{value}</div>
+    </div>
   );
 }
