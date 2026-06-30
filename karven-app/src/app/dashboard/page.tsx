@@ -71,6 +71,8 @@ export default async function Dashboard() {
     { href: "/restaurants", label: "Restaurants", desc: "Menus, halal & commissions" },
     { href: "/guides", label: "Guides", desc: "Languages, rates & expenses" },
     { href: "/transport", label: "Transport", desc: "Vehicles, companies & routes" },
+    { href: "/optionals", label: "Optionals", desc: "Reusable excursions & meals" },
+    { href: "/extra-services", label: "Extra services", desc: "MICE & one-off services" },
     { href: "/reports", label: "Reports", desc: "P&L / AR / AP by date range" },
     { href: "/settings", label: "Settings", desc: "Brand & requisites on documents" },
     { href: "/offices", label: "Offices", desc: "Real & virtual offices, co-work" },
