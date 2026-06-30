@@ -3,3 +3,5 @@ _BACKUP_*.zip
 node_modules/
 .env
 .env.*
+~$*
+*.tmp
