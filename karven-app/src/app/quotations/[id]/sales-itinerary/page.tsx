@@ -5,6 +5,7 @@ import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
 import { loadBrandForQuotation } from "@/lib/settings/brand";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
+import { cleanProgram, programHasContent } from "@/lib/quote/program";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -17,7 +18,7 @@ const money = (x: number, ccy: string) => ccy + " " + Math.round(x).toLocaleStri
 type Stay = { hotelName: string; nights: number; board?: string };
 type Line = { name: string; cat: string; scope: string };
 type Result = { pax: number; sell: number; sellLocal?: number; note?: string };
-type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[]; saleCurrency?: string };
+type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[]; saleCurrency?: string; program?: unknown };
 
 export default async function SalesItineraryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,6 +42,8 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], q.start_date, q.end_date);
   const totalNights = stays.reduce((n, st) => n + (Number(st.nights) || 0), 0);
+  const program = cleanProgram(s.program);
+  const hasProgram = programHasContent(program);
   const validUntil = q.created_at ? new Date(new Date(q.created_at).getTime() + 14 * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : null;
 
   // inclusions grouped by service category (names only — commercial doc, no prices/costs)
@@ -108,6 +111,34 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
             </tbody>
           </table>
         </section>
+
+        {/* day-by-day programme */}
+        {hasProgram && (
+          <section className="mb-6">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Day-by-day programme</h2>
+            <table className="w-full border-collapse text-sm">
+              <tbody>
+                {program.map((d, di) => (
+                  <tr key={di} className="border-b border-slate-100 align-top">
+                    <td className="w-28 py-2 pr-2 align-top font-bold text-[#0c6f84]">Day {di + 1}<div className="text-[11px] font-normal text-slate-500">{d.title}</div></td>
+                    <td className="py-2">
+                      {d.items.length === 0 ? <span className="text-slate-400">At leisure.</span> : (
+                        <ul className="space-y-1">
+                          {d.items.map((it, ii) => (
+                            <li key={ii}>
+                              <span className="font-medium text-slate-800">{it.name}</span>
+                              {it.desc ? <span className="text-slate-600"> — {it.desc}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
 
         {/* pricing */}
         <section className="mb-6">

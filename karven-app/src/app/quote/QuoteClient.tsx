@@ -10,6 +10,7 @@ import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/r
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
+import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { useRouter } from "next/navigation";
@@ -70,6 +71,18 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
     {hint && <div className="text-[11px] text-slate-500">{hint}</div>}</div>;
 }
 
+function CustomAdd({ onAdd }: { onAdd: (name: string) => void }) {
+  const [v, setV] = useState("");
+  const add = () => { const t = v.trim(); if (!t) return; onAdd(t); setV(""); };
+  return (
+    <span className="flex items-center gap-1">
+      <input value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+        placeholder="+ custom note" className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none" />
+      <button onClick={add} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">add</button>
+    </span>
+  );
+}
+
 type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number };
 
 type PartnerOpt = { id: string; name: string; default_commission_pct: number };
@@ -82,7 +95,9 @@ type Loaded = {
 
 const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean }) {
+type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
+
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   const init = loaded ? parseSnapshot(loaded.snapshot) : null;
@@ -126,6 +141,21 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [countries, setCountries] = useState<string[]>(loaded?.countries ?? []);
   const [halalFriendly, setHalalFriendly] = useState<boolean>(loaded?.halal_friendly ?? false);
   const [validUntil, setValidUntil] = useState<string>("");
+  // day-by-day commercial programme (descriptive — no pricing effect)
+  const [program, setProgram] = useState<ProgramDay[]>(() => {
+    const fromSnap = cleanProgram((loaded?.snapshot as { program?: unknown } | null)?.program);
+    if (fromSnap.length) return fromSnap;
+    const totalN = stays.reduce((a, s) => a + Math.max(0, Math.floor(s.nights)), 0);
+    return seedProgram(totalN + 1);
+  });
+  const cat = props.programCatalog ?? { land: [], meal: [] };
+  const patchDay = (di: number, fn: (d: ProgramDay) => void) =>
+    setProgram((p) => { const nx = structuredClone(p); fn(nx[di]); return nx; });
+  const addProgItem = (di: number, c: ProgramCat, name: string) => {
+    if (!name) return;
+    const desc = c === "land" ? (cat.land.find((l) => l.name === name)?.desc || undefined) : undefined;
+    patchDay(di, (d) => { d.items.push(desc ? { cat: c, name, desc } : { cat: c, name }); });
+  };
   // a quotation built from a template stays linked to it (tour identity across partners).
   // A "version" recalc inherits its link server-side; here we forward a template load.
   const templateId = loaded?.kind === "template" ? loaded.id : (loaded?.template_id ?? null);
@@ -191,7 +221,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         startDate, market, stays, checkIns,
         lines, fx, leaders, tiers, overrides,
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
-        countries, halalFriendly,
+        countries, halalFriendly, program,
         savedAt: new Date().toISOString(),
       };
       const payload = {
@@ -217,7 +247,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSaveTemplate() {
     setSaving(true); setSavedMsg(null);
     try {
-      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, savedAt: new Date().toISOString() };
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, program, savedAt: new Date().toISOString() };
       if (props.templateRecalc && templateId) {
         const ver = await recalcTemplate(templateId, { snapshot, market, countries, halalFriendly });
         setSavedMsg(`Template recalculated ✓ — saved as version v${ver} (old versions kept).`);
@@ -406,6 +436,47 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 ))}
               </tbody>
             </table>
+          </div>
+        </Card>
+
+        {/* DAY-BY-DAY PROGRAMME */}
+        <Card title="Day-by-day programme" sub="The commercial itinerary printed on the Sales Itinerary. Landmarks bring their description. Descriptive only — no effect on price.">
+          <div className="space-y-3">
+            {program.map((d, di) => (
+              <div key={di} className="rounded-xl border border-slate-200">
+                <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                  <span className="text-xs font-bold uppercase text-slate-500">Day {di + 1}</span>
+                  <input value={d.title} onChange={(e) => patchDay(di, (dd) => { dd.title = e.target.value; })}
+                    className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none" placeholder="e.g. Baku · Arrival" />
+                  <button onClick={() => setProgram((p) => p.filter((_, k) => k !== di))} className="text-xs font-semibold text-slate-400 hover:text-red-600">remove day</button>
+                </div>
+                <ul className="divide-y divide-dashed divide-slate-100">
+                  {d.items.map((it, ii) => (
+                    <li key={ii} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${it.cat === "land" ? "bg-sky-100 text-sky-700" : it.cat === "meal" ? "bg-amber-100 text-amber-700" : it.cat === "guide" ? "bg-emerald-100 text-emerald-700" : it.cat === "trans" ? "bg-slate-200 text-slate-600" : "bg-violet-100 text-violet-700"}`}>{it.cat}</span>
+                      <span className="flex-1 text-slate-800">{it.name}{usageCount(program, it.name) > 1 && <span className="ml-1 text-xs font-bold text-emerald-600" title="used more than once">✔{usageCount(program, it.name)}</span>}</span>
+                      <button onClick={() => patchDay(di, (dd) => { dd.items.splice(ii, 1); })} className="text-xs text-slate-400 hover:text-red-600">✕</button>
+                    </li>
+                  ))}
+                  {d.items.length === 0 && <li className="px-3 py-1.5 text-xs text-slate-400">No items yet — add from the catalogue below.</li>}
+                </ul>
+                <div className="flex flex-wrap items-center gap-2 bg-[#fcfdff] px-3 py-2">
+                  <select value="" onChange={(e) => { const v = e.target.value; if (!v) return; const [c, nm] = v.split("::"); addProgItem(di, c as ProgramCat, nm); e.currentTarget.value = ""; }}
+                    className="min-w-[220px] flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none">
+                    <option value="">+ add from catalogue…</option>
+                    {cat.land.length > 0 && <optgroup label="Landmarks">{cat.land.map((l) => <option key={l.name} value={`land::${l.name}`}>{l.city ? `${l.city} · ` : ""}{l.name}</option>)}</optgroup>}
+                    {cat.meal.length > 0 && <optgroup label="Meals / restaurants">{cat.meal.map((m) => <option key={m.name} value={`meal::${m.name}`}>{m.city ? `${m.city} · ` : ""}{m.name}</option>)}</optgroup>}
+                    <optgroup label="Services">
+                      <option value="guide::Professional guide (full day)">Professional guide (full day)</option>
+                      <option value="trans::Transfer / coach">Transfer / coach</option>
+                    </optgroup>
+                  </select>
+                  <CustomAdd onAdd={(name) => addProgItem(di, "custom", name)} />
+                </div>
+              </div>
+            ))}
+            <button onClick={() => setProgram((p) => [...p, { title: `Day ${p.length + 1}`, items: [] }])}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600 hover:border-[#16a9c7]">+ day</button>
           </div>
         </Card>
 

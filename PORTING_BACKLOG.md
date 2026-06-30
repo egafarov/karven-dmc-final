@@ -23,7 +23,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | # | Module | Now | Target | Status |
 |---|--------|-----|--------|--------|
 | 9 | **Itinerary Constructor** — drag-and-drop day-by-day hour timeline + activity library + live conflict/closed-day checks | NOT PORTED | full | ✅ (mig 0048, /constructor, lib from catalogues, +6 tests, commit 19c04e5) |
-| 10 | Quotation Screen — per-day item composition + "option of the day" (beyond hotel-stays) | PARTIAL | full | ⛔ |
+| 10 | Quotation Screen — per-day item composition + "option of the day" (beyond hotel-stays) | PARTIAL | full | ✅ (program lib+8 tests, /quote day-by-day editor from landmarks+restaurants catalogue, snapshot.program, Sales Itinerary renders day-by-day w/ landmark descriptions, commit pending) |
 | 11 | Program Templates — stored pricing snapshot, version history, season recalc preview, rate-expiry | PARTIAL | full | ✅ (mig 0049, /templates/[id] version history, recalc→new version, countries/halal capture, commit pending) |
 | 12 | Tour Library — reusable tours, multi-filter, per-tour send history, version/recalc | NOT PORTED | full | ✅ (mig 0049, /library lib+19 tests, tour=template/quote-root, send history, all faithful filters, commit pending) |
 | 13 | Quotation Pipeline — KPI tiles, win-rate, dated/overdue follow-ups, filters, office view | PARTIAL | full | ✅ (mig 0050, pipeline lib+16 tests, KPI tiles+win-rate+overdue, valid_until/follow_up/sent_at, effective-Expired, value, convert+result, commit pending) |

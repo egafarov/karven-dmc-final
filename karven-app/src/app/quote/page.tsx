@@ -10,12 +10,20 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }] = await Promise.all([
+  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }, { data: landmarks }, { data: restaurants }] = await Promise.all([
     supabase.from("supplier").select("id,name,city,country,currency,stars").eq("category", "hotel").order("name"),
     supabase.from("hotel_rate").select("*"),
     supabase.from("stop_sale").select("*"),
     supabase.from("partner").select("id,name,default_commission_pct").eq("status", "active").order("name"),
+    supabase.from("landmark").select("id,name,city,description").eq("active", true).order("city"),
+    supabase.from("restaurant").select("id,name,city").eq("active", true).order("city"),
   ]);
+
+  // catalogue for the day-by-day programme editor (descriptive; landmarks bring their description)
+  const programCatalog = {
+    land: (landmarks ?? []).map((l) => ({ name: l.name as string, desc: (l.description as string | null) ?? "", city: (l.city as string | null) ?? "" })),
+    meal: (restaurants ?? []).map((r) => ({ name: r.name as string, city: (r.city as string | null) ?? "" })),
+  };
 
   let loaded = null;
   if (from) {
@@ -38,7 +46,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     <QuoteClient
       key={loaded?.id ?? "new"}
       hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
-      templateRecalc={Boolean(template && recalc)}
+      templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog}
     />
   );
 }
