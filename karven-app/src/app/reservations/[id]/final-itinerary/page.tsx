@@ -3,7 +3,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { loadBrandForReservation } from "@/lib/settings/brand";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
+import { museumChecks, type ClosedMap, type ProgramDayLite } from "@/lib/reservation/museumcheck";
+import { cleanProgram } from "@/lib/quote/program";
 import PrintButton from "@/components/PrintButton";
+import WordExportButton from "@/components/WordExportButton";
 
 export const dynamic = "force-dynamic";
 
@@ -17,21 +20,38 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,status,start_date,end_date,snapshot").eq("id", id).single();
   if (!r) notFound();
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
+
+  // a "final" doc is operational once confirmed — before that it is a working draft
+  const isDraft = !["confirmed", "in_operation", "completed", "archived"].includes(r.status as string);
+
+  // museum open-day check: cross the structured programme (snapshot) with catalogue closed days
+  const program = cleanProgram((r.snapshot as { program?: unknown } | null)?.program) as ProgramDayLite[];
+  const { data: landmarkRows } = await supabase.from("landmark").select("name, closed_days");
+  const closedByName: ClosedMap = {};
+  for (const l of landmarkRows ?? []) closedByName[String(l.name).trim().toLowerCase()] = (l.closed_days as number[]) ?? [];
+  const museumWarnings = museumChecks(program, closedByName, r.start_date as string | null);
+  const confirmed = !isDraft;
+  const tbc = (v: string | null | undefined) => (v && v.trim() ? v : confirmed ? "[TBC]" : "");
 
   return (
     <main className="min-h-screen bg-slate-100 p-6 print:bg-white print:p-0">
       <style>{`@media print { .no-print{display:none!important} @page{margin:14mm} body{background:#fff} }`}</style>
       <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
         <Link href={`/reservations/${id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservation</Link>
-        <PrintButton />
+        <div className="flex gap-2"><WordExportButton targetId="finaldoc" filename={`Final-Itinerary-${r.code}`} /><PrintButton /></div>
       </div>
 
-      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+      <article id="finaldoc" className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] leading-relaxed text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+        {isDraft && (
+          <div className="mb-4 rounded-lg border-2 border-dashed border-amber-400 bg-amber-50 px-4 py-2 text-center text-sm font-bold uppercase tracking-widest text-amber-800">
+            Draft — not yet confirmed · for internal review only
+          </div>
+        )}
         <header className="mb-6 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
             {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
@@ -62,6 +82,21 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
           </section>
         )}
 
+        {museumWarnings.length > 0 && (
+          <section className="mb-5 rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 no-print">
+            <div className="font-bold uppercase tracking-wide">Operational checks — museum open days</div>
+            <ul className="mt-1 space-y-0.5">
+              {museumWarnings.map((w, i) => (
+                <li key={i}>
+                  ⛔ <b>{w.name}</b> is closed on <b>{w.weekday}</b> (Day {w.dayIndex + 1}, {fmtDate(w.date)})
+                  {w.suggestDate ? <> — consider moving to <b>Day {(w.suggestDayIndex ?? 0) + 1}</b> ({fmtDate(w.suggestDate)})</> : <> — no open day within this tour; choose an alternative</>}.
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-[10px] text-red-700">This check is for the operations team and is not printed on the client copy.</p>
+          </section>
+        )}
+
         <section className="space-y-3">
           {(days ?? []).map((d) => (
             <div key={d.id} className="rounded-lg border border-slate-200 p-3">
@@ -72,10 +107,10 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
               </div>
               {d.summary && <p className="whitespace-pre-wrap text-sm text-slate-700">{d.summary}</p>}
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-600">
-                {d.hotel && <span>🏨 {d.hotel}</span>}
-                {d.meals && <span>🍽 {d.meals}</span>}
-                {d.guide && <span>🧑‍🏫 {d.guide}</span>}
-                {d.transport && <span>🚐 {d.transport}</span>}
+                {(d.hotel || confirmed) && <span>🏨 {tbc(d.hotel)}</span>}
+                {(d.meals || confirmed) && <span>🍽 {tbc(d.meals)}</span>}
+                {(d.guide || confirmed) && <span>🧑‍🏫 {tbc(d.guide)}</span>}
+                {(d.transport || confirmed) && <span>🚐 {tbc(d.transport)}</span>}
               </div>
               {d.notes && <p className="mt-1 text-xs italic text-slate-500">{d.notes}</p>}
             </div>
