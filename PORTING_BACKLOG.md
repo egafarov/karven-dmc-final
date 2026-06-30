@@ -14,7 +14,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | 2 | Restaurants Module — catalogue (menus, halal, cuisine, min-pax, commission) | NOT PORTED | full | ⛔ |
 | 3 | Guides Module — catalogue (languages, guide/driver, per-service rates, ratings, expenses) | NOT PORTED | full | ⛔ |
 | 4 | Transport Module — vehicle types + companies + routes/distances | NOT PORTED | full | ⛔ |
-| 5 | Landmarks Module — fees, durations, **working/closed days**, museum-guide, combo tickets | NOT PORTED | full | ⛔ |
+| 5 | Landmarks Module — fees, durations, **working/closed days**, museum-guide, combo tickets | NOT PORTED | full | ✅ (mig 0041, /landmarks, +7 tests, commit 12059ee) |
 | 6 | Offices — management UI (real/virtual, parent, currency, countries, settlement requisites) | NOT PORTED | full | ⛔ |
 | 7 | Extra Services — reusable supplier catalogue (MICE/one-off, unit types, lead-time) | PARTIAL | full catalogue | ⛔ |
 | 8 | Optionals Catalog — reusable catalog + operator commission + multi-cost + P/L preview | PARTIAL | full catalogue | ⛔ |
