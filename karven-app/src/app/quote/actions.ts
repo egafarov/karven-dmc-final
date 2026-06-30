@@ -21,7 +21,9 @@ export interface SaveQuotationInput {
   countries?: string[];        // tour countries (Tour Library filter)
   halalFriendly?: boolean;     // halal-friendly tour (Tour Library filter)
   templateId?: string | null;  // tour identity across partners (links to program_template)
+  validUntil?: string | null;  // offer validity (Pipeline → Expired flag)
 }
+const today = () => new Date().toISOString().slice(0, 10);
 
 const COUNTRY_CODES = ["AZ", "GE", "AM", "TR"] as const;
 const cleanCountries = (v: unknown): string[] =>
@@ -48,6 +50,8 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: input.templateId || null,
+    valid_until: input.validUntil || null,
+    sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,
   }).select("id, partner_id").single();
   if (error) throw new Error(error.message);
@@ -85,6 +89,8 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,
+    valid_until: input.validUntil || null,
+    sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,
   }).select("id").single();
   if (error) throw new Error(error.message);
@@ -99,8 +105,21 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   const from = cur.status as QuotationStatus;
   if (from === to) return;
   if (!isValidQuotationTransition(from, to)) throw new Error(`Invalid quotation transition ${from} → ${to}`);
-  const { data, error } = await supabase.from("quotation")
-    .update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).select("id");
+  const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };
+  if (to === "sent") patch.sent_at = today();   // stamp the send date the first time it is sent
+  const { data, error } = await supabase.from("quotation").update(patch).eq("id", id).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("Not found or not permitted.");
+  revalidatePath("/quotations");
+}
+
+/** Pipeline inline edits: next follow-up date and/or offer validity. Pass null to clear. */
+export async function setQuotationDates(id: string, dates: { followUpDate?: string | null; validUntil?: string | null }): Promise<void> {
+  const { supabase } = await actionContext();
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if ("followUpDate" in dates) patch.follow_up_date = dates.followUpDate || null;
+  if ("validUntil" in dates) patch.valid_until = dates.validUntil || null;
+  const { data, error } = await supabase.from("quotation").update(patch).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath("/quotations");

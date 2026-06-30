@@ -125,6 +125,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // tour attributes (captured for the Tour Library filters)
   const [countries, setCountries] = useState<string[]>(loaded?.countries ?? []);
   const [halalFriendly, setHalalFriendly] = useState<boolean>(loaded?.halal_friendly ?? false);
+  const [validUntil, setValidUntil] = useState<string>("");
   // a quotation built from a template stays linked to it (tour identity across partners).
   // A "version" recalc inherits its link server-side; here we forward a template load.
   const templateId = loaded?.kind === "template" ? loaded.id : (loaded?.template_id ?? null);
@@ -196,7 +197,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       const payload = {
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: tourEnd, status: qStatus, snapshot,
-        countries, halalFriendly, templateId,
+        countries, halalFriendly, templateId, validUntil: validUntil || null,
       };
       if (loaded?.kind === "version") {
         const id = await saveQuotationVersion(loaded.id, payload);
@@ -436,6 +437,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <input type="checkbox" checked={halalFriendly} onChange={(e) => setHalalFriendly(e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" />
               <span className="font-semibold">Halal-friendly</span>
             </label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Valid until <span className="font-normal normal-case text-slate-400">(offer expiry)</span></div>
+              <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
             <button onClick={onSave} disabled={saving}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}

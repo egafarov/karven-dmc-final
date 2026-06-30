@@ -26,7 +26,7 @@ Source of detail: `PROTOTYPE_VS_PRODUCTION_GAP_MAP.md`. Status: ⛔ not started 
 | 10 | Quotation Screen — per-day item composition + "option of the day" (beyond hotel-stays) | PARTIAL | full | ⛔ |
 | 11 | Program Templates — stored pricing snapshot, version history, season recalc preview, rate-expiry | PARTIAL | full | ✅ (mig 0049, /templates/[id] version history, recalc→new version, countries/halal capture, commit pending) |
 | 12 | Tour Library — reusable tours, multi-filter, per-tour send history, version/recalc | NOT PORTED | full | ✅ (mig 0049, /library lib+19 tests, tour=template/quote-root, send history, all faithful filters, commit pending) |
-| 13 | Quotation Pipeline — KPI tiles, win-rate, dated/overdue follow-ups, filters, office view | PARTIAL | full | ⛔ |
+| 13 | Quotation Pipeline — KPI tiles, win-rate, dated/overdue follow-ups, filters, office view | PARTIAL | full | ✅ (mig 0050, pipeline lib+16 tests, KPI tiles+win-rate+overdue, valid_until/follow_up/sent_at, effective-Expired, value, convert+result, commit pending) |
 
 ## Wave 3 — Operations & documents (complete them)
 | # | Module | Now | Target | Status |
