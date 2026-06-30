@@ -3,7 +3,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import { roomingList } from "@/lib/reservation/rooming";
+import { cleanProgram } from "@/lib/quote/program";
+import { restaurantsInProgramme, type RestaurantInfo, type ProgramLite } from "@/lib/reservation/guidesheet";
 import PrintButton from "@/components/PrintButton";
+import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +29,31 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot").eq("id", id).single();
   if (!r) notFound();
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
+  const { data: dayRows } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
+  const { data: cashRows } = await supabase.from("guide_cash").select("guide_name, kind, amount, currency, note").eq("reservation_id", id).order("created_at");
+  const { data: noteRows } = await supabase.from("reservation_note").select("body, visibility, created_at").eq("reservation_id", id).neq("visibility", "private").order("created_at", { ascending: false });
+
+  // restaurant call-ahead: cross the programme meal items with the restaurant catalogue
+  const program = cleanProgram((r.snapshot as { program?: unknown } | null)?.program) as ProgramLite;
+  const { data: restRows } = await supabase.from("restaurant").select("id, name, city, phone").eq("active", true);
+  const restIds = (restRows ?? []).map((x) => x.id as string);
+  const [{ data: contacts }, { data: menus }] = restIds.length
+    ? await Promise.all([
+        supabase.from("restaurant_contact").select("restaurant_id, mobile, is_call_ahead").in("restaurant_id", restIds),
+        supabase.from("restaurant_menu").select("restaurant_id, name").in("restaurant_id", restIds),
+      ])
+    : [{ data: [] as { restaurant_id: string; mobile: string | null; is_call_ahead: boolean }[] }, { data: [] as { restaurant_id: string; name: string }[] }];
+  const byName: Record<string, RestaurantInfo> = {};
+  for (const rest of restRows ?? []) {
+    const ca = (contacts ?? []).filter((c) => c.restaurant_id === rest.id && c.is_call_ahead);
+    const ms = (menus ?? []).filter((m) => m.restaurant_id === rest.id).map((m) => m.name as string);
+    byName[String(rest.name).trim().toLowerCase()] = {
+      name: rest.name as string, city: (rest.city as string | null) ?? null,
+      phone: (rest.phone as string | null) ?? ca[0]?.mobile ?? null,
+      callAhead: ca.length > 0, menus: ms,
+    };
+  }
+  const callAheadRestaurants = restaurantsInProgramme(program, byName);
 
   const s = (r.snapshot ?? {}) as Snap;
   const stays = s.stays ?? [];
@@ -47,10 +75,10 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
       <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
       <div className="mx-auto mb-3 flex max-w-3xl items-center justify-between no-print">
         <Link href={`/reservations/${id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservation</Link>
-        <PrintButton />
+        <div className="flex gap-2"><WordExportButton targetId="guidedoc" filename={`Guide-Sheet-${r.code}`} /><PrintButton /></div>
       </div>
 
-      <article className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
+      <article id="guidedoc" className="mx-auto max-w-3xl rounded-xl bg-white p-10 text-[13px] text-slate-800 shadow-sm print:rounded-none print:shadow-none">
         <header className="mb-5 flex items-start justify-between border-b border-slate-200 pb-4">
           <div>
             {BRAND.logo && <img src={BRAND.logo} alt="" className="mb-1 h-12 object-contain" />}
@@ -105,6 +133,77 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
             </ul>
           )}
         </section>
+
+        {(dayRows ?? []).length > 0 && (
+          <section className="mb-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Day-by-day programme</h2>
+            <div className="space-y-2">
+              {(dayRows ?? []).map((d) => (
+                <div key={d.id} className="rounded border border-slate-200 p-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="rounded bg-[#1b2c46] px-1.5 py-0.5 text-[11px] font-bold text-white">Day {d.day_no}</span>
+                    <span className="text-sm font-bold text-[#1b2c46]">{d.title ?? ""}</span>
+                    <span className="ml-auto text-xs text-slate-500">{fmtDate(d.day_date)}</span>
+                  </div>
+                  {d.summary && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-700">{d.summary}</p>}
+                  <div className="mt-0.5 flex flex-wrap gap-x-4 text-xs text-slate-600">
+                    {d.guide && <span>🧑‍🏫 {d.guide}</span>}
+                    {d.transport && <span>🚐 {d.transport}</span>}
+                    {d.meals && <span>🍽 {d.meals}</span>}
+                  </div>
+                  {d.notes && <p className="mt-0.5 text-xs italic text-slate-500">{d.notes}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {callAheadRestaurants.length > 0 && (
+          <section className="mb-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Restaurants — call ahead</h2>
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500"><th className="py-1.5">Restaurant</th><th>City</th><th>Phone</th><th>Menu</th></tr></thead>
+              <tbody>
+                {callAheadRestaurants.map((r2, i) => (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 font-medium text-[#1b2c46]">{r2.name}{r2.callAhead && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">call ahead</span>}</td>
+                    <td className="text-slate-600">{r2.city ?? "—"}</td>
+                    <td className="text-slate-600">{r2.phone ?? "—"}</td>
+                    <td className="text-slate-600">{r2.menus.length ? r2.menus.join(", ") : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {(cashRows ?? []).length > 0 && (
+          <section className="mb-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Cash advances</h2>
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500"><th className="py-1.5">Guide</th><th>Kind</th><th className="text-right">Amount</th><th>Note</th></tr></thead>
+              <tbody>
+                {(cashRows ?? []).map((c, i) => (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5">{c.guide_name ?? "—"}</td>
+                    <td className="capitalize text-slate-600">{c.kind ?? "—"}</td>
+                    <td className="text-right tabular-nums font-medium">{c.currency} {Number(c.amount).toLocaleString("en-US")}</td>
+                    <td className="text-slate-500">{c.note ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {(noteRows ?? []).length > 0 && (
+          <section className="mb-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Briefing notes</h2>
+            <ul className="space-y-1 text-sm text-slate-700">
+              {(noteRows ?? []).map((n, i) => <li key={i} className="rounded border border-slate-100 bg-slate-50 px-2 py-1 whitespace-pre-wrap">{n.body}</li>)}
+            </ul>
+          </section>
+        )}
 
         <section className="mb-2">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Roll-call ({rooming.totals.pax} pax)</h2>
