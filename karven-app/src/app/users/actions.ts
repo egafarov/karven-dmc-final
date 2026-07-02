@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { deactivationError, isActiveFromBan, BAN_DURATION, UNBAN_DURATION } from "@/lib/users/status";
 
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
 
@@ -32,6 +33,32 @@ export async function createUser(input: CreateUserInput): Promise<void> {
     id: uid, tenant_id: ctx.tenantId, office_id: input.officeId, role: input.role, full_name: input.fullName ?? null,
   }, { onConflict: "id" });
   if (pe) throw new Error(pe.message);
+  revalidatePath("/users");
+}
+
+/** P1-B1 — deactivate/reactivate via Supabase Auth ban (owner D2). Login is blocked
+ *  by GoTrue itself; profile/role/offices and historical attribution stay untouched;
+ *  nothing is deleted. Guards: admin/master only (D1), tenant-scoped, self-deactivation
+ *  blocked (D3), last active Admin/Master protected (D4 — covers the lockout risk). */
+export async function setUserActive(userId: string, active: boolean): Promise<void> {
+  const ctx = await requireAdmin();
+  const admin = createAdminClient();
+
+  // target must belong to the actor's tenant (same rule as role/office updates)
+  const { data: target } = await admin.from("profile").select("id, role, tenant_id").eq("id", userId).maybeSingle();
+  if (!target || target.tenant_id !== ctx.tenantId) throw new Error("User not found in your tenant.");
+
+  if (!active) {
+    const { data: profiles } = await admin.from("profile").select("id, role").eq("tenant_id", ctx.tenantId);
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    const banByUid = new Map((list?.users ?? []).map((u) => [u.id, (u as { banned_until?: string | null }).banned_until ?? null]));
+    const users = (profiles ?? []).map((p) => ({ id: p.id as string, role: p.role as string | null, active: isActiveFromBan(banByUid.get(p.id as string)) }));
+    const err = deactivationError(ctx.userId, userId, users);
+    if (err) throw new Error(err);
+  }
+
+  const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: active ? UNBAN_DURATION : BAN_DURATION });
+  if (error) throw new Error(error.message);
   revalidatePath("/users");
 }
 
