@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { type InvoiceLine, lineAmount, invoiceTotal } from "@/lib/invoice/lines";
 import { sumPayments, balance, paymentStatus } from "@/lib/payment/balance";
 import { updateInvoice, setInvoiceStatus, addPayment, voidPayment, cancelInvoice, createInvoiceForReservation } from "../actions";
-import type { Brand } from "@/lib/settings/brand";
+import { shouldRenderStamp, type Brand } from "@/lib/settings/brand";
 
 type Payment = { id: string; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; note: string | null; voided: boolean };
 
@@ -183,6 +183,19 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
             : null}
           <div className={editable ? "hidden whitespace-pre-wrap print:block" : "whitespace-pre-wrap"}>{notes}</div>
         </section>
+
+        {/* P1-A4.3 — signature/stamp block (owner Q7/Q8): rendered ONLY when the RESOLVED brand
+            has showStamp + a valid URL (fail-safe shouldRenderStamp — enabled+empty/invalid keeps
+            the invoice exactly as today: no block, no broken image). Same brand.stamp as the Voucher.
+            Presentational only — no effect on lines/totals/payments. */}
+        {shouldRenderStamp(BRAND) && (
+          <section className="mt-8 flex justify-end">
+            <div className="text-right">
+              <img src={BRAND.stamp} alt="Company stamp" className="ml-auto block max-h-[90px] object-contain" />
+              <div className="mt-1 border-t border-slate-300 pt-1 text-xs text-slate-500">Authorised signature &amp; stamp</div>
+            </div>
+          </section>
+        )}
 
         <footer className="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-400">{BRAND.name} · {BRAND.tagline}</footer>
       </article>
