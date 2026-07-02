@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { parseTenantConfig, coerceDocLines, coerceConfigTiers, DEFAULT_CHILD_POLICY, DEFAULT_PACKAGE_EXCLUDES, VALIDITY_MIN, VALIDITY_MAX, DEFAULT_VALIDITY_DAYS, DEFAULT_LEADERS, LEADERS_MIN, LEADERS_MAX } from "@/lib/settings/config";
 import type { Tier } from "@/lib/pricing/engine";
+import { coerceNumbering } from "@/lib/settings/numbering";
 
 export interface SettingsInput {
   brand_name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -110,6 +111,28 @@ export async function saveCommercialDefaults(input: { leaders: number; tiers: Ti
   qd.leaders = leaders;
   qd.tiers = tiers;
   base.quoteDefaults = qd;
+
+  const { error } = await supabase.from("tenant_settings").upsert(
+    { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },
+    { onConflict: "tenant_id" },
+  );
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
+/** P1-A3 — save document numbering patterns (reservation + quotation; invoice is
+ *  the DB sequence and stays untouched, D1). Same merge discipline: latest config
+ *  re-read server-side; ONLY the numbering key replaced; invalid patterns coerced
+ *  to the built-in defaults ({RAND4} mandatory, no {SEQ} — D6/D8). Existing stored
+ *  numbers are never renumbered (Q3). Admin/Master only (+ RLS 0019). */
+export async function saveNumbering(input: { reservation: string; quotation: string }): Promise<void> {
+  const { supabase, userId, tenantId, role } = await actionContext();
+  if (!["admin", "master"].includes(role)) throw new Error("Only Admin/Master can edit company settings.");
+  const clean = coerceNumbering(input);
+
+  const { data: cur } = await supabase.from("tenant_settings").select("config").eq("tenant_id", tenantId).maybeSingle();
+  const base = (cur?.config && typeof cur.config === "object" && !Array.isArray(cur.config)) ? { ...(cur.config as Record<string, unknown>) } : {};
+  base.numbering = clean;
 
   const { error } = await supabase.from("tenant_settings").upsert(
     { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },

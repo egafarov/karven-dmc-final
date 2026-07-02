@@ -19,6 +19,7 @@ type Row = {
   reservation_code: string | null;
   // P0-1: convert-modal choices (hotel NAMES only; null when no stay has alternates)
   stay_options: { lead: string; alts: string[] }[] | null;
+  quote_number: string | null; // P1-A3 (old quotes → null)
 };
 
 const badge = (s: QuotationStatus) => ({
@@ -145,6 +146,7 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                       <td className="px-4 py-2 font-medium text-[#1b2c46]">
                         <Link href={`/quote?from=${r.id}`} className="text-[#0c6f84] hover:underline">{r.title}</Link>
                         <span className="ml-1 text-xs text-slate-400">v{r.version}</span>
+                        {r.quote_number && <span className="ml-2 font-mono text-xs text-slate-500">{r.quote_number}</span>}
                         <Link href={`/quotations/${r.id}/sales-itinerary`} className="ml-2 text-xs text-slate-400 hover:text-[#0c6f84] hover:underline">doc ↗</Link>
                       </td>
                       <td>{r.partner_name ?? "—"}</td>

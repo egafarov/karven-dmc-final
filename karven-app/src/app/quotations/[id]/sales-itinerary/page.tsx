@@ -9,6 +9,7 @@ import { cleanProgram, programHasContent } from "@/lib/quote/program";
 import { optionNames, printsOrSimilar, anyOrSimilar, type HotelAlt } from "@/lib/quote/hotelOptions";
 import { headerMetaFromSnapshot, metaRowsForDocument } from "@/lib/quote/headerMeta";
 import { parseTenantConfig } from "@/lib/settings/config";
+import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -84,7 +85,10 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
           </div>
           <div className="text-right">
             <div className="text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Sales Itinerary</div>
-            <div className="text-xs text-slate-500">Quotation · v{q.version}</div>
+            {/* P1-A3 — quotation number (D5); old quotes without one keep today's line */}
+            <div className="text-xs text-slate-500">
+              Quotation{quoteNumberFromSnapshot(q.snapshot) ? <> <span className="font-mono">{quoteNumberFromSnapshot(q.snapshot)}</span></> : null} · v{q.version}
+            </div>
             {validUntil && <div className="mt-1 text-xs text-slate-500">Valid until <b>{validUntil}</b></div>}
           </div>
         </header>

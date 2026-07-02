@@ -9,11 +9,13 @@
 // current hardcoded default when a config section is absent.
 
 import { VEH_CAP, type Tier, type Leader } from "../pricing/engine";
+import { coerceNumbering, DEFAULT_NUMBERING, type NumberingConfig } from "./numbering";
 
 export interface TenantConfig {
   fxDefaults: Record<string, number>; // A1 — units per USD; pre-fills NEW quotes only
   quoteDefaults: { validityDays: number; leaders: number; tiers: Tier[] }; // A2-S1 + A2-S2
   documentDefaults: { childPolicy: string[]; packageExcludes: string[] }; // A2-S1 — render-time doc text (Q8)
+  numbering: NumberingConfig; // A3 — reservation/quotation number patterns (invoice = DB sequence, D1)
 }
 
 /* ---- A2-S1 fallbacks = today's hardcoded behavior (owner Q3/Q5/Q6/Q9) ---- */
@@ -59,6 +61,7 @@ export const EMPTY_TENANT_CONFIG: TenantConfig = {
   fxDefaults: {},
   quoteDefaults: { validityDays: DEFAULT_VALIDITY_DAYS, leaders: DEFAULT_LEADERS, tiers: structuredClone(DEFAULT_TIERS) as Tier[] },
   documentDefaults: { childPolicy: [...DEFAULT_CHILD_POLICY], packageExcludes: [...DEFAULT_PACKAGE_EXCLUDES] },
+  numbering: { ...DEFAULT_NUMBERING },
 };
 
 const CCY_RE = /^[A-Z]{3}$/;
@@ -135,6 +138,7 @@ export function parseTenantConfig(raw: unknown): TenantConfig {
       childPolicy: coerceDocLines(dd.childPolicy, DEFAULT_CHILD_POLICY),
       packageExcludes: coerceDocLines(dd.packageExcludes, DEFAULT_PACKAGE_EXCLUDES),
     },
+    numbering: coerceNumbering(o.numbering),
   };
 }
 

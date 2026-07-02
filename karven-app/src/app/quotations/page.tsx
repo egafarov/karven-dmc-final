@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { coerceAlts, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
+import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 import QuotationsClient from "./QuotationsClient";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,11 @@ export default async function QuotationsPage() {
       ? (snapStays ?? []).map((s) => ({ lead: String(s?.hotelName ?? "Hotel"), alts: coerceAlts(s?.alts).map((a) => a.hotelName) }))
       : null;
     const { snapshot: _omit, ...rest } = r;
-    return { ...rest, from_pp: fromPp, value: value && value > 0 ? value : null, reservation_code: resByQuote.get(r.id as string) ?? null, stay_options: stayOptions };
+    return {
+      ...rest, from_pp: fromPp, value: value && value > 0 ? value : null,
+      reservation_code: resByQuote.get(r.id as string) ?? null, stay_options: stayOptions,
+      quote_number: quoteNumberFromSnapshot(r.snapshot) || null, // P1-A3 (old quotes → null)
+    };
   });
 
   const today = new Date().toISOString().slice(0, 10);

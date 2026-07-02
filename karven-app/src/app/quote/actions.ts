@@ -5,10 +5,29 @@ import { actionContext } from "@/lib/supabase/actionContext";
 import {
   type QuotationStatus, type ReservationStatus,
   isValidQuotationTransition, isValidReservationTransition,
-  canConvert, convertQuotation, makeReservationCode,
-} from "@/lib/quote/status";
+  canConvert, convertQuotation,
+} from "@/lib/quote/status"; // makeReservationCode superseded by the A3 pattern renderer (default = same format)
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
+import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
+
+/** P1-A3 — tenant numbering patterns (invalid/missing config → built-in defaults). */
+async function tenantNumbering(supabase: Awaited<ReturnType<typeof actionContext>>["supabase"]) {
+  const { data: ts } = await supabase.from("tenant_settings").select("config").maybeSingle();
+  const cfg = (ts?.config && typeof ts.config === "object" && !Array.isArray(ts.config) ? ts.config : {}) as Record<string, unknown>;
+  return coerceNumbering(cfg.numbering);
+}
+
+/** P1-A3 — a quotation number is assigned at SAVE (fresh and each version — D4) and
+ *  frozen in the snapshot (option A, D3). Never trusts/overwrites a caller-supplied
+ *  snapshot wholesale — only the quoteNumber key is added. Old quotes are untouched. */
+function withQuoteNumber(snapshot: unknown, pattern: string): object {
+  const base = (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot))
+    ? { ...(snapshot as Record<string, unknown>) }
+    : {};
+  base.quoteNumber = renderNumber(pattern);
+  return base;
+}
 
 export interface SaveQuotationInput {
   partnerId?: string | null;
@@ -38,6 +57,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     if (!p) throw new Error("Partner not found or not visible.");
     if (p.office_id !== officeId) throw new Error("That partner belongs to another office.");
   }
+  const numbering = await tenantNumbering(supabase); // P1-A3
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
@@ -47,7 +67,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     start_date: input.startDate ?? null,
     end_date: input.endDate ?? null,
     status: input.status ?? "draft",
-    snapshot: input.snapshot as object,
+    snapshot: withQuoteNumber(input.snapshot, numbering.quotation),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: input.templateId || null,
@@ -78,6 +98,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
   const { data: chain } = await supabase
     .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
   const version = nextVersion((chain ?? []).map((r) => Number(r.version)));
+  const numbering = await tenantNumbering(supabase); // P1-A3 — each version gets its own number (D4)
 
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: orig.tenant_id, office_id: orig.office_id,
@@ -86,7 +107,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market, start_date: input.startDate ?? null, end_date: input.endDate ?? null,
-    status: input.status ?? "draft", snapshot: input.snapshot as object,
+    status: input.status ?? "draft", snapshot: withQuoteNumber(input.snapshot, numbering.quotation),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,
@@ -142,7 +163,9 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     throw new Error("This quotation has a stop-sale night — resolve it before converting to a reservation.");
 
   const { reservationStatus } = convertQuotation(q.status as QuotationStatus);
-  const code = makeReservationCode();
+  // P1-A3 — reservation code from the configured pattern; empty/invalid config renders
+  // the built-in default = byte-format-identical to the legacy makeReservationCode.
+  const code = renderNumber((await tenantNumbering(supabase)).reservation);
 
   // Confirmed-hotel picks: applied to the reservation copy only. applyPicksToSnapshot
   // is pure, validates every index (throws on invalid) and retains the full option

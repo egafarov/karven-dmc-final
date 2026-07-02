@@ -9,6 +9,7 @@ import BlackoutManager, { type BlackoutRow } from "./BlackoutManager";
 import FxDefaultsManager from "./FxDefaultsManager";
 import QuoteDocDefaultsManager from "./QuoteDocDefaultsManager";
 import CommercialDefaultsManager from "./CommercialDefaultsManager";
+import NumberingManager from "./NumberingManager";
 import type { TenantConfig } from "@/lib/settings/config";
 
 type Settings = Record<string, string | null> | null;
@@ -97,6 +98,9 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
         )}
         {config && (
           <CommercialDefaultsManager leaders={config.quoteDefaults.leaders} tiers={config.quoteDefaults.tiers} canEdit={canEdit} />
+        )}
+        {config && (
+          <NumberingManager reservation={config.numbering.reservation} quotation={config.numbering.quotation} canEdit={canEdit} />
         )}
         <BrandsManager brands={brands} canEdit={canEdit} />
         <BlackoutManager blackouts={blackouts} canEdit={canEditBlackout} />
