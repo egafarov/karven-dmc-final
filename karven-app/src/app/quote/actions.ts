@@ -8,6 +8,7 @@ import {
   canConvert, convertQuotation, makeReservationCode,
 } from "@/lib/quote/status";
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
+import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 
 export interface SaveQuotationInput {
   partnerId?: string | null;
@@ -125,7 +126,11 @@ export async function setQuotationDates(id: string, dates: { followUpDate?: stri
   revalidatePath("/quotations");
 }
 
-export async function convertToReservation(quotationId: string): Promise<string> {
+/** P0-1: `picks` (optional) = confirmed-hotel choice per stay index — 0 = lead (default),
+ *  1..2 = alternate. Indexes are validated server-side against the quotation's OWN
+ *  snapshot (client hotel names are never trusted). The quotation snapshot itself is
+ *  never modified; the picked identity is applied only to the new reservation's copy. */
+export async function convertToReservation(quotationId: string, picks?: Record<number, number>): Promise<string> {
   const { supabase, userId } = await actionContext();
   const { data: q, error: eq } = await supabase
     .from("quotation").select("*").eq("id", quotationId).single();
@@ -139,12 +144,20 @@ export async function convertToReservation(quotationId: string): Promise<string>
   const { reservationStatus } = convertQuotation(q.status as QuotationStatus);
   const code = makeReservationCode();
 
+  // Confirmed-hotel picks: applied to the reservation copy only. applyPicksToSnapshot
+  // is pure, validates every index (throws on invalid) and retains the full option
+  // set (former lead included) in the reservation snapshot for audit/history.
+  const snapStays = ((q.snapshot ?? {}) as { stays?: StayOptionsLite[] }).stays;
+  const resSnapshot = (picks && Object.keys(picks).length) || staysHaveAlts(snapStays)
+    ? applyPicksToSnapshot(q.snapshot, picks)
+    : q.snapshot;
+
   // office_id & tenant_id INHERITED from the source quotation (not the converting user).
   const { data: res, error: er } = await supabase.from("reservation").insert({
     tenant_id: q.tenant_id, office_id: q.office_id, code,
     quotation_id: q.id, partner_id: q.partner_id, partner_name: q.partner_name, title: q.title, market: q.market,
     start_date: q.start_date, end_date: q.end_date, status: reservationStatus,
-    snapshot: q.snapshot, created_by: userId,
+    snapshot: resSnapshot, created_by: userId,
   }).select("id").single();
   if (er) {
     // unique index reservation_one_per_quotation guards the double-convert race.

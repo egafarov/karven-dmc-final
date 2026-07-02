@@ -17,6 +17,8 @@ type Row = {
   version: number; created_at: string; from_pp: number | null; value: number | null;
   valid_until: string | null; follow_up_date: string | null; sent_at: string | null;
   reservation_code: string | null;
+  // P0-1: convert-modal choices (hotel NAMES only; null when no stay has alternates)
+  stay_options: { lead: string; alts: string[] }[] | null;
 };
 
 const badge = (s: QuotationStatus) => ({
@@ -43,6 +45,20 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   }
+
+  // P0-1 — "Confirm hotels" modal state: when a quotation has hotel alternates,
+  // the operator must pick the confirmed hotel per stay before converting (D2).
+  const [pickFor, setPickFor] = useState<Row | null>(null);
+  const [picks, setPicks] = useState<number[]>([]);
+  const openPick = (r: Row) => { setPickFor(r); setPicks((r.stay_options ?? []).map(() => 0)); };
+  const confirmPick = () => {
+    if (!pickFor) return;
+    const r = pickFor;
+    const asRecord: Record<number, number> = {};
+    picks.forEach((p, i) => { asRecord[i] = p; });
+    setPickFor(null);
+    run(r.id, () => convertToReservation(r.id, asRecord), "Converted → reservation created (Won).");
+  };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });
   const counts = useMemo(() => kpiCounts(rows.map(pq), today), [rows, today]);
@@ -161,7 +177,7 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                           <span className="text-xs font-semibold text-emerald-700">→ {r.reservation_code}</span>
                         ) : canConvert(r.status) ? (
                           <button disabled={busy === r.id}
-                            onClick={() => run(r.id, () => convertToReservation(r.id), "Converted → reservation created (Won).")}
+                            onClick={() => r.stay_options ? openPick(r) : run(r.id, () => convertToReservation(r.id), "Converted → reservation created (Won).")}
                             className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
                             {busy === r.id ? "…" : "Convert →"}
                           </button>
@@ -177,6 +193,40 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
         </section>
         <p className="pb-6 text-center text-xs text-slate-400">Status is editable inline; <b>Won</b> converts to a reservation. An offer past its validity, not Won/Lost, shows as <b>Expired</b>. Office users see only their office&rsquo;s quotations (enforced server-side).</p>
       </div>
+
+      {/* P0-1 — Confirm hotels modal (hotel NAMES only — no prices, no costs) */}
+      {pickFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Confirm hotels">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Confirm hotels</h2>
+            <p className="mb-3 mt-0.5 text-xs text-slate-500">
+              {pickFor.title} — this quotation offers hotel alternatives. Choose the confirmed hotel for each stay; it becomes the reservation&rsquo;s operational hotel. All options stay in the quotation history.
+            </p>
+            <div className="max-h-80 space-y-3 overflow-y-auto">
+              {(pickFor.stay_options ?? []).map((so, i) => (
+                <div key={i} className="rounded-xl border border-slate-200 p-3">
+                  <div className="mb-1.5 text-xs font-semibold uppercase text-slate-500">Stay {i + 1}</div>
+                  <div className="space-y-1">
+                    {[so.lead, ...so.alts].map((name, oi) => (
+                      <label key={oi} className="flex items-center gap-2 text-sm text-slate-800">
+                        <input type="radio" name={`stay-${i}`} checked={(picks[i] ?? 0) === oi}
+                          onChange={() => setPicks((p) => p.map((v, k) => (k === i ? oi : v)))}
+                          className="h-4 w-4 accent-[#16a9c7]" />
+                        <span className={oi === 0 ? "font-semibold" : ""}>{name}</span>
+                        <span className={`rounded px-1 py-0.5 text-[10px] font-bold ${oi === 0 ? "bg-[#16a9c7]/15 text-[#0c6f84]" : "bg-slate-200 text-slate-600"}`}>{oi === 0 ? "LEAD" : "ALT"}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setPickFor(null)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Cancel</button>
+              <button onClick={confirmPick} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Confirm &amp; convert →</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

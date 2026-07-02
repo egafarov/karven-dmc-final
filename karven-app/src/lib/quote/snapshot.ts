@@ -4,10 +4,14 @@
 import type { Line, Tier, Leader, FxTable, VehKey } from "../pricing/engine";
 import { VEH_CAP } from "../pricing/engine";
 import type { Market } from "../rates/resolve";
+import { coerceAlts, coerceOrSimilar, type HotelAlt } from "./hotelOptions";
 
 export interface SnapStay {
   hotelId: string; hotelName: string; nights: number; board: string;
   useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number;
+  // P0-1 hotel options — commercial layer only (never priced; lead fields above drive pricing).
+  alts: HotelAlt[];      // 0–2 alternates ("or similar" equivalents)
+  orSimilar: boolean;    // print "or similar" on the Sales Itinerary (default true)
 }
 export interface QuotationSnapshot {
   startDate: string;
@@ -35,6 +39,11 @@ function coerceStay(raw: unknown): SnapStay {
     mSingle: num(o.mSingle),
     mSuppl: num(o.mSuppl),
     mExb: num(o.mExb),
+    // P0-1: must be carried through the editor round-trip — coerceStay previously
+    // rebuilt stays with a fixed field list, which would silently DROP the options
+    // on save → reopen → save. Old snapshots default to [] / true (unchanged look).
+    alts: coerceAlts(o.alts),
+    orSimilar: coerceOrSimilar(o.orSimilar),
   };
 }
 

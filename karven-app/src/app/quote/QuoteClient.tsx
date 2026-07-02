@@ -10,6 +10,7 @@ import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/r
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
+import { MAX_ALTS, type HotelAlt } from "@/lib/quote/hotelOptions";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
@@ -83,7 +84,7 @@ function CustomAdd({ onAdd }: { onAdd: (name: string) => void }) {
   );
 }
 
-type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number };
+type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number; alts: HotelAlt[]; orSimilar: boolean };
 
 type PartnerOpt = { id: string; name: string; default_commission_pct: number };
 type Loaded = {
@@ -120,11 +121,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const initSnapCcy = (loaded?.snapshot as { saleCurrency?: string } | null)?.saleCurrency;
   const [saleCurrency, setSaleCurrency] = useState<string>(initSnapCcy || "USD");
   const [stays, setStays] = useState<UIStay[]>(() => {
-    if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb }));
+    if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb, alts: s.alts, orSimilar: s.orSimilar }));
     const seed = props.hotels.slice(0, 3);
     const nightsSeq = [2, 1, 3];
-    if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }];
-    return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0 }));
+    if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }];
+    return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0, alts: [] as HotelAlt[], orSimilar: true }));
   });
   const [lines, setLines] = useState<Line[]>(() => (init?.lines.length ? structuredClone(init.lines) : structuredClone(DEMO_INPUT.lines)));
   const [veh] = useState(() => structuredClone(DEMO_INPUT.veh));
@@ -358,11 +359,57 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       </span>
                     ))}
                   </div>
+
+                  {/* P0-1 — hotel alternatives ("or similar"): commercial only, never priced */}
+                  <div className="mt-2 border-t border-slate-100 pt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-[#16a9c7]/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[#0c6f84]">LEAD</span>
+                      <span className="text-xs font-semibold uppercase text-slate-500">Alternatives</span>
+                      {s.alts.map((a, ai) => (
+                        <span key={ai} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                          <span className="rounded bg-slate-200 px-1 py-0.5 text-[10px] font-bold text-slate-600">ALT</span>
+                          <Sel value={a.hotelId ?? MANUAL} options={[...props.hotels.map((h) => h.id), MANUAL]}
+                            labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, h.name])), [MANUAL]: "— typed name —" }}
+                            w="w-44"
+                            onChange={(v) => patchStay(i, (st) => {
+                              st.alts[ai] = v === MANUAL ? { hotelName: st.alts[ai].hotelName || "Hotel" } : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };
+                            })} />
+                          {!a.hotelId && <TxtIn w="w-36" value={a.hotelName} onChange={(v) => patchStay(i, (st) => { st.alts[ai] = { hotelName: v }; })} />}
+                          <button type="button" title="Make this the lead (priced) hotel"
+                            onClick={() => patchStay(i, (st) => {
+                              const alt = st.alts[ai];
+                              const formerLead: HotelAlt = { ...(st.hotelId !== MANUAL ? { hotelId: st.hotelId } : {}), hotelName: st.hotelName || "Hotel" };
+                              if (alt.hotelId) {
+                                st.hotelId = alt.hotelId; st.hotelName = hotelById[alt.hotelId]?.name ?? alt.hotelName;
+                                st.useManual = false; st.mCur = hotelById[alt.hotelId]?.currency ?? st.mCur;
+                              } else {
+                                st.hotelId = MANUAL; st.hotelName = alt.hotelName || "Hotel"; st.useManual = true;
+                              }
+                              st.alts[ai] = formerLead;
+                            })}
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:border-[#16a9c7]">make lead</button>
+                          <button type="button" title="Remove alternative" onClick={() => patchStay(i, (st) => { st.alts = st.alts.filter((_, k) => k !== ai); })}
+                            className="px-0.5 text-slate-400 hover:text-red-600">✕</button>
+                        </span>
+                      ))}
+                      {s.alts.length < MAX_ALTS && (
+                        <button type="button"
+                          onClick={() => patchStay(i, (st) => { st.alts = [...st.alts, props.hotels[0] ? { hotelId: props.hotels[0].id, hotelName: props.hotels[0].name } : { hotelName: "Hotel" }]; })}
+                          className="rounded-lg border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ option</button>
+                      )}
+                      {s.alts.length >= MAX_ALTS && <span className="text-[11px] text-slate-400">max 3 hotel options</span>}
+                      <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-600">
+                        <input type="checkbox" checked={s.orSimilar} onChange={(e) => patchStay(i, (st) => { st.orSimilar = e.target.checked; })} className="h-4 w-4 accent-[#16a9c7]" />
+                        print &ldquo;or similar&rdquo;
+                      </label>
+                    </div>
+                    {s.alts.length > 0 && <p className="mt-1 text-[11px] text-slate-500">Alternates are not priced — the lead hotel drives the price.</p>}
+                  </div>
                 </div>
               );
             })}
           </div>
-          <button onClick={() => setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }])}
+          <button onClick={() => setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }])}
             className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stay</button>
         </Card>
 

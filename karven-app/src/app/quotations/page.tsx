@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { coerceAlts, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import QuotationsClient from "./QuotationsClient";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +25,14 @@ export default async function QuotationsPage() {
     const results = (r.snapshot as { results?: { sell?: number; pax?: number }[] } | null)?.results;
     const fromPp = results?.length ? Math.min(...results.map((x) => Number(x.sell))) : null;
     const value = results?.length ? Math.max(...results.map((x) => (Number(x.pax) || 0) * (Number(x.sell) || 0))) : null;
+    // P0-1: convert-modal choices — HOTEL NAMES ONLY (never the snapshot itself,
+    // which contains private cost & margin). Null when no stay has alternates.
+    const snapStays = (r.snapshot as { stays?: StayOptionsLite[] } | null)?.stays;
+    const stayOptions = staysHaveAlts(snapStays)
+      ? (snapStays ?? []).map((s) => ({ lead: String(s?.hotelName ?? "Hotel"), alts: coerceAlts(s?.alts).map((a) => a.hotelName) }))
+      : null;
     const { snapshot: _omit, ...rest } = r;
-    return { ...rest, from_pp: fromPp, value: value && value > 0 ? value : null, reservation_code: resByQuote.get(r.id as string) ?? null };
+    return { ...rest, from_pp: fromPp, value: value && value > 0 ? value : null, reservation_code: resByQuote.get(r.id as string) ?? null, stay_options: stayOptions };
   });
 
   const today = new Date().toISOString().slice(0, 10);

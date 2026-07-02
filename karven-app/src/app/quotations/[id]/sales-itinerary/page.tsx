@@ -6,6 +6,7 @@ import PrintButton from "@/components/PrintButton";
 import { loadBrandForQuotation } from "@/lib/settings/brand";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 import { cleanProgram, programHasContent } from "@/lib/quote/program";
+import { optionNames, printsOrSimilar, anyOrSimilar, type HotelAlt } from "@/lib/quote/hotelOptions";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -15,7 +16,7 @@ const fmtDate = (s?: string | null) =>
   s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
 const money = (x: number, ccy: string) => ccy + " " + Math.round(x).toLocaleString("en-US");
 
-type Stay = { hotelName: string; nights: number; board?: string };
+type Stay = { hotelName: string; nights: number; board?: string; alts?: HotelAlt[]; orSimilar?: boolean };
 type Line = { name: string; cat: string; scope: string };
 type Result = { pax: number; sell: number; sellLocal?: number; note?: string };
 type Snap = { startDate?: string; market?: string; stays?: Stay[]; checkIns?: string[]; lines?: Line[]; results?: Result[]; saleCurrency?: string; program?: unknown };
@@ -102,7 +103,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
                   <tr key={i} className="border-b border-slate-100 align-top">
                     <td className="py-1.5 pr-2">{st.nights}</td>
                     <td className="pr-2 text-slate-600">{fmtDate(cin)} → {fmtDate(cout)}</td>
-                    <td className="pr-2 font-medium text-[#1b2c46]">{st.hotelName} <span className="text-xs font-normal text-slate-400">or similar</span></td>
+                    <td className="pr-2 font-medium text-[#1b2c46]">{optionNames(st)}{printsOrSimilar(st) && <span className="text-xs font-normal text-slate-400"> or similar</span>}</td>
                     <td className="text-slate-600">{BOARD[st.board ?? "any"] ?? "Bed & breakfast"}</td>
                   </tr>
                 );
@@ -188,7 +189,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
             <li>Children 0–2 years: free of charge (no separate bed).</li>
             <li>Children 3–10 years: reduced rate sharing parents&apos; room; rates on request.</li>
             <li>From 11 years: charged as adult.</li>
-            <li>Hotels shown as &ldquo;or similar&rdquo;; final hotels confirmed in the operational itinerary upon booking.</li>
+            {anyOrSimilar(stays) && <li>Hotels shown as &ldquo;or similar&rdquo;; final hotels confirmed in the operational itinerary upon booking.</li>}
             <li>This is a commercial quotation, not a confirmed reservation. Prices subject to availability at the time of booking.</li>
             {blackouts.map((b, i) => (
               <li key={i}>Please note: <b>{b.name}</b> ({blackoutPlace(b)}, {fmtDate(b.from_date)} → {fmtDate(b.to_date)}) falls within these dates{b.kind === "hard" ? " — availability and prices may be significantly affected" : ""}.</li>
