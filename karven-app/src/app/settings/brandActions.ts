@@ -3,14 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 
+import { isValidStampUrl } from "@/lib/settings/brand";
+
 export interface BrandInput {
   name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
   emergency_contact?: string; address?: string; website?: string; bank_details?: string; invoice_notes?: string; logo_url?: string;
+  stamp_url?: string; show_stamp?: boolean; // P1-A4.1 (columns from 0052; document rendering comes in A4.2/A4.3)
 }
 
 function clean(input: BrandInput) {
   const logo = input.logo_url?.trim();
   if (logo && !/^https?:\/\//i.test(logo)) throw new Error("Logo URL must start with http:// or https://");
+  // P1-A4 stamp URL (owner Q1): https URL or root-relative /path; empty allowed (Q6 warn-only —
+  // show_stamp may stay enabled while the image URL is pending; documents will print nothing).
+  const stamp = input.stamp_url?.trim();
+  if (stamp && !isValidStampUrl(stamp)) {
+    throw new Error("Stamp URL must start with https:// (or http://) or be a root-relative /path — javascript:, data:, ftp: and //host are not allowed.");
+  }
   return {
     name: input.name?.trim() || "Brand",
     tagline: input.tagline ?? null,
@@ -22,6 +31,8 @@ function clean(input: BrandInput) {
     bank_details: input.bank_details ?? null,
     invoice_notes: input.invoice_notes ?? null,
     logo_url: logo || null,
+    stamp_url: stamp || null,
+    show_stamp: input.show_stamp === true,
   };
 }
 

@@ -23,6 +23,8 @@ const inp = "w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm t
 
 function BrandForm({ initial, onSubmit, submitLabel, busy }: { initial: BrandInput; onSubmit: (v: BrandInput) => void; submitLabel: string; busy: boolean }) {
   const [v, setV] = useState<BrandInput>(initial);
+  const stampUrl = (v.stamp_url ?? "").trim();
+  const stampLooksValid = /^https?:\/\//i.test(stampUrl) || (/^\//.test(stampUrl) && !/^\/\//.test(stampUrl));
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {FIELDS.map((f) => (
@@ -33,6 +35,24 @@ function BrandForm({ initial, onSubmit, submitLabel, busy }: { initial: BrandInp
             : <input value={(v[f.key] as string) ?? ""} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} className={inp + " mt-0.5"} />}
         </label>
       ))}
+      {/* P1-A4.1 — stamp/signature settings (rendering on Invoice + Voucher arrives in A4.2/A4.3) */}
+      <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+        <label className="text-xs text-slate-600">
+          Stamp image URL (https or /path)
+          <input value={v.stamp_url ?? ""} onChange={(e) => setV({ ...v, stamp_url: e.target.value })} placeholder="https://…/stamp.png or /stamps/brand.png" className={inp + " mt-0.5"} aria-label="Stamp image URL" />
+        </label>
+        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+          <input type="checkbox" checked={v.show_stamp === true} onChange={(e) => setV({ ...v, show_stamp: e.target.checked })} className="h-4 w-4 accent-[#16a9c7]" aria-label="Print stamp on documents" />
+          <span className="font-semibold">Print stamp/signature on Invoice + Voucher</span>
+        </label>
+        <p className="mt-1 text-[11px] text-slate-500">Used later on Invoice and Voucher only. Leave disabled until the final stamp image is ready.</p>
+        {v.show_stamp === true && !stampUrl && (
+          <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">⚠ Stamp is enabled but no image URL is set — documents will print without a stamp.</p>
+        )}
+        {stampUrl && stampLooksValid && /^https?:\/\//i.test(stampUrl) && (
+          <img src={stampUrl} alt="stamp preview" className="mt-2 h-16 object-contain" />
+        )}
+      </div>
       <div className="sm:col-span-2">
         <button onClick={() => onSubmit(v)} disabled={busy || !(v.name ?? "").trim()} className="rounded-lg bg-[#16a9c7] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{submitLabel}</button>
       </div>
