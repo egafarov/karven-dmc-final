@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import SettingsClient from "./SettingsClient";
 import { type BrandRow } from "./BrandsManager";
 import { type BlackoutRow } from "./BlackoutManager";
+import { parseTenantConfig } from "@/lib/settings/config";
 
 export const dynamic = "force-dynamic";
 
@@ -17,5 +18,6 @@ export default async function SettingsPage() {
   const canEdit = ["admin", "master"].includes(profile?.role ?? "");
   const canEditBlackout = ["admin", "master", "supervisor"].includes(profile?.role ?? "");
 
-  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} blackouts={(blackouts ?? []) as BlackoutRow[]} canEditBlackout={canEditBlackout} />;
+  const config = parseTenantConfig(settings?.config); // P1-A1
+  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} blackouts={(blackouts ?? []) as BlackoutRow[]} canEditBlackout={canEditBlackout} fxDefaults={config.fxDefaults} />;
 }
