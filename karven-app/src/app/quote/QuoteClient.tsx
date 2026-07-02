@@ -11,6 +11,7 @@ import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
 import { MAX_ALTS, type HotelAlt } from "@/lib/quote/hotelOptions";
+import { ORDER_TYPES, headerMetaFromSnapshot, headerMetaToSnapshotFields } from "@/lib/quote/headerMeta";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
@@ -120,6 +121,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [market, setMarket] = useState<Market>(init?.market ?? "group");
   const initSnapCcy = (loaded?.snapshot as { saleCurrency?: string } | null)?.saleCurrency;
   const [saleCurrency, setSaleCurrency] = useState<string>(initSnapCcy || "USD");
+  // P1-C — quotation header/meta fields (operational, client-safe; stored in snapshot)
+  const [meta, setMeta] = useState(() => headerMetaFromSnapshot(loaded?.snapshot));
+  const setMetaField = (k: keyof typeof meta, v: string) => setMeta((p) => ({ ...p, [k]: v }));
   const [stays, setStays] = useState<UIStay[]>(() => {
     if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb, alts: s.alts, orSimilar: s.orSimilar }));
     const seed = props.hotels.slice(0, 3);
@@ -167,6 +171,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   );
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null); // P1-C: fresh-save id → "Generate Sales Itinerary" button (Q3)
 
   const patchStay = (i: number, fn: (s: UIStay) => void) =>
     setStays((p) => { const nx = structuredClone(p); fn(nx[i]); return nx; });
@@ -223,6 +228,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         lines, fx, leaders, tiers, overrides,
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
         countries, halalFriendly, program,
+        ...headerMetaToSnapshotFields(meta), // P1-C: tourCode/orderType/airports/flights (empty fields omitted)
         savedAt: new Date().toISOString(),
       };
       const payload = {
@@ -236,6 +242,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         router.push("/quotations");
       } else {
         const id = await saveQuotation(payload);
+        setSavedId(id); // enables the Generate Sales Itinerary button (fresh saves only — Q3)
         setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
       }
     } catch (e) {
@@ -248,7 +255,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSaveTemplate() {
     setSaving(true); setSavedMsg(null);
     try {
-      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, program, savedAt: new Date().toISOString() };
+      const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, program, ...headerMetaToSnapshotFields(meta), savedAt: new Date().toISOString() };
       if (props.templateRecalc && templateId) {
         const ver = await recalcTemplate(templateId, { snapshot, market, countries, halalFriendly });
         setSavedMsg(`Template recalculated ✓ — saved as version v${ver} (old versions kept).`);
@@ -297,6 +304,25 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
               <Sel value={saleCurrency} options={["USD", "EUR"]} w="w-24" onChange={setSaleCurrency} /></label>
             <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
+          </div>
+          {/* P1-C — operational header/meta fields (optional; printed on the Sales Itinerary) */}
+          <div className="mt-3 flex flex-wrap items-end gap-4 border-t border-slate-100 pt-3">
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Tour code</div>
+              <TxtIn w="w-40" value={meta.tourCode} onChange={(v) => setMetaField("tourCode", v)} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Order type</div>
+              <select value={meta.orderType} onChange={(e) => setMetaField("orderType", e.target.value)}
+                className="w-40 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">
+                <option value="">—</option>
+                {ORDER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Arrival airport</div>
+              <TxtIn w="w-24" value={meta.arrivalAirport} onChange={(v) => setMetaField("arrivalAirport", v)} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Departure airport</div>
+              <TxtIn w="w-24" value={meta.departureAirport} onChange={(v) => setMetaField("departureAirport", v)} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Arrival flight</div>
+              <TxtIn w="w-44" value={meta.flightArrival} onChange={(v) => setMetaField("flightArrival", v)} /></label>
+            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Departure flight</div>
+              <TxtIn w="w-44" value={meta.flightDeparture} onChange={(v) => setMetaField("flightDeparture", v)} /></label>
           </div>
         </Card>
 
@@ -565,6 +591,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
               {props.templateRecalc ? "Save template version" : "Save as template"}
             </button>
+            {savedId && (
+              <a href={`/quotations/${savedId}/sales-itinerary`} target="_blank" rel="noopener noreferrer"
+                className="rounded-lg border border-[#16a9c7] bg-white px-4 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">
+                Generate Sales Itinerary ↗
+              </a>
+            )}
             {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
           </div>
         </Card>

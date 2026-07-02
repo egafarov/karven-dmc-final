@@ -7,6 +7,7 @@ import { loadBrandForQuotation } from "@/lib/settings/brand";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 import { cleanProgram, programHasContent } from "@/lib/quote/program";
 import { optionNames, printsOrSimilar, anyOrSimilar, type HotelAlt } from "@/lib/quote/hotelOptions";
+import { headerMetaFromSnapshot, metaRowsForDocument } from "@/lib/quote/headerMeta";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -87,6 +88,10 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
           <div><span className="text-slate-500">Programme:</span> <b>{q.title}</b></div>
           <div className="text-right"><span className="text-slate-500">Duration:</span> {totalNights} nights</div>
           <div><span className="text-slate-500">Type:</span> {q.market === "individual" ? "Individual / FIT" : "Group"}</div>
+          {/* P1-C — operational meta (rows render only when set; client-safe strings) */}
+          {metaRowsForDocument(headerMetaFromSnapshot(q.snapshot)).map((r, i) => (
+            <div key={r.label} className={i % 2 === 0 ? "text-right" : ""}><span className="text-slate-500">{r.label}:</span> <b>{r.value}</b></div>
+          ))}
         </section>
 
         {/* itinerary */}
