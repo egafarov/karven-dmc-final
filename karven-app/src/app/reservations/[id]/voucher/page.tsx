@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
-import { loadBrandForReservation } from "@/lib/settings/brand";
+import { loadBrandForReservation, shouldRenderStamp } from "@/lib/settings/brand";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -124,7 +124,12 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
           <div className="text-right">
             <div className="text-xs uppercase tracking-wide text-slate-500">Date of issue</div>
             <div className="mt-1 text-slate-700">{fmtDate(new Date().toISOString().slice(0, 10))}</div>
-            <div className="mt-10 inline-block rounded-lg border-2 border-dashed border-slate-300 px-6 py-4 text-[11px] uppercase tracking-widest text-slate-400">Company stamp</div>
+            {/* P1-A4.2 — per-brand stamp (owner Q7/Q9): image only when the RESOLVED brand has
+                showStamp + a valid URL (shouldRenderStamp is fail-safe — enabled+empty/invalid
+                prints the placeholder, never a broken image). Same image later used on the Invoice. */}
+            {shouldRenderStamp(BRAND)
+              ? <img src={BRAND.stamp} alt="Company stamp" className="ml-auto mt-6 block max-h-[110px] object-contain" />
+              : <div className="mt-10 inline-block rounded-lg border-2 border-dashed border-slate-300 px-6 py-4 text-[11px] uppercase tracking-widest text-slate-400">Company stamp</div>}
           </div>
         </section>
 
