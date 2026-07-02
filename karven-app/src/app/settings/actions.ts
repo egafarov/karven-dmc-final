@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { parseTenantConfig } from "@/lib/settings/config";
+import { parseTenantConfig, coerceDocLines, DEFAULT_CHILD_POLICY, DEFAULT_PACKAGE_EXCLUDES, VALIDITY_MIN, VALIDITY_MAX, DEFAULT_VALIDITY_DAYS } from "@/lib/settings/config";
 
 export interface SettingsInput {
   brand_name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -47,6 +47,38 @@ export async function saveFxDefaults(fxDefaults: Record<string, number>): Promis
   const { data: cur } = await supabase.from("tenant_settings").select("config").eq("tenant_id", tenantId).maybeSingle();
   const base = (cur?.config && typeof cur.config === "object" && !Array.isArray(cur.config)) ? { ...(cur.config as Record<string, unknown>) } : {};
   if (Object.keys(clean).length) base.fxDefaults = clean; else delete base.fxDefaults;
+
+  const { error } = await supabase.from("tenant_settings").upsert(
+    { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },
+    { onConflict: "tenant_id" },
+  );
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
+/** P1-A2/S1 — save quote & document defaults (validityDays + childPolicy + packageExcludes).
+ *  Same discipline as saveFxDefaults: latest config re-read server-side; ONLY the owned
+ *  keys are replaced (fxDefaults and any future sections preserved); values coerced
+ *  server-side (validity 1–120 else 30; lines trimmed/blank-dropped/capped).
+ *  Admin/Master only (also enforced by RLS, migration 0019). */
+export async function saveQuoteDocumentDefaults(input: { validityDays: number; childPolicy: string[]; packageExcludes: string[] }): Promise<void> {
+  const { supabase, userId, tenantId, role } = await actionContext();
+  if (!["admin", "master"].includes(role)) throw new Error("Only Admin/Master can edit company settings.");
+
+  const n = Number(input.validityDays);
+  const validityDays = Number.isInteger(n) && n >= VALIDITY_MIN && n <= VALIDITY_MAX ? n : DEFAULT_VALIDITY_DAYS;
+  const childPolicy = coerceDocLines(input.childPolicy, DEFAULT_CHILD_POLICY);
+  const packageExcludes = coerceDocLines(input.packageExcludes, DEFAULT_PACKAGE_EXCLUDES);
+
+  const { data: cur } = await supabase.from("tenant_settings").select("config").eq("tenant_id", tenantId).maybeSingle();
+  const base = (cur?.config && typeof cur.config === "object" && !Array.isArray(cur.config)) ? { ...(cur.config as Record<string, unknown>) } : {};
+  const qd = (base.quoteDefaults && typeof base.quoteDefaults === "object" && !Array.isArray(base.quoteDefaults)) ? { ...(base.quoteDefaults as Record<string, unknown>) } : {};
+  const dd = (base.documentDefaults && typeof base.documentDefaults === "object" && !Array.isArray(base.documentDefaults)) ? { ...(base.documentDefaults as Record<string, unknown>) } : {};
+  qd.validityDays = validityDays;
+  dd.childPolicy = childPolicy;
+  dd.packageExcludes = packageExcludes;
+  base.quoteDefaults = qd;
+  base.documentDefaults = dd;
 
   const { error } = await supabase.from("tenant_settings").upsert(
     { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },

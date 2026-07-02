@@ -8,6 +8,7 @@ import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout"
 import { cleanProgram, programHasContent } from "@/lib/quote/program";
 import { optionNames, printsOrSimilar, anyOrSimilar, type HotelAlt } from "@/lib/quote/hotelOptions";
 import { headerMetaFromSnapshot, metaRowsForDocument } from "@/lib/quote/headerMeta";
+import { parseTenantConfig } from "@/lib/settings/config";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -30,9 +31,11 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const BRAND = await loadBrandForQuotation(supabase, id);
 
   const { data: q } = await supabase
-    .from("quotation").select("title,partner_name,market,start_date,end_date,status,version,created_at,snapshot")
+    .from("quotation").select("title,partner_name,market,start_date,end_date,status,version,created_at,valid_until,snapshot")
     .eq("id", id).single();
   if (!q) notFound();
+  const { data: ts } = await supabase.from("tenant_settings").select("config").maybeSingle();
+  const cfg = parseTenantConfig(ts?.config); // P1-A2/S1 — render-time doc defaults (Q8)
 
   const s = (q.snapshot ?? {}) as Snap;
   const stays = Array.isArray(s.stays) ? s.stays : [];
@@ -46,7 +49,12 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const totalNights = stays.reduce((n, st) => n + (Number(st.nights) || 0), 0);
   const program = cleanProgram(s.program);
   const hasProgram = programHasContent(program);
-  const validUntil = q.created_at ? new Date(new Date(q.created_at).getTime() + 14 * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : null;
+  // P1-A2/S1: the quotation's own valid_until wins; else created_at + configured validityDays (fallback 30).
+  const validUntil = q.valid_until
+    ? fmtDate(q.valid_until)
+    : q.created_at
+      ? new Date(new Date(q.created_at).getTime() + cfg.quoteDefaults.validityDays * 864e5).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+      : null;
 
   // inclusions grouped by service category (names only — commercial doc, no prices/costs)
   const byCat = new Map<string, Set<string>>();
@@ -179,10 +187,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
           <div>
             <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Package excludes</h2>
             <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
-              <li>International &amp; domestic flights (unless stated)</li>
-              <li>Visa fees and travel insurance</li>
-              <li>Personal expenses, tips and gratuities</li>
-              <li>Optional tours and anything not listed under inclusions</li>
+              {cfg.documentDefaults.packageExcludes.map((line, i) => <li key={i}>{line}</li>)}
             </ul>
           </div>
         </section>
@@ -191,9 +196,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
         <section className="mb-2">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Child policy &amp; remarks</h2>
           <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
-            <li>Children 0–2 years: free of charge (no separate bed).</li>
-            <li>Children 3–10 years: reduced rate sharing parents&apos; room; rates on request.</li>
-            <li>From 11 years: charged as adult.</li>
+            {cfg.documentDefaults.childPolicy.map((line, i) => <li key={i}>{line}</li>)}
             {anyOrSimilar(stays) && <li>Hotels shown as &ldquo;or similar&rdquo;; final hotels confirmed in the operational itinerary upon booking.</li>}
             <li>This is a commercial quotation, not a confirmed reservation. Prices subject to availability at the time of booking.</li>
             {blackouts.map((b, i) => (

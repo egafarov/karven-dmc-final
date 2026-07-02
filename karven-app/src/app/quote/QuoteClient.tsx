@@ -100,7 +100,7 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number> }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   const init = loaded ? parseSnapshot(loaded.snapshot) : null;
@@ -148,7 +148,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // tour attributes (captured for the Tour Library filters)
   const [countries, setCountries] = useState<string[]>(loaded?.countries ?? []);
   const [halalFriendly, setHalalFriendly] = useState<boolean>(loaded?.halal_friendly ?? false);
-  const [validUntil, setValidUntil] = useState<string>("");
+  // P1-A2/S1: blank NEW quotes pre-fill validity from tenant config (today + validityDays,
+  // fallback 30). Loaded quotes/templates are never reseeded; the field stays editable/clearable.
+  const [validUntil, setValidUntil] = useState<string>(() =>
+    loaded ? "" : addDaysStr(new Date().toISOString().slice(0, 10), Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
   // day-by-day commercial programme (descriptive — no pricing effect)
   const [program, setProgram] = useState<ProgramDay[]>(() => {
     const fromSnap = cleanProgram((loaded?.snapshot as { program?: unknown } | null)?.program);

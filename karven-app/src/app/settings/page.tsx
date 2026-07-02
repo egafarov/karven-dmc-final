@@ -18,6 +18,6 @@ export default async function SettingsPage() {
   const canEdit = ["admin", "master"].includes(profile?.role ?? "");
   const canEditBlackout = ["admin", "master", "supervisor"].includes(profile?.role ?? "");
 
-  const config = parseTenantConfig(settings?.config); // P1-A1
-  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} blackouts={(blackouts ?? []) as BlackoutRow[]} canEditBlackout={canEditBlackout} fxDefaults={config.fxDefaults} />;
+  const config = parseTenantConfig(settings?.config); // P1-A1/A2
+  return <SettingsClient settings={settings ?? null} canEdit={canEdit} brands={(brands ?? []) as BrandRow[]} blackouts={(blackouts ?? []) as BlackoutRow[]} canEditBlackout={canEditBlackout} fxDefaults={config.fxDefaults} config={config} />;
 }

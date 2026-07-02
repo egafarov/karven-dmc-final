@@ -20,7 +20,9 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     supabase.from("restaurant").select("id,name,city").eq("active", true).order("city"),
     supabase.from("tenant_settings").select("config").maybeSingle(), // P1-A1: FX defaults for NEW quotes
   ]);
-  const fxDefaults = parseTenantConfig(ts?.config).fxDefaults;
+  const tenantConfig = parseTenantConfig(ts?.config);
+  const fxDefaults = tenantConfig.fxDefaults;
+  const validityDaysDefault = tenantConfig.quoteDefaults.validityDays; // P1-A2/S1
 
   // catalogue for the day-by-day programme editor (descriptive; landmarks bring their description)
   const programCatalog = {
@@ -49,7 +51,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     <QuoteClient
       key={loaded?.id ?? "new"}
       hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
-      templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults}
+      templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults} validityDaysDefault={validityDaysDefault}
     />
   );
 }
