@@ -8,6 +8,8 @@ import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals"
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
+import { serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, type ExportRow } from "@/lib/reports/exportCsv";
+import ReportExportButton from "./ReportExportButton";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +99,38 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     };
   }).sort((a, b) => b.profit - a.profit);
 
+  // ---- CSV export payloads (P0-3) ----------------------------------------
+  // Built SERVER-SIDE after canP is known. When canP is false the gated
+  // finance fields (cost / op.income / profit / margin / AP) and the whole
+  // by-office breakdown are NEVER serialized into the client payload — the
+  // spread below adds nothing, so hidden values cannot leak via page source.
+  // Values are the ALREADY-COMPUTED rows/T/tMargin — nothing is recomputed.
+  const exportRows: ExportRow[] = rows.map((r) => ({
+    code: String(r.code ?? ""),
+    office: officeCode[r.office_id as string] ?? "—",
+    partner: r.partner_name ?? "—",
+    start: String(r.start_date ?? ""),
+    status: RESERVATION_LABEL[r.status as ReservationStatus] ?? String(r.status),
+    revenue: r.revenue,
+    ar: r.ar,
+    ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, margin: r.margin, ap: r.ap } : {}),
+  }));
+  const exportTotals = {
+    revenue: T.revenue,
+    ar: T.ar,
+    ...(canP ? { cost: T.cost, opIncome: T.commission, profit: T.profit, margin: tMargin, ap: T.ap } : {}),
+  };
+  const reportCsv = serializeReportCsv(exportRows, exportTotals, canP);
+  // By-office CSV: only for canP roles and only when the on-screen table is shown.
+  const byOfficeCsv = canP && byOffice.length > 1
+    ? serializeByOfficeCsv(byOffice.map((o) => ({
+        office: o.office, count: o.count, revenue: o.revenue, cost: o.cost, profit: o.profit,
+        margin: o.revenue > 0 ? Math.round((o.profit / o.revenue) * 1000) / 10 : 0, // same formula as the table cell
+      })))
+    : null;
+  const officeCodeForFile = office ? officeCode[office] : undefined;
+  // -------------------------------------------------------------------------
+
   return (
     <main className="min-h-screen bg-slate-50 p-6 print:bg-white print:p-0">
       <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
@@ -108,6 +142,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <p className="text-sm text-slate-600">By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking&apos;s FX.</p>
           </div>
           <div className="flex gap-2">
+            <ReportExportButton
+              csv={reportCsv}
+              filename={reportCsvFilename(from, to, officeCodeForFile)}
+              label="Export CSV ↓"
+              disabled={rows.length === 0}
+              disabledHint="No reservations in this period"
+            />
+            {byOfficeCsv && (
+              <ReportExportButton
+                csv={byOfficeCsv}
+                filename={reportCsvFilename(from, to, officeCodeForFile, "by-office")}
+                label="By office CSV ↓"
+              />
+            )}
             <PrintButton />
             <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
           </div>
