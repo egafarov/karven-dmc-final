@@ -5,7 +5,16 @@ import { quotedRevenueUSD, costLineUSD } from "@/lib/reservation/pl";
 import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
+import { attentionFlags } from "@/lib/reservation/cockpit";
+import { optionReleaseStatus } from "@/lib/reservation/option";
+import { deriveOptionRelease } from "@/lib/reservation/holds";
+import {
+  routeFromProgram, paxSummary, serviceConfirmSummary, archiveCountdown,
+  paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
+} from "@/lib/reservation/header";
+import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
+import type { HeaderData } from "./ReservationHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +25,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, snapshot").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot").eq("id", id).single();
   if (!r) notFound();
   const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
   const { data: offices } = await supabase.from("office").select("id, code, name").order("code");
@@ -28,11 +37,12 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
   const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
 
-  const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }] = await Promise.all([
+  const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments }] = await Promise.all([
     supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
     supabase.from("reservation_cost").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("payment").select("id, supplier_id, office_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
     supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
+    supabase.from("payment").select("amount, currency, voided").eq("reservation_id", id).eq("kind", "client"), // P0-2 header: AR side only
   ]);
   const { data: commissions } = await supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at");
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
@@ -93,9 +103,69 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     : quotedRevenueUSD(snap);
   const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : "quotation";
 
+  // ---- P0-2 operational summary header (server-computed payload) ----------
+  // Operational + AR-side data only. NO profit / supplier-cost-total / margin /
+  // commission / P&L / AP-settlement value is computed for or passed into the
+  // header, for any role (owner decision D-A).
+  const invUSD = inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx) : 0;
+  const clientPaidUSD = (clientPayments ?? []).filter((p) => !p.voided)
+    .reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+  const stored = headerFieldsFromSnapshot(snap);
+  const releaseDate = deriveOptionRelease((holds ?? []) as { confirmed: boolean; release_date: string | null; rooms: number }[]) ?? (r.option_release_date as string | null);
+  const rel = optionReleaseStatus(r.status as string, releaseDate, today);
+  const activeCosts = (costs ?? []).map((c) => ({ status: c.status as string }));
+  const officesInvolved = [...new Set([
+    r.office_id as string,
+    ...(segments ?? []).map((s) => s.office_id as string),
+    ...(costs ?? []).map((c) => c.office_id as string).filter(Boolean),
+  ])].map((oid) => officeCodeById.get(oid) ?? "—");
+  const pay = paymentStatus(invUSD, clientPaidUSD, !!inv);
+  const arch = archiveCountdown(r.status as string, r.end_date as string | null, today);
+  const header: HeaderData = {
+    reservationId: r.id as string,
+    code: r.code as string,
+    status: r.status as string,
+    statusLabel: RESERVATION_LABEL[r.status as ReservationStatus] ?? (r.status as string),
+    partner: (r.partner_name as string | null) ?? "—",
+    market: r.market as string,
+    title: r.title as string,
+    dates: r.start_date ? `${r.start_date} → ${r.end_date ?? "—"}` : "—",
+    phase: tourPhaseLabel(r.start_date as string | null, r.end_date as string | null, today),
+    routeDerived: routeFromProgram((snap as { program?: unknown } | null)?.program),
+    routeOverride: stored.route,
+    flightsArrival: stored.arrival,
+    flightsDeparture: stored.departure,
+    paxLabel: paxSummary(snap, (travelers ?? []).length).label,
+    officesInvolved,
+    ownerOffice: officeCodeById.get(r.office_id as string) ?? "—",
+    quotationId: (r.quotation_id as string | null) ?? null,
+    serviceConfirmLabel: serviceConfirmSummary(activeCosts).label,
+    paymentState: pay.state,
+    paymentLabel: pay.label,
+    invoiceLabel: inv ? `${inv.number ?? "—"} · ${inv.status ?? "—"}` : "No invoice",
+    archiveLabel: arch.label,
+    releaseLabel: r.status === "option" && rel.state !== "none"
+      ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release in ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
+      : null,
+    releaseLevel: r.status === "option" ? (rel.state === "overdue" ? "red" : rel.state === "due_soon" ? "amber" : "ok") : null,
+    blackouts: blackouts.map((b) => ({ name: b.name, from_date: b.from_date, to_date: b.to_date })),
+    flags: attentionFlags({
+      status: r.status as string,
+      startDate: r.start_date as string | null,
+      endDate: r.end_date as string | null,
+      optionReleaseDate: releaseDate,
+      invoiceTotal: invUSD,
+      paid: clientPaidUSD,
+      hasInvoice: !!inv,
+    }, today),
+    editable: !cancelled && r.status !== "archived",
+  };
+  // -------------------------------------------------------------------------
+
   return (
     <ReservationDetailClient
       reservation={r}
+      header={header}
       costs={costs ?? []}
       supplierPayments={supplierPayments ?? []}
       supplierNames={supplierNames}
