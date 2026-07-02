@@ -13,6 +13,7 @@ import { parseSnapshot } from "@/lib/quote/snapshot";
 import { MAX_ALTS, type HotelAlt } from "@/lib/quote/hotelOptions";
 import { ORDER_TYPES, headerMetaFromSnapshot, headerMetaToSnapshotFields } from "@/lib/quote/headerMeta";
 import { fxForNewQuote } from "@/lib/settings/config";
+import type { Tier } from "@/lib/pricing/engine";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
@@ -100,7 +101,7 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] } }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   const init = loaded ? parseSnapshot(loaded.snapshot) : null;
@@ -137,8 +138,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // P1-A1: NEW quotes seed FX from tenant defaults (Settings) when configured;
   // loaded snapshots ALWAYS keep their frozen FX; empty config = DEMO defaults (D12).
   const [fx, setFx] = useState(() => (init ? structuredClone(init.fx) : fxForNewQuote({ fxDefaults: props.fxDefaults ?? {} }, DEMO_INPUT.fx)));
-  const [leaders, setLeaders] = useState(() => (init ? structuredClone(init.leaders) : structuredClone(DEMO_INPUT.leaders)));
-  const [tiers, setTiers] = useState(() => (init?.tiers.length ? structuredClone(init.tiers) : structuredClone(DEMO_INPUT.tiers)));
+  // P1-A2/S2: blank NEW quotes seed leaders/tiers from tenant commercial defaults (Q4);
+  // loaded quotes/templates ALWAYS keep their frozen snapshot values; absent config
+  // falls back to DEMO_INPUT (parser guarantees deep-equality → identical pricing).
+  const [leaders, setLeaders] = useState(() => (init ? structuredClone(init.leaders)
+    : props.commercialDefaults ? Array.from({ length: props.commercialDefaults.leaders }, () => ({ cost: null }))
+    : structuredClone(DEMO_INPUT.leaders)));
+  const [tiers, setTiers] = useState(() => (init?.tiers.length ? structuredClone(init.tiers)
+    : props.commercialDefaults?.tiers.length ? structuredClone(props.commercialDefaults.tiers)
+    : structuredClone(DEMO_INPUT.tiers)));
   const [overrides, setOverrides] = useState<Record<string, number>>(() => init?.overrides ?? {});
 
   // save panel

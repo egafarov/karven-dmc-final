@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
-  parseTenantConfig, fxForNewQuote, EMPTY_TENANT_CONFIG, coerceDocLines,
+  parseTenantConfig, fxForNewQuote, EMPTY_TENANT_CONFIG, coerceDocLines, coerceConfigTiers, leadersToRows,
   DEFAULT_VALIDITY_DAYS, DEFAULT_CHILD_POLICY, DEFAULT_PACKAGE_EXCLUDES, DOC_LINE_LEN_MAX, DOC_LINES_MAX,
+  DEFAULT_TIERS, DEFAULT_LEADERS, TIERS_MAX,
 } from "./config";
+import { DEMO_INPUT } from "../../app/pricing/demoInput";
+import { netCost, sell } from "../pricing/engine";
 
 const DEMO_FX = { USD: 1, AZN: 1.7, GEL: 2.7, AMD: 387, EUR: 0.92 };
 
@@ -65,6 +68,74 @@ describe("A2-S1 — quoteDefaults / documentDefaults", () => {
     const raw = { fxDefaults: { USD: 1 }, quoteDefaults: { validityDays: 45, futureKey: true }, somethingElse: { a: 1 } };
     const frozen = structuredClone(raw);
     parseTenantConfig(raw);
+    expect(raw).toEqual(frozen);
+  });
+});
+
+describe("A2-S2 — commercial defaults (leaders + tier ladder)", () => {
+  it("REGRESSION: parse({}) deep-equals current DEMO_INPUT tiers + leaders behavior", () => {
+    const c = parseTenantConfig({});
+    expect(c.quoteDefaults.tiers).toEqual(DEMO_INPUT.tiers);
+    expect(leadersToRows(c.quoteDefaults.leaders)).toEqual(DEMO_INPUT.leaders);
+    expect(DEFAULT_LEADERS).toBe(1); // owner Q3
+    // and via the engine: identical inputs ⇒ identical pricing output
+    const mk = (tiers: typeof DEMO_INPUT.tiers, leaders: typeof DEMO_INPUT.leaders) =>
+      ({ ...DEMO_INPUT, tiers, leaders });
+    const a = mk(DEMO_INPUT.tiers, DEMO_INPUT.leaders);
+    const b = mk(c.quoteDefaults.tiers, leadersToRows(c.quoteDefaults.leaders));
+    expect(netCost(b.tiers[0], b)).toBe(netCost(a.tiers[0], a));
+    expect(sell(0, b)).toBe(sell(0, a));
+  });
+  it("leaders bounds: 0 and 10 accepted; invalid/out-of-range → 1", () => {
+    expect(parseTenantConfig({ quoteDefaults: { leaders: 0 } }).quoteDefaults.leaders).toBe(0);
+    expect(parseTenantConfig({ quoteDefaults: { leaders: 10 } }).quoteDefaults.leaders).toBe(10);
+    for (const v of [-1, 11, 2.5, "x", null, NaN]) {
+      expect(parseTenantConfig({ quoteDefaults: { leaders: v } }).quoteDefaults.leaders).toBe(1);
+    }
+  });
+  it("valid configured ladder parsed in order; note trimmed/capped", () => {
+    const c = parseTenantConfig({ quoteDefaults: { tiers: [
+      { pax: 25, veh: "bus", pct: 20, pp: 5, note: "  23+1 FOC  " },
+      { pax: 12, veh: "sprinter", pct: 25, pp: 0, note: "x".repeat(100) },
+    ] } });
+    expect(c.quoteDefaults.tiers).toEqual([
+      { pax: 25, veh: "bus", pct: 20, pp: 5, note: "23+1 FOC" },
+      { pax: 12, veh: "sprinter", pct: 25, pp: 0, note: "x".repeat(60) },
+    ]);
+  });
+  it("invalid rows dropped (bad pax/veh/pct/pp); all-invalid → built-in ladder", () => {
+    const bad = [
+      { pax: 0, veh: "bus", pct: 10, pp: 0 },        // pax < 1
+      { pax: 501, veh: "bus", pct: 10, pp: 0 },      // pax > 500
+      { pax: 10, veh: "tank", pct: 10, pp: 0 },      // bad veh
+      { pax: 10, veh: "bus", pct: 101, pp: 0 },      // pct > 100
+      { pax: 10, veh: "bus", pct: -1, pp: 0 },       // pct < 0
+      { pax: 10, veh: "bus", pct: 10, pp: 10001 },   // pp > 10000
+      "junk", null,
+    ];
+    expect(coerceConfigTiers(bad)).toEqual(DEFAULT_TIERS);
+    const mixed = [...bad, { pax: 15, veh: "midi", pct: 18, pp: 0 }];
+    expect(coerceConfigTiers(mixed)).toEqual([{ pax: 15, veh: "midi", pct: 18, pp: 0 }]);
+    expect(coerceConfigTiers("junk")).toEqual(DEFAULT_TIERS);
+  });
+  it(">10 rows truncated; min 1 kept", () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ pax: i + 1, veh: "bus", pct: 10, pp: 0 }));
+    const out = coerceConfigTiers(many);
+    expect(out.length).toBe(TIERS_MAX);
+    expect(out[0].pax).toBe(1); // order preserved
+  });
+  it("S2 parsing leaves fxDefaults / validityDays / documentDefaults untouched; input not mutated", () => {
+    const raw = {
+      fxDefaults: { AZN: 1.7 },
+      quoteDefaults: { validityDays: 21, leaders: 2, tiers: [{ pax: 20, veh: "bus", pct: 15, pp: 0 }], futureKey: 1 },
+      documentDefaults: { childPolicy: ["A"] },
+    };
+    const frozen = structuredClone(raw);
+    const c = parseTenantConfig(raw);
+    expect(c.fxDefaults).toEqual({ AZN: 1.7 });
+    expect(c.quoteDefaults.validityDays).toBe(21);
+    expect(c.quoteDefaults.leaders).toBe(2);
+    expect(c.documentDefaults.childPolicy).toEqual(["A"]);
     expect(raw).toEqual(frozen);
   });
 });

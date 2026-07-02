@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { parseTenantConfig, coerceDocLines, DEFAULT_CHILD_POLICY, DEFAULT_PACKAGE_EXCLUDES, VALIDITY_MIN, VALIDITY_MAX, DEFAULT_VALIDITY_DAYS } from "@/lib/settings/config";
+import { parseTenantConfig, coerceDocLines, coerceConfigTiers, DEFAULT_CHILD_POLICY, DEFAULT_PACKAGE_EXCLUDES, VALIDITY_MIN, VALIDITY_MAX, DEFAULT_VALIDITY_DAYS, DEFAULT_LEADERS, LEADERS_MIN, LEADERS_MAX } from "@/lib/settings/config";
+import type { Tier } from "@/lib/pricing/engine";
 
 export interface SettingsInput {
   brand_name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -79,6 +80,36 @@ export async function saveQuoteDocumentDefaults(input: { validityDays: number; c
   dd.packageExcludes = packageExcludes;
   base.quoteDefaults = qd;
   base.documentDefaults = dd;
+
+  const { error } = await supabase.from("tenant_settings").upsert(
+    { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },
+    { onConflict: "tenant_id" },
+  );
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
+/** P1-A2/S2 — save quotation commercial defaults (leaders + tier ladder).
+ *  Seeds BLANK NEW quotations only (Q4) — the builder's loaded-quote path never
+ *  reads these. Same merge discipline: latest config re-read server-side; ONLY
+ *  quoteDefaults.leaders/tiers replaced; validityDays, fxDefaults, documentDefaults
+ *  and unknown future keys preserved. Values coerced server-side (leaders 0–10
+ *  else 1; tier rows validated, invalid dropped, empty → built-in DEMO ladder).
+ *  Admin/Master only (also enforced by RLS, migration 0019). */
+export async function saveCommercialDefaults(input: { leaders: number; tiers: Tier[] }): Promise<void> {
+  const { supabase, userId, tenantId, role } = await actionContext();
+  if (!["admin", "master"].includes(role)) throw new Error("Only Admin/Master can edit company settings.");
+
+  const n = Number(input.leaders);
+  const leaders = Number.isInteger(n) && n >= LEADERS_MIN && n <= LEADERS_MAX ? n : DEFAULT_LEADERS;
+  const tiers = coerceConfigTiers(input.tiers);
+
+  const { data: cur } = await supabase.from("tenant_settings").select("config").eq("tenant_id", tenantId).maybeSingle();
+  const base = (cur?.config && typeof cur.config === "object" && !Array.isArray(cur.config)) ? { ...(cur.config as Record<string, unknown>) } : {};
+  const qd = (base.quoteDefaults && typeof base.quoteDefaults === "object" && !Array.isArray(base.quoteDefaults)) ? { ...(base.quoteDefaults as Record<string, unknown>) } : {};
+  qd.leaders = leaders;
+  qd.tiers = tiers;
+  base.quoteDefaults = qd;
 
   const { error } = await supabase.from("tenant_settings").upsert(
     { tenant_id: tenantId, config: base, updated_at: new Date().toISOString(), updated_by: userId },

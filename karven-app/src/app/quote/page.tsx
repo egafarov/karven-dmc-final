@@ -23,6 +23,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   const tenantConfig = parseTenantConfig(ts?.config);
   const fxDefaults = tenantConfig.fxDefaults;
   const validityDaysDefault = tenantConfig.quoteDefaults.validityDays; // P1-A2/S1
+  const commercialDefaults = { leaders: tenantConfig.quoteDefaults.leaders, tiers: tenantConfig.quoteDefaults.tiers }; // P1-A2/S2
 
   // catalogue for the day-by-day programme editor (descriptive; landmarks bring their description)
   const programCatalog = {
@@ -51,7 +52,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     <QuoteClient
       key={loaded?.id ?? "new"}
       hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
-      templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults} validityDaysDefault={validityDaysDefault}
+      templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults} validityDaysDefault={validityDaysDefault} commercialDefaults={commercialDefaults}
     />
   );
 }
