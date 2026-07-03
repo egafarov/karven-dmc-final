@@ -109,8 +109,24 @@ export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
   return CSV_BOM + [header, ...body].join(CRLF) + CRLF;
 }
 
-/** karven-report_{from}_{to}[_OFFICE].csv — per HANDOFF §7 / approved plan §4. */
-export function reportCsvFilename(from: string, to: string, officeCode?: string, variant?: "by-office"): string {
+/**
+ * karven-report_{from}_{to}[_OFFICE].csv — per HANDOFF §7 / approved plan §4.
+ * D1.3.2 (spec D1.3.1 §2): optional `filtered` flag appends `_filtered` AFTER the
+ * office code. All pre-existing call shapes produce byte-identical names.
+ */
+export function reportCsvFilename(from: string, to: string, officeCode?: string, variant?: "by-office", filtered?: boolean): string {
   const stem = variant === "by-office" ? "karven-report-by-office" : "karven-report";
-  return `${stem}_${from}_${to}${officeCode ? `_${officeCode}` : ""}.csv`;
+  return `${stem}_${from}_${to}${officeCode ? `_${officeCode}` : ""}${filtered ? "_filtered" : ""}.csv`;
+}
+
+/**
+ * D1.3.2 — gate for the "Export filtered rows" button/payload (owner decision Q1=C).
+ * Pure predicate, no money involved. Rules frozen in D1.3.1 spec §1:
+ *   - status / partner / AR>0 filters activate it;
+ *   - AP>0 activates it ONLY for canP (for non-canP the AP filter is ignored
+ *     upstream and must never create a filtered export);
+ *   - sorting alone is deliberately NOT an input — it never activates it.
+ */
+export function isFilteredExportActive(f: { statusCount: number; partner: string; arOnly: boolean; apOnly: boolean; canP: boolean }): boolean {
+  return f.statusCount > 0 || !!f.partner || f.arOnly || (f.apOnly && f.canP);
 }

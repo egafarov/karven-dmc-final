@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
-  csvField, serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, CSV_BOM,
+  csvField, serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, isFilteredExportActive, CSV_BOM,
   type ExportRow, type ExportTotals, type ByOfficeExportRow,
 } from "./exportCsv";
+import * as exportCsvModule from "./exportCsv";
 
 const rowFull: ExportRow = {
   code: "AUD-001", office: "AZ", partner: "WINGON", start: "2026-11-08", status: "Confirmed",
@@ -126,5 +127,53 @@ describe("reportCsvFilename", () => {
     expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ")).toBe("karven-report_2026-01-01_2026-12-31_AZ.csv");
     expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ", "by-office")).toBe("karven-report-by-office_2026-01-01_2026-12-31_AZ.csv");
     expect(reportCsvFilename("2026-01-01", "2026-12-31", undefined, "by-office")).toBe("karven-report-by-office_2026-01-01_2026-12-31.csv");
+  });
+});
+
+// ---- D1.3.2 — filtered main-CSV export (spec frozen in D1.3.1) --------------
+describe("D1.3.2 filtered export", () => {
+  it("filename: `_filtered` appended after the office code; all-rows names unchanged", () => {
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", undefined, undefined, true)).toBe("karven-report_2026-01-01_2026-12-31_filtered.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ", undefined, true)).toBe("karven-report_2026-01-01_2026-12-31_AZ_filtered.csv");
+    // filtered=false/omitted ⇒ byte-identical to the pre-D1.3.2 names
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ", undefined, false)).toBe("karven-report_2026-01-01_2026-12-31_AZ.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ")).toBe("karven-report_2026-01-01_2026-12-31_AZ.csv");
+  });
+
+  it("isFilteredExportActive: filters activate it; AP only for canP; sorting is not an input", () => {
+    const base = { statusCount: 0, partner: "", arOnly: false, apOnly: false, canP: true };
+    expect(isFilteredExportActive(base)).toBe(false); // no filters ⇒ no filtered export (sorting alone can't change this)
+    expect(isFilteredExportActive({ ...base, statusCount: 1 })).toBe(true);
+    expect(isFilteredExportActive({ ...base, partner: "WINGON" })).toBe(true);
+    expect(isFilteredExportActive({ ...base, arOnly: true, canP: false })).toBe(true);
+    expect(isFilteredExportActive({ ...base, apOnly: true, canP: true })).toBe(true);
+    expect(isFilteredExportActive({ ...base, apOnly: true, canP: false })).toBe(false); // AP ignored for non-canP ⇒ never activates
+  });
+
+  it("filtered payload reuses serializeReportCsv: echoes the supplied subset + filtered totals, no recalculation", () => {
+    // Subset (1 of 2 rows) with deliberately independent totals — the serializer must echo them.
+    const filteredTotals: ExportTotals = { revenue: 11600.4, cost: 4002.34, opIncome: 120.5, profit: 7597.66, margin: 65.5, ar: 3400.6, ap: 1500.2 };
+    const csv = serializeReportCsv([rowFull], filteredTotals, true);
+    const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
+    expect(lines).toHaveLength(3); // header + 1 visible row + Total (filtered subset only)
+    expect(lines[1].startsWith("AUD-001,")).toBe(true);
+    expect(csv).not.toContain("AUD-002"); // non-visible rows are absent
+    expect(lines[2]).toBe("Total,,,,,11600,4002,121,7598,65.5,3401,1500"); // echoed Tv, screen rounding
+    expect(csv.charCodeAt(0)).toBe(0xfeff); // BOM + CRLF preserved for the filtered variant
+    expect(csv.endsWith("\r\n")).toBe(true);
+  });
+
+  it("non-canP filtered payload strips gated columns exactly like the all-rows CSV", () => {
+    const csv = serializeReportCsv([rowFull], { revenue: 11600.4, ar: 3400.6 }, false);
+    const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
+    expect(lines[0]).toBe("Code,Office,Partner,Start,Status,Revenue (USD),AR (USD)");
+    for (const h of GATED_HEADERS) expect(csv).not.toContain(h);
+    for (const l of lines) expect(l.split(",").length).toBe(7);
+    expect(csv).not.toContain("7598"); // profit of the full row is never read
+  });
+
+  it("scope pin: no by-month/by-partner serializers exist in D1.3.2 (deferred to D1.3.3)", () => {
+    expect((exportCsvModule as Record<string, unknown>)["serializeByMonthCsv"]).toBeUndefined();
+    expect((exportCsvModule as Record<string, unknown>)["serializeByPartnerCsv"]).toBeUndefined();
   });
 });

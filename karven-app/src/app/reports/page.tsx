@@ -8,7 +8,7 @@ import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals"
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
-import { serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, type ExportRow } from "@/lib/reports/exportCsv";
+import { serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, isFilteredExportActive, type ExportRow } from "@/lib/reports/exportCsv";
 import { applyReportFilters, sortReportRows, groupByMonth, groupByPartner, isSortAllowed, partnerLabel } from "@/lib/reports/grouping";
 import ReportExportButton from "./ReportExportButton";
 
@@ -125,6 +125,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     sortKey, sortDir, canP,
   );
   const filtersActive = statusFilter.length > 0 || !!partnerFilter || arOnly || (apOnly && canP) || (!!sortKey && isSortAllowed(sortKey, canP));
+  // D1.3.2 — gate for the filtered CSV export: real filters only, sorting alone
+  // does NOT count (owner decision #3); AP counts only for canP (#4).
+  const exportFiltersActive = isFilteredExportActive({ statusCount: statusFilter.length, partner: partnerFilter, arOnly, apOnly, canP });
   const Tv = visible.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
   const tvMargin = Tv.revenue > 0 ? Math.round((Tv.profit / Tv.revenue) * 1000) / 10 : 0;
   const byOfficeV = byOfficeOf(visible);
@@ -163,7 +166,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // by-office breakdown are NEVER serialized into the client payload — the
   // spread below adds nothing, so hidden values cannot leak via page source.
   // Values are the ALREADY-COMPUTED rows/T/tMargin — nothing is recomputed.
-  const exportRows: ExportRow[] = rows.map((r) => ({
+  const toExportRow = (r: (typeof rows)[number]): ExportRow => ({
     code: String(r.code ?? ""),
     office: officeCode[r.office_id as string] ?? "—",
     partner: r.partner_name ?? "—",
@@ -172,13 +175,25 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     revenue: r.revenue,
     ar: r.ar,
     ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, margin: r.margin, ap: r.ap } : {}),
-  }));
+  });
+  const exportRows: ExportRow[] = rows.map(toExportRow);
   const exportTotals = {
     revenue: T.revenue,
     ar: T.ar,
     ...(canP ? { cost: T.cost, opIncome: T.commission, profit: T.profit, margin: tMargin, ap: T.ap } : {}),
   };
   const reportCsv = serializeReportCsv(exportRows, exportTotals, canP);
+  // D1.3.2 — "Export filtered rows" payload: built ONLY when real filters are
+  // active. Same serializer + same role stripping (toExportRow); rows are the
+  // displayed `visible` in their current order; totals are the ALREADY-COMPUTED
+  // screen Tv/tvMargin ("Total (filtered)"). Nothing is recalculated.
+  const filteredReportCsv = exportFiltersActive
+    ? serializeReportCsv(visible.map(toExportRow), {
+        revenue: Tv.revenue,
+        ar: Tv.ar,
+        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, profit: Tv.profit, margin: tvMargin, ap: Tv.ap } : {}),
+      }, canP)
+    : null;
   // By-office CSV: only for canP roles and only when the on-screen table is shown.
   const byOfficeCsv = canP && byOffice.length > 1
     ? serializeByOfficeCsv(byOffice.map((o) => ({
@@ -203,10 +218,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <ReportExportButton
               csv={reportCsv}
               filename={reportCsvFilename(from, to, officeCodeForFile)}
-              label="Export CSV ↓"
+              label="Export all rows ↓"
               disabled={rows.length === 0}
               disabledHint="No reservations in this period"
             />
+            {filteredReportCsv && (
+              <ReportExportButton
+                csv={filteredReportCsv}
+                filename={reportCsvFilename(from, to, officeCodeForFile, undefined, true)}
+                label="Export filtered rows ↓"
+              />
+            )}
             {byOfficeCsv && (
               <ReportExportButton
                 csv={byOfficeCsv}
