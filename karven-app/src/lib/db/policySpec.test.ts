@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import {
   POLICIES, DENY_ALL_TABLES, EXPECTED_RLS_TABLES, HELPERS, classifyQual,
-  G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES,
+  G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES,
   G3_TENANT_WIDE_AUDIT, G4_SHARED_CATALOGUES, TENANT_WIDE_SETTINGS,
   G5_TENANT_WIDE_BLACKOUT, CORE_SUBTREE_EXPECTATIONS,
 } from "./policySpec";
@@ -18,8 +18,8 @@ const selectOf = (t: string) => byTable(t).find((p) => p.cmd === "SELECT");
 const writeOf = (t: string) => byTable(t).find((p) => p.cmd === "ALL");
 
 describe("B2.1 snapshot integrity", () => {
-  it("has the exact live shape: 93 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
-    expect(POLICIES.length).toBe(93);
+  it("has the exact live shape: 95 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
+    expect(POLICIES.length).toBe(95); // 93 + 0054 split (payment/invoice: −2 ALL, +4 INSERT/UPDATE)
     expect(new Set(POLICIES.map((p) => p.table)).size).toBe(47);
     expect(EXPECTED_RLS_TABLES.length).toBe(48);
   });
@@ -109,6 +109,22 @@ describe("G2 — money writes have no DB role gate (app canEditMoney is the only
       expect(writeOf(t)!.qual).not.toContain("auth_role");
     }
     expect(classifyQual(writeOf("reservation_segment")!.qual!)).toBe("can_see_hybrid");
+  });
+
+  // B2.3.2 (0054) — deny DELETE on payment/invoice; INSERT/UPDATE keep the old predicate
+  it("payment/invoice: DELETE denied by absence of a policy; INSERT/UPDATE split keeps can_see", () => {
+    expect(G2_DELETE_DENIED_TABLES).toEqual(["invoice", "payment"]);
+    for (const t of G2_DELETE_DENIED_TABLES) {
+      const rows = byTable(t);
+      expect(rows.map((p) => p.cmd).sort()).toEqual(["INSERT", "SELECT", "UPDATE"]); // no ALL, no DELETE
+      const insP = rows.find((p) => p.cmd === "INSERT")!;
+      const updP = rows.find((p) => p.cmd === "UPDATE")!;
+      expect(insP.qual).toBeNull();
+      expect(classifyQual(insP.withCheck!)).toBe("can_see");
+      expect(classifyQual(updP.qual!)).toBe("can_see");
+      expect(updP.withCheck).toBe(updP.qual); // WITH CHECK mirrors USING — old behavior preserved
+      expect(insP.withCheck).not.toContain("auth_role"); // still no role gate (F1 stays owner-gated)
+    }
   });
 });
 

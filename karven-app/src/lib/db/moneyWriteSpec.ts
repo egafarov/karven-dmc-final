@@ -88,12 +88,14 @@ export interface MoneyTableSpec {
 export const MONEY_TABLES: MoneyTableSpec[] = [
   {
     table: "payment", sensitivity: "finance", appGate: "none", appDeletePath: false,
-    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // deny-DELETE approved (Q3); INSERT/UPDATE rule = F1, owner-gated (Q4)
+    // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
+    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // INSERT/UPDATE rule = F1, owner-gated (Q4)
     target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
   },
   {
     table: "invoice", sensitivity: "finance", appGate: "state_machine_only", appDeletePath: false,
-    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // deny-DELETE approved (Q3); INSERT/UPDATE = F1 (Q4)
+    // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
+    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // INSERT/UPDATE = F1 (Q4)
     target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
   },
   {
@@ -131,9 +133,9 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
   },
 ];
 
-/** Approved future slice plan (no migration exists yet for any of these). */
-export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean }> = {
-  "B2.3.2": { migration: "0054 (deny DELETE, not created)", tables: ["invoice", "payment"], approved: true },  // Q3
+/** Slice plan. `implemented` = migration applied to staging (never production yet). */
+export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean; implemented?: boolean }> = {
+  "B2.3.2": { migration: "0054_deny_delete_payment_invoice (staging)", tables: ["invoice", "payment"], approved: true, implemented: true },  // Q3
   "B2.3.3": { migration: "0055 (phase gate, not created)", tables: ["reservation_cost", "reservation_commission", "reservation_segment?"], approved: false }, // Q2: after parity proof only
   "B2.3.4": { migration: "TBD — F1 closure (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // Q4/Q5 undecided
 };

@@ -23,7 +23,10 @@
  *    tables now use auth_can_see_office / auth_can_manage_office like the core
  *    0032/0033 families. See HARMONIZED_G1_TABLES below.
  * G2 money writes have no DB-level role gate (app's canEditMoney is the only
- *    gate). Future slice B2.3, design owner-gated.
+ *    gate). Slice B2.3.2 (migration 0054) denied DELETE on payment/invoice for
+ *    all client roles (the app only voids/cancels — never deletes); their old
+ *    FOR ALL write policies were split into INSERT+UPDATE with byte-identical
+ *    predicates. Remaining G2 work (phase gate, F1) stays owner-gated.
  * G3 audit_log readable tenant-wide by admin/master/finance (no office column).
  *    Unchanged in B2.1; owner-gated later slice (D11).
  * G4 shared catalogues are tenant-wide BY DESIGN for now (D11) — do not "fix".
@@ -56,6 +59,9 @@ const AMS = ["admin", "master", "supervisor"];
 
 const sel = (table: string, qual: string, policy = `${table}_select`): PolicyRow => ({ table, policy, cmd: "SELECT", qual, withCheck: null });
 const all = (table: string, qual: string, policy = `${table}_write`): PolicyRow => ({ table, policy, cmd: "ALL", qual, withCheck: qual });
+// B2.3.2 (0054): payment/invoice writes are split — INSERT + UPDATE, NO DELETE policy.
+const ins = (table: string, qual: string): PolicyRow => ({ table, policy: `${table}_insert`, cmd: "INSERT", qual: null, withCheck: qual });
+const upd = (table: string, qual: string): PolicyRow => ({ table, policy: `${table}_update`, cmd: "UPDATE", qual, withCheck: qual });
 
 /* Verbatim custom predicates (multi-line exactly as pg_policies renders them). */
 const Q_PLAN_ITEM_SEE = "(EXISTS ( SELECT 1\n   FROM itinerary_plan p\n  WHERE ((p.id = itinerary_plan_item.plan_id) AND (p.tenant_id = private.auth_tenant_id()) AND private.auth_can_see_office(p.office_id))))";
@@ -83,7 +89,7 @@ export const POLICIES: PolicyRow[] = [
   sel("guide_cash", Q_SEE), all("guide_cash", Q_SEE),
   sel("guide_rate", T), all("guide_rate", qRole(AMS)),
   sel("hotel_rate", Q_SEE), all("hotel_rate", Q_MANAGE),
-  sel("invoice", Q_SEE), all("invoice", Q_SEE),
+  ins("invoice", Q_SEE), sel("invoice", Q_SEE), upd("invoice", Q_SEE), // DELETE denied (0054)
   sel("itinerary_day", Q_SEE), all("itinerary_day", Q_MANAGE),
   sel("itinerary_plan", Q_SEE), all("itinerary_plan", Q_MANAGE),
   sel("itinerary_plan_item", Q_PLAN_ITEM_SEE), all("itinerary_plan_item", Q_PLAN_ITEM_MANAGE),
@@ -96,7 +102,7 @@ export const POLICIES: PolicyRow[] = [
   sel("optional_tour", Q_SEE), all("optional_tour", Q_SEE),
   sel("partner", Q_SEE), all("partner", Q_MANAGE),
   sel("partner_contact", Q_SEE), all("partner_contact", Q_MANAGE),
-  sel("payment", Q_SEE), all("payment", Q_SEE),
+  ins("payment", Q_SEE), sel("payment", Q_SEE), upd("payment", Q_SEE), // DELETE denied (0054)
   sel("profile", Q_PROFILE_SELF, "profile_self"),
   { table: "profile", policy: "profile_self_update", cmd: "UPDATE", qual: "(id = auth.uid())", withCheck: null },
   sel("program_template", Q_SEE), all("program_template", Q_MANAGE),
@@ -189,12 +195,18 @@ export const HARMONIZED_G1_TABLES = [
   "program_template", "program_template_version", "stop_sale", "supplier", "supplier_contact",
 ].sort();
 
-/** G2 — money/finance tables whose WRITE policy has NO role gate at DB level
- *  (office scope only; the time-based canEditMoney rule lives in the app). */
+/** G2 — money/finance tables whose FOR ALL write policy has NO role gate at DB
+ *  level (office scope only; the time-based canEditMoney rule lives in the app).
+ *  payment/invoice left this list in B2.3.2 (0054): their writes are now split
+ *  INSERT/UPDATE (same predicate, still no role gate) with DELETE denied. */
 export const G2_MONEY_WRITE_NO_ROLE_GATE = [
-  "guide_cash", "invoice", "optional_tour", "payment",
+  "guide_cash", "optional_tour",
   "reservation_commission", "reservation_cost", "reservation_hold",
 ].sort();
+
+/** B2.3.2 (0054) — DELETE denied for all client roles by absence of a DELETE
+ *  policy; INSERT/UPDATE keep the exact pre-0054 predicate (no role gate). */
+export const G2_DELETE_DENIED_TABLES = ["invoice", "payment"];
 
 /** G2-adjacent: hybrid write predicate (still no role gate). */
 export const G2_HYBRID_WRITE_TABLES = ["reservation_segment"];
@@ -225,8 +237,8 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   { table: "itinerary_day", select: "can_see", write: "can_manage" },
   { table: "itinerary_plan", select: "can_see", write: "can_manage" },
   { table: "itinerary_plan_item", select: "can_see_via_parent", write: "can_manage_via_parent" },
-  { table: "payment", select: "can_see", write: "can_see" },
-  { table: "invoice", select: "can_see", write: "can_see" },
+  { table: "payment", select: "can_see", write: null },  // split INSERT/UPDATE — asserted separately (0054)
+  { table: "invoice", select: "can_see", write: null },  // split INSERT/UPDATE — asserted separately (0054)
   { table: "reservation_cost", select: "can_see", write: "can_see" },
   { table: "reservation_commission", select: "can_see", write: "can_see" },
   { table: "reservation_hold", select: "can_see", write: "can_see" },
