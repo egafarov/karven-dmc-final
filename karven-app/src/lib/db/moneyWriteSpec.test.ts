@@ -10,7 +10,7 @@ import {
   MONEY_TABLES, FUTURE_SLICES, PHASE_PARITY_FIXTURES, TOUR_STARTED_STATUSES,
   POST_START_ROLES, B2_3_1_MIGRATIONS, OUT_OF_SCOPE, CALCULATION_FREEZE,
 } from "./moneyWriteSpec";
-import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, classifyQual } from "./policySpec";
+import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, classifyQual } from "./policySpec";
 import { tourStarted, canEditMoney } from "../reservation/phase";
 import { ALL_ROLES } from "../auth/capabilities";
 
@@ -19,7 +19,7 @@ const spec = (t: string) => MONEY_TABLES.find((m) => m.table === t)!;
 describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state unchanged)", () => {
   it("the modeled money tables are exactly the G2 flags from the live snapshot", () => {
     expect(MONEY_TABLES.map((m) => m.table).sort())
-      .toEqual([...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES, ...G2_DELETE_DENIED_TABLES].sort());
+      .toEqual([...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES, ...G2_DELETE_DENIED_TABLES, ...G2_PHASE_GATED_TABLES].sort());
   });
 
   it("each table's currentDbWrite matches the committed policy snapshot (drift guard)", () => {
@@ -31,6 +31,14 @@ describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state un
         const upd = POLICIES.find((p) => p.table === m.table && p.cmd === "UPDATE")!;
         expect(classifyQual(upd.qual!)).toBe(m.currentDbWrite);
         expect(upd.qual).not.toContain("auth_role"); // F1 remains owner-gated
+        continue;
+      }
+      if ((G2_PHASE_GATED_TABLES as string[]).includes(m.table)) {
+        // B2.3.3 (0055): verb policies with office + auth_can_edit_money
+        const cmds = POLICIES.filter((p) => p.table === m.table).map((p) => p.cmd).sort();
+        expect(cmds).toEqual(["DELETE", "INSERT", "SELECT", "UPDATE"]);
+        const upd = POLICIES.find((p) => p.table === m.table && p.cmd === "UPDATE")!;
+        expect(classifyQual(upd.qual!)).toBe(m.currentDbWrite); // "money_phase"
         continue;
       }
       const write = POLICIES.find((p) => p.table === m.table && p.cmd === "ALL")!;
@@ -45,14 +53,16 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(B2_3_1_MIGRATIONS).toEqual([]);
     for (const [name, s] of Object.entries(FUTURE_SLICES)) {
       if (s.implemented) {
-        expect(name).toBe("B2.3.2"); // the only implemented slice so far
+        expect(["B2.3.2", "B2.3.3"]).toContain(name); // the only implemented slices
         expect(s.approved).toBe(true);
-        expect(s.migration).toContain("0054");
+        expect(s.migration).toContain(name === "B2.3.2" ? "0054" : "0055");
         expect(s.migration).toContain("staging");
       } else {
         expect(s.migration).toContain("not created");
       }
     }
+    // B2.3.3 covers exactly the two approved tables — segment stays excluded (§5a)
+    expect(FUTURE_SLICES["B2.3.3"].tables.sort()).toEqual(["reservation_commission", "reservation_cost"]);
   });
 });
 

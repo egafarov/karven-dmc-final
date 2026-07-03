@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import {
   POLICIES, DENY_ALL_TABLES, EXPECTED_RLS_TABLES, HELPERS, classifyQual,
-  G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES,
+  G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES,
   G3_TENANT_WIDE_AUDIT, G4_SHARED_CATALOGUES, TENANT_WIDE_SETTINGS,
   G5_TENANT_WIDE_BLACKOUT, CORE_SUBTREE_EXPECTATIONS,
 } from "./policySpec";
@@ -18,8 +18,8 @@ const selectOf = (t: string) => byTable(t).find((p) => p.cmd === "SELECT");
 const writeOf = (t: string) => byTable(t).find((p) => p.cmd === "ALL");
 
 describe("B2.1 snapshot integrity", () => {
-  it("has the exact live shape: 95 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
-    expect(POLICIES.length).toBe(95); // 93 + 0054 split (payment/invoice: −2 ALL, +4 INSERT/UPDATE)
+  it("has the exact live shape: 99 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
+    expect(POLICIES.length).toBe(99); // 93 + 0054 split (+2) + 0055 phase-gate split (+4)
     expect(new Set(POLICIES.map((p) => p.table)).size).toBe(47);
     expect(EXPECTED_RLS_TABLES.length).toBe(48);
   });
@@ -124,6 +124,29 @@ describe("G2 — money writes have no DB role gate (app canEditMoney is the only
       expect(classifyQual(updP.qual!)).toBe("can_see");
       expect(updP.withCheck).toBe(updP.qual); // WITH CHECK mirrors USING — old behavior preserved
       expect(insP.withCheck).not.toContain("auth_role"); // still no role gate (F1 stays owner-gated)
+    }
+  });
+
+  // B2.3.3 (0055) — phase-aware gate on cost/commission; SELECT untouched
+  it("reservation_cost/commission: verb policies use office AND auth_can_edit_money; SELECT stays can_see", () => {
+    expect(G2_PHASE_GATED_TABLES).toEqual(["reservation_commission", "reservation_cost"]);
+    for (const t of G2_PHASE_GATED_TABLES) {
+      const rows = byTable(t);
+      expect(rows.map((p) => p.cmd).sort()).toEqual(["DELETE", "INSERT", "SELECT", "UPDATE"]); // no ALL
+      expect(classifyQual(selectOf(t)!.qual!)).toBe("can_see"); // reads unchanged
+      const insP = rows.find((p) => p.cmd === "INSERT")!;
+      const updP = rows.find((p) => p.cmd === "UPDATE")!;
+      const delP = rows.find((p) => p.cmd === "DELETE")!;
+      expect(classifyQual(insP.withCheck!)).toBe("money_phase");
+      expect(classifyQual(updP.qual!)).toBe("money_phase");
+      expect(updP.withCheck).toBe(updP.qual);
+      expect(classifyQual(delP.qual!)).toBe("money_phase");
+      expect(delP.withCheck).toBeNull();
+      // both office scope and phase authorization must be present in every write predicate
+      for (const q of [insP.withCheck!, updP.qual!, delP.qual!]) {
+        expect(q).toContain("auth_can_see_office");
+        expect(q).toContain("auth_can_edit_money(reservation_id)");
+      }
     }
   });
 });

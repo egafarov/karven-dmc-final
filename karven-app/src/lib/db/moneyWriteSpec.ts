@@ -99,13 +99,15 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
   },
   {
+    // B2.3.3 (0055) IMPLEMENTED: verb policies = office AND auth_can_edit_money (parity-proven).
     table: "reservation_cost", sensitivity: "finance", appGate: "canEditMoney", appDeletePath: true,
-    currentDbWrite: "can_see", futureSlice: "B2.3.3", ownerGated: false, // Q1+Q2: phase mirror after parity proof
+    currentDbWrite: "money_phase", futureSlice: "B2.3.3", ownerGated: false,
     target: { INSERT: "phase_gated", UPDATE: "phase_gated", DELETE: "phase_gated" },
   },
   {
+    // B2.3.3 (0055) IMPLEMENTED.
     table: "reservation_commission", sensitivity: "finance", appGate: "canEditMoney", appDeletePath: true,
-    currentDbWrite: "can_see", futureSlice: "B2.3.3", ownerGated: false,
+    currentDbWrite: "money_phase", futureSlice: "B2.3.3", ownerGated: false,
     target: { INSERT: "phase_gated", UPDATE: "phase_gated", DELETE: "phase_gated" },
   },
   {
@@ -128,7 +130,9 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     // segmentActions gates MONEY fields via reason/phase, but segments also carry
     // non-money structure (routing, dates). A table-level phase gate could block
     // legitimate operational edits — Q6: analyze only; STOP-and-ask before any slice.
-    currentDbWrite: "can_see_hybrid", futureSlice: "B2.3.3", ownerGated: true, cautionNonMoneyEdits: true,
+    // EXCLUDED from B2.3.3 per plan §5a (live columns country/label/note/is_lead are
+    // operational). Any future slice requires a separate owner STOP-and-ask plan.
+    currentDbWrite: "can_see_hybrid", futureSlice: "keep", ownerGated: true, cautionNonMoneyEdits: true,
     target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "owner_gated_tbd" },
   },
 ];
@@ -136,6 +140,6 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
 /** Slice plan. `implemented` = migration applied to staging (never production yet). */
 export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean; implemented?: boolean }> = {
   "B2.3.2": { migration: "0054_deny_delete_payment_invoice (staging)", tables: ["invoice", "payment"], approved: true, implemented: true },  // Q3
-  "B2.3.3": { migration: "0055 (phase gate, not created)", tables: ["reservation_cost", "reservation_commission", "reservation_segment?"], approved: false }, // Q2: after parity proof only
+  "B2.3.3": { migration: "0055_phase_gate_cost_commission (staging)", tables: ["reservation_cost", "reservation_commission"], approved: true, implemented: true }, // Q2 parity proven 2026-07-03; segment EXCLUDED (§5a)
   "B2.3.4": { migration: "TBD — F1 closure (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // Q4/Q5 undecided
 };

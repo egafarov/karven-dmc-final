@@ -26,7 +26,11 @@
  *    gate). Slice B2.3.2 (migration 0054) denied DELETE on payment/invoice for
  *    all client roles (the app only voids/cancels — never deletes); their old
  *    FOR ALL write policies were split into INSERT+UPDATE with byte-identical
- *    predicates. Remaining G2 work (phase gate, F1) stays owner-gated.
+ *    predicates. Slice B2.3.3 (migration 0055) added the phase-aware gate to
+ *    reservation_cost/reservation_commission via private.auth_can_edit_money
+ *    (mirrors app phase.ts: pre-start anyone in-office; post-start admin/master/
+ *    finance only). Remaining G2 work (F1 payments/invoices, guide_cash) stays
+ *    owner-gated; reservation_segment excluded (mixed money+operational columns).
  * G3 audit_log readable tenant-wide by admin/master/finance (no office column).
  *    Unchanged in B2.1; owner-gated later slice (D11).
  * G4 shared catalogues are tenant-wide BY DESIGN for now (D11) — do not "fix".
@@ -52,6 +56,8 @@ const roleAny = (roles: string[]) =>
 const qRole = (roles: string[]) => `(${T} AND ${roleAny(roles)})`;
 const Q_SEE = `(${T} AND private.auth_can_see_office(office_id))`;
 const Q_MANAGE = `(${T} AND private.auth_can_manage_office(office_id))`;
+/** B2.3.3 (0055): office scope AND phase-authorization (mirrors app canEditMoney). */
+const Q_SEE_MONEY = `(${T} AND private.auth_can_see_office(office_id) AND private.auth_can_edit_money(reservation_id))`;
 
 const AM = ["admin", "master"];
 const AMF = ["admin", "master", "finance"];
@@ -62,6 +68,7 @@ const all = (table: string, qual: string, policy = `${table}_write`): PolicyRow 
 // B2.3.2 (0054): payment/invoice writes are split — INSERT + UPDATE, NO DELETE policy.
 const ins = (table: string, qual: string): PolicyRow => ({ table, policy: `${table}_insert`, cmd: "INSERT", qual: null, withCheck: qual });
 const upd = (table: string, qual: string): PolicyRow => ({ table, policy: `${table}_update`, cmd: "UPDATE", qual, withCheck: qual });
+const del = (table: string, qual: string): PolicyRow => ({ table, policy: `${table}_delete`, cmd: "DELETE", qual, withCheck: null });
 
 /* Verbatim custom predicates (multi-line exactly as pg_policies renders them). */
 const Q_PLAN_ITEM_SEE = "(EXISTS ( SELECT 1\n   FROM itinerary_plan p\n  WHERE ((p.id = itinerary_plan_item.plan_id) AND (p.tenant_id = private.auth_tenant_id()) AND private.auth_can_see_office(p.office_id))))";
@@ -109,8 +116,11 @@ export const POLICIES: PolicyRow[] = [
   sel("program_template_version", Q_SEE, "ptv_select"), all("program_template_version", Q_MANAGE, "ptv_write"),
   sel("quotation", Q_SEE), all("quotation", Q_MANAGE),
   sel("reservation", Q_SEE), all("reservation", Q_MANAGE),
-  sel("reservation_commission", Q_SEE), all("reservation_commission", Q_SEE),
-  sel("reservation_cost", Q_SEE), all("reservation_cost", Q_SEE),
+  // B2.3.3 (0055): phase-gated verb policies; SELECT untouched
+  del("reservation_commission", Q_SEE_MONEY), ins("reservation_commission", Q_SEE_MONEY),
+  sel("reservation_commission", Q_SEE), upd("reservation_commission", Q_SEE_MONEY),
+  del("reservation_cost", Q_SEE_MONEY), ins("reservation_cost", Q_SEE_MONEY),
+  sel("reservation_cost", Q_SEE), upd("reservation_cost", Q_SEE_MONEY),
   sel("reservation_hold", Q_SEE), all("reservation_hold", Q_SEE),
   { table: "reservation_note", policy: "reservation_note_delete", cmd: "DELETE", qual: Q_NOTE_DELETE, withCheck: null },
   { table: "reservation_note", policy: "reservation_note_insert", cmd: "INSERT", qual: null, withCheck: Q_NOTE_INSERT },
@@ -149,6 +159,8 @@ export const HELPERS: Record<string, string> = {
   auth_can_see_office:
     "own office OR admin OR (master|finance AND target is a virtual child of my office) — GE sees GE+AM, never AZ",
   auth_can_manage_office: "same as can_see minus finance (finance cannot write operational records)",
+  auth_can_edit_money:
+    "authorization only (0055): admin/master/finance always; others only while the reservation is NOT started (status in_operation/completed/archived or start_date <= current_date; UTC ≡ app today)",
   next_invoice_number: "per-tenant sequential INV-00001 via deny-all invoice_counter",
   set_invoice_number: "BEFORE INSERT trigger filling invoice.number",
   audit_capture: "generic audit trigger writing audit_log",
@@ -158,6 +170,7 @@ export const HELPERS: Record<string, string> = {
 
 export type PolicyClass =
   | "custom_identity"       // profile / reservation_note — auth.uid()-based
+  | "money_phase"           // B2.3.3: office scope AND auth_can_edit_money(reservation_id)
   | "can_manage_via_parent"
   | "can_see_via_parent"
   | "can_see_hybrid"        // reservation_segment: subtree OR own-reservation segments
@@ -173,6 +186,7 @@ export type PolicyClass =
 export function classifyQual(q: string): PolicyClass {
   const viaParent = q.startsWith("(EXISTS");
   if (q.includes("auth.uid()")) return "custom_identity";
+  if (q.includes("auth_can_edit_money")) return "money_phase";
   if (q.includes("auth_can_manage_office")) return viaParent ? "can_manage_via_parent" : "can_manage";
   if (q.includes("auth_can_see_office")) {
     if (viaParent) return "can_see_via_parent";
@@ -200,9 +214,12 @@ export const HARMONIZED_G1_TABLES = [
  *  payment/invoice left this list in B2.3.2 (0054): their writes are now split
  *  INSERT/UPDATE (same predicate, still no role gate) with DELETE denied. */
 export const G2_MONEY_WRITE_NO_ROLE_GATE = [
-  "guide_cash", "optional_tour",
-  "reservation_commission", "reservation_cost", "reservation_hold",
+  "guide_cash", "optional_tour", "reservation_hold",
 ].sort();
+
+/** B2.3.3 (0055) — verb policies gated by office AND auth_can_edit_money
+ *  (pre-start: any own-office role; post-start: admin/master/finance). */
+export const G2_PHASE_GATED_TABLES = ["reservation_commission", "reservation_cost"];
 
 /** B2.3.2 (0054) — DELETE denied for all client roles by absence of a DELETE
  *  policy; INSERT/UPDATE keep the exact pre-0054 predicate (no role gate). */
@@ -239,8 +256,8 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   { table: "itinerary_plan_item", select: "can_see_via_parent", write: "can_manage_via_parent" },
   { table: "payment", select: "can_see", write: null },  // split INSERT/UPDATE — asserted separately (0054)
   { table: "invoice", select: "can_see", write: null },  // split INSERT/UPDATE — asserted separately (0054)
-  { table: "reservation_cost", select: "can_see", write: "can_see" },
-  { table: "reservation_commission", select: "can_see", write: "can_see" },
+  { table: "reservation_cost", select: "can_see", write: null },       // phase-gated verbs — asserted separately (0055)
+  { table: "reservation_commission", select: "can_see", write: null }, // phase-gated verbs — asserted separately (0055)
   { table: "reservation_hold", select: "can_see", write: "can_see" },
   { table: "guide_cash", select: "can_see", write: "can_see" },
   { table: "optional_tour", select: "can_see", write: "can_see" },
