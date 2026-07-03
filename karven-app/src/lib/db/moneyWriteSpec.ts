@@ -1,0 +1,139 @@
+/**
+ * P1-B2.3.1 — Money-write authorization DESIGN FREEZE (spec only — enforces nothing).
+ *
+ * This file pins the TARGET authorization matrix for the G2 money tables and the
+ * slice plan approved by the owner (Q1–Q10, 2 July 2026). No policy, migration,
+ * app action or calculation is changed by this file; `moneyWriteSpec.test.ts`
+ * asserts the spec stays consistent with the live policy snapshot (policySpec)
+ * and with the app's phase rule (phase.ts) until a future approved slice
+ * deliberately updates both.
+ *
+ * ── PERMANENT HARD RULE (owner) ──────────────────────────────────────────────
+ * CALCULATION LOGIC MUST NOT CHANGE. B2.3 restricts WHO may write money records;
+ * it must never change HOW prices, costs, margins, totals, invoices, payments,
+ * commissions, guide cash or reports are calculated. Any slice that could touch
+ * a calculation path stops and asks the owner first.
+ */
+
+import type { PolicyClass } from "./policySpec";
+
+export const CALCULATION_FREEZE =
+  "authorization-only: no pricing/tier/markup/FX/FOC/child/cost-aggregation/invoice/payment/commission/guide-cash/report calculation may change" as const;
+
+/** Explicitly out of scope for all of B2.3 (structural test pins this). */
+export const OUT_OF_SCOPE = [
+  "invoice numbering (0038 trigger + deny-all invoice_counter)",
+  "archived-lock trigger (0037)",
+  "audit triggers (0036)",
+  "correction-reason RPCs (0039, SECURITY INVOKER)",
+  "any calculation logic (see CALCULATION_FREEZE)",
+] as const;
+
+/** Migrations created by B2.3.1 — must stay empty (design freeze only). */
+export const B2_3_1_MIGRATIONS: string[] = [];
+
+/** Tour-started statuses — MUST equal the phase.ts rule (parity-pinned in tests). */
+export const TOUR_STARTED_STATUSES = ["archived", "completed", "in_operation"] as const;
+export const POST_START_ROLES = ["admin", "finance", "master"] as const; // = phase.ts PRIVILEGED
+
+/**
+ * Phase parity fixtures: the SAME cases must hold for TS `tourStarted`/`canEditMoney`
+ * today and for any future SQL helper (B2.3.3) before it may ship. The boundary
+ * case startDate === today is deliberately included; the SQL side must evaluate
+ * dates in the same calendar as the app's `today` (timezone note: app passes a
+ * server-local YYYY-MM-DD string; SQL `current_date` uses the DB timezone —
+ * equivalence on staging must be PROVEN at B2.3.3, not assumed).
+ */
+export interface PhaseFixture { status: string; startDate: string | null; today: string; started: boolean }
+export const PHASE_PARITY_FIXTURES: PhaseFixture[] = [
+  { status: "option", startDate: "2026-07-10", today: "2026-07-02", started: false },
+  { status: "confirmed", startDate: "2026-07-10", today: "2026-07-02", started: false },
+  { status: "confirmed", startDate: "2026-07-02", today: "2026-07-02", started: true }, // boundary: start today
+  { status: "confirmed", startDate: "2026-06-30", today: "2026-07-02", started: true },
+  { status: "in_operation", startDate: "2026-08-01", today: "2026-07-02", started: true }, // status wins
+  { status: "completed", startDate: null, today: "2026-07-02", started: true },
+  { status: "archived", startDate: null, today: "2026-07-02", started: true },
+  { status: "option", startDate: null, today: "2026-07-02", started: false },
+];
+
+export type Verb = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+export type Phase = "pre_start" | "post_start";
+/** Target write rule per verb (authorization only). */
+export type TargetRule =
+  | "office_scope_any_role"   // current behavior: own office (0032 helpers), no role gate
+  | "phase_gated"             // own office AND (pre-start: any role | post-start: admin/master/finance) — mirrors canEditMoney
+  | "deny_all"                // no policy for this verb (default deny; service_role unaffected)
+  | "keep_current"            // explicitly unchanged
+  | "owner_gated_tbd";        // business rule not decided (Q4/Q5) — no change until owner decides
+
+export interface MoneyTableSpec {
+  table: string;
+  sensitivity: "finance" | "operational" | "money_adjacent";
+  /** Server-side app gate today (verified in code, 2 July 2026). */
+  appGate: "canEditMoney" | "none" | "state_machine_only";
+  /** Does the app have ANY delete path for this table? */
+  appDeletePath: boolean;
+  /** Current DB write-policy class (must match policySpec until a migration changes it). */
+  currentDbWrite: PolicyClass;
+  /** Future slice that may change this table (approved plan §6). */
+  futureSlice: "B2.3.2" | "B2.3.3" | "B2.3.4" | "keep";
+  /** True while the business rule awaits an owner decision (Q4/Q5/Q6). */
+  ownerGated: boolean;
+  /** Segment caution (Q6): table-level RLS could hit non-money operational edits. */
+  cautionNonMoneyEdits?: boolean;
+  /** TARGET end-state per verb (INSERT/UPDATE/DELETE; SELECT never changes in B2.3). */
+  target: Record<Exclude<Verb, "SELECT">, TargetRule>;
+}
+
+export const MONEY_TABLES: MoneyTableSpec[] = [
+  {
+    table: "payment", sensitivity: "finance", appGate: "none", appDeletePath: false,
+    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // deny-DELETE approved (Q3); INSERT/UPDATE rule = F1, owner-gated (Q4)
+    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
+  },
+  {
+    table: "invoice", sensitivity: "finance", appGate: "state_machine_only", appDeletePath: false,
+    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // deny-DELETE approved (Q3); INSERT/UPDATE = F1 (Q4)
+    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
+  },
+  {
+    table: "reservation_cost", sensitivity: "finance", appGate: "canEditMoney", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "B2.3.3", ownerGated: false, // Q1+Q2: phase mirror after parity proof
+    target: { INSERT: "phase_gated", UPDATE: "phase_gated", DELETE: "phase_gated" },
+  },
+  {
+    table: "reservation_commission", sensitivity: "finance", appGate: "canEditMoney", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "B2.3.3", ownerGated: false,
+    target: { INSERT: "phase_gated", UPDATE: "phase_gated", DELETE: "phase_gated" },
+  },
+  {
+    table: "guide_cash", sensitivity: "finance", appGate: "none", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: true, // Q5 undecided
+    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "owner_gated_tbd" },
+  },
+  {
+    table: "optional_tour", sensitivity: "operational", appGate: "none", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "keep", ownerGated: false, // Q6: unchanged
+    target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "keep_current" },
+  },
+  {
+    table: "reservation_hold", sensitivity: "money_adjacent", appGate: "none", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "keep", ownerGated: false, // Q6: unchanged
+    target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "keep_current" },
+  },
+  {
+    table: "reservation_segment", sensitivity: "operational", appGate: "canEditMoney", appDeletePath: true,
+    // segmentActions gates MONEY fields via reason/phase, but segments also carry
+    // non-money structure (routing, dates). A table-level phase gate could block
+    // legitimate operational edits — Q6: analyze only; STOP-and-ask before any slice.
+    currentDbWrite: "can_see_hybrid", futureSlice: "B2.3.3", ownerGated: true, cautionNonMoneyEdits: true,
+    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "owner_gated_tbd" },
+  },
+];
+
+/** Approved future slice plan (no migration exists yet for any of these). */
+export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean }> = {
+  "B2.3.2": { migration: "0054 (deny DELETE, not created)", tables: ["invoice", "payment"], approved: true },  // Q3
+  "B2.3.3": { migration: "0055 (phase gate, not created)", tables: ["reservation_cost", "reservation_commission", "reservation_segment?"], approved: false }, // Q2: after parity proof only
+  "B2.3.4": { migration: "TBD — F1 closure (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // Q4/Q5 undecided
+};

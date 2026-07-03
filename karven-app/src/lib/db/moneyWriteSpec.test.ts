@@ -1,0 +1,127 @@
+/**
+ * P1-B2.3.1 — structural tests for the money-write design freeze.
+ * Pure unit tests: no DB, no staging, no policy/app changes. They pin:
+ *  (1) the spec ⇄ live-snapshot linkage (G2 flags in policySpec),
+ *  (2) the spec ⇄ app-rule linkage (phase.ts semantics via parity fixtures),
+ *  (3) the approved slice boundaries (Q1–Q10) so nothing expands silently.
+ */
+import { describe, it, expect } from "vitest";
+import {
+  MONEY_TABLES, FUTURE_SLICES, PHASE_PARITY_FIXTURES, TOUR_STARTED_STATUSES,
+  POST_START_ROLES, B2_3_1_MIGRATIONS, OUT_OF_SCOPE, CALCULATION_FREEZE,
+} from "./moneyWriteSpec";
+import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, classifyQual } from "./policySpec";
+import { tourStarted, canEditMoney } from "../reservation/phase";
+import { ALL_ROLES } from "../auth/capabilities";
+
+const spec = (t: string) => MONEY_TABLES.find((m) => m.table === t)!;
+
+describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state unchanged)", () => {
+  it("the modeled money tables are exactly the G2 flags from the live snapshot", () => {
+    expect(MONEY_TABLES.map((m) => m.table).sort())
+      .toEqual([...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES].sort());
+  });
+
+  it("each table's currentDbWrite matches the committed policy snapshot (drift guard)", () => {
+    for (const m of MONEY_TABLES) {
+      const write = POLICIES.find((p) => p.table === m.table && p.cmd === "ALL")!;
+      expect(classifyQual(write.qual!)).toBe(m.currentDbWrite);
+      expect(write.qual).not.toContain("auth_role"); // still no role gate — until an approved migration
+    }
+  });
+});
+
+describe("B2.3.1 §E2 — design freeze creates no migration", () => {
+  it("B2.3.1 migration list is empty; future migrations are named but not created", () => {
+    expect(B2_3_1_MIGRATIONS).toEqual([]);
+    for (const s of Object.values(FUTURE_SLICES)) expect(s.migration).toContain("not created");
+  });
+});
+
+describe("B2.3.1 §E3 — calculation freeze (authorization-only)", () => {
+  it("the spec declares the permanent calculation hard rule and stays authorization-only", () => {
+    expect(CALCULATION_FREEZE).toContain("authorization-only");
+    expect(OUT_OF_SCOPE.join(" ")).toContain("any calculation logic");
+    // target rules vocabulary contains no calculation concepts — only auth outcomes
+    for (const m of MONEY_TABLES)
+      for (const rule of Object.values(m.target))
+        expect(["office_scope_any_role", "phase_gated", "deny_all", "keep_current", "owner_gated_tbd"]).toContain(rule);
+  });
+});
+
+describe("B2.3.1 §E4 — deny-DELETE slice (Q3) is isolated to payment + invoice", () => {
+  it("B2.3.2 covers exactly invoice+payment; DELETE target deny_all; app has no delete path", () => {
+    expect(FUTURE_SLICES["B2.3.2"].tables.sort()).toEqual(["invoice", "payment"]);
+    expect(FUTURE_SLICES["B2.3.2"].approved).toBe(true);
+    for (const t of ["payment", "invoice"]) {
+      expect(spec(t).target.DELETE).toBe("deny_all");
+      expect(spec(t).appDeletePath).toBe(false); // void/cancel are UPDATEs/RPC — never delete
+    }
+    // no other table targets deny_all
+    for (const m of MONEY_TABLES)
+      if (!["payment", "invoice"].includes(m.table)) expect(m.target.DELETE).not.toBe("deny_all");
+  });
+});
+
+describe("B2.3.1 §E5/§E6 — owner-gated decisions stay open (Q4/Q5)", () => {
+  it("payment/invoice INSERT+UPDATE rule (F1) is owner-gated TBD", () => {
+    for (const t of ["payment", "invoice"]) {
+      expect(spec(t).ownerGated).toBe(true);
+      expect(spec(t).appGate).not.toBe("canEditMoney"); // the F1 finding itself
+      expect(spec(t).target.INSERT).toBe("owner_gated_tbd");
+      expect(spec(t).target.UPDATE).toBe("owner_gated_tbd");
+    }
+  });
+
+  it("guide_cash is owner-gated TBD across all verbs (Q5)", () => {
+    expect(spec("guide_cash").ownerGated).toBe(true);
+    expect(spec("guide_cash").appGate).toBe("none");
+    for (const rule of Object.values(spec("guide_cash").target)) expect(rule).toBe("owner_gated_tbd");
+  });
+});
+
+describe("B2.3.1 §E7/§E8 — unchanged tables and the segment caution (Q6)", () => {
+  it("optional_tour and reservation_hold are keep_current everywhere", () => {
+    for (const t of ["optional_tour", "reservation_hold"]) {
+      expect(spec(t).futureSlice).toBe("keep");
+      for (const rule of Object.values(spec(t).target)) expect(rule).toBe("keep_current");
+    }
+  });
+
+  it("reservation_segment is flagged: table-level RLS may hit non-money operational edits — STOP-and-ask", () => {
+    const s = spec("reservation_segment");
+    expect(s.cautionNonMoneyEdits).toBe(true);
+    expect(s.ownerGated).toBe(true);
+    expect(s.currentDbWrite).toBe("can_see_hybrid"); // hybrid predicate must not be disturbed blindly
+  });
+});
+
+describe("B2.3.1 §E9 — invoice numbering / protected machinery out of scope", () => {
+  it("0038 numbering, 0037 lock, 0036 audit, 0039 RPCs are pinned out of scope", () => {
+    const joined = OUT_OF_SCOPE.join(" ");
+    for (const marker of ["0038", "0037", "0036", "0039", "invoice_counter"]) expect(joined).toContain(marker);
+  });
+});
+
+describe("B2.3.1 §C — phase semantics parity groundwork (pin TS truth for the future SQL mirror)", () => {
+  it("TOUR_STARTED_STATUSES matches phase.ts behavior status-by-status", () => {
+    for (const s of TOUR_STARTED_STATUSES) expect(tourStarted(s, "2099-01-01", "2026-07-02")).toBe(true);
+    for (const s of ["option", "confirmed", "cancelled"]) expect(tourStarted(s, "2099-01-01", "2026-07-02")).toBe(false);
+  });
+
+  it("every parity fixture matches TS tourStarted (the future SQL helper must reproduce ALL of these)", () => {
+    expect(PHASE_PARITY_FIXTURES.length).toBeGreaterThanOrEqual(8);
+    expect(PHASE_PARITY_FIXTURES.some((f) => f.startDate === f.today)).toBe(true); // boundary/timezone case present
+    for (const f of PHASE_PARITY_FIXTURES)
+      expect(tourStarted(f.status, f.startDate, f.today)).toBe(f.started);
+  });
+
+  it("canEditMoney derived from the fixtures: pre-start any role; post-start POST_START_ROLES only (Q1)", () => {
+    for (const f of PHASE_PARITY_FIXTURES) {
+      for (const role of ALL_ROLES) {
+        const expected = f.started ? (POST_START_ROLES as readonly string[]).includes(role) : true;
+        expect(canEditMoney(role, f.status, f.startDate, f.today)).toBe(expected);
+      }
+    }
+  });
+});
