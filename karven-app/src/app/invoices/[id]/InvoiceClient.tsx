@@ -17,9 +17,11 @@ const fmtDate = (s?: string | null) => s ? new Date(s + "T00:00:00Z").toLocaleDa
 const statusBadge: Record<string, string> = { draft: "bg-slate-100 text-slate-700", sent: "bg-sky-100 text-sky-700", paid: "bg-emerald-100 text-emerald-700", cancelled: "bg-red-100 text-red-700" };
 const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
 
-export default function InvoiceClient({ invoice, reservation, payments, brand: BRAND }: { invoice: Invoice; reservation: Res; payments: Payment[]; brand: Brand }) {
+export default function InvoiceClient({ invoice, reservation, payments, brand: BRAND, amf = true, canRecordPayment = true }: { invoice: Invoice; reservation: Res; payments: Payment[]; brand: Brand; amf?: boolean; canRecordPayment?: boolean }) {
   const router = useRouter();
-  const editable = invoice.status === "draft";
+  // B2.3.4.2 (D2–D4) — authorization-only UI gating, mirrors the server-action guards.
+  // amf: invoice ops (edit/status/cancel/re-issue) + payment void; canRecordPayment: phase rule (D1).
+  const editable = invoice.status === "draft" && amf;
   const cur = invoice.currency || "USD";
   const money = (x: number) => `${cur} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -85,13 +87,13 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
         <div className="flex items-center gap-2">
           <span className={`rounded px-2 py-0.5 text-xs font-bold capitalize ${statusBadge[invoice.status]}`}>{invoice.status}</span>
           {editable && <button onClick={save} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">{busy ? "…" : "Save"}</button>}
-          {(NEXT[invoice.status] ?? []).map((s) => (
+          {amf && (NEXT[invoice.status] ?? []).map((s) => (
             <button key={s} onClick={() => status(s)} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Mark {s}</button>
           ))}
-          {(invoice.status === "draft" || invoice.status === "sent") && (
+          {amf && (invoice.status === "draft" || invoice.status === "sent") && (
             <button onClick={cancel_} disabled={busy} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Cancel…</button>
           )}
-          {invoice.status === "cancelled" && (
+          {amf && invoice.status === "cancelled" && (
             <button onClick={reissue} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "…" : "Re-issue invoice"}</button>
           )}
           <button onClick={() => window.print()} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Print / PDF</button>
@@ -215,14 +217,17 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
                 <td>{p.method ?? "—"}</td>
                 <td className="text-xs">{p.reference ?? "—"}</td>
                 <td className="text-right tabular-nums">{money(Number(p.amount))}</td>
-                <td className="text-right">{!p.voided && <button onClick={() => void_(p.id)} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
+                <td className="text-right">{!p.voided && amf && <button onClick={() => void_(p.id)} disabled={busy} className="text-xs text-slate-400 hover:text-red-600">void</button>}</td>
               </tr>
             ))}
             {payments.length === 0 && <tr><td colSpan={5} className="py-3 text-center text-slate-400">No payments recorded.</td></tr>}
           </tbody>
         </table>
 
-        {invoice.status !== "cancelled" && (
+        {invoice.status !== "cancelled" && !canRecordPayment && (
+          <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">🔒 Tour has started — only Admin/Master/Finance can record payments now.</div>
+        )}
+        {invoice.status !== "cancelled" && canRecordPayment && (
           <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
             <label className="text-xs text-slate-600">Amount<input type="number" step="any" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} className="block w-28 rounded border border-slate-300 px-2 py-1 text-right text-sm tabular-nums" /></label>
             <label className="text-xs text-slate-600">Date<input type="date" value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} className="block rounded border border-slate-300 px-2 py-1 text-sm" /></label>

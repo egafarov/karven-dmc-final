@@ -1,6 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { loadBrandForReservation } from "@/lib/settings/brand";
+import { canEditMoney } from "@/lib/reservation/phase";
 import InvoiceClient from "./InvoiceClient";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +14,18 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   const { data: inv } = await supabase.from("invoice").select("*").eq("id", id).single();
   if (!inv) notFound();
-  const [{ data: res }, { data: payments }] = await Promise.all([
-    supabase.from("reservation").select("code, start_date, end_date").eq("id", inv.reservation_id).single(),
+  const [{ data: res }, { data: payments }, { data: prof }] = await Promise.all([
+    supabase.from("reservation").select("code, status, start_date, end_date").eq("id", inv.reservation_id).single(),
     supabase.from("payment").select("id, amount, currency, paid_on, method, reference, note, voided").eq("invoice_id", id).order("paid_on"),
+    supabase.from("profile").select("role").eq("id", user.id).single(),
   ]);
 
+  // B2.3.4.2 — authorization flags only (mirror the server-action guards; no calculation)
+  const role = (prof?.role as string) ?? "regular";
+  const amf = ["admin", "master", "finance"].includes(role);
+  const today = new Date().toISOString().slice(0, 10);
+  const canRecordPayment = canEditMoney(role, (res?.status as string) ?? null, (res?.start_date as string | null) ?? null, today);
+
   const brand = await loadBrandForReservation(supabase, inv.reservation_id);
-  return <InvoiceClient invoice={inv} reservation={res ?? null} payments={payments ?? []} brand={brand} />;
+  return <InvoiceClient invoice={inv} reservation={res ?? null} payments={payments ?? []} brand={brand} amf={amf} canRecordPayment={canRecordPayment} />;
 }

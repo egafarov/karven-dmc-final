@@ -176,6 +176,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       revenueUSD={revenueUSD}
       revenueSource={revenueSource}
       moneyEditable={moneyEditable}
+      amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
       holds={holds ?? []}
       optionals={optionals ?? []}
       guideCash={guideCash ?? []}

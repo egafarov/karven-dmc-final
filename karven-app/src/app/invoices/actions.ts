@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
 import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
 import { sumPayments } from "@/lib/payment/balance";
 import { saleCcy, cap } from "@/lib/validate";
@@ -11,7 +12,7 @@ import { saleCcy, cap } from "@/lib/validate";
  *  The invoice number is assigned by the DB sequence (migration 0038). Office & tenant inherited
  *  from the reservation, not the actor. */
 export async function createInvoiceForReservation(reservationId: string): Promise<string> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId, role } = await actionContext();
   const { data: r, error: er } = await supabase
     .from("reservation").select("id, tenant_id, office_id, partner_name, title, snapshot").eq("id", reservationId).single();
   if (er) throw new Error(er.message);
@@ -19,6 +20,10 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   // a live (non-cancelled) invoice already exists → return it (idempotent)
   const { data: live } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
   if (live) return live.id as string;
+
+  // B2.3.4.2 (D2) — the CREATE path is Admin/Master/Finance only (the idempotent
+  // return above stays open so anyone may still OPEN an existing invoice).
+  assertMoneyPrivileged(role, "issue invoices");
 
   const lines = buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
   const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR)
@@ -36,7 +41,8 @@ export async function createInvoiceForReservation(reservationId: string): Promis
  *  history; a corrected one can then be re-issued via createInvoiceForReservation. The reason is
  *  recorded in audit_log.reason (the RPC sets the audit GUC inside the cancelling transaction). */
 export async function cancelInvoice(invoiceId: string, reservationId: string, reason: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertMoneyPrivileged(role, "cancel invoices"); // B2.3.4.2 (D3) — reason/RPC behavior unchanged
   if (!reason || !reason.trim()) throw new Error("A cancellation reason is required.");
   const { error } = await supabase.rpc("cancel_invoice", { p_invoice_id: invoiceId, p_reason: reason.trim().slice(0, 500) });
   if (error) throw new Error(error.message);
@@ -52,7 +58,8 @@ export interface UpdateInvoiceInput {
   currency?: string;
 }
 export async function updateInvoice(id: string, input: UpdateInvoiceInput): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertMoneyPrivileged(role, "edit invoices"); // B2.3.4.2 (D2) — draft-only rule below unchanged
   // Locks on send: an invoice may only be edited while it is a draft (server-side enforcement,
   // not just the hidden UI button).
   const { data: cur, error: ce } = await supabase.from("invoice").select("status").eq("id", id).single();
@@ -90,11 +97,15 @@ async function syncInvoicePaidStatus(supabase: Awaited<ReturnType<typeof actionC
 
 export interface AddPaymentInput { amount: number; paidOn?: string; method?: string; reference?: string; note?: string }
 export async function addPayment(invoiceId: string, input: AddPaymentInput): Promise<void> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId, role } = await actionContext();
   if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");
   const { data: inv, error: ei } = await supabase
     .from("invoice").select("tenant_id, office_id, reservation_id, currency").eq("id", invoiceId).single();
   if (ei) throw new Error(ei.message);
+  // B2.3.4.2 (D1) — payment INSERT is phase-gated like cost/commission; before the write.
+  const { data: res, error: rr } = await supabase.from("reservation").select("status, start_date").eq("id", inv.reservation_id).single();
+  if (rr) throw new Error(rr.message);
+  assertPaymentInsertAllowed(role, res.status as string, res.start_date as string | null, new Date().toISOString().slice(0, 10));
   const { error } = await supabase.from("payment").insert({
     tenant_id: inv.tenant_id, office_id: inv.office_id, reservation_id: inv.reservation_id, invoice_id: invoiceId,
     kind: "client", amount: Number(input.amount), currency: inv.currency,
@@ -107,7 +118,8 @@ export async function addPayment(invoiceId: string, input: AddPaymentInput): Pro
 }
 
 export async function voidPayment(paymentId: string, invoiceId: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertMoneyPrivileged(role, "void payments"); // B2.3.4.2 (D4)
   const { data, error } = await supabase.from("payment").update({ voided: true }).eq("id", paymentId).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
@@ -119,7 +131,8 @@ export async function voidPayment(paymentId: string, invoiceId: string): Promise
 // captured into audit_log. setInvoiceStatus only moves draft→sent and sent→paid.
 const NEXT: Record<string, string[]> = { draft: ["sent"], sent: ["paid"], paid: [], cancelled: [] };
 export async function setInvoiceStatus(id: string, to: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertMoneyPrivileged(role, "change invoice status"); // B2.3.4.2 (D2) — state machine unchanged
   const { data: cur, error: e1 } = await supabase.from("invoice").select("status").eq("id", id).single();
   if (e1) throw new Error(e1.message);
   const from = cur.status as string;

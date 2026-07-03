@@ -171,7 +171,8 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                         </td>
                       )}
                       <td className="whitespace-nowrap text-[11px]">
-                        <button disabled={busy === r.id} onClick={() => openInvoice(r.id)} title="Invoice" className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
+                        {/* B2.3.4.2 (D2) — issuing a NEW invoice is AMF-only; opening an existing one stays available */}
+                        <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
                         <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
                         <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
                         <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>

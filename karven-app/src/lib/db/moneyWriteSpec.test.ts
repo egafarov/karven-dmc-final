@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import {
   MONEY_TABLES, FUTURE_SLICES, PHASE_PARITY_FIXTURES, TOUR_STARTED_STATUSES,
   POST_START_ROLES, B2_3_1_MIGRATIONS, OUT_OF_SCOPE, CALCULATION_FREEZE,
-  F1_DECIDED_NOT_ENFORCED,
+  F1_APP_ENFORCED_RLS_PENDING,
 } from "./moneyWriteSpec";
 import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, classifyQual } from "./policySpec";
 import { tourStarted, canEditMoney } from "../reservation/phase";
@@ -54,10 +54,12 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(B2_3_1_MIGRATIONS).toEqual([]);
     for (const [name, s] of Object.entries(FUTURE_SLICES)) {
       if (s.implemented) {
-        expect(["B2.3.2", "B2.3.3", "B2.3.4.1"]).toContain(name); // the only implemented slices
+        expect(["B2.3.2", "B2.3.3", "B2.3.4.1", "B2.3.4.2"]).toContain(name); // the only implemented slices
         expect(s.approved).toBe(true);
         if (name === "B2.3.4.1") {
           expect(s.migration).toContain("spec/tests freeze"); // decision freeze — no migration by design
+        } else if (name === "B2.3.4.2") {
+          expect(s.migration).toContain("app-action guards"); // app layer — no migration by design (D6)
         } else {
           expect(s.migration).toContain(name === "B2.3.2" ? "0054" : "0055");
           expect(s.migration).toContain("staging");
@@ -68,10 +70,11 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     }
     // B2.3.3 covers exactly the two approved tables — segment stays excluded (§5a)
     expect(FUTURE_SLICES["B2.3.3"].tables.sort()).toEqual(["reservation_commission", "reservation_cost"]);
-    // B2.3.4 sequence pinned (D6/D7): app guards (4.2) then RLS mirror (4.3) — both future
-    expect(FUTURE_SLICES["B2.3.4.2"].approved).toBe(false);
+    // B2.3.4 sequence pinned (D6/D7): app guards (4.2) DONE; RLS mirror (4.3) still future
+    expect(FUTURE_SLICES["B2.3.4.2"].implemented).toBe(true);
     expect(FUTURE_SLICES["B2.3.4.2"].migration).toContain("app-action guards");
     expect(FUTURE_SLICES["B2.3.4.3"].approved).toBe(false);
+    expect(FUTURE_SLICES["B2.3.4.3"].implemented).toBeUndefined();
     expect(FUTURE_SLICES["B2.3.4.3"].migration).toContain("RLS mirror");
   });
 });
@@ -118,10 +121,13 @@ describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet
     expect(spec("guide_cash").target).toEqual({ INSERT: "keep_current", UPDATE: "keep_current", DELETE: "amf_only" });
   });
 
-  it("decided but NOT enforced: live snapshot still shows pre-B2.3.4 predicates (no runtime change)", () => {
-    expect(F1_DECIDED_NOT_ENFORCED).toBe(true);
+  it("APP-enforced (B2.3.4.2), RLS mirror pending: DB policies still show pre-B2.3.4 predicates", () => {
+    expect(F1_APP_ENFORCED_RLS_PENDING).toBe(true);
+    for (const t of ["payment", "invoice", "guide_cash"]) {
+      expect(spec(t).appGate).toBe("b2342_guards"); // server-action guards live (moneyGuards)
+    }
     for (const t of ["payment", "invoice"]) {
-      // still only the B2.3.2 state: INSERT/UPDATE with plain can_see, no role/phase gate, no DELETE
+      // DB still the B2.3.2 state: INSERT/UPDATE with plain can_see, no role/phase gate, no DELETE
       const rows = POLICIES.filter((p) => p.table === t);
       expect(rows.map((p) => p.cmd).sort()).toEqual(["INSERT", "SELECT", "UPDATE"]);
       for (const p of rows) {
@@ -129,12 +135,10 @@ describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet
         expect(q).not.toContain("auth_role");
         expect(q).not.toContain("auth_can_edit_money");
       }
-      expect(spec(t).appGate).not.toBe("canEditMoney"); // app actions untouched in B2.3.4.1
     }
-    // guide_cash still the original FOR ALL office-scope write
+    // guide_cash DB write still the original FOR ALL office-scope policy (mirror = B2.3.4.3)
     const gcw = POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "ALL")!;
     expect(classifyQual(gcw.qual!)).toBe("can_see");
-    expect(spec("guide_cash").appGate).toBe("none");
   });
 });
 

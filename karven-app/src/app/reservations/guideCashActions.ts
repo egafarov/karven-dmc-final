@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { assertMoneyPrivileged } from "@/lib/reservation/moneyGuards";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 
 const KINDS = ["advance", "collection", "expense", "return"] as const;
@@ -36,8 +37,12 @@ export async function updateGuideCash(id: string, reservationId: string, patch: 
   revalidatePath(`/reservations/${reservationId}`);
 }
 
+// B2.3.4.2 (D5): guide cash is OPERATIONAL — add/update stay open to all roles in
+// their office at all phases (0037 archived-lock remains the outer guard); only
+// DELETE is restricted to Admin/Master/Finance. Authorization only, no calculation.
 export async function deleteGuideCash(id: string, reservationId: string): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertMoneyPrivileged(role, "delete guide cash entries");
   const { data, error } = await supabase.from("guide_cash").delete().eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

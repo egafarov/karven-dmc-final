@@ -67,17 +67,18 @@ export type TargetRule =
   | "keep_current"            // explicitly unchanged
   | "owner_gated_tbd";        // business rule not decided — no change until owner decides
 
-/** B2.3.4.1 (owner D1–D10, 3 July 2026): the F1 targets below are DECIDED and
- *  FROZEN here, but NOT ENFORCED yet — runtime (app actions, RLS) is unchanged.
- *  Implementation sequence (D6/D7): B2.3.4.2 app-action guards + UI disable →
- *  B2.3.4.3 RLS mirror (separate slice, only after app behavior is verified). */
-export const F1_DECIDED_NOT_ENFORCED = true;
+/** B2.3.4.1 (owner D1–D10, 3 July 2026): the F1 targets below are DECIDED and frozen.
+ *  B2.3.4.2 enforced them at the APP layer (server-action guards in paymentActions /
+ *  invoices/actions / guideCashActions + UI disable — see lib/reservation/moneyGuards).
+ *  The RLS mirror (B2.3.4.3, ~0056) is still pending — DB policies stay pre-B2.3.4. */
+export const F1_APP_ENFORCED_RLS_PENDING = true;
 
 export interface MoneyTableSpec {
   table: string;
   sensitivity: "finance" | "operational" | "money_adjacent";
-  /** Server-side app gate today (verified in code, 2 July 2026). */
-  appGate: "canEditMoney" | "none" | "state_machine_only";
+  /** Server-side app gate today. "b2342_guards" = moneyGuards enforced per the
+   *  frozen D1–D5 targets (B2.3.4.2); for guide_cash the guard covers DELETE only. */
+  appGate: "canEditMoney" | "none" | "state_machine_only" | "b2342_guards";
   /** Does the app have ANY delete path for this table? */
   appDeletePath: boolean;
   /** Current DB write-policy class (must match policySpec until a migration changes it). */
@@ -94,7 +95,7 @@ export interface MoneyTableSpec {
 
 export const MONEY_TABLES: MoneyTableSpec[] = [
   {
-    table: "payment", sensitivity: "finance", appGate: "none", appDeletePath: false,
+    table: "payment", sensitivity: "finance", appGate: "b2342_guards", appDeletePath: false,
     // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
     // B2.3.4.1 (D1/D4): TARGET DECIDED, not enforced — INSERT phase-gated (pre-start
     // anyone in-office, post-start AMF); UPDATE incl. void = AMF only at all phases.
@@ -102,7 +103,7 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     target: { INSERT: "phase_gated", UPDATE: "amf_only", DELETE: "deny_all" },
   },
   {
-    table: "invoice", sensitivity: "finance", appGate: "state_machine_only", appDeletePath: false,
+    table: "invoice", sensitivity: "finance", appGate: "b2342_guards", appDeletePath: false, // state machine + numbering (0038) preserved beneath the guards
     // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
     // B2.3.4.1 (D2/D3): TARGET DECIDED, not enforced — create/draft-update/status/send/
     // paid-state/cancel = AMF only (client-facing finance document). 0038 numbering untouched.
@@ -126,7 +127,7 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     // INSERT/UPDATE keep current own-office behavior at all phases (coordinators enter
     // guide advances during live operations); DELETE = AMF only (sensitive). 0037
     // archived-lock remains the outer hard-lock.
-    table: "guide_cash", sensitivity: "operational", appGate: "none", appDeletePath: true,
+    table: "guide_cash", sensitivity: "operational", appGate: "b2342_guards", appDeletePath: true, // guard on DELETE only; add/update untouched (D5)
     currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
     target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "amf_only" },
   },
@@ -157,6 +158,6 @@ export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]
   "B2.3.2": { migration: "0054_deny_delete_payment_invoice (staging)", tables: ["invoice", "payment"], approved: true, implemented: true },  // Q3
   "B2.3.3": { migration: "0055_phase_gate_cost_commission (staging)", tables: ["reservation_cost", "reservation_commission"], approved: true, implemented: true }, // Q2 parity proven 2026-07-03; segment EXCLUDED (§5a)
   "B2.3.4.1": { migration: "none — spec/tests freeze only (not created)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // D1–D10 decided, targets frozen
-  "B2.3.4.2": { migration: "none — app-action guards + UI disable (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // future; first app-behavior slice, separate approval
+  "B2.3.4.2": { migration: "none — app-action guards + UI disable (app layer)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // enforced 3 July 2026
   "B2.3.4.3": { migration: "~0056 RLS mirror (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // future; only after app behavior verified (D6/D7)
 };

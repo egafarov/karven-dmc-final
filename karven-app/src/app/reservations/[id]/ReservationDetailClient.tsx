@@ -43,10 +43,11 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
+  const amf = props.amf === true; // B2.3.4.2 — Admin/Master/Finance: payment void + guide-cash delete (D4/D5)
   const showProfit = props.showProfit !== false; // profit/margin visible to Admin/Master/Finance only
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
   // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
@@ -407,7 +408,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td>{p.method ?? "—"}</td>
                     <td className="text-xs">{p.reference ?? "—"}</td>
                     <td className="text-right tabular-nums">{p.currency} {Number(p.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-                    <td className="text-right">{!p.voided && <button onClick={() => confirmWrap("Void this supplier payment?", () => voidReservationPayment(p.id, r.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600">void</button>}</td>
+                    <td className="text-right">{!p.voided && amf && <button onClick={() => confirmWrap("Void this supplier payment?", () => voidReservationPayment(p.id, r.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600">void</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -423,7 +424,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <label className="text-xs text-slate-600">Date<input type="date" value={sp.paidOn} onChange={(e) => setSp({ ...sp, paidOn: e.target.value })} className={inp + " block"} /></label>
             <label className="text-xs text-slate-600">Method<select value={sp.method} onChange={(e) => setSp({ ...sp, method: e.target.value })} className={inp + " block w-24"}><option>bank</option><option>cash</option><option>card</option><option>other</option></select></label>
             <label className="text-xs text-slate-600">Ref<input value={sp.reference} onChange={(e) => setSp({ ...sp, reference: e.target.value })} className={inp + " block w-32"} /></label>
-            <button onClick={recordSupPay} disabled={busy || !(parseFloat(sp.amount) > 0)} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
+            {/* B2.3.4.2 (D1) — payment INSERT is phase-gated like costs: disabled post-start for non-AMF */}
+            <button onClick={recordSupPay} disabled={busy || lock || !(parseFloat(sp.amount) > 0)} title={lock ? "Tour has started — only Admin/Master/Finance can record payments now." : undefined} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Record</button>
           </div>
         </section>
 
@@ -565,7 +567,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td><input type="number" step="any" defaultValue={e.amount} onBlur={(ev) => gcField(e.id, { amount: parseFloat(ev.target.value) || 0 })} className={inp + " w-24 text-right"} /></td>
                     <td><input defaultValue={e.currency} onBlur={(ev) => gcField(e.id, { currency: ev.target.value })} className={inp + " w-14"} /></td>
                     <td><input defaultValue={e.note ?? ""} onBlur={(ev) => gcField(e.id, { note: ev.target.value })} className={inp + " w-40"} /></td>
-                    <td className="text-right"><button onClick={() => confirmWrap("Remove this cash entry?", () => deleteGuideCash(e.id, r.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button></td>
+                    {/* B2.3.4.2 (D5) — guide-cash DELETE is AMF-only; add/update stay operational */}
+                    <td className="text-right"><button onClick={() => confirmWrap("Remove this cash entry?", () => deleteGuideCash(e.id, r.id))} disabled={busy || !amf} title={!amf ? "Only Admin/Master/Finance can delete guide cash entries." : undefined} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-40" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}
                 {guideCash.length === 0 && <tr><td colSpan={6} className="py-3 text-center text-slate-500">No cash movements yet.</td></tr>}
