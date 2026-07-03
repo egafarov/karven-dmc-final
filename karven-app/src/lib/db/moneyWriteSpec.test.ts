@@ -9,6 +9,7 @@ import { describe, it, expect } from "vitest";
 import {
   MONEY_TABLES, FUTURE_SLICES, PHASE_PARITY_FIXTURES, TOUR_STARTED_STATUSES,
   POST_START_ROLES, B2_3_1_MIGRATIONS, OUT_OF_SCOPE, CALCULATION_FREEZE,
+  F1_DECIDED_NOT_ENFORCED,
 } from "./moneyWriteSpec";
 import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, classifyQual } from "./policySpec";
 import { tourStarted, canEditMoney } from "../reservation/phase";
@@ -53,16 +54,25 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(B2_3_1_MIGRATIONS).toEqual([]);
     for (const [name, s] of Object.entries(FUTURE_SLICES)) {
       if (s.implemented) {
-        expect(["B2.3.2", "B2.3.3"]).toContain(name); // the only implemented slices
+        expect(["B2.3.2", "B2.3.3", "B2.3.4.1"]).toContain(name); // the only implemented slices
         expect(s.approved).toBe(true);
-        expect(s.migration).toContain(name === "B2.3.2" ? "0054" : "0055");
-        expect(s.migration).toContain("staging");
+        if (name === "B2.3.4.1") {
+          expect(s.migration).toContain("spec/tests freeze"); // decision freeze — no migration by design
+        } else {
+          expect(s.migration).toContain(name === "B2.3.2" ? "0054" : "0055");
+          expect(s.migration).toContain("staging");
+        }
       } else {
         expect(s.migration).toContain("not created");
       }
     }
     // B2.3.3 covers exactly the two approved tables — segment stays excluded (§5a)
     expect(FUTURE_SLICES["B2.3.3"].tables.sort()).toEqual(["reservation_commission", "reservation_cost"]);
+    // B2.3.4 sequence pinned (D6/D7): app guards (4.2) then RLS mirror (4.3) — both future
+    expect(FUTURE_SLICES["B2.3.4.2"].approved).toBe(false);
+    expect(FUTURE_SLICES["B2.3.4.2"].migration).toContain("app-action guards");
+    expect(FUTURE_SLICES["B2.3.4.3"].approved).toBe(false);
+    expect(FUTURE_SLICES["B2.3.4.3"].migration).toContain("RLS mirror");
   });
 });
 
@@ -73,7 +83,7 @@ describe("B2.3.1 §E3 — calculation freeze (authorization-only)", () => {
     // target rules vocabulary contains no calculation concepts — only auth outcomes
     for (const m of MONEY_TABLES)
       for (const rule of Object.values(m.target))
-        expect(["office_scope_any_role", "phase_gated", "deny_all", "keep_current", "owner_gated_tbd"]).toContain(rule);
+        expect(["office_scope_any_role", "phase_gated", "amf_only", "deny_all", "keep_current", "owner_gated_tbd"]).toContain(rule);
   });
 });
 
@@ -91,20 +101,40 @@ describe("B2.3.1 §E4 — deny-DELETE slice (Q3) is isolated to payment + invoic
   });
 });
 
-describe("B2.3.1 §E5/§E6 — owner-gated decisions stay open (Q4/Q5)", () => {
-  it("payment/invoice INSERT+UPDATE rule (F1) is owner-gated TBD", () => {
-    for (const t of ["payment", "invoice"]) {
-      expect(spec(t).ownerGated).toBe(true);
-      expect(spec(t).appGate).not.toBe("canEditMoney"); // the F1 finding itself
-      expect(spec(t).target.INSERT).toBe("owner_gated_tbd");
-      expect(spec(t).target.UPDATE).toBe("owner_gated_tbd");
-    }
+describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet (D6/D7)", () => {
+  it("D1/D4 payment: INSERT phase-gated, UPDATE/void AMF-only, DELETE stays denied", () => {
+    expect(spec("payment").ownerGated).toBe(false);
+    expect(spec("payment").target).toEqual({ INSERT: "phase_gated", UPDATE: "amf_only", DELETE: "deny_all" });
   });
 
-  it("guide_cash is owner-gated TBD across all verbs (Q5)", () => {
-    expect(spec("guide_cash").ownerGated).toBe(true);
+  it("D2/D3 invoice: create/draft-update/status/cancel AMF-only, DELETE stays denied", () => {
+    expect(spec("invoice").ownerGated).toBe(false);
+    expect(spec("invoice").target).toEqual({ INSERT: "amf_only", UPDATE: "amf_only", DELETE: "deny_all" });
+  });
+
+  it("D5 guide_cash: operational — INSERT/UPDATE keep current own-office behavior, DELETE AMF-only", () => {
+    expect(spec("guide_cash").ownerGated).toBe(false);
+    expect(spec("guide_cash").sensitivity).toBe("operational");
+    expect(spec("guide_cash").target).toEqual({ INSERT: "keep_current", UPDATE: "keep_current", DELETE: "amf_only" });
+  });
+
+  it("decided but NOT enforced: live snapshot still shows pre-B2.3.4 predicates (no runtime change)", () => {
+    expect(F1_DECIDED_NOT_ENFORCED).toBe(true);
+    for (const t of ["payment", "invoice"]) {
+      // still only the B2.3.2 state: INSERT/UPDATE with plain can_see, no role/phase gate, no DELETE
+      const rows = POLICIES.filter((p) => p.table === t);
+      expect(rows.map((p) => p.cmd).sort()).toEqual(["INSERT", "SELECT", "UPDATE"]);
+      for (const p of rows) {
+        const q = p.qual ?? p.withCheck!;
+        expect(q).not.toContain("auth_role");
+        expect(q).not.toContain("auth_can_edit_money");
+      }
+      expect(spec(t).appGate).not.toBe("canEditMoney"); // app actions untouched in B2.3.4.1
+    }
+    // guide_cash still the original FOR ALL office-scope write
+    const gcw = POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "ALL")!;
+    expect(classifyQual(gcw.qual!)).toBe("can_see");
     expect(spec("guide_cash").appGate).toBe("none");
-    for (const rule of Object.values(spec("guide_cash").target)) expect(rule).toBe("owner_gated_tbd");
   });
 });
 

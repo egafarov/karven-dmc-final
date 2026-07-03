@@ -62,9 +62,16 @@ export type Phase = "pre_start" | "post_start";
 export type TargetRule =
   | "office_scope_any_role"   // current behavior: own office (0032 helpers), no role gate
   | "phase_gated"             // own office AND (pre-start: any role | post-start: admin/master/finance) — mirrors canEditMoney
+  | "amf_only"                // own office AND role in (admin, master, finance) — at ALL phases (B2.3.4 D2–D4)
   | "deny_all"                // no policy for this verb (default deny; service_role unaffected)
   | "keep_current"            // explicitly unchanged
-  | "owner_gated_tbd";        // business rule not decided (Q4/Q5) — no change until owner decides
+  | "owner_gated_tbd";        // business rule not decided — no change until owner decides
+
+/** B2.3.4.1 (owner D1–D10, 3 July 2026): the F1 targets below are DECIDED and
+ *  FROZEN here, but NOT ENFORCED yet — runtime (app actions, RLS) is unchanged.
+ *  Implementation sequence (D6/D7): B2.3.4.2 app-action guards + UI disable →
+ *  B2.3.4.3 RLS mirror (separate slice, only after app behavior is verified). */
+export const F1_DECIDED_NOT_ENFORCED = true;
 
 export interface MoneyTableSpec {
   table: string;
@@ -89,14 +96,18 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
   {
     table: "payment", sensitivity: "finance", appGate: "none", appDeletePath: false,
     // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
-    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // INSERT/UPDATE rule = F1, owner-gated (Q4)
-    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
+    // B2.3.4.1 (D1/D4): TARGET DECIDED, not enforced — INSERT phase-gated (pre-start
+    // anyone in-office, post-start AMF); UPDATE incl. void = AMF only at all phases.
+    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
+    target: { INSERT: "phase_gated", UPDATE: "amf_only", DELETE: "deny_all" },
   },
   {
     table: "invoice", sensitivity: "finance", appGate: "state_machine_only", appDeletePath: false,
     // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
-    currentDbWrite: "can_see", futureSlice: "B2.3.2", ownerGated: true, // INSERT/UPDATE = F1 (Q4)
-    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "deny_all" },
+    // B2.3.4.1 (D2/D3): TARGET DECIDED, not enforced — create/draft-update/status/send/
+    // paid-state/cancel = AMF only (client-facing finance document). 0038 numbering untouched.
+    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
+    target: { INSERT: "amf_only", UPDATE: "amf_only", DELETE: "deny_all" },
   },
   {
     // B2.3.3 (0055) IMPLEMENTED: verb policies = office AND auth_can_edit_money (parity-proven).
@@ -111,9 +122,13 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     target: { INSERT: "phase_gated", UPDATE: "phase_gated", DELETE: "phase_gated" },
   },
   {
-    table: "guide_cash", sensitivity: "finance", appGate: "none", appDeletePath: true,
-    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: true, // Q5 undecided
-    target: { INSERT: "owner_gated_tbd", UPDATE: "owner_gated_tbd", DELETE: "owner_gated_tbd" },
+    // B2.3.4.1 (D5): TARGET DECIDED, not enforced — guide cash is OPERATIONAL money:
+    // INSERT/UPDATE keep current own-office behavior at all phases (coordinators enter
+    // guide advances during live operations); DELETE = AMF only (sensitive). 0037
+    // archived-lock remains the outer hard-lock.
+    table: "guide_cash", sensitivity: "operational", appGate: "none", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
+    target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "amf_only" },
   },
   {
     table: "optional_tour", sensitivity: "operational", appGate: "none", appDeletePath: true,
@@ -141,5 +156,7 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
 export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean; implemented?: boolean }> = {
   "B2.3.2": { migration: "0054_deny_delete_payment_invoice (staging)", tables: ["invoice", "payment"], approved: true, implemented: true },  // Q3
   "B2.3.3": { migration: "0055_phase_gate_cost_commission (staging)", tables: ["reservation_cost", "reservation_commission"], approved: true, implemented: true }, // Q2 parity proven 2026-07-03; segment EXCLUDED (§5a)
-  "B2.3.4": { migration: "TBD — F1 closure (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // Q4/Q5 undecided
+  "B2.3.4.1": { migration: "none — spec/tests freeze only (not created)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // D1–D10 decided, targets frozen
+  "B2.3.4.2": { migration: "none — app-action guards + UI disable (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // future; first app-behavior slice, separate approval
+  "B2.3.4.3": { migration: "~0056 RLS mirror (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // future; only after app behavior verified (D6/D7)
 };
