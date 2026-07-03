@@ -127,7 +127,9 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     // INSERT/UPDATE keep current own-office behavior at all phases (coordinators enter
     // guide advances during live operations); DELETE = AMF only (sensitive). 0037
     // archived-lock remains the outer hard-lock.
-    table: "guide_cash", sensitivity: "operational", appGate: "b2342_guards", appDeletePath: true, // guard on DELETE only; add/update untouched (D5)
+    // B2.3.4.3a (0056) IMPLEMENTED: DELETE mirrored in RLS (can_see + AMF role);
+    // INSERT/UPDATE byte-preserved (FOR ALL split). Target fully achieved.
+    table: "guide_cash", sensitivity: "operational", appGate: "b2342_guards", appDeletePath: true,
     currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
     target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "amf_only" },
   },
@@ -159,5 +161,7 @@ export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]
   "B2.3.3": { migration: "0055_phase_gate_cost_commission (staging)", tables: ["reservation_cost", "reservation_commission"], approved: true, implemented: true }, // Q2 parity proven 2026-07-03; segment EXCLUDED (§5a)
   "B2.3.4.1": { migration: "none — spec/tests freeze only (not created)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // D1–D10 decided, targets frozen
   "B2.3.4.2": { migration: "none — app-action guards + UI disable (app layer)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // enforced 3 July 2026
-  "B2.3.4.3": { migration: "~0056 RLS mirror (not created)", tables: ["payment", "invoice", "guide_cash"], approved: false }, // future; only after app behavior verified (D6/D7)
+  "B2.3.4.3a": { migration: "0056_guide_cash_delete_amf (staging)", tables: ["guide_cash"], approved: true, implemented: true }, // DELETE = AMF mirrored (owner D4/D5)
+  "B2.3.4.3b": { migration: "~0057 payment RLS mirror (not created)", tables: ["payment"], approved: false }, // future; null-safe reservation resolve (owner D3)
+  "B2.3.4.3c": { migration: "~0058 invoice INSERT RLS mirror (not created)", tables: ["invoice"], approved: false }, // future; UPDATE mirror DEFERRED per owner D1 (syncInvoicePaidStatus)
 };

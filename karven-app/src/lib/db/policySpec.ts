@@ -58,6 +58,8 @@ const Q_SEE = `(${T} AND private.auth_can_see_office(office_id))`;
 const Q_MANAGE = `(${T} AND private.auth_can_manage_office(office_id))`;
 /** B2.3.3 (0055): office scope AND phase-authorization (mirrors app canEditMoney). */
 const Q_SEE_MONEY = `(${T} AND private.auth_can_see_office(office_id) AND private.auth_can_edit_money(reservation_id))`;
+/** B2.3.4.3a (0056): office scope AND admin/master/finance role (RLS mirror of the app AMF guard). */
+const Q_SEE_AMF = (roles: string[]) => `(${T} AND private.auth_can_see_office(office_id) AND ${roleAny(roles)})`;
 
 const AM = ["admin", "master"];
 const AMF = ["admin", "master", "finance"];
@@ -93,7 +95,8 @@ export const POLICIES: PolicyRow[] = [
   sel("brand", T), all("brand", qRole(AM)),
   sel("extra_service", T), all("extra_service", qRole(AMS)),
   sel("guide", T), all("guide", qRole(AMS)),
-  sel("guide_cash", Q_SEE), all("guide_cash", Q_SEE),
+  // B2.3.4.3a (0056): FOR ALL split; INSERT/UPDATE byte-preserved; DELETE gains the AMF role gate
+  del("guide_cash", Q_SEE_AMF(AMF)), ins("guide_cash", Q_SEE), sel("guide_cash", Q_SEE), upd("guide_cash", Q_SEE),
   sel("guide_rate", T), all("guide_rate", qRole(AMS)),
   sel("hotel_rate", Q_SEE), all("hotel_rate", Q_MANAGE),
   ins("invoice", Q_SEE), sel("invoice", Q_SEE), upd("invoice", Q_SEE), // DELETE denied (0054)
@@ -171,6 +174,7 @@ export const HELPERS: Record<string, string> = {
 export type PolicyClass =
   | "custom_identity"       // profile / reservation_note — auth.uid()-based
   | "money_phase"           // B2.3.3: office scope AND auth_can_edit_money(reservation_id)
+  | "can_see_amf"           // B2.3.4.3a: office scope AND admin/master/finance role
   | "can_manage_via_parent"
   | "can_see_via_parent"
   | "can_see_hybrid"        // reservation_segment: subtree OR own-reservation segments
@@ -190,7 +194,8 @@ export function classifyQual(q: string): PolicyClass {
   if (q.includes("auth_can_manage_office")) return viaParent ? "can_manage_via_parent" : "can_manage";
   if (q.includes("auth_can_see_office")) {
     if (viaParent) return "can_see_via_parent";
-    return q.includes("reservation_id IN") ? "can_see_hybrid" : "can_see";
+    if (q.includes("reservation_id IN")) return "can_see_hybrid";
+    return q.includes("auth_role") ? "can_see_amf" : "can_see"; // 0056: office + AMF role
   }
   if (q.includes("(office_id = private.auth_office_id()) OR (private.auth_role()")) return "pre_0032";
   if (q.includes("auth_role")) return viaParent ? "role_gated_via_parent" : "role_gated_tenant";
@@ -214,8 +219,12 @@ export const HARMONIZED_G1_TABLES = [
  *  payment/invoice left this list in B2.3.2 (0054): their writes are now split
  *  INSERT/UPDATE (same predicate, still no role gate) with DELETE denied. */
 export const G2_MONEY_WRITE_NO_ROLE_GATE = [
-  "guide_cash", "optional_tour", "reservation_hold",
+  "optional_tour", "reservation_hold",
 ].sort();
+
+/** B2.3.4.3a (0056) — guide_cash: INSERT/UPDATE keep the plain own-office predicate
+ *  (operational money, D5); DELETE requires admin/master/finance. */
+export const G2_GC_DELETE_AMF_TABLES = ["guide_cash"];
 
 /** B2.3.3 (0055) — verb policies gated by office AND auth_can_edit_money
  *  (pre-start: any own-office role; post-start: admin/master/finance). */
@@ -259,7 +268,7 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   { table: "reservation_cost", select: "can_see", write: null },       // phase-gated verbs — asserted separately (0055)
   { table: "reservation_commission", select: "can_see", write: null }, // phase-gated verbs — asserted separately (0055)
   { table: "reservation_hold", select: "can_see", write: "can_see" },
-  { table: "guide_cash", select: "can_see", write: "can_see" },
+  { table: "guide_cash", select: "can_see", write: null }, // split verbs — asserted separately (0056)
   { table: "optional_tour", select: "can_see", write: "can_see" },
   { table: "reservation_segment", select: "can_see_hybrid", write: "can_see_hybrid" },
   // B2.2 (0053): the harmonized G1 families now follow the same subtree helpers.

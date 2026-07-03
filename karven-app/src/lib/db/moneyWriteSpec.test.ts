@@ -11,7 +11,7 @@ import {
   POST_START_ROLES, B2_3_1_MIGRATIONS, OUT_OF_SCOPE, CALCULATION_FREEZE,
   F1_APP_ENFORCED_RLS_PENDING,
 } from "./moneyWriteSpec";
-import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, classifyQual } from "./policySpec";
+import { POLICIES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, G2_GC_DELETE_AMF_TABLES, classifyQual } from "./policySpec";
 import { tourStarted, canEditMoney } from "../reservation/phase";
 import { ALL_ROLES } from "../auth/capabilities";
 
@@ -20,7 +20,7 @@ const spec = (t: string) => MONEY_TABLES.find((m) => m.table === t)!;
 describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state unchanged)", () => {
   it("the modeled money tables are exactly the G2 flags from the live snapshot", () => {
     expect(MONEY_TABLES.map((m) => m.table).sort())
-      .toEqual([...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES, ...G2_DELETE_DENIED_TABLES, ...G2_PHASE_GATED_TABLES].sort());
+      .toEqual([...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES, ...G2_DELETE_DENIED_TABLES, ...G2_PHASE_GATED_TABLES, ...G2_GC_DELETE_AMF_TABLES].sort());
   });
 
   it("each table's currentDbWrite matches the committed policy snapshot (drift guard)", () => {
@@ -42,6 +42,16 @@ describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state un
         expect(classifyQual(upd.qual!)).toBe(m.currentDbWrite); // "money_phase"
         continue;
       }
+      if ((G2_GC_DELETE_AMF_TABLES as string[]).includes(m.table)) {
+        // B2.3.4.3a (0056): split writes — INSERT/UPDATE keep can_see, DELETE is AMF-gated
+        const cmds = POLICIES.filter((p) => p.table === m.table).map((p) => p.cmd).sort();
+        expect(cmds).toEqual(["DELETE", "INSERT", "SELECT", "UPDATE"]);
+        const upd = POLICIES.find((p) => p.table === m.table && p.cmd === "UPDATE")!;
+        const delP = POLICIES.find((p) => p.table === m.table && p.cmd === "DELETE")!;
+        expect(classifyQual(upd.qual!)).toBe(m.currentDbWrite); // "can_see" — D5 unchanged
+        expect(classifyQual(delP.qual!)).toBe("can_see_amf");
+        continue;
+      }
       const write = POLICIES.find((p) => p.table === m.table && p.cmd === "ALL")!;
       expect(classifyQual(write.qual!)).toBe(m.currentDbWrite);
       expect(write.qual).not.toContain("auth_role"); // still no role gate — until an approved migration
@@ -54,14 +64,14 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(B2_3_1_MIGRATIONS).toEqual([]);
     for (const [name, s] of Object.entries(FUTURE_SLICES)) {
       if (s.implemented) {
-        expect(["B2.3.2", "B2.3.3", "B2.3.4.1", "B2.3.4.2"]).toContain(name); // the only implemented slices
+        expect(["B2.3.2", "B2.3.3", "B2.3.4.1", "B2.3.4.2", "B2.3.4.3a"]).toContain(name); // the only implemented slices
         expect(s.approved).toBe(true);
         if (name === "B2.3.4.1") {
           expect(s.migration).toContain("spec/tests freeze"); // decision freeze — no migration by design
         } else if (name === "B2.3.4.2") {
           expect(s.migration).toContain("app-action guards"); // app layer — no migration by design (D6)
         } else {
-          expect(s.migration).toContain(name === "B2.3.2" ? "0054" : "0055");
+          expect(s.migration).toContain({ "B2.3.2": "0054", "B2.3.3": "0055", "B2.3.4.3a": "0056" }[name]!);
           expect(s.migration).toContain("staging");
         }
       } else {
@@ -70,12 +80,16 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     }
     // B2.3.3 covers exactly the two approved tables — segment stays excluded (§5a)
     expect(FUTURE_SLICES["B2.3.3"].tables.sort()).toEqual(["reservation_commission", "reservation_cost"]);
-    // B2.3.4 sequence pinned (D6/D7): app guards (4.2) DONE; RLS mirror (4.3) still future
+    // B2.3.4 sequence pinned (D6/D7): 4.2 app guards DONE; 4.3a guide_cash DONE;
+    // 4.3b payment and 4.3c invoice-INSERT still future; invoice UPDATE mirror DEFERRED (D1)
     expect(FUTURE_SLICES["B2.3.4.2"].implemented).toBe(true);
-    expect(FUTURE_SLICES["B2.3.4.2"].migration).toContain("app-action guards");
-    expect(FUTURE_SLICES["B2.3.4.3"].approved).toBe(false);
-    expect(FUTURE_SLICES["B2.3.4.3"].implemented).toBeUndefined();
-    expect(FUTURE_SLICES["B2.3.4.3"].migration).toContain("RLS mirror");
+    expect(FUTURE_SLICES["B2.3.4.3a"].implemented).toBe(true);
+    expect(FUTURE_SLICES["B2.3.4.3a"].tables).toEqual(["guide_cash"]);
+    expect(FUTURE_SLICES["B2.3.4.3b"].approved).toBe(false);
+    expect(FUTURE_SLICES["B2.3.4.3b"].migration).toContain("payment RLS mirror");
+    expect(FUTURE_SLICES["B2.3.4.3c"].approved).toBe(false);
+    expect(FUTURE_SLICES["B2.3.4.3c"].migration).toContain("invoice INSERT RLS mirror");
+    expect(FUTURE_SLICES["B2.3.4.3c"].migration).not.toContain("UPDATE"); // UPDATE mirror deferred per D1
   });
 });
 
@@ -136,9 +150,10 @@ describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet
         expect(q).not.toContain("auth_can_edit_money");
       }
     }
-    // guide_cash DB write still the original FOR ALL office-scope policy (mirror = B2.3.4.3)
-    const gcw = POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "ALL")!;
-    expect(classifyQual(gcw.qual!)).toBe("can_see");
+    // guide_cash: DELETE mirror is DONE (0056, class can_see_amf); INSERT/UPDATE stay can_see
+    const gcDel = POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "DELETE")!;
+    expect(classifyQual(gcDel.qual!)).toBe("can_see_amf");
+    expect(POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "ALL")).toBeUndefined();
   });
 });
 
