@@ -103,7 +103,8 @@ export const POLICIES: PolicyRow[] = [
   del("guide_cash", Q_SEE_AMF(AMF)), ins("guide_cash", Q_SEE), sel("guide_cash", Q_SEE), upd("guide_cash", Q_SEE),
   sel("guide_rate", T), all("guide_rate", qRole(AMS)),
   sel("hotel_rate", Q_SEE), all("hotel_rate", Q_MANAGE),
-  ins("invoice", Q_SEE), sel("invoice", Q_SEE), upd("invoice", Q_SEE), // DELETE denied (0054)
+  // 0054: DELETE denied · 0058: INSERT AMF-only · UPDATE deliberately broad (deferred — syncInvoicePaidStatus)
+  ins("invoice", Q_SEE_AMF(AMF)), sel("invoice", Q_SEE), upd("invoice", Q_SEE),
   sel("itinerary_day", Q_SEE), all("itinerary_day", Q_MANAGE),
   sel("itinerary_plan", Q_SEE), all("itinerary_plan", Q_MANAGE),
   sel("itinerary_plan_item", Q_PLAN_ITEM_SEE), all("itinerary_plan_item", Q_PLAN_ITEM_MANAGE),

@@ -104,9 +104,9 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
   },
   {
     table: "invoice", sensitivity: "finance", appGate: "b2342_guards", appDeletePath: false, // state machine + numbering (0038) preserved beneath the guards
-    // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
-    // B2.3.4.1 (D2/D3): TARGET DECIDED, not enforced — create/draft-update/status/send/
-    // paid-state/cancel = AMF only (client-facing finance document). 0038 numbering untouched.
+    // B2.3.2 (0054): DELETE denied. B2.3.4.3c (0058) IMPLEMENTED: INSERT AMF-only.
+    // UPDATE mirror remains DEFERRED (owner D1 — syncInvoicePaidStatus derived update
+    // runs under the payer's RLS); the app guard is the role gate for invoice UPDATE ops.
     currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
     target: { INSERT: "amf_only", UPDATE: "amf_only", DELETE: "deny_all" },
   },
@@ -163,5 +163,5 @@ export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]
   "B2.3.4.2": { migration: "none — app-action guards + UI disable (app layer)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // enforced 3 July 2026
   "B2.3.4.3a": { migration: "0056_guide_cash_delete_amf (staging)", tables: ["guide_cash"], approved: true, implemented: true }, // DELETE = AMF mirrored (owner D4/D5)
   "B2.3.4.3b": { migration: "0057_payment_rls_mirror (staging)", tables: ["payment"], approved: true, implemented: true }, // null-safe reservation resolve applied (owner D3)
-  "B2.3.4.3c": { migration: "~0058 invoice INSERT RLS mirror (not created)", tables: ["invoice"], approved: false }, // future; UPDATE mirror DEFERRED per owner D1 (syncInvoicePaidStatus)
+  "B2.3.4.3c": { migration: "0058_invoice_insert_amf (staging)", tables: ["invoice"], approved: true, implemented: true }, // INSERT mirrored; invoice-UPDATE mirror stays DEFERRED per owner D1 (syncInvoicePaidStatus)
 };

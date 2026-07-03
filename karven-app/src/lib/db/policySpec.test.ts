@@ -121,10 +121,11 @@ describe("G2 — money writes have no DB role gate (app canEditMoney is the only
       const updP = rows.find((p) => p.cmd === "UPDATE")!;
       expect(updP.withCheck).toBe(updP.qual); // WITH CHECK mirrors USING
     }
-    // invoice: residual-gap pin — UPDATE mirror DEFERRED (syncInvoicePaidStatus, owner D1)
+    // invoice: 0058 — INSERT AMF-only; UPDATE residual-gap pin (DEFERRED — syncInvoicePaidStatus, owner D1)
     const invIns = byTable("invoice").find((p) => p.cmd === "INSERT")!;
     const invUpd = byTable("invoice").find((p) => p.cmd === "UPDATE")!;
-    expect(classifyQual(invIns.withCheck!)).toBe("can_see");
+    expect(classifyQual(invIns.withCheck!)).toBe("can_see_amf");
+    for (const r of ["admin", "master", "finance"]) expect(invIns.withCheck).toContain(`'${r}'::text`);
     expect(classifyQual(invUpd.qual!)).toBe("can_see");
     expect(invUpd.qual).not.toContain("auth_role"); // MUST stay broad until a derived-status design
     // payment: 0057 mirror — INSERT phase-gated on resolved reservation; UPDATE/void AMF-only
