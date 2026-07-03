@@ -26,12 +26,13 @@ describe("B2.3.1 §E1/§E10 — spec ⇄ policySpec linkage (current DB state un
   it("each table's currentDbWrite matches the committed policy snapshot (drift guard)", () => {
     for (const m of MONEY_TABLES) {
       if ((G2_DELETE_DENIED_TABLES as string[]).includes(m.table)) {
-        // B2.3.2 (0054): split writes — INSERT/UPDATE keep the old predicate, DELETE denied
+        // B2.3.2 (0054): DELETE denied. invoice writes stay can_see (UPDATE mirror deferred);
+        // payment writes mirrored in 0057 (INSERT money_phase, UPDATE can_see_amf).
         const cmds = POLICIES.filter((p) => p.table === m.table).map((p) => p.cmd).sort();
         expect(cmds).toEqual(["INSERT", "SELECT", "UPDATE"]);
         const upd = POLICIES.find((p) => p.table === m.table && p.cmd === "UPDATE")!;
         expect(classifyQual(upd.qual!)).toBe(m.currentDbWrite);
-        expect(upd.qual).not.toContain("auth_role"); // F1 remains owner-gated
+        if (m.table === "invoice") expect(upd.qual).not.toContain("auth_role"); // deferred pin (owner D1)
         continue;
       }
       if ((G2_PHASE_GATED_TABLES as string[]).includes(m.table)) {
@@ -64,14 +65,14 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(B2_3_1_MIGRATIONS).toEqual([]);
     for (const [name, s] of Object.entries(FUTURE_SLICES)) {
       if (s.implemented) {
-        expect(["B2.3.2", "B2.3.3", "B2.3.4.1", "B2.3.4.2", "B2.3.4.3a"]).toContain(name); // the only implemented slices
+        expect(["B2.3.2", "B2.3.3", "B2.3.4.1", "B2.3.4.2", "B2.3.4.3a", "B2.3.4.3b"]).toContain(name); // the only implemented slices
         expect(s.approved).toBe(true);
         if (name === "B2.3.4.1") {
           expect(s.migration).toContain("spec/tests freeze"); // decision freeze — no migration by design
         } else if (name === "B2.3.4.2") {
           expect(s.migration).toContain("app-action guards"); // app layer — no migration by design (D6)
         } else {
-          expect(s.migration).toContain({ "B2.3.2": "0054", "B2.3.3": "0055", "B2.3.4.3a": "0056" }[name]!);
+          expect(s.migration).toContain({ "B2.3.2": "0054", "B2.3.3": "0055", "B2.3.4.3a": "0056", "B2.3.4.3b": "0057" }[name]!);
           expect(s.migration).toContain("staging");
         }
       } else {
@@ -85,8 +86,8 @@ describe("B2.3.1 §E2 — slice discipline: only implemented slices have real mi
     expect(FUTURE_SLICES["B2.3.4.2"].implemented).toBe(true);
     expect(FUTURE_SLICES["B2.3.4.3a"].implemented).toBe(true);
     expect(FUTURE_SLICES["B2.3.4.3a"].tables).toEqual(["guide_cash"]);
-    expect(FUTURE_SLICES["B2.3.4.3b"].approved).toBe(false);
-    expect(FUTURE_SLICES["B2.3.4.3b"].migration).toContain("payment RLS mirror");
+    expect(FUTURE_SLICES["B2.3.4.3b"].implemented).toBe(true);
+    expect(FUTURE_SLICES["B2.3.4.3b"].tables).toEqual(["payment"]);
     expect(FUTURE_SLICES["B2.3.4.3c"].approved).toBe(false);
     expect(FUTURE_SLICES["B2.3.4.3c"].migration).toContain("invoice INSERT RLS mirror");
     expect(FUTURE_SLICES["B2.3.4.3c"].migration).not.toContain("UPDATE"); // UPDATE mirror deferred per D1
@@ -140,9 +141,9 @@ describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet
     for (const t of ["payment", "invoice", "guide_cash"]) {
       expect(spec(t).appGate).toBe("b2342_guards"); // server-action guards live (moneyGuards)
     }
-    for (const t of ["payment", "invoice"]) {
-      // DB still the B2.3.2 state: INSERT/UPDATE with plain can_see, no role/phase gate, no DELETE
-      const rows = POLICIES.filter((p) => p.table === t);
+    // invoice: DB still the B2.3.2 state — INSERT/UPDATE plain can_see (UPDATE mirror deferred, D1)
+    {
+      const rows = POLICIES.filter((p) => p.table === "invoice");
       expect(rows.map((p) => p.cmd).sort()).toEqual(["INSERT", "SELECT", "UPDATE"]);
       for (const p of rows) {
         const q = p.qual ?? p.withCheck!;
@@ -150,6 +151,11 @@ describe("B2.3.4.1 — F1 targets DECIDED (D1–D5) and frozen; NOT enforced yet
         expect(q).not.toContain("auth_can_edit_money");
       }
     }
+    // payment: RLS mirror DONE (0057) — INSERT money_phase (resolved reservation), UPDATE AMF
+    const payIns = POLICIES.find((p) => p.table === "payment" && p.cmd === "INSERT")!;
+    const payUpd = POLICIES.find((p) => p.table === "payment" && p.cmd === "UPDATE")!;
+    expect(classifyQual(payIns.withCheck!)).toBe("money_phase");
+    expect(classifyQual(payUpd.qual!)).toBe("can_see_amf");
     // guide_cash: DELETE mirror is DONE (0056, class can_see_amf); INSERT/UPDATE stay can_see
     const gcDel = POLICIES.find((p) => p.table === "guide_cash" && p.cmd === "DELETE")!;
     expect(classifyQual(gcDel.qual!)).toBe("can_see_amf");

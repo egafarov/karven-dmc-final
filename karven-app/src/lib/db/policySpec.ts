@@ -60,6 +60,10 @@ const Q_MANAGE = `(${T} AND private.auth_can_manage_office(office_id))`;
 const Q_SEE_MONEY = `(${T} AND private.auth_can_see_office(office_id) AND private.auth_can_edit_money(reservation_id))`;
 /** B2.3.4.3a (0056): office scope AND admin/master/finance role (RLS mirror of the app AMF guard). */
 const Q_SEE_AMF = (roles: string[]) => `(${T} AND private.auth_can_see_office(office_id) AND ${roleAny(roles)})`;
+/** B2.3.4.3b (0057): payment INSERT — office scope AND phase gate on the NULL-SAFELY
+ *  resolved reservation (payment.reservation_id, else via invoice.reservation_id);
+ *  unresolvable inserts are denied. Verbatim from pg_policies. */
+const Q_PAYMENT_INSERT = `(${T} AND private.auth_can_see_office(office_id) AND (COALESCE(reservation_id, ( SELECT i.reservation_id\n   FROM invoice i\n  WHERE (i.id = payment.invoice_id))) IS NOT NULL) AND private.auth_can_edit_money(COALESCE(reservation_id, ( SELECT i.reservation_id\n   FROM invoice i\n  WHERE (i.id = payment.invoice_id)))))`;
 
 const AM = ["admin", "master"];
 const AMF = ["admin", "master", "finance"];
@@ -112,7 +116,8 @@ export const POLICIES: PolicyRow[] = [
   sel("optional_tour", Q_SEE), all("optional_tour", Q_SEE),
   sel("partner", Q_SEE), all("partner", Q_MANAGE),
   sel("partner_contact", Q_SEE), all("partner_contact", Q_MANAGE),
-  ins("payment", Q_SEE), sel("payment", Q_SEE), upd("payment", Q_SEE), // DELETE denied (0054)
+  // 0054: DELETE denied · 0057: INSERT phase-gated (resolved reservation), UPDATE/void AMF-only
+  ins("payment", Q_PAYMENT_INSERT), sel("payment", Q_SEE), upd("payment", Q_SEE_AMF(AMF)),
   sel("profile", Q_PROFILE_SELF, "profile_self"),
   { table: "profile", policy: "profile_self_update", cmd: "UPDATE", qual: "(id = auth.uid())", withCheck: null },
   sel("program_template", Q_SEE), all("program_template", Q_MANAGE),

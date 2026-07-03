@@ -96,10 +96,10 @@ export interface MoneyTableSpec {
 export const MONEY_TABLES: MoneyTableSpec[] = [
   {
     table: "payment", sensitivity: "finance", appGate: "b2342_guards", appDeletePath: false,
-    // B2.3.2 (0054) IMPLEMENTED: DELETE denied; writes split INSERT/UPDATE, same predicate.
-    // B2.3.4.1 (D1/D4): TARGET DECIDED, not enforced — INSERT phase-gated (pre-start
-    // anyone in-office, post-start AMF); UPDATE incl. void = AMF only at all phases.
-    currentDbWrite: "can_see", futureSlice: "B2.3.4", ownerGated: false,
+    // B2.3.2 (0054): DELETE denied. B2.3.4.3b (0057) IMPLEMENTED: INSERT phase-gated on
+    // the null-safely resolved reservation (direct or via invoice); UPDATE/void AMF-only.
+    // Target fully mirrored in RLS.
+    currentDbWrite: "can_see_amf", futureSlice: "B2.3.4", ownerGated: false,
     target: { INSERT: "phase_gated", UPDATE: "amf_only", DELETE: "deny_all" },
   },
   {
@@ -162,6 +162,6 @@ export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]
   "B2.3.4.1": { migration: "none — spec/tests freeze only (not created)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // D1–D10 decided, targets frozen
   "B2.3.4.2": { migration: "none — app-action guards + UI disable (app layer)", tables: ["payment", "invoice", "guide_cash"], approved: true, implemented: true }, // enforced 3 July 2026
   "B2.3.4.3a": { migration: "0056_guide_cash_delete_amf (staging)", tables: ["guide_cash"], approved: true, implemented: true }, // DELETE = AMF mirrored (owner D4/D5)
-  "B2.3.4.3b": { migration: "~0057 payment RLS mirror (not created)", tables: ["payment"], approved: false }, // future; null-safe reservation resolve (owner D3)
+  "B2.3.4.3b": { migration: "0057_payment_rls_mirror (staging)", tables: ["payment"], approved: true, implemented: true }, // null-safe reservation resolve applied (owner D3)
   "B2.3.4.3c": { migration: "~0058 invoice INSERT RLS mirror (not created)", tables: ["invoice"], approved: false }, // future; UPDATE mirror DEFERRED per owner D1 (syncInvoicePaidStatus)
 };

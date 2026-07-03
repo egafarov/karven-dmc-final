@@ -111,20 +111,30 @@ describe("G2 — money writes have no DB role gate (app canEditMoney is the only
     expect(classifyQual(writeOf("reservation_segment")!.qual!)).toBe("can_see_hybrid");
   });
 
-  // B2.3.2 (0054) — deny DELETE on payment/invoice; INSERT/UPDATE keep the old predicate
-  it("payment/invoice: DELETE denied by absence of a policy; INSERT/UPDATE split keeps can_see", () => {
+  // B2.3.2 (0054) — deny DELETE on payment/invoice; 0057 mirrors payment writes
+  it("payment/invoice: DELETE denied; invoice writes stay can_see (UPDATE mirror deferred); payment mirrored (0057)", () => {
     expect(G2_DELETE_DENIED_TABLES).toEqual(["invoice", "payment"]);
     for (const t of G2_DELETE_DENIED_TABLES) {
       const rows = byTable(t);
       expect(rows.map((p) => p.cmd).sort()).toEqual(["INSERT", "SELECT", "UPDATE"]); // no ALL, no DELETE
-      const insP = rows.find((p) => p.cmd === "INSERT")!;
+      expect(rows.find((p) => p.cmd === "INSERT")!.qual).toBeNull();
       const updP = rows.find((p) => p.cmd === "UPDATE")!;
-      expect(insP.qual).toBeNull();
-      expect(classifyQual(insP.withCheck!)).toBe("can_see");
-      expect(classifyQual(updP.qual!)).toBe("can_see");
-      expect(updP.withCheck).toBe(updP.qual); // WITH CHECK mirrors USING — old behavior preserved
-      expect(insP.withCheck).not.toContain("auth_role"); // still no role gate (F1 stays owner-gated)
+      expect(updP.withCheck).toBe(updP.qual); // WITH CHECK mirrors USING
     }
+    // invoice: residual-gap pin — UPDATE mirror DEFERRED (syncInvoicePaidStatus, owner D1)
+    const invIns = byTable("invoice").find((p) => p.cmd === "INSERT")!;
+    const invUpd = byTable("invoice").find((p) => p.cmd === "UPDATE")!;
+    expect(classifyQual(invIns.withCheck!)).toBe("can_see");
+    expect(classifyQual(invUpd.qual!)).toBe("can_see");
+    expect(invUpd.qual).not.toContain("auth_role"); // MUST stay broad until a derived-status design
+    // payment: 0057 mirror — INSERT phase-gated on resolved reservation; UPDATE/void AMF-only
+    const payIns = byTable("payment").find((p) => p.cmd === "INSERT")!;
+    const payUpd = byTable("payment").find((p) => p.cmd === "UPDATE")!;
+    expect(classifyQual(payIns.withCheck!)).toBe("money_phase");
+    expect(payIns.withCheck).toContain("COALESCE(reservation_id"); // null-safe resolve via invoice
+    expect(payIns.withCheck).toContain("IS NOT NULL");             // unresolvable inserts denied
+    expect(classifyQual(payUpd.qual!)).toBe("can_see_amf");
+    for (const r of ["admin", "master", "finance"]) expect(payUpd.qual).toContain(`'${r}'::text`);
   });
 
   // B2.3.3 (0055) — phase-aware gate on cost/commission; SELECT untouched
