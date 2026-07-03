@@ -19,8 +19,9 @@
  * does not create/edit operational records).
  *
  * ── Known-gap flags (owner-gated; see P1_B2_MULTI_OFFICE_RLS_PLAN.md §2) ─────
- * G1 pre-0032 families — master/finance see these TENANT-WIDE, contradicting the
- *    subtree rule above. Harmonization approved as future slice B2.2 (D3).
+ * G1 pre-0032 families — HARMONIZED by migration 0053 (B2.2, owner Q1–Q7): the 10
+ *    tables now use auth_can_see_office / auth_can_manage_office like the core
+ *    0032/0033 families. See HARMONIZED_G1_TABLES below.
  * G2 money writes have no DB-level role gate (app's canEditMoney is the only
  *    gate). Future slice B2.3, design owner-gated.
  * G3 audit_log readable tenant-wide by admin/master/finance (no office column).
@@ -46,8 +47,6 @@ const T = "(tenant_id = private.auth_tenant_id())";
 const roleAny = (roles: string[]) =>
   `(private.auth_role() = ANY (ARRAY[${roles.map((r) => `'${r}'::text`).join(", ")}]))`;
 const qRole = (roles: string[]) => `(${T} AND ${roleAny(roles)})`;
-const qPre0032 = (roles: string[]) =>
-  `(${T} AND ((office_id = private.auth_office_id()) OR ${roleAny(roles)}))`;
 const Q_SEE = `(${T} AND private.auth_can_see_office(office_id))`;
 const Q_MANAGE = `(${T} AND private.auth_can_manage_office(office_id))`;
 
@@ -74,8 +73,8 @@ const Q_PROFILE_SELF = `((id = auth.uid()) OR (${T} AND ${roleAny(AMF)}))`;
 
 /** All live policies, ordered by table then policy name (as pg_policies returns). */
 export const POLICIES: PolicyRow[] = [
-  sel("allotment", qPre0032(AMF)), all("allotment", qPre0032(AM)),
-  sel("allotment_movement", qPre0032(AMF)), all("allotment_movement", qPre0032(AM)),
+  sel("allotment", Q_SEE), all("allotment", Q_MANAGE),
+  sel("allotment_movement", Q_SEE), all("allotment_movement", Q_MANAGE),
   sel("audit_log", qRole(AMF)),
   sel("blackout", T), all("blackout", qRole(AMS)),
   sel("brand", T), all("brand", qRole(AM)),
@@ -83,7 +82,7 @@ export const POLICIES: PolicyRow[] = [
   sel("guide", T), all("guide", qRole(AMS)),
   sel("guide_cash", Q_SEE), all("guide_cash", Q_SEE),
   sel("guide_rate", T), all("guide_rate", qRole(AMS)),
-  sel("hotel_rate", qPre0032(AMF)), all("hotel_rate", qPre0032(AM)),
+  sel("hotel_rate", Q_SEE), all("hotel_rate", Q_MANAGE),
   sel("invoice", Q_SEE), all("invoice", Q_SEE),
   sel("itinerary_day", Q_SEE), all("itinerary_day", Q_MANAGE),
   sel("itinerary_plan", Q_SEE), all("itinerary_plan", Q_MANAGE),
@@ -95,13 +94,13 @@ export const POLICIES: PolicyRow[] = [
   sel("optional_catalog", T), all("optional_catalog", qRole(AMS)),
   sel("optional_catalog_cost", Q_OCC_SEL), all("optional_catalog_cost", Q_OCC_WRITE),
   sel("optional_tour", Q_SEE), all("optional_tour", Q_SEE),
-  sel("partner", qPre0032(AMF)), all("partner", qPre0032(AM)),
-  sel("partner_contact", qPre0032(AMF)), all("partner_contact", qPre0032(AM)),
+  sel("partner", Q_SEE), all("partner", Q_MANAGE),
+  sel("partner_contact", Q_SEE), all("partner_contact", Q_MANAGE),
   sel("payment", Q_SEE), all("payment", Q_SEE),
   sel("profile", Q_PROFILE_SELF, "profile_self"),
   { table: "profile", policy: "profile_self_update", cmd: "UPDATE", qual: "(id = auth.uid())", withCheck: null },
-  sel("program_template", qPre0032(AMF)), all("program_template", qPre0032(AM)),
-  sel("program_template_version", qPre0032(AMF), "ptv_select"), all("program_template_version", qPre0032(AM), "ptv_write"),
+  sel("program_template", Q_SEE), all("program_template", Q_MANAGE),
+  sel("program_template_version", Q_SEE, "ptv_select"), all("program_template_version", Q_MANAGE, "ptv_write"),
   sel("quotation", Q_SEE), all("quotation", Q_MANAGE),
   sel("reservation", Q_SEE), all("reservation", Q_MANAGE),
   sel("reservation_commission", Q_SEE), all("reservation_commission", Q_SEE),
@@ -114,9 +113,9 @@ export const POLICIES: PolicyRow[] = [
   sel("restaurant", T), all("restaurant", qRole(AMS)),
   sel("restaurant_contact", T), all("restaurant_contact", qRole(AMS)),
   sel("restaurant_menu", T), all("restaurant_menu", qRole(AMS)),
-  sel("stop_sale", qPre0032(AMF)), all("stop_sale", qPre0032(AM)),
-  sel("supplier", qPre0032(AMF)), all("supplier", qPre0032(AM)),
-  sel("supplier_contact", qPre0032(AMF)), all("supplier_contact", qPre0032(AM)),
+  sel("stop_sale", Q_SEE), all("stop_sale", Q_MANAGE),
+  sel("supplier", Q_SEE), all("supplier", Q_MANAGE),
+  sel("supplier_contact", Q_SEE), all("supplier_contact", Q_MANAGE),
   sel("tenant", "(id = private.auth_tenant_id())"),
   sel("tenant_settings", T), all("tenant_settings", qRole(AM)),
   sel("transport_company", T), all("transport_company", qRole(AMS)),
@@ -180,9 +179,12 @@ export function classifyQual(q: string): PolicyClass {
 
 /* ── Risk flags (owner decisions D1–D11, 2 July 2026) ── */
 
-/** G1 — pre-0032 families: master/finance currently tenant-wide. B2.2 will
- *  harmonize these to auth_can_see_office / role-kept writes (approved D3). */
-export const G1_PRE_0032_TABLES = [
+/** G1 — pre-0032 families: HARMONIZED by migration 0053 (B2.2). The list is kept
+ *  (empty) so the structural test keeps proving no table regresses to the old rule. */
+export const G1_PRE_0032_TABLES: string[] = [];
+
+/** The 10 tables migrated by 0053 to the subtree helpers (B2.2, owner Q1–Q7). */
+export const HARMONIZED_G1_TABLES = [
   "allotment", "allotment_movement", "hotel_rate", "partner", "partner_contact",
   "program_template", "program_template_version", "stop_sale", "supplier", "supplier_contact",
 ].sort();
@@ -231,4 +233,15 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   { table: "guide_cash", select: "can_see", write: "can_see" },
   { table: "optional_tour", select: "can_see", write: "can_see" },
   { table: "reservation_segment", select: "can_see_hybrid", write: "can_see_hybrid" },
+  // B2.2 (0053): the harmonized G1 families now follow the same subtree helpers.
+  { table: "allotment", select: "can_see", write: "can_manage" },
+  { table: "allotment_movement", select: "can_see", write: "can_manage" },
+  { table: "hotel_rate", select: "can_see", write: "can_manage" },
+  { table: "partner", select: "can_see", write: "can_manage" },
+  { table: "partner_contact", select: "can_see", write: "can_manage" },
+  { table: "program_template", select: "can_see", write: "can_manage" },
+  { table: "program_template_version", select: "can_see", write: "can_manage" },
+  { table: "stop_sale", select: "can_see", write: "can_manage" },
+  { table: "supplier", select: "can_see", write: "can_manage" },
+  { table: "supplier_contact", select: "can_see", write: "can_manage" },
 ];

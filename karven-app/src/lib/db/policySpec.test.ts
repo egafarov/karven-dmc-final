@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import {
   POLICIES, DENY_ALL_TABLES, EXPECTED_RLS_TABLES, HELPERS, classifyQual,
-  G1_PRE_0032_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES,
+  G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES,
   G3_TENANT_WIDE_AUDIT, G4_SHARED_CATALOGUES, TENANT_WIDE_SETTINGS,
   G5_TENANT_WIDE_BLACKOUT, CORE_SUBTREE_EXPECTATIONS,
 } from "./policySpec";
@@ -74,19 +74,24 @@ describe("core 0032/0033 families stay on subtree helpers", () => {
   });
 });
 
-describe("G1 — pre-0032 families flagged for B2.2 harmonization (D3 approved)", () => {
-  it("the derived pre-0032 set matches the pinned G1 list exactly", () => {
+describe("G1 — harmonized by migration 0053 (B2.2, owner Q1–Q7)", () => {
+  it("NO table remains on the pre-0032 rule (regression guard)", () => {
     const derived = POLICIES
       .filter((p) => p.cmd === "SELECT" && p.qual && classifyQual(p.qual) === "pre_0032")
       .map((p) => p.table).sort();
     expect(derived).toEqual(G1_PRE_0032_TABLES);
+    expect(G1_PRE_0032_TABLES).toEqual([]);
   });
 
-  it("G1 selects leak tenant-wide to master/finance; writes to master (the gap itself)", () => {
-    for (const t of G1_PRE_0032_TABLES) {
-      expect(selectOf(t)!.qual).toContain("'finance'::text");
-      expect(writeOf(t)!.qual).toContain("'master'::text");
-      expect(selectOf(t)!.qual).not.toContain("auth_can_see_office");
+  it("the 10 harmonized tables use can_see (SELECT) and can_manage (WRITE) with mirrored WITH CHECK", () => {
+    expect(HARMONIZED_G1_TABLES.length).toBe(10);
+    for (const t of HARMONIZED_G1_TABLES) {
+      expect(classifyQual(selectOf(t)!.qual!)).toBe("can_see");
+      expect(classifyQual(writeOf(t)!.qual!)).toBe("can_manage");
+      expect(writeOf(t)!.withCheck).toBe(writeOf(t)!.qual);
+      // no role list left inside the predicates — subtree helpers only
+      expect(selectOf(t)!.qual).not.toContain("'finance'::text");
+      expect(writeOf(t)!.qual).not.toContain("'master'::text");
     }
   });
 });
