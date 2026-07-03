@@ -1,0 +1,160 @@
+/**
+ * P1-B2.1 — structural tests over the checked-in RLS policy snapshot.
+ * Pure unit tests: no DB, no staging, no production. They pin today's live
+ * policy structure and risk flags so that a policy disappearing or a known
+ * risk changing class cannot go unnoticed — B2.2+ must update the spec
+ * (and these expectations) deliberately.
+ */
+import { describe, it, expect } from "vitest";
+import {
+  POLICIES, DENY_ALL_TABLES, EXPECTED_RLS_TABLES, HELPERS, classifyQual,
+  G1_PRE_0032_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES,
+  G3_TENANT_WIDE_AUDIT, G4_SHARED_CATALOGUES, TENANT_WIDE_SETTINGS,
+  G5_TENANT_WIDE_BLACKOUT, CORE_SUBTREE_EXPECTATIONS,
+} from "./policySpec";
+
+const byTable = (t: string) => POLICIES.filter((p) => p.table === t);
+const selectOf = (t: string) => byTable(t).find((p) => p.cmd === "SELECT");
+const writeOf = (t: string) => byTable(t).find((p) => p.cmd === "ALL");
+
+describe("B2.1 snapshot integrity", () => {
+  it("has the exact live shape: 93 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
+    expect(POLICIES.length).toBe(93);
+    expect(new Set(POLICIES.map((p) => p.table)).size).toBe(47);
+    expect(EXPECTED_RLS_TABLES.length).toBe(48);
+  });
+
+  it("every expected public table is represented (policies or documented deny-all)", () => {
+    const covered = new Set([...POLICIES.map((p) => p.table), ...DENY_ALL_TABLES]);
+    for (const t of EXPECTED_RLS_TABLES) expect(covered.has(t)).toBe(true);
+    // and the app's core tables are all present by name
+    for (const t of ["reservation", "quotation", "invoice", "payment", "reservation_cost",
+      "reservation_commission", "guide_cash", "traveler", "partner", "supplier",
+      "hotel_rate", "profile", "office", "tenant", "tenant_settings", "brand",
+      "audit_log", "blackout", "reservation_note"]) {
+      expect(EXPECTED_RLS_TABLES).toContain(t);
+    }
+  });
+
+  it("no duplicate (table, policy) pairs; USING/WITH CHECK follow command semantics", () => {
+    const keys = POLICIES.map((p) => `${p.table}|${p.policy}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const p of POLICIES) {
+      if (p.cmd === "ALL") expect(p.withCheck).toBe(p.qual); // write policies mirror USING
+      if (p.cmd === "SELECT" || p.cmd === "DELETE") expect(p.withCheck).toBeNull();
+      if (p.cmd === "INSERT") { expect(p.qual).toBeNull(); expect(p.withCheck).toBeTruthy(); }
+    }
+  });
+
+  it("every policy predicate is tenant-anchored or identity-anchored", () => {
+    for (const p of POLICIES) {
+      const q = p.qual ?? p.withCheck ?? "";
+      expect(q.includes("auth_tenant_id") || q.includes("auth.uid()")).toBe(true);
+    }
+  });
+});
+
+describe("deny-all + helpers", () => {
+  it("invoice_counter remains deny-all (RLS on, zero policies)", () => {
+    expect(DENY_ALL_TABLES).toEqual(["invoice_counter"]);
+    expect(byTable("invoice_counter").length).toBe(0);
+    expect(HELPERS.next_invoice_number).toContain("invoice_counter");
+  });
+
+  it("subtree helpers are documented with the confirmed AM-under-GE semantics (D4)", () => {
+    expect(HELPERS.auth_can_see_office).toContain("GE sees GE+AM, never AZ");
+    expect(HELPERS.auth_can_manage_office).toContain("minus finance");
+  });
+});
+
+describe("core 0032/0033 families stay on subtree helpers", () => {
+  it.each(CORE_SUBTREE_EXPECTATIONS)("$table: select=$select write=$write", ({ table, select, write }) => {
+    expect(classifyQual(selectOf(table)!.qual!)).toBe(select);
+    if (write) expect(classifyQual(writeOf(table)!.qual!)).toBe(write);
+  });
+});
+
+describe("G1 — pre-0032 families flagged for B2.2 harmonization (D3 approved)", () => {
+  it("the derived pre-0032 set matches the pinned G1 list exactly", () => {
+    const derived = POLICIES
+      .filter((p) => p.cmd === "SELECT" && p.qual && classifyQual(p.qual) === "pre_0032")
+      .map((p) => p.table).sort();
+    expect(derived).toEqual(G1_PRE_0032_TABLES);
+  });
+
+  it("G1 selects leak tenant-wide to master/finance; writes to master (the gap itself)", () => {
+    for (const t of G1_PRE_0032_TABLES) {
+      expect(selectOf(t)!.qual).toContain("'finance'::text");
+      expect(writeOf(t)!.qual).toContain("'master'::text");
+      expect(selectOf(t)!.qual).not.toContain("auth_can_see_office");
+    }
+  });
+});
+
+describe("G2 — money writes have no DB role gate (app canEditMoney is the only gate)", () => {
+  it("the derived no-role-gate money-write set matches the pinned G2 list exactly", () => {
+    const derived = POLICIES
+      .filter((p) => p.cmd === "ALL" && p.qual && classifyQual(p.qual) === "can_see")
+      .map((p) => p.table).sort();
+    expect(derived).toEqual(G2_MONEY_WRITE_NO_ROLE_GATE);
+  });
+
+  it("G2 write predicates contain no role gate", () => {
+    for (const t of [...G2_MONEY_WRITE_NO_ROLE_GATE, ...G2_HYBRID_WRITE_TABLES]) {
+      expect(writeOf(t)!.qual).not.toContain("auth_role");
+    }
+    expect(classifyQual(writeOf("reservation_segment")!.qual!)).toBe("can_see_hybrid");
+  });
+});
+
+describe("G3 — audit_log (unchanged in B2.1 per D11)", () => {
+  it("is SELECT-only for admin/master/finance, tenant-wide, no office scoping", () => {
+    const rows = byTable("audit_log");
+    expect(rows.length).toBe(1);
+    expect(rows[0].cmd).toBe("SELECT");
+    expect(rows[0].qual).toContain("'finance'::text");
+    expect(rows[0].qual).not.toContain("office_id");
+    expect(G3_TENANT_WIDE_AUDIT).toEqual(["audit_log"]);
+  });
+});
+
+describe("G4/G5 — tenant-wide by design (D11): shared catalogues, settings, blackout", () => {
+  it("the derived tenant-wide SELECT set is exactly catalogues + settings + blackout", () => {
+    const derived = POLICIES
+      .filter((p) => p.cmd === "SELECT" && p.qual &&
+        ["tenant_only", "tenant_only_via_parent"].includes(classifyQual(p.qual)))
+      .map((p) => p.table).sort();
+    expect(derived).toEqual(
+      [...G4_SHARED_CATALOGUES, ...TENANT_WIDE_SETTINGS, ...G5_TENANT_WIDE_BLACKOUT].sort(),
+    );
+  });
+
+  it("catalogue/blackout writes stay role-gated (supervisor included), settings writes admin/master", () => {
+    for (const t of [...G4_SHARED_CATALOGUES, ...G5_TENANT_WIDE_BLACKOUT]) {
+      const w = writeOf(t);
+      if (!w) continue; // none currently — every catalogue has a write policy
+      expect(w.qual).toContain("'supervisor'::text");
+    }
+    for (const t of ["brand", "office", "tenant_settings"]) {
+      expect(writeOf(t)!.qual).toContain("'master'::text");
+      expect(writeOf(t)!.qual).not.toContain("'supervisor'::text");
+    }
+    expect(writeOf("tenant")).toBeUndefined(); // tenant table is read-only to clients
+  });
+});
+
+describe("identity-anchored specials (profile, reservation_note)", () => {
+  it("profile: self-or-managers SELECT; self-only UPDATE (columns limited to full_name by 0011 grants)", () => {
+    expect(classifyQual(selectOf("profile")!.qual!)).toBe("custom_identity");
+    const upd = byTable("profile").find((p) => p.cmd === "UPDATE")!;
+    expect(upd.qual).toBe("(id = auth.uid())");
+  });
+
+  it("reservation_note keeps the 3-policy visibility design (select/insert/delete)", () => {
+    const cmds = byTable("reservation_note").map((p) => p.cmd).sort();
+    expect(cmds).toEqual(["DELETE", "INSERT", "SELECT"]);
+    expect(selectOf("reservation_note")!.qual).toContain("'shared'::text");
+    expect(byTable("reservation_note").find((p) => p.cmd === "INSERT")!.withCheck)
+      .toContain("(office_id = private.auth_office_id())");
+  });
+});
