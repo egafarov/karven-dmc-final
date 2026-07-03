@@ -9,13 +9,14 @@ import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
 import { serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, type ExportRow } from "@/lib/reports/exportCsv";
+import { applyReportFilters, sortReportRows, groupByMonth, groupByPartner, isSortAllowed, partnerLabel } from "@/lib/reports/grouping";
 import ReportExportButton from "./ReportExportButton";
 
 export const dynamic = "force-dynamic";
 
 const usd = (x: number) => "USD " + Math.round(x).toLocaleString("en-US");
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; office?: string; mode?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; office?: string; mode?: string; status?: string | string[]; partner?: string; ar?: string; ap?: string; sort?: string; dir?: string }> }) {
   const sp = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -29,6 +30,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const office = sp.office || "";
   const mode = sp.mode || "combined"; // combined (office + sub-offices) | parent (this office only) | child (sub-offices only)
 
+  // D1.2 — presentation-only filters/sorting (owner D1-Q1/Q5/Q6). They narrow the
+  // DISPLAYED rows; the CSV payloads below stay built from the UNFILTERED rows so
+  // export behavior is byte-identical to before (export changes = D1.3, separate).
+  const statusFilter = (Array.isArray(sp.status) ? sp.status : sp.status ? [sp.status] : []).filter(Boolean);
+  const partnerFilter = sp.partner || "";
+  const arOnly = sp.ar === "1";
+  const apOnly = sp.ap === "1"; // finance-gated in applyReportFilters (canP-only)
+  const sortKey = sp.sort || "";
+  const sortDir: "asc" | "desc" = sp.dir === "desc" ? "desc" : "asc";
+
   const { data: offices } = await supabase.from("office").select("id, code, parent_office_id").order("code");
   const officeCode = Object.fromEntries((offices ?? []).map((o) => [o.id, o.code]));
   const childIds = (offices ?? []).filter((o) => o.parent_office_id === office).map((o) => o.id);
@@ -40,6 +51,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     else if (mode === "child") officeIds = childIds.length ? childIds : ["00000000-0000-0000-0000-000000000000"];
     else officeIds = [office, ...childIds];
   }
+
+  // D1.2 G7 badge — the selected entity view includes virtual child offices.
+  const includedChildCodes = office && mode !== "parent" && childIds.length > 0
+    ? childIds.map((id) => officeCode[id] ?? "?")
+    : [];
 
   let resQuery = supabase
     .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, snapshot")
@@ -89,8 +105,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const tMargin = T.revenue > 0 ? Math.round((T.profit / T.revenue) * 1000) / 10 : 0;
 
   // P&L grouped by operating office (entity breakdown)
-  const byOffice = [...new Set(rows.map((r) => r.office_id as string))].map((oid) => {
-    const rs = rows.filter((r) => r.office_id === oid);
+  const byOfficeOf = (src: typeof rows) => [...new Set(src.map((r) => r.office_id as string))].map((oid) => {
+    const rs = src.filter((r) => r.office_id === oid);
     return {
       oid, office: officeCode[oid] ?? "—", count: rs.length,
       revenue: rs.reduce((a, r) => a + r.revenue, 0),
@@ -98,6 +114,48 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       profit: rs.reduce((a, r) => a + r.profit, 0),
     };
   }).sort((a, b) => b.profit - a.profit);
+  const byOffice = byOfficeOf(rows); // feeds the CSV — unchanged semantics (period+office only)
+
+  // ---- D1.2 displayed rows: presentation-only filter + sort of the COMPUTED rows.
+  // With no new filters/sort active, visible ≡ rows ⇒ table, totals and all
+  // summaries are byte-identical to the D1.1 baseline.
+  const visible = sortReportRows(
+    applyReportFilters(rows, { statuses: statusFilter, partner: partnerFilter, arOnly, apOnly, canP })
+      .map((r) => ({ ...r, officeCode: officeCode[r.office_id as string] ?? "—" })),
+    sortKey, sortDir, canP,
+  );
+  const filtersActive = statusFilter.length > 0 || !!partnerFilter || arOnly || (apOnly && canP) || (!!sortKey && isSortAllowed(sortKey, canP));
+  const Tv = visible.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
+  const tvMargin = Tv.revenue > 0 ? Math.round((Tv.profit / Tv.revenue) * 1000) / 10 : 0;
+  const byOfficeV = byOfficeOf(visible);
+  const byMonth = groupByMonth(visible, canP);
+  const byPartner = groupByPartner(visible, canP);
+  const partnerOptions = [...new Set(rows.map((r) => partnerLabel(r.partner_name)))].sort();
+  const STATUS_OPTIONS = Object.keys(RESERVATION_LABEL) as ReservationStatus[];
+
+  // Sort-header link: preserves period/office/filters, toggles direction on the active column.
+  const qsBase: [string, string][] = [["from", from], ["to", to]];
+  if (office) qsBase.push(["office", office], ["mode", mode]);
+  for (const s of statusFilter) qsBase.push(["status", s]);
+  if (partnerFilter) qsBase.push(["partner", partnerFilter]);
+  if (arOnly) qsBase.push(["ar", "1"]);
+  if (apOnly) qsBase.push(["ap", "1"]);
+  const sortHref = (key: string) => {
+    const p = new URLSearchParams(qsBase);
+    p.set("sort", key);
+    p.set("dir", sortKey === key && sortDir === "asc" ? "desc" : "asc");
+    return `/reports?${p.toString()}`;
+  };
+  const sortMark = (key: string) => (sortKey === key ? (sortDir === "asc" ? " ▲" : " ▼") : "");
+  // Sortable header cell. Finance columns render as plain text for non-canP roles
+  // (they are not rendered at all in that case, but keep the guard for safety).
+  const th = (key: string, label: string, right = false, extra = "") => (
+    <th className={`${extra}${right ? " text-right" : ""}`.trim() || undefined} scope="col">
+      {isSortAllowed(key, canP)
+        ? <Link href={sortHref(key)} className="hover:text-[#0c6f84] hover:underline">{label}{sortMark(key)}</Link>
+        : label}
+    </th>
+  );
 
   // ---- CSV export payloads (P0-3) ----------------------------------------
   // Built SERVER-SIDE after canP is known. When canP is false the gated
@@ -177,20 +235,43 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               <option value="parent">This office only</option>
               <option value="child">Sub-offices only</option>
             </select></label>
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>
+            <select name="status" multiple size={3} defaultValue={statusFilter} className="rounded border border-slate-300 px-2 py-1 text-sm" title="Ctrl/Cmd-click for multiple">
+              {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{RESERVATION_LABEL[s]}</option>)}
+            </select></label>
+          <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
+            <select name="partner" defaultValue={partnerFilter} className="rounded border border-slate-300 px-2 py-1 text-sm">
+              <option value="">All partners</option>
+              {partnerOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select></label>
+          <label className="flex items-center gap-1.5 pb-1.5 text-sm text-slate-700">
+            <input type="checkbox" name="ar" value="1" defaultChecked={arOnly} className="h-4 w-4 rounded border-slate-300" /> AR &gt; 0</label>
+          {canP && (
+            <label className="flex items-center gap-1.5 pb-1.5 text-sm text-slate-700">
+              <input type="checkbox" name="ap" value="1" defaultChecked={apOnly} className="h-4 w-4 rounded border-slate-300" /> AP &gt; 0</label>
+          )}
+          {sortKey && isSortAllowed(sortKey, canP) && <><input type="hidden" name="sort" value={sortKey} /><input type="hidden" name="dir" value={sortDir} /></>}
           <button className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">Apply</button>
+          {filtersActive && <Link href={`/reports?from=${from}&to=${to}${office ? `&office=${office}&mode=${mode}` : ""}`} className="pb-2 text-sm font-semibold text-[#0c6f84] hover:underline">Reset filters</Link>}
         </form>
+
+        {includedChildCodes.length > 0 && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#16a9c7]/40 bg-[#16a9c7]/10 px-3 py-1 text-xs font-semibold text-[#0c6f84] no-print">
+            <span aria-hidden>⌂</span> Includes child offices: {includedChildCodes.join(", ")}
+          </div>
+        )}
 
         {!canP && <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Profit, cost and margin are visible to Master, Finance and Admin only. You see operational figures (revenue, receivables).</div>}
 
-        {canP && byOffice.length > 1 && (
+        {canP && byOfficeV.length > 1 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">P&amp;L by office / entity</h2>
-            <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
+            <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share{filtersActive ? " (filtered rows)" : ""}. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th><th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></tr></thead>
               <tbody>
-                {byOffice.map((o) => (
+                {byOfficeV.map((o) => (
                   <tr key={o.oid} className="border-t border-slate-100 text-slate-800">
                     <td className="py-1.5 font-semibold text-slate-700">{o.office}</td>
                     <td className="text-right tabular-nums">{o.count}</td>
@@ -205,22 +286,57 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
         )}
 
+        {visible.length > 0 && [
+          { title: "Summary by month", note: "Grouped by tour start month.", groups: byMonth, keyHead: "Month" },
+          { title: "Summary by partner", note: "Grouped by partner, largest revenue first.", groups: byPartner, keyHead: "Partner" },
+        ].map((sec) => (
+          <div key={sec.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46] print:text-base">{sec.title}</h2>
+            <p className="mb-3 text-xs text-slate-500">{sec.note}{filtersActive ? " Reflects active filters." : ""} Group sums equal the report total.</p>
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+                <th className="py-1" scope="col">{sec.keyHead}</th><th className="text-right" scope="col">Reservations</th>
+                <th className="text-right" scope="col">Revenue</th>
+                {canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></>}
+                <th className="text-right" scope="col">AR</th>{canP && <th className="text-right" scope="col">AP</th>}</tr></thead>
+              <tbody>
+                {sec.groups.map((g) => (
+                  <tr key={g.key} className="border-t border-slate-100 text-slate-800">
+                    <td className="py-1.5 font-semibold text-slate-700">{g.key}</td>
+                    <td className="text-right tabular-nums">{g.count}</td>
+                    <td className="text-right tabular-nums">{usd(g.revenue)}</td>
+                    {canP && <>
+                      <td className="text-right tabular-nums">{usd(g.cost ?? 0)}</td>
+                      <td className="text-right tabular-nums text-emerald-700">{(g.opIncome ?? 0) > 0 ? usd(g.opIncome ?? 0) : "—"}</td>
+                      <td className={`text-right font-semibold tabular-nums ${(g.profit ?? 0) < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(g.profit ?? 0)}</td>
+                      <td className="text-right tabular-nums text-slate-600">{g.margin ?? 0}%</td>
+                    </>}
+                    <td className="text-right tabular-nums text-slate-600">{g.ar > 0 ? usd(g.ar) : "—"}</td>
+                    {canP && <td className="text-right tabular-nums text-slate-600">{(g.ap ?? 0) > 0 ? usd(g.ap ?? 0) : "—"}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46] print:text-base">Management report</h2>
-          <p className="mb-3 text-xs text-slate-500">Period {from} → {to} · {rows.length} reservations</p>
+          <p className="mb-3 text-xs text-slate-500">Period {from} → {to} · {filtersActive ? `${visible.length} of ${rows.length} reservations (filtered)` : `${rows.length} reservations`}</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-2" scope="col">Code</th><th scope="col">Office</th><th scope="col">Partner</th><th scope="col">Start</th><th scope="col">Status</th>
-                <th className="text-right" scope="col">Revenue</th>{canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></>}
-                <th className="text-right" scope="col">AR</th>{canP && <th className="text-right" scope="col">AP</th>}</tr></thead>
+                {th("code", "Code", false, "py-2")}{th("office", "Office")}{th("partner", "Partner")}{th("start", "Start")}{th("end", "End")}{th("status", "Status")}
+                {th("revenue", "Revenue", true)}{canP && <>{th("cost", "Cost", true)}{th("opincome", "Op.income", true)}{th("profit", "Profit", true)}{th("margin", "Margin", true)}</>}
+                {th("ar", "AR", true)}{canP && th("ap", "AP", true)}</tr></thead>
               <tbody>
-                {rows.map((r) => (
+                {visible.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 text-slate-800">
                     <td className="py-1.5 font-mono text-xs"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
-                    <td className="text-xs font-semibold text-slate-600">{officeCode[r.office_id as string] ?? "—"}</td>
+                    <td className="text-xs font-semibold text-slate-600">{r.officeCode}</td>
                     <td>{r.partner_name ?? "—"}</td>
                     <td className="text-xs">{r.start_date}</td>
+                    <td className="text-xs">{r.end_date ?? "—"}</td>
                     <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
                     <td className="text-right tabular-nums">{usd(r.revenue)}</td>
                     {canP && <>
@@ -233,20 +349,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     {canP && <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>}
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={canP ? 12 : 7} className="py-8 text-center text-slate-400">No reservations in this period.</td></tr>}
+                {visible.length === 0 && <tr><td colSpan={canP ? 13 : 8} className="py-8 text-center text-slate-400">{rows.length === 0 ? "No reservations in this period." : "No reservations match the current filters."}</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
-                  <td className="py-2" colSpan={5}>Total</td>
-                  <td className="text-right tabular-nums">{usd(T.revenue)}</td>
+                  <td className="py-2" colSpan={6}>Total{filtersActive ? " (filtered)" : ""}</td>
+                  <td className="text-right tabular-nums">{usd(Tv.revenue)}</td>
                   {canP && <>
-                    <td className="text-right tabular-nums">{usd(T.cost)}</td>
-                    <td className="text-right tabular-nums">{usd(T.commission)}</td>
-                    <td className="text-right tabular-nums">{usd(T.profit)}</td>
-                    <td className="text-right tabular-nums">{tMargin}%</td>
+                    <td className="text-right tabular-nums">{usd(Tv.cost)}</td>
+                    <td className="text-right tabular-nums">{usd(Tv.commission)}</td>
+                    <td className="text-right tabular-nums">{usd(Tv.profit)}</td>
+                    <td className="text-right tabular-nums">{tvMargin}%</td>
                   </>}
-                  <td className="text-right tabular-nums">{usd(T.ar)}</td>
-                  {canP && <td className="text-right tabular-nums">{usd(T.ap)}</td>}
+                  <td className="text-right tabular-nums">{usd(Tv.ar)}</td>
+                  {canP && <td className="text-right tabular-nums">{usd(Tv.ap)}</td>}
                 </tr>
               </tfoot>
             </table>
