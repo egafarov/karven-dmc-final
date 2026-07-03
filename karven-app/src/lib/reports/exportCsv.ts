@@ -110,12 +110,50 @@ export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
 }
 
 /**
+ * D1.3.3 — by-month / by-partner summary CSV (spec D1.3.1 §1/§3).
+ * PURE serializer over the ALREADY COMPUTED D1.2 GroupSummary values (built by
+ * the reports page from the displayed `visible` rows) — nothing is recalculated
+ * here, no DB, no pricing/FX/pl/balance/lines imports. Mirrors the on-screen
+ * summary tables (which have no total row).
+ * Role gating (P0-3 contract): when canP is false the gated finance columns
+ * (Cost / Op.income / Profit / Margin / AP) are ABSENT — not blank — and the
+ * serializer never reads those fields; the non-canP GroupSummary objects don't
+ * even carry them (pinned by grouping tests).
+ */
+export type GroupExportRow = {
+  key: string;
+  count: number;
+  revenue: number;
+  ar: number;
+  // present only when built with canP === true:
+  cost?: number;
+  opIncome?: number;
+  profit?: number;
+  margin?: number; // percent number, same display convention as by-office
+  ap?: number;
+};
+
+export function serializeReportGroupCsv(label: "Month" | "Partner", groups: GroupExportRow[], canP: boolean): string {
+  const header = canP
+    ? [label, "Reservations", "Revenue (USD)", ...HEAD_FINANCE_GROUP, "AR (USD)", "AP (USD)"]
+    : [label, "Reservations", "Revenue (USD)", "AR (USD)"];
+  const body = groups.map((g) =>
+    canP
+      ? line([g.key, g.count, money(g.revenue), money(g.cost ?? 0), money(g.opIncome ?? 0), money(g.profit ?? 0), g.margin ?? 0, money(g.ar), money(g.ap ?? 0)])
+      : line([g.key, g.count, money(g.revenue), money(g.ar)]),
+  );
+  return CSV_BOM + [line([...header]), ...body].join(CRLF) + CRLF;
+}
+const HEAD_FINANCE_GROUP = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "Margin %"] as const;
+
+/**
  * karven-report_{from}_{to}[_OFFICE].csv — per HANDOFF §7 / approved plan §4.
  * D1.3.2 (spec D1.3.1 §2): optional `filtered` flag appends `_filtered` AFTER the
- * office code. All pre-existing call shapes produce byte-identical names.
+ * office code. D1.3.3: by-month / by-partner variants use the same pattern.
+ * All pre-existing call shapes produce byte-identical names.
  */
-export function reportCsvFilename(from: string, to: string, officeCode?: string, variant?: "by-office", filtered?: boolean): string {
-  const stem = variant === "by-office" ? "karven-report-by-office" : "karven-report";
+export function reportCsvFilename(from: string, to: string, officeCode?: string, variant?: "by-office" | "by-month" | "by-partner", filtered?: boolean): string {
+  const stem = variant ? `karven-report-${variant}` : "karven-report";
   return `${stem}_${from}_${to}${officeCode ? `_${officeCode}` : ""}${filtered ? "_filtered" : ""}.csv`;
 }
 

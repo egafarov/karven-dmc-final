@@ -8,7 +8,7 @@ import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals"
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
-import { serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, isFilteredExportActive, type ExportRow } from "@/lib/reports/exportCsv";
+import { serializeReportCsv, serializeByOfficeCsv, serializeReportGroupCsv, reportCsvFilename, isFilteredExportActive, type ExportRow } from "@/lib/reports/exportCsv";
 import { applyReportFilters, sortReportRows, groupByMonth, groupByPartner, isSortAllowed, partnerLabel } from "@/lib/reports/grouping";
 import ReportExportButton from "./ReportExportButton";
 
@@ -194,6 +194,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, profit: Tv.profit, margin: tvMargin, ap: Tv.ap } : {}),
       }, canP)
     : null;
+  // D1.3.3 — by-month / by-partner CSV: serialize the SAME GroupSummary objects
+  // the on-screen summaries render (built from `visible`, canP-shaped by D1.2).
+  // Filenames carry `_filtered` exactly when real filters are active.
+  const byMonthCsv = byMonth.length > 0 ? serializeReportGroupCsv("Month", byMonth, canP) : null;
+  const byPartnerCsv = byPartner.length > 0 ? serializeReportGroupCsv("Partner", byPartner, canP) : null;
   // By-office CSV: only for canP roles and only when the on-screen table is shown.
   const byOfficeCsv = canP && byOffice.length > 1
     ? serializeByOfficeCsv(byOffice.map((o) => ({
@@ -234,6 +239,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                 csv={byOfficeCsv}
                 filename={reportCsvFilename(from, to, officeCodeForFile, "by-office")}
                 label="By office CSV ↓"
+              />
+            )}
+            {byMonthCsv && (
+              <ReportExportButton
+                csv={byMonthCsv}
+                filename={reportCsvFilename(from, to, officeCodeForFile, "by-month", exportFiltersActive)}
+                label="Export by month ↓"
+              />
+            )}
+            {byPartnerCsv && (
+              <ReportExportButton
+                csv={byPartnerCsv}
+                filename={reportCsvFilename(from, to, officeCodeForFile, "by-partner", exportFiltersActive)}
+                label="Export by partner ↓"
               />
             )}
             <PrintButton />

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  csvField, serializeReportCsv, serializeByOfficeCsv, reportCsvFilename, isFilteredExportActive, CSV_BOM,
-  type ExportRow, type ExportTotals, type ByOfficeExportRow,
+  csvField, serializeReportCsv, serializeByOfficeCsv, serializeReportGroupCsv, reportCsvFilename, isFilteredExportActive, CSV_BOM,
+  type ExportRow, type ExportTotals, type ByOfficeExportRow, type GroupExportRow,
 } from "./exportCsv";
 import * as exportCsvModule from "./exportCsv";
 
@@ -121,6 +121,62 @@ describe("serializeByOfficeCsv (canP-only payload)", () => {
   });
 });
 
+// ---- D1.3.3 — by-month / by-partner group-summary CSV -----------------------
+describe("D1.3.3 serializeReportGroupCsv", () => {
+  const gFull: GroupExportRow = { key: "2026-11", count: 1, revenue: 11600.4, ar: 6600, cost: 4352.8, opIncome: 351, profit: 7598.2, margin: 65.5, ap: 3764.6 };
+  const gPlain: GroupExportRow = { key: "2026-07", count: 3, revenue: 63760.5, ar: 0 };
+
+  it("by-month canP header is exact and rows echo supplied group values (screen rounding, no recalculation)", () => {
+    const csv = serializeReportGroupCsv("Month", [gFull], true);
+    const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
+    expect(lines[0]).toBe("Month,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),Margin %,AR (USD),AP (USD)");
+    expect(lines[1]).toBe("2026-11,1,11600,4353,351,7598,65.5,6600,3765"); // echoed values, money=Math.round, margin as-is
+    expect(lines).toHaveLength(2); // no total row — mirrors the on-screen summary table
+  });
+
+  it("by-partner canP header is exact", () => {
+    const csv = serializeReportGroupCsv("Partner", [{ ...gFull, key: "WINGON" }], true);
+    expect(csv.replace(CSV_BOM, "").split("\r\n")[0]).toBe("Partner,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),Margin %,AR (USD),AP (USD)");
+    expect(csv).toContain("WINGON,1,11600,");
+  });
+
+  it("non-canP headers are exact and gated columns are ABSENT (not blank) for both variants", () => {
+    for (const [label, key] of [["Month", "2026-07"], ["Partner", "—"]] as const) {
+      const csv = serializeReportGroupCsv(label, [{ ...gPlain, key }], false);
+      const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
+      expect(lines[0]).toBe(`${label},Reservations,Revenue (USD),AR (USD)`);
+      for (const l of lines) expect(l.split(",").length).toBe(4);
+      for (const h of GATED_HEADERS) expect(csv).not.toContain(h);
+    }
+  });
+
+  it("gated values on a canP-shaped group are never read when canP=false (no leak channel)", () => {
+    const csv = serializeReportGroupCsv("Month", [gFull], false);
+    expect(csv).not.toContain("4353"); // cost
+    expect(csv).not.toContain("7598"); // profit
+    expect(csv).not.toContain("65.5"); // margin
+    expect(csv).not.toContain("3765"); // ap
+  });
+
+  it("preserves BOM / CRLF / RFC4180 / formula-injection defence", () => {
+    const csv = serializeReportGroupCsv("Partner", [{ ...gPlain, key: '=EVIL("x"), Ltd' }], false);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.endsWith("\r\n")).toBe(true);
+    expect(/[^\r]\n/.test(csv)).toBe(false);
+    expect(csv).toContain('"\'=EVIL(""x""), Ltd"'); // injection prefix + quoting via csvField
+  });
+
+  it("filenames: by-month / by-partner ± office ± `_filtered`; existing stems unchanged", () => {
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", undefined, "by-month")).toBe("karven-report-by-month_2026-01-01_2026-12-31.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", undefined, "by-month", true)).toBe("karven-report-by-month_2026-01-01_2026-12-31_filtered.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", undefined, "by-partner")).toBe("karven-report-by-partner_2026-01-01_2026-12-31.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ", "by-partner", true)).toBe("karven-report-by-partner_2026-01-01_2026-12-31_AZ_filtered.csv");
+    // pre-D1.3.3 shapes stay byte-identical
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ", "by-office")).toBe("karven-report-by-office_2026-01-01_2026-12-31_AZ.csv");
+    expect(reportCsvFilename("2026-01-01", "2026-12-31", "AZ")).toBe("karven-report_2026-01-01_2026-12-31_AZ.csv");
+  });
+});
+
 describe("reportCsvFilename", () => {
   it("follows karven-report_{from}_{to}[_OFFICE].csv", () => {
     expect(reportCsvFilename("2026-01-01", "2026-12-31")).toBe("karven-report_2026-01-01_2026-12-31.csv");
@@ -172,8 +228,10 @@ describe("D1.3.2 filtered export", () => {
     expect(csv).not.toContain("7598"); // profit of the full row is never read
   });
 
-  it("scope pin: no by-month/by-partner serializers exist in D1.3.2 (deferred to D1.3.3)", () => {
-    expect((exportCsvModule as Record<string, unknown>)["serializeByMonthCsv"]).toBeUndefined();
-    expect((exportCsvModule as Record<string, unknown>)["serializeByPartnerCsv"]).toBeUndefined();
+  it("scope pin (updated in D1.3.3): group serializer delivered; no separate AR/AP/xlsx exports exist", () => {
+    expect(typeof (exportCsvModule as Record<string, unknown>)["serializeReportGroupCsv"]).toBe("function");
+    for (const forbidden of ["serializeArCsv", "serializeApCsv", "serializeArOnlyCsv", "serializeApOnlyCsv", "serializeXlsx", "exportXlsx"]) {
+      expect((exportCsvModule as Record<string, unknown>)[forbidden]).toBeUndefined();
+    }
   });
 });
