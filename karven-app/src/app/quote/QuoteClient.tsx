@@ -4,13 +4,13 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   type PricingInput, type VehKey, type Line,
-  hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, tripleNet, warnings as engineWarnings, VEH_CAP,
+  hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, warnings as engineWarnings, VEH_CAP,
 } from "@/lib/pricing/engine";
 import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
 import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
-import { MAX_ALTS, type HotelAlt } from "@/lib/quote/hotelOptions";
+import { MAX_ALTS, findDuplicateOptions, type HotelAlt } from "@/lib/quote/hotelOptions";
 import { ORDER_TYPES, headerMetaFromSnapshot, headerMetaToSnapshotFields } from "@/lib/quote/headerMeta";
 import { fxForNewQuote } from "@/lib/settings/config";
 import type { Tier } from "@/lib/pricing/engine";
@@ -49,8 +49,8 @@ function NumIn(p: { value: number; onChange: (n: number) => void; w?: string; pl
     onChange={(e) => p.onChange(e.target.value === "" ? 0 : parseFloat(e.target.value))}
     className={`${p.w ?? "w-20"} rounded border border-slate-300 bg-white px-2 py-1 text-right text-sm text-slate-800 tabular-nums focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]`} />;
 }
-function TxtIn(p: { value: string; onChange: (s: string) => void; w?: string }) {
-  return <input value={p.value} onChange={(e) => p.onChange(e.target.value)}
+function TxtIn(p: { value: string; onChange: (s: string) => void; w?: string; placeholder?: string }) {
+  return <input value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)}
     className={`${p.w ?? "w-full"} rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]`} />;
 }
 function Sel<T extends string>(p: { value: T; options: readonly T[]; labels?: Record<string, string>; onChange: (v: T) => void; w?: string }) {
@@ -414,7 +414,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                             onChange={(v) => patchStay(i, (st) => {
                               st.alts[ai] = v === MANUAL ? { hotelName: st.alts[ai].hotelName || "Hotel" } : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };
                             })} />
-                          {!a.hotelId && <TxtIn w="w-36" value={a.hotelName} onChange={(v) => patchStay(i, (st) => { st.alts[ai] = { hotelName: v }; })} />}
+                          {!a.hotelId && <TxtIn w="w-36" placeholder="Hotel name…" value={a.hotelName} onChange={(v) => patchStay(i, (st) => { st.alts[ai] = { hotelName: v }; })} />}
                           <button type="button" title="Make this the lead (priced) hotel"
                             onClick={() => patchStay(i, (st) => {
                               const alt = st.alts[ai];
@@ -434,7 +434,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       ))}
                       {s.alts.length < MAX_ALTS && (
                         <button type="button"
-                          onClick={() => patchStay(i, (st) => { st.alts = [...st.alts, props.hotels[0] ? { hotelId: props.hotels[0].id, hotelName: props.hotels[0].name } : { hotelName: "Hotel" }]; })}
+                          onClick={() => patchStay(i, (st) => { st.alts = [...st.alts, { hotelName: "" }]; })}
                           className="rounded-lg border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ option</button>
                       )}
                       {s.alts.length >= MAX_ALTS && <span className="text-[11px] text-slate-400">max 3 hotel options</span>}
@@ -444,6 +444,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       </label>
                     </div>
                     {s.alts.length > 0 && <p className="mt-1 text-[11px] text-slate-500">Alternates are not priced — the lead hotel drives the price.</p>}
+                    {/* E2 — duplicate-option guard: WARN only, never blocks save/version/doc, never written to the snapshot */}
+                    {findDuplicateOptions({ hotelId: s.hotelId === MANUAL ? undefined : s.hotelId, hotelName: s.hotelName, alts: s.alts }).map((msg) => (
+                      <p key={msg} className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-800">{msg}</p>
+                    ))}
                   </div>
                 </div>
               );

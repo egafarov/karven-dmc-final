@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   coerceAlts, coerceOrSimilar, optionNames, printsOrSimilar, anyOrSimilar,
-  staysHaveAlts, applyPicksToSnapshot, MAX_ALTS, ALT_NAME_MAX,
+  staysHaveAlts, applyPicksToSnapshot, findDuplicateOptions, MAX_ALTS, ALT_NAME_MAX,
 } from "./hotelOptions";
 import { parseSnapshot } from "./snapshot";
 import { buildQuoteHotels, type Stay } from "./build";
@@ -169,5 +169,58 @@ describe("applyPicksToSnapshot", () => {
     expect(staysHaveAlts(snapshot.stays)).toBe(true);
     expect(staysHaveAlts([{ hotelName: "H" }])).toBe(false);
     expect(staysHaveAlts(undefined)).toBe(false);
+  });
+});
+
+/* ---------------- E2 — duplicate-option guard (WARN only) ---------------- */
+
+describe("findDuplicateOptions", () => {
+  const MSG = (name: string) => `Duplicate hotel option: “${name}” is listed more than once.`;
+
+  it("lead ↔ alternate duplicate by hotelId", () => {
+    expect(findDuplicateOptions({ hotelId: "h1", hotelName: "Wyndham Baku", alts: [{ hotelId: "h1", hotelName: "Wyndham Baku" }] }))
+      .toEqual([MSG("Wyndham Baku")]);
+  });
+
+  it("alternate ↔ alternate duplicate by hotelId", () => {
+    expect(findDuplicateOptions({ hotelId: "lead", hotelName: "Lead Hotel", alts: [{ hotelId: "h2", hotelName: "Hilton Baku" }, { hotelId: "h2", hotelName: "Hilton Baku" }] }))
+      .toEqual([MSG("Hilton Baku")]);
+  });
+
+  it("duplicate by name with trim + case-insensitive normalization (manual names)", () => {
+    expect(findDuplicateOptions({ hotelName: "  hilton baku ", alts: [{ hotelName: "HILTON Baku" }] }))
+      .toEqual([MSG("hilton baku")]);
+  });
+
+  it("both sides with DIFFERENT hotelIds are not duplicates even if names match (frozen pair rule)", () => {
+    expect(findDuplicateOptions({ hotelId: "h1", hotelName: "Hilton", alts: [{ hotelId: "h2", hotelName: "Hilton" }] })).toEqual([]);
+  });
+
+  it("blank hotelName never participates (fresh blank alternate row is ignored)", () => {
+    expect(findDuplicateOptions({ hotelId: "h1", hotelName: "Wyndham", alts: [{ hotelName: "" }, { hotelName: "   " }] })).toEqual([]);
+  });
+
+  it("scope is a SINGLE stay only — cross-stay duplicates are the caller's non-issue by design", () => {
+    // helper takes one stay; two stays with the same hotel simply produce [] each
+    expect(findDuplicateOptions({ hotelId: "h1", hotelName: "Wyndham", alts: [] })).toEqual([]);
+  });
+
+  it("no duplicates ⇒ empty array", () => {
+    expect(findDuplicateOptions({ hotelId: "h1", hotelName: "A", alts: [{ hotelId: "h2", hotelName: "B" }, { hotelName: "C" }] })).toEqual([]);
+  });
+
+  it("multiple distinct duplicates ⇒ stable one-message-per-name output in first-seen order", () => {
+    const out = findDuplicateOptions({
+      hotelId: "h1", hotelName: "Alpha",
+      alts: [{ hotelId: "h1", hotelName: "Alpha" }, { hotelName: "Alpha" }],
+    });
+    expect(out).toEqual([MSG("Alpha")]); // dedup: one message per duplicated name
+    const two = findDuplicateOptions({ hotelName: "Alpha", alts: [{ hotelName: "alpha" }, { hotelName: "Alpha" }] });
+    expect(two).toEqual([MSG("Alpha")]);
+  });
+
+  it("pin: blank alternate row is dropped by coerceAlts — it can never reach snapshot/doc/conversion", () => {
+    expect(coerceAlts([{ hotelName: "" }])).toEqual([]);
+    expect(optionNames({ hotelName: "Lead", alts: [{ hotelName: "" } as { hotelName: string }] })).toBe("Lead");
   });
 });

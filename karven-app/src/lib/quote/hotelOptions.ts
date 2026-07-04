@@ -31,6 +31,54 @@ export function coerceAlts(raw: unknown): HotelAlt[] {
 /** Tolerant coercion of the per-stay "print or similar" flag (default TRUE — today's behavior). */
 export const coerceOrSimilar = (raw: unknown): boolean => raw === false ? false : true;
 
+/* ---- E2 — duplicate-option guard (WARN only, spec P1_E1 §A1) ----------------- */
+
+/**
+ * PURE detector of duplicated hotel options WITHIN ONE STAY (lead ↔ alternates
+ * and alternate ↔ alternate). Never blocks anything, never touches pricing or
+ * the snapshot — callers only render the returned messages as a soft warning.
+ * Scope is deliberately single-stay: the same hotel on two different stays is a
+ * legitimate operator choice and is NOT flagged.
+ *
+ * Pair rule (frozen): if BOTH sides carry a hotelId, they are duplicates iff the
+ * ids are equal; otherwise compare hotelName after trim + case-insensitive
+ * normalization. Blank names never participate (a blank new alternate row is
+ * not an option yet — coerceAlts drops it from the snapshot anyway).
+ * Output is stable/deterministic: one message per duplicated display name, in
+ * first-seen order.
+ */
+export function findDuplicateOptions(stay: {
+  hotelId?: string | null;
+  hotelName?: string | null;
+  alts?: unknown;
+}): string[] {
+  type Opt = { id?: string; key: string; raw: string };
+  const opts: Opt[] = [];
+  const push = (id: unknown, name: unknown) => {
+    const raw = String(name ?? "").trim();
+    if (!raw) return; // blank names never participate
+    const idStr = typeof id === "string" && id.trim() ? id.trim() : undefined;
+    opts.push({ id: idStr, key: raw.toLowerCase(), raw });
+  };
+  push(stay.hotelId, stay.hotelName);
+  for (const a of coerceAlts(stay.alts)) push(a.hotelId, a.hotelName);
+
+  const messages: string[] = [];
+  const flagged = new Set<string>();
+  for (let i = 0; i < opts.length; i++) {
+    for (let k = i + 1; k < opts.length; k++) {
+      const a = opts[i];
+      const b = opts[k];
+      const dup = a.id && b.id ? a.id === b.id : a.key === b.key;
+      if (dup && !flagged.has(a.key)) {
+        flagged.add(a.key);
+        messages.push(`Duplicate hotel option: “${a.raw}” is listed more than once.`);
+      }
+    }
+  }
+  return messages;
+}
+
 /* ---- Sales Itinerary formatting (client-facing: NAMES ONLY, no prices/costs) ---- */
 
 export interface StayOptionsLite { hotelName: string; alts?: HotelAlt[]; orSimilar?: boolean }
