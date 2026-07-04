@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  routeFromProgram, paxSummary, serviceConfirmSummary, archiveCountdown,
+  routeFromProgram, routeFromStays, paxSummary, serviceConfirmSummary, archiveCountdown,
   paymentStatus, tourPhaseLabel, mergeHeaderIntoSnapshot, headerFieldsFromSnapshot,
   capText, HEADER_TEXT_MAX,
 } from "./header";
@@ -24,6 +24,60 @@ describe("routeFromProgram", () => {
     expect(routeFromProgram([])).toBe("");
     expect(routeFromProgram([{ title: "Day 1" }, { title: "Day 2" }])).toBe("");
     expect(routeFromProgram("nonsense")).toBe("");
+  });
+});
+
+/* ---- E3 — routeFromStays (stays-city fallback, spec P1_E1 §B) ---- */
+
+describe("routeFromStays", () => {
+  const cities = { h1: "Baku", h2: "Gabala", h3: "Sheki", hNoCity: "" };
+
+  it("derives cities in stay order; caller uses it ONLY when programme route is empty (bare Day N)", () => {
+    // fallback contract at the call site: routeFromProgram first, stays only when ""
+    expect(routeFromProgram([{ title: "Day 1" }, { title: "Day 2" }])).toBe(""); // trigger case
+    expect(routeFromStays([{ hotelId: "h1" }, { hotelId: "h2" }, { hotelId: "h3" }], cities)).toBe("Baku → Gabala → Sheki");
+  });
+
+  it("meaningful programme route stays authoritative (routeFromProgram unchanged)", () => {
+    expect(routeFromProgram([{ title: "Day 1 — Baku" }, { title: "Day 2 — Gabala" }])).toBe("Baku → Gabala");
+    expect(routeFromProgram([{ title: "Day 1 — Baku" }], "Manual Route")).toBe("Manual Route"); // override precedence intact
+  });
+
+  it("consecutive same-city stays dedupe case-insensitively", () => {
+    expect(routeFromStays([{ hotelId: "h1" }, { hotelId: "h1" }, { hotelId: "h2" }], { h1: "Baku", h2: "gabala" })).toBe("Baku → gabala");
+    expect(routeFromStays([{ hotelId: "a" }, { hotelId: "b" }], { a: "BAKU", b: "baku" })).toBe("BAKU");
+  });
+
+  it("non-consecutive returns are preserved (Baku → Gabala → Baku)", () => {
+    expect(routeFromStays([{ hotelId: "h1" }, { hotelId: "h2" }, { hotelId: "h1" }], cities)).toBe("Baku → Gabala → Baku");
+  });
+
+  it("manual stays / missing hotelId / missing catalogue city are skipped — hotel names never leak", () => {
+    expect(routeFromStays([{ hotelId: "" }, { hotelId: undefined }, { hotelId: "hNoCity" }, { hotelId: "unknown" }, { hotelId: "h2" }], cities)).toBe("Gabala");
+  });
+
+  it("empty/invalid stays → empty string (screen keeps its dash fallback)", () => {
+    expect(routeFromStays([], cities)).toBe("");
+    expect(routeFromStays(undefined, cities)).toBe("");
+    expect(routeFromStays(null, cities)).toBe("");
+  });
+
+  it(`long routes are capped with the shared capText (${HEADER_TEXT_MAX})`, () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ hotelId: `h${i}` }));
+    const map = Object.fromEntries(many.map((s, i) => [s.hotelId, `City${i}LongName`]));
+    const out = routeFromStays(many, map);
+    expect(out.length).toBeLessThanOrEqual(HEADER_TEXT_MAX); // capped via shared capText
+    expect(out.startsWith("City0LongName → City1LongName")).toBe(true);
+    expect(capText("  x  ")).toBe("x"); // shared cap helper contract stays intact
+  });
+
+  it("pure & idempotent: same inputs same output, inputs not mutated", () => {
+    const stays = [{ hotelId: "h1" }, { hotelId: "h2" }];
+    const frozen = JSON.stringify(stays);
+    const a = routeFromStays(stays, cities);
+    const b = routeFromStays(stays, cities);
+    expect(a).toBe(b);
+    expect(JSON.stringify(stays)).toBe(frozen);
   });
 });
 

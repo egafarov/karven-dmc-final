@@ -9,7 +9,7 @@ import { attentionFlags } from "@/lib/reservation/cockpit";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
 import {
-  routeFromProgram, paxSummary, serviceConfirmSummary, archiveCountdown,
+  routeFromProgram, routeFromStays, paxSummary, serviceConfirmSummary, archiveCountdown,
   paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
 } from "@/lib/reservation/header";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
@@ -121,6 +121,24 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   ])].map((oid) => officeCodeById.get(oid) ?? "—");
   const pay = paymentStatus(invUSD, clientPaidUSD, !!inv);
   const arch = archiveCountdown(r.status as string, r.end_date as string | null, today);
+  // E3 — route: programme titles first (unchanged behavior); ONLY when the
+  // programme yields nothing AND no manual override exists, fall back to the
+  // stays' catalogue cities (read-only lookup; view-only value, never persisted).
+  const programRoute = routeFromProgram((snap as { program?: unknown } | null)?.program);
+  let routeDerived = programRoute;
+  if (!programRoute && !stored.route) {
+    const snapStays = Array.isArray((snap as { stays?: unknown } | null)?.stays)
+      ? ((snap as { stays: { hotelId?: unknown }[] }).stays)
+      : [];
+    const stayIds = [...new Set(snapStays
+      .map((s) => (typeof s?.hotelId === "string" ? s.hotelId.trim() : ""))
+      .filter((id) => id && id !== "__manual__"))];
+    if (stayIds.length > 0) {
+      const { data: stayHotels } = await supabase.from("supplier").select("id, city").in("id", stayIds);
+      const cityById = Object.fromEntries((stayHotels ?? []).map((h) => [h.id as string, (h.city as string | null) ?? ""]));
+      routeDerived = routeFromStays(snapStays as { hotelId?: string | null }[], cityById);
+    }
+  }
   const header: HeaderData = {
     reservationId: r.id as string,
     code: r.code as string,
@@ -131,7 +149,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     title: r.title as string,
     dates: r.start_date ? `${r.start_date} → ${r.end_date ?? "—"}` : "—",
     phase: tourPhaseLabel(r.start_date as string | null, r.end_date as string | null, today),
-    routeDerived: routeFromProgram((snap as { program?: unknown } | null)?.program),
+    routeDerived,
     routeOverride: stored.route,
     flightsArrival: stored.arrival,
     flightsDeparture: stored.departure,

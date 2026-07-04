@@ -33,6 +33,29 @@ export function routeFromProgram(program: unknown, override?: string | null): st
   return parts.join(" → ");
 }
 
+/** E3 — stays-city fallback (spec P1_E1 §B). PURE, no DB: the caller supplies a
+ *  hotelId→city map from the catalogue. Used ONLY when both the manual override
+ *  and routeFromProgram are empty (bare "Day N" programmes). Rules (frozen):
+ *  stay order = chronology; manual stays / missing catalogue city are SKIPPED
+ *  (hotel names never leak into the route); consecutive same-city stays dedupe
+ *  case-insensitively; NON-consecutive returns are preserved (Baku → Gabala →
+ *  Baku is a real route); joiner " → "; capped with the existing capText(160);
+ *  no valid cities ⇒ "" (screen keeps its usual dash). View-only value — never
+ *  persisted, no snapshot/schema involvement. */
+export function routeFromStays(stays: { hotelId?: string | null }[] | undefined | null, cityById: Record<string, string>): string {
+  if (!Array.isArray(stays)) return "";
+  const parts: string[] = [];
+  for (const s of stays) {
+    const id = typeof s?.hotelId === "string" ? s.hotelId.trim() : "";
+    if (!id) continue; // manual/off-catalogue stay — no city source, skip
+    const city = capText(cityById[id], 120);
+    if (!city) continue; // catalogue hotel without a city — skip
+    if (parts[parts.length - 1]?.toLowerCase() === city.toLowerCase()) continue; // consecutive dedupe
+    parts.push(city);
+  }
+  return capText(parts.join(" → "));
+}
+
 /* ---- pax --------------------------------------------------------------- */
 
 export interface PaxSummary { pax: number | null; foc: number; travelers: number; label: string }
