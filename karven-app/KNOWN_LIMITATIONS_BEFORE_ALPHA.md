@@ -1,5 +1,7 @@
 # Karven — Known Limitations Before Alpha
 
+> **HISTORICAL NOTE (added 2026-07-04, X3.2)** — This document reflects an earlier planning state (pre-P1). Several listed gaps are now built (P1-A settings, B1 users, B2 RLS hardening, D1 reports/exports). For the current canonical plan/status, see `P1_MASTER_PLAN.md`, `P1_X1_HYPER_AUDIT_POST_D1_REPORT.md`, `P1_X2_PRODUCTION_MIGRATION_PACK_0052_0058_PLAN.md`, and `P1_E0_NEXT_STAGE_E_DISCOVERY_AND_PLAN.md`.
+
 These are **known and accepted** for the alpha. They are by design or intentionally deferred — **do not
 log them as bugs** unless the behaviour is **worse than described here** (e.g. it errors, loses data,
 or contradicts the expected result). If in doubt, note it in the Issues Log as **NEEDS REVIEW** rather

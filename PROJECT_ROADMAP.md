@@ -1,5 +1,7 @@
 # DMC Software — Project Roadmap & Memory (living document)
 
+> **HISTORICAL NOTE (added 2026-07-04, X3.2)** — This document reflects an earlier planning state. For the current canonical plan/status, see `P1_MASTER_PLAN.md`, `P1_X1_HYPER_AUDIT_POST_D1_REPORT.md`, `P1_X2_PRODUCTION_MIGRATION_PACK_0052_0058_PLAN.md`, and `P1_E0_NEXT_STAGE_E_DISCOVERY_AND_PLAN.md`.
+
 *Updated every working session so nothing is lost. Last update: 24 June 2026.*
 
 This is the single source of truth for project state. Read it first at the start of any session.
