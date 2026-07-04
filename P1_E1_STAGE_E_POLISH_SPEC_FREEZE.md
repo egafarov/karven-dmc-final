@@ -1,5 +1,7 @@
 # P1-E1 — Stage E polish: SPEC FREEZE
 
+> **AMENDMENT NOTE (2026-07-04):** E4 standalone lint-cleanup was folded/deferred by `P1_E1_1_STAGE_E_POLISH_SPEC_AMENDMENT.md`. Use E1.1 as authoritative for E4/lint strategy (§C below is superseded; E2/E3/E5 behavior text remains valid, with the E5 lint gate amended by E1.1 §4).
+
 **Date:** 3 July 2026 · Branch `p0-implementation` @ `b59e993` · **Docs-only: код/тесты/миграции/RLS/данные не менялись.**
 **PERMANENT HARD RULE:** расчётная логика не меняется ни в одном E-слайсе. E2 — UI-валидация и дефолт формы (движок не видит alternates вообще — P0-1 дизайн); E3 — только операционный route-текст; E4 — no-op. Любой конфликт → STOP-and-ask. Решения E-Q1…Q8 (3 июля 2026) применены дословно: скоуп E1–E5; порядок с отдельными одобрениями/коммитами; миграции и RLS запрещены; calc-кандидаты исключены; production deferred; **guard=WARN**, **blank-default=да с placeholder**; все E-optional отложены.
 
