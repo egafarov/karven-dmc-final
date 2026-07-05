@@ -140,7 +140,7 @@ describe("F4.5 §3 — wiring and deployment guards", () => {
         if (!/\.(ts|tsx)$/.test(name)) continue;
         const norm = p.replace(/\\/g, "/");
         if (norm.includes("app/itinerary-contributions/")) continue;
-        if (norm.endsWith("components/itinerary-contributions/OwnerContributionsFlow.connected.tsx")) continue; // F5.2 binding point
+        if (norm.includes("components/itinerary-contributions/") && norm.endsWith(".connected.tsx")) continue; // F5.2/F5.3 binding points
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*itinerary-contributions\/actions/.test(readFileSync(p, "utf8"))) {
           offenders.push(p);
         }

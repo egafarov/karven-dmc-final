@@ -183,9 +183,9 @@ describe("F4.2 — approve/read-view stay deferred; actions not wired", () => {
         if (!/\.(ts|tsx)$/.test(name)) continue;
         const norm = p.replace(/\\/g, "/");
         if (norm.endsWith("app/itinerary-contributions/actions.ts")) continue;
-        // F5.2: the ONLY sanctioned importer (itself unreachable from pages/routes —
-        // pinned by ownerFlow.test.tsx)
-        if (norm.endsWith("components/itinerary-contributions/OwnerContributionsFlow.connected.tsx")) continue;
+        // F5.2/F5.3: sanctioned importers are ONLY the *.connected.tsx binding
+        // wrappers (themselves unreachable from pages/routes — pinned by UI tests)
+        if (norm.includes("components/itinerary-contributions/") && norm.endsWith(".connected.tsx")) continue;
         // real IMPORT statements only (doc comments mentioning the path are fine)
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*itinerary-contributions\/actions/.test(readFileSync(p, "utf8"))) offenders.push(p);
       }
