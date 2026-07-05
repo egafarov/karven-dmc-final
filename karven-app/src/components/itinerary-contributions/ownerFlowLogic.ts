@@ -9,12 +9,13 @@ import type { ContributionObjectType, ContributionStage, ContributionStatus } fr
 import { assertObjectType, assertStage } from "../../lib/itinerary/contributionGuards";
 import type { RequestContributionInput } from "../../lib/itinerary/contributionActionsCore";
 
-/** The exact F4.2 action surface the owner flow needs (approve is ABSENT —
- *  it arrives in F5.5 and must not be callable from this flow). */
+/** The exact action surface of the owner flow. F5.5 added approve (owner/admin
+ *  only — the participant UI has NO approve surface and never gains one). */
 export interface OwnerFlowActions {
   requestContribution(input: RequestContributionInput): Promise<void>;
   returnContribution(contributionId: string, reason: string, expectedUpdatedAt: string): Promise<void>;
   deleteContributionRequest(contributionId: string): Promise<void>;
+  approveContribution(contributionId: string, expectedUpdatedAt: string): Promise<void>;
 }
 
 export interface OwnerRequestForm {
@@ -70,6 +71,29 @@ export function canDeleteRow(status: ContributionStatus): boolean {
 export async function submitDelete(actions: OwnerFlowActions, contributionId: string): Promise<void> {
   await actions.deleteContributionRequest(contributionId);
 }
+
+/** F5.5 — approve a READY part (optimistic-locked; materialization runs
+ *  server-side in the F4.3 action; failures surface as errors classified below). */
+export async function submitApprove(
+  actions: OwnerFlowActions, contributionId: string, expectedUpdatedAt: string,
+): Promise<void> {
+  if (!expectedUpdatedAt) throw new Error("Missing optimistic-lock token (expectedUpdatedAt).");
+  await actions.approveContribution(contributionId, expectedUpdatedAt);
+}
+
+export type ApproveErrorKind = "conflict" | "stuck" | "other";
+
+/** Classifies F4.3 approve errors for the UI:
+ *  - "conflict": materialization day-conflict → approve was rolled back;
+ *  - "stuck": compensation failed → the part is stuck approved, manual return needed. */
+export function classifyApproveError(message: string): ApproveErrorKind {
+  if (message.includes("return it manually")) return "stuck";
+  if (message.includes("rolled back")) return "conflict";
+  return "other";
+}
+
+export const STUCK_APPROVED_HINT =
+  "The part is stuck in Approved — use “Return with reason” below to unlock it manually.";
 
 /** Whitelisted day fields for the read-only review renderer (never money). */
 export const REVIEW_DAY_FIELDS: ReadonlyArray<readonly [key: string, label: string]> = [

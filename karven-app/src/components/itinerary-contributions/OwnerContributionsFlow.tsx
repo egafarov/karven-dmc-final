@@ -6,8 +6,9 @@
  * OwnerContributionsFlow.connected.tsx; mocked in tests). This file itself
  * imports NO server actions, NO Supabase, NO env.
  *
- * APPROVE IS DEFERRED: a disabled placeholder only ("Approve comes in F5.5");
- * the approve server action is never imported or called from the F5 UI yet.
+ * F5.5: Approve is LIVE for ready rows (owner/admin surface only — the
+ * participant editor has no approve control). Materialization conflicts and
+ * stuck-approved compensation failures surface as clear per-row errors.
  * NOT wired into any page/route/navigation (F4.0 §10 deployment guard active).
  */
 import { useState } from "react";
@@ -15,8 +16,8 @@ import type { ContributionObjectType, ContributionStage } from "../../lib/itiner
 import { ContributionStatusChip } from "./ContributionStatusChip";
 import type { OwnerContributionItem } from "./OfficeContributionsPanel";
 import {
-  type OwnerFlowActions, submitRequest, submitReturn, submitDelete,
-  canDeleteRow, returnReasonValid, toReviewDays,
+  type OwnerFlowActions, submitRequest, submitReturn, submitDelete, submitApprove,
+  canDeleteRow, returnReasonValid, toReviewDays, classifyApproveError, STUCK_APPROVED_HINT,
 } from "./ownerFlowLogic";
 
 export interface OwnerFlowItem extends OwnerContributionItem {
@@ -139,8 +140,10 @@ export function OwnerContributionsFlow({
                     </button>
                   ) : null}
                   {c.status === "ready" ? (
-                    <button type="button" disabled aria-disabled="true" title="Approve comes in F5.5"
-                      className="cursor-not-allowed rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-300">
+                    <button type="button" disabled={busy}
+                      onClick={() => void run(c.id, () => submitApprove(actions, c.id, c.updatedAt))}
+                      title="Approves the part and merges its days into the itinerary"
+                      className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-white disabled:text-slate-300">
                       Approve
                     </button>
                   ) : null}
@@ -199,7 +202,10 @@ export function OwnerContributionsFlow({
               ) : null}
 
               {rowError[c.id] ? (
-                <p className="mt-1 rounded border border-red-300 bg-red-50 px-2 py-1 text-[11px] text-red-800">{rowError[c.id]}</p>
+                <p className="mt-1 rounded border border-red-300 bg-red-50 px-2 py-1 text-[11px] text-red-800">
+                  {rowError[c.id]}
+                  {classifyApproveError(rowError[c.id]) === "stuck" ? ` ${STUCK_APPROVED_HINT}` : ""}
+                </p>
               ) : null}
             </li>
           ))}

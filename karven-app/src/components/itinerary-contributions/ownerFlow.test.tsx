@@ -9,8 +9,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  buildRequestInput, submitRequest, submitReturn, submitDelete,
-  canDeleteRow, returnReasonValid, toReviewDays, type OwnerFlowActions,
+  buildRequestInput, submitRequest, submitReturn, submitDelete, submitApprove,
+  canDeleteRow, returnReasonValid, toReviewDays, classifyApproveError, STUCK_APPROVED_HINT,
+  type OwnerFlowActions,
 } from "./ownerFlowLogic";
 import { OwnerContributionsFlow, type OwnerFlowItem } from "./OwnerContributionsFlow";
 
@@ -25,6 +26,7 @@ function mockActions(): { actions: OwnerFlowActions; calls: Array<{ op: string; 
       async requestContribution(input) { calls.push({ op: "request", args: [input] }); },
       async returnContribution(id, reason, exp) { calls.push({ op: "return", args: [id, reason, exp] }); },
       async deleteContributionRequest(id) { calls.push({ op: "delete", args: [id] }); },
+      async approveContribution(id, exp) { calls.push({ op: "approve", args: [id, exp] }); },
     },
   };
 }
@@ -128,13 +130,29 @@ describe("F5.2 — rendered flow structure", () => {
     for (const b of returnButtons) expect(b).toContain("disabled"); // empty reason ⇒ disabled initially
   });
 
-  it("approve is a DISABLED placeholder pointing to F5.5; review shows whitelisted day data", () => {
-    const approve = html.match(/<button[^>]*Approve[^<]*<\/button>|<button[^>]*>Approve<\/button>/g) ?? [];
+  it("Approve is a LIVE button for the ready row ONLY (F5.5); review shows whitelisted day data", () => {
+    const approve = html.match(/<button[^>]*>Approve<\/button>/g) ?? [];
     expect(approve.length).toBe(1); // only the ready row
-    expect(approve[0]).toContain("disabled");
-    expect(html).toContain("Approve comes in F5.5");
+    expect(/\sdisabled=""/.test(approve[0])).toBe(false); // enabled (busy=false)
+    expect(html).not.toContain("Approve comes in F5.5");
     expect(html).toContain("Day 3 — Tbilisi");
     expect(html).toContain("Old town");
+  });
+
+  it("submitApprove passes expectedUpdatedAt and requires the lock token", async () => {
+    const { actions, calls } = mockActions();
+    await submitApprove(actions, "c1", "T1");
+    expect(calls).toEqual([{ op: "approve", args: ["c1", "T1"] }]);
+    await expect(submitApprove(actions, "c1", "")).rejects.toThrow(/optimistic-lock token/);
+  });
+
+  it("approve errors are classified: conflict / stuck / other", () => {
+    expect(classifyApproveError("Approve was rolled back: Day conflict — materialization stopped: day 3 belongs to office X. Resolve manually, then approve again."))
+      .toBe("conflict");
+    expect(classifyApproveError("Approve failed during materialization (x) AND the automatic return also failed (no rows updated) — the part is stuck in 'approved'; please return it manually."))
+      .toBe("stuck");
+    expect(classifyApproveError("permission denied")).toBe("other");
+    expect(STUCK_APPROVED_HINT).toContain("Return with reason");
   });
 });
 
@@ -151,8 +169,13 @@ describe("F5.2 — static safety pins", () => {
     expect(CONNECTED).toContain("itinerary-contributions/actions");
   });
 
-  it("approveContribution is never imported or called anywhere in the F5 UI", () => {
-    for (const text of [FLOW, LOGIC, CONNECTED]) expect(text.includes("approveContribution")).toBe(false);
+  it("approve is bound in the OWNER connected wrapper only (participant files stay approve-free)", () => {
+    expect(CONNECTED).toContain("approveContribution"); // F5.5: sanctioned owner binding
+    for (const rel of ["components/itinerary-contributions/ParticipantContributionEditor.tsx",
+      "components/itinerary-contributions/participantEditorLogic.ts",
+      "components/itinerary-contributions/ParticipantContributionEditor.connected.tsx"]) {
+      expect(readFileSync(resolve(SRC, rel), "utf8").includes("approveContribution"), `${rel} references approve`).toBe(false);
+    }
   });
 
   it("no Supabase/env/service-role/fetch in the owner flow files", () => {
