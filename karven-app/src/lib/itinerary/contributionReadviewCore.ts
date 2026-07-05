@@ -21,11 +21,11 @@ import type { ContributionObjectType } from "./contributionTypes";
  *  separator variants (guide_cash/segment_sell/supplier_cost) collapse into
  *  their normalized forms automatically. */
 export const READVIEW_FORBIDDEN_TERMS = [
-  "results", "tiers", "fx", "markup", "sell", "price", "amount", "margin",
+  "results", "tier", "tiers", "fx", "markup", "sell", "price", "amount", "margin",
   "cost", "invoice", "payment", "commission", "guidecash", "segmentsell",
   "suppliercost", "report", "export", "net", "gross", "currency", "rate",
   "total", "subtotal",
-] as const;
+] as const; // F4.5 sweep finding: singular "tier" added (contains() on "tiers" missed it; DB guard 0059 has it)
 
 const normalizeKey = (k: string): string => k.toLowerCase().replace(/[^a-z0-9]/g, "");
 

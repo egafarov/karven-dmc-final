@@ -102,9 +102,9 @@ describe("F4.4 — key guard details", () => {
     expect(findForbiddenReadviewKey([{ a: [{ b: { markup: 1 } }] }])).toBe("markup");
   });
 
-  it("the term list covers the ordered set (normalized; separator variants collapse)", () => {
-    expect(READVIEW_FORBIDDEN_TERMS.length).toBe(23);
-    for (const t of ["results", "tiers", "fx", "markup", "sell", "price", "amount", "margin",
+  it("the term list covers the ordered set (normalized; separator variants collapse; F4.5 added 'tier')", () => {
+    expect(READVIEW_FORBIDDEN_TERMS.length).toBe(24);
+    for (const t of ["results", "tier", "tiers", "fx", "markup", "sell", "price", "amount", "margin",
       "cost", "invoice", "payment", "commission", "guidecash", "segmentsell", "suppliercost",
       "report", "export", "net", "gross", "currency", "rate", "total", "subtotal"]) {
       expect(READVIEW_FORBIDDEN_TERMS).toContain(t);
