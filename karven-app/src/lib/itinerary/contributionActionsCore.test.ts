@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildRequestRow, requestContributionCore, saveContributionDraftCore,
   markContributionReadyCore, returnContributionCore, deleteContributionRequestCore,
-  mapContributionDbError, CONFLICT_MSG, READVIEW_DEFERRED_MSG,
+  mapContributionDbError, CONFLICT_MSG,
   type ContributionWritePort, type PortError,
 } from "./contributionActionsCore";
 
@@ -165,11 +165,12 @@ describe("F4.2 — approve/read-view stay deferred; actions not wired", () => {
     expect(body).toContain("actionContext()");
   });
 
-  it("getItineraryReadview still throws the F4.4 deferred message", () => {
-    expect(READVIEW_DEFERRED_MSG).toBe("F4.4 only — read-view integration not implemented");
+  it("getItineraryReadview is implemented via the RPC core (F4.4) — no direct object selects", () => {
     const fn = ACTIONS.slice(ACTIONS.indexOf("export async function getItineraryReadview"));
-    expect(fn.slice(0, fn.indexOf("}"))).toContain("READVIEW_DEFERRED_MSG");
-    expect(fn).not.toContain("rpc("); // read-view RPC not called anywhere yet
+    const body = fn.slice(0, fn.indexOf("\n}"));
+    expect(body).toContain('rpc("get_itinerary_readview"');
+    expect(body).toContain("getItineraryReadviewCore");
+    expect(body).not.toContain(".from("); // never a direct quotation/reservation select
   });
 
   it("no UI/route/component imports the contribution actions (unreachable)", () => {

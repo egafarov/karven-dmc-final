@@ -9,7 +9,9 @@
  * IMPLEMENTED (F4.3): approveContribution + on-approve materialization (sales:
  * merge into snapshot.program; final: itinerary_day upserts) with compensating
  * return on failure — all under the approver's (owner/admin) RLS session.
- * STILL DEFERRED: getItineraryReadview integration (F4.4) — throws below.
+ * IMPLEMENTED (F4.4): getItineraryReadview via the SECURITY DEFINER RPC
+ * get_itinerary_readview ONLY (no direct object selects) + a local output
+ * money-key safety guard. F4 app layer is code-complete; UI arrives in F5.
  *
  * NOT wired into any UI/route/navigation — unreachable from existing flows.
  * HARD DEPLOYMENT GUARD (F4.0 §10): production does NOT have migration 0059;
@@ -22,9 +24,9 @@ import {
   type ContributionWritePort,
   requestContributionCore, saveContributionDraftCore, markContributionReadyCore,
   returnContributionCore, deleteContributionRequestCore,
-  READVIEW_DEFERRED_MSG,
   type RequestContributionInput,
 } from "@/lib/itinerary/contributionActionsCore";
+import { getItineraryReadviewCore, type ReadviewPort } from "@/lib/itinerary/contributionReadviewCore";
 import {
   approveContributionCore, type ApprovePort, type ApproveContributionRow,
 } from "@/lib/itinerary/contributionApproveCore";
@@ -158,11 +160,21 @@ export async function approveContribution(
   await approveContributionCore(makeApprovePort(supabase, tenantId, userId), contributionId, expectedUpdatedAt);
 }
 
-/** F4.4 — whole-itinerary view via the get_itinerary_readview RPC ONLY —
- *  DELIBERATELY NOT IMPLEMENTED YET. */
+/** F4.4 — whole-itinerary view via the SECURITY DEFINER RPC ONLY (tenant
+ *  isolation and access rules live inside the RPC; tenant_id is never taken
+ *  from the client). Returns null when access is denied; throws a safety
+ *  error (payload withheld) if a forbidden money-like key ever appears. */
 export async function getItineraryReadview(
   objectType: ContributionObjectType, objectId: string,
-): Promise<never> {
-  void objectType; void objectId;
-  throw new Error(READVIEW_DEFERRED_MSG);
+): Promise<unknown | null> {
+  const { supabase } = await actionContext();
+  const port: ReadviewPort = {
+    async callReadview(t, id) {
+      const { data, error } = await supabase.rpc("get_itinerary_readview", {
+        p_object_type: t, p_object_id: id,
+      });
+      return { data: data ?? null, error: error ? { code: error.code, message: error.message } : null };
+    },
+  };
+  return getItineraryReadviewCore(port, objectType, objectId);
 }

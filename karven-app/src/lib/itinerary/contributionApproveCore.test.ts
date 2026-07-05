@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { approveContributionCore, type ApprovePort, type ApproveContributionRow } from "./contributionApproveCore";
-import { CONFLICT_MSG, READVIEW_DEFERRED_MSG } from "./contributionActionsCore";
+import { CONFLICT_MSG } from "./contributionActionsCore";
 
 const GE = "office-ge";
 
@@ -157,14 +157,7 @@ describe("F4.3 — final materialization", () => {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ACTIONS = readFileSync(resolve(HERE, "../../app/itinerary-contributions/actions.ts"), "utf8");
 
-describe("F4.3 — read-view stays deferred; no segment/money writes", () => {
-  it("getItineraryReadview still throws the F4.4 deferred message", () => {
-    expect(READVIEW_DEFERRED_MSG).toBe("F4.4 only — read-view integration not implemented");
-    const fn = ACTIONS.slice(ACTIONS.indexOf("export async function getItineraryReadview"));
-    expect(fn.slice(0, fn.indexOf("\n}"))).toContain("READVIEW_DEFERRED_MSG");
-    expect(fn).not.toContain("rpc(");
-  });
-
+describe("F4.3/F4.4 — no segment/money writes in the actions file", () => {
   it("actions never touch reservation_segment or money tables", () => {
     for (const t of ["reservation_segment", "payment", "invoice", "reservation_cost",
       "reservation_commission", "guide_cash"]) {

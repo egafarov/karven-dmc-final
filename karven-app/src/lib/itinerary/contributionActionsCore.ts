@@ -14,9 +14,8 @@ import {
 } from "./contributionGuards";
 import type { ContributionObjectType, ContributionStage, ContributionContent } from "./contributionTypes";
 
-/* ── skeleton message (F4.4 stays deferred; pinned by tests). The former
- *    APPROVE deferred message was retired in F4.3 (approve is implemented). ── */
-export const READVIEW_DEFERRED_MSG = "F4.4 only — read-view integration not implemented";
+/* (The F4.1 skeleton deferred-messages were retired as slices landed:
+ *  approve in F4.3, read-view in F4.4 — the F4 app layer is code-complete.) */
 
 /* ── narrow write port (implemented with the user's RLS session in actions.ts,
  *    mocked in tests — no live Supabase in unit tests ever) ─────────────────── */
