@@ -1,0 +1,51 @@
+# F1 — Multi-office itinerary collaboration: SPEC FREEZE
+
+**Date:** 4 July 2026 · Branch `p0-implementation` @ `f03018c` · **Docs-only + read-only код-инспекция. РЕАЛИЗАЦИЯ НЕ ВЫПОЛНЯЛАСЬ: ни кода, ни таблиц, ни миграций, ни RLS.**
+
+## 1. Executive summary
+
+F1 закрывает «неопределённые зоны» F0 фактами из кода и замораживает v1-спеку. **Архитектура v1 — гибрид C** (продуктово = owner option B: офисы напрямую редактируют свои части на обеих стадиях; данные — через отдельную contribution-таблицу, чужие квоты/брони на запись НЕ открываются). Инспекция дала две упрощающие новости: (1) `usageCount` — чисто display-бейдж билдера, программа НЕ является входом прайсинга — calc-риск ниже ожидаемого; (2) у Final Itinerary уже есть построчная таблица дней `itinerary_day` с `office_id` и чисто операционными полями — day-ownership ложится на существующую модель почти без изобретений.
+
+## 2. Code inspection findings (files inspected read-only)
+
+`lib/quote/program.ts`(+test), `QuoteClient.tsx` (program-секция, строка usageCount-бейджа), `quotations/[id]/sales-itinerary/page.tsx` (по прежним инспекциям), `reservations/[id]/final-itinerary/page.tsx`, `reservations/[id]/page.tsx` (загрузка days), `reservations/dayActions.ts`, `app/constructor/*` (plan/plan_item), `lib/db/policySpec.ts` (RLS-строки itinerary_*), `quote/actions.ts` (grep).
+**Sales itinerary source of truth:** `quotation.snapshot.program` (JSONB, массив `{title, items[]}`); создаётся/правится ТОЛЬКО в билдере (seedProgram/cleanProgram), рендер — sales-itinerary/page.tsx. **usageCount** считает повторы названия услуги по дням и рисует «✔N» — на цены не влияет (услуги/цены живут отдельно в services-таблице билдера). **Final itinerary source of truth — СМЕШАННЫЙ (ключевой факт):** контент дней документа = таблица **`itinerary_day`** (persisted; поля day_no/date/title/summary/hotel/guide/transport/meals/notes — ДЕНЕГ НЕТ); а `snapshot.program` используется этим же документом только для museum-check'ов. **Конверсия программу в itinerary_day НЕ переносит**: дни создаёт оператор кнопкой `generateDaysFromSnapshot` (идемпотентный скелет: ночь=день + departure, отели из stays; все строки получают `office_id` = офис брони). **RLS сегодня:** itinerary_day = can_see(select)/can_manage(write) — пишет только офис-владелец (subtree); itinerary_plan/plan_item (конструктор 0048) — отдельная office-scoped библиотека, с бронью напрямую не связана — **вне скоупа F**. **Multi-office якорь:** reservation_segment (office_id, country, label, is_lead) — определяет вовлечённость офисов у брони; у квоты аналога нет (нужно новое понятие «запрошенные офисы» — решено: сами contribution-строки и есть реестр вовлечённости, создаёт их владелец per F0-Q1). **Audit/lock:** audit_log (0036) триггерный на чувствительных таблицах; 0037 лочит архивные; attentionFlags/шапка P0-2 — готовое место виджета готовности. **Неопределённостей не осталось.**
+
+## 3. Frozen v1 product spec
+
+**Роли:** офис-владелец объекта (квоты/брони) — инициирует, ревьюит, утверждает; офис-участник — редактирует только свою часть; admin — как владелец (может утверждать, F0-Q2); master/manager — БЕЗ спец-прав в v1 (расширение — только явной правкой этой спеки). **Стадии:** одна модель, `stage ∈ {sales, final}` (F0-Q3). **Статусы:** `requested → in_progress → ready → approved`; возврат approved/ready→in_progress делает только владелец/admin (с обязательной заметкой). **Инициация:** только владелец создаёт contribution для офиса X (участник сам себя добавить не может, F0-Q1). **Редактирование:** участник пишет контент своего вклада в статусах requested/in_progress; в ready — заморожен для участника (владелец может вернуть); в approved — заморожен для всех, кроме возврата статуса владельцем. **Видимость:** участник видит ВЕСЬ itinerary объекта (координация, F0-Q5), **без какого-либо расширения доступа к деньгам** (см. §5). **После approve:** вклад материализуется в общий документ (§6) и дальше правится только владельцем в родном редакторе; повторная правка вклада участником = возврат в in_progress владельцем → снова цикл → повторный approve (F0-Q6).
+
+## 4. Data model design (концепт; финальная схема и DDL — ответственность F2/F3)
+
+Таблица `itinerary_contribution`: `id · tenant_id · object_type ∈ {quotation, reservation} · object_id · stage ∈ {sales, final} · office_id` (офис-участник) `· status · days jsonb` (массив дней в формате ProgramDay для sales-стадии; для final — массив day-патчей в формате itinerary_day-полей) `· note text · requested_by/requested_at · ready_by/ready_at · approved_by/approved_at · returned_reason text · created_at/updated_at · updated_by`. **Конфликт-guard:** optimistic-check по `updated_at` при сохранении (отклонять запись, если строка изменилась после чтения — сообщение «часть обновлена коллегой, перечитайте»). Уникальность: `(object_type, object_id, stage, office_id)` — один активный вклад на офис/стадию (история правок — через audit_log-триггер, добавить таблицу в 0036-охват на F3). Денежных полей в таблице НЕТ by design.
+
+## 5. RLS / security design (концепт; DDL и матрица — F2/F3, high-care по B2-дисциплине)
+
+**SELECT:** tenant + (мой офис = office_id вклада ∨ я вижу офис-владельца объекта (can_see) ∨ admin). Участник через contribution-строку НЕ получает новых прав на сам объект: для «видеть весь itinerary» используется **отдельная узкая read-модель** (см. риск ниже). **INSERT:** только владелец объекта/admin (создание запроса, статус requested). **UPDATE контента:** office_id = мой офис (subtree) ∧ status ∈ {requested, in_progress}; **UPDATE статуса:** ready ставит участник со своего in_progress; approved/возвраты — только владелец/admin. **DELETE:** только владелец/admin и только в статусе requested (пустой запрос); дальше — только возвраты статусов (след сохраняется). **Archived-lock:** вклады брони подчиняются 0037-паттерну (архивная бронь — read-only). **ГЛАВНЫЙ RLS-риск (зафиксирован для F2):** «участник видит весь itinerary» НЕ должен реализовываться расширением `reservation_select`/`quotation_select` — иначе участник увидит snapshot целиком (цены, тиры, FX!). Решение для проработки в F2 (два кандидата): (a) SECURITY DEFINER RPC `get_itinerary_readview(object)` — возвращает ТОЛЬКО программные/операционные поля объекта участникам с contribution; (b) materialized «shared view»-строка в самой contribution-модели, обновляемая владельцем. Вариант (a) предпочтителен; финальный выбор — F2 с полной 7-персонной матрицей. **Запрещено везде:** любые новые SELECT/WRITE-права на payment/invoice/cost/commission/gc/reports для участников.
+
+## 6. Materialization strategy
+
+**Рекомендация v1 — материализация НА APPROVE (не на render):** владелец жмёт Approve → серверное действие владельца копирует контент вклада в родной документ: для **sales** — merge дней вклада в `snapshot.program` квоты (позиции дней детерминированы полем day_no/order вклада; чужие дни не затрагиваются — merge только «своих» дней вклада); для **final** — upsert соответствующих строк `itinerary_day` (по day_no; `office_id` строки проставляется офисом-участником — появляется честный day-ownership). Почему на approve, а не на render: документ остаётся единым источником печати (ноль изменений в рендерах Sales/Final Itinerary — они уже читают snapshot.program/itinerary_day!), нет двойного пути данных на печати, откат = возврат статуса без правки документа. **Анти-перетирание:** материализация патчит только дни, заявленные вкладом; дни владельца и других офисов не трогаются; при конфликте day_no — STOP с сообщением владельцу (решает вручную). Запись выполняется ПОД ПРАВАМИ ВЛАДЕЛЬЦА (его action) — RLS объектов не ослабляется вовсе.
+
+## 7. UI/UX spec (концепт)
+
+**Владелец:** на карте брони/в билдере секция «Office contributions»: + Request part (офис, стадия, диапазон дней, заметка) · список вкладов со статус-чипами · Review (просмотр диффа дней) · Approve / Return with note. **Участник:** пункт «My contributions» (список запрошенных ему частей) → редактор дней своей части (формат = существующие day-поля) + кнопка **Mark my part as ready**; весь itinerary виден рядом read-only (через read-view §5). **Виджет готовности:** чипы по офисам в шапке P0-2 («AZ owner · GE: Ready · AM: In progress») + attentionFlag при «всё ready, ждёт approve». **Документы:** WARN-плашка (не блок) при генерации Sales/Final itinerary, если есть вклады не в approved. **Совместимость:** объект без вкладов выглядит и работает ровно как сегодня.
+
+## 8. Calculation / report safety freeze (guard-пункты реализации)
+
+Ноль изменений: pricing engine · supplier costs · invoice/payment/commission/gc · reports/exports · **никаких записей в `reservation_segment` (segment_sell — деньги!)** · usageCount/цены квоты не пересчитываются материализацией (программа — не вход прайсинга, подтверждено инспекцией; тест-пином закрепить в F6) · read-view участника не отдаёт ни одного money-поля (negative-тесты в F6) · contribution-таблица не содержит денежных колонок. Любое отклонение = STOP-and-ask.
+
+## 9. Future implementation slices (все — owner-gated, ничего не начато)
+
+**F2** — data model + RLS design-док (финальная схема, выбор read-view (a)/(b), полные предикаты, 7-персонная матрица на бумаге) → **F3** — миграция staging-only (таблица + RLS + audit-охват; X2-дисциплина, матрица живьём) → **F4** — app-guards/actions (request/ready/approve/return, материализация, конфликт-guard) → **F5** — UI (владелец/участник/виджет/WARN) → **F6** — тесты + security-свип B2.6-стиля (включая negative money-тесты read-view) → **F7** — staging-приёмка + готовность alpha-2; прод-миграция — отдельным пакетом по X2-протоколу.
+
+## 10. Acceptance checklist
+
+- [x] Docs-only: ни кода, ни тестов, ни миграций, ни RLS, ни деплоя, ни пуша, ни prod/staging-записей, ни calc/report-изменений
+- [x] Все зоны неопределённости F0 §2 закрыты фактами кода (источники истины, конверсия, RLS, usageCount)
+- [x] v1-спека заморожена по всем 7 owner-решениям (роли/стадии/статусы/инициация/видимость/approve/re-approve)
+- [x] Data-model и RLS — концепт с главным риском (read-view без money) явно вынесенным в F2
+- [x] Материализация: on-approve, рендеры документов не меняются, анти-перетирание описано
+- [x] Слайсы F2–F7 предложены; реализация не начата
+
+*F1 spec frozen. Awaiting owner review and a separate F2 order.*
