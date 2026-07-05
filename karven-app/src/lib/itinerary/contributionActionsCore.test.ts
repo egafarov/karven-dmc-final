@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildRequestRow, requestContributionCore, saveContributionDraftCore,
   markContributionReadyCore, returnContributionCore, deleteContributionRequestCore,
-  mapContributionDbError, CONFLICT_MSG, APPROVE_DEFERRED_MSG, READVIEW_DEFERRED_MSG,
+  mapContributionDbError, CONFLICT_MSG, READVIEW_DEFERRED_MSG,
   type ContributionWritePort, type PortError,
 } from "./contributionActionsCore";
 
@@ -158,11 +158,11 @@ const SRC = resolve(HERE, "../..");
 const ACTIONS = readFileSync(resolve(SRC, "app/itinerary-contributions/actions.ts"), "utf8");
 
 describe("F4.2 — approve/read-view stay deferred; actions not wired", () => {
-  it("approveContribution still throws the F4.3 deferred message", () => {
-    expect(APPROVE_DEFERRED_MSG).toBe("F4.3 only — materialization not implemented");
+  it("approveContribution is implemented via the testable approve core (F4.3)", () => {
     const fn = ACTIONS.slice(ACTIONS.indexOf("export async function approveContribution"));
-    expect(fn.slice(0, fn.indexOf("}"))).toContain("APPROVE_DEFERRED_MSG");
-    expect(fn.slice(0, fn.indexOf("}"))).not.toContain(".from(");
+    const body = fn.slice(0, fn.indexOf("\n}"));
+    expect(body).toContain("approveContributionCore");
+    expect(body).toContain("actionContext()");
   });
 
   it("getItineraryReadview still throws the F4.4 deferred message", () => {

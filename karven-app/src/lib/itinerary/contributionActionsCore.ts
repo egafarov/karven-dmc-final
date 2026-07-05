@@ -14,8 +14,8 @@ import {
 } from "./contributionGuards";
 import type { ContributionObjectType, ContributionStage, ContributionContent } from "./contributionTypes";
 
-/* ── skeleton messages (F4.3/F4.4 stay deferred; pinned by tests) ─────────── */
-export const APPROVE_DEFERRED_MSG = "F4.3 only — materialization not implemented";
+/* ── skeleton message (F4.4 stays deferred; pinned by tests). The former
+ *    APPROVE deferred message was retired in F4.3 (approve is implemented). ── */
 export const READVIEW_DEFERRED_MSG = "F4.4 only — read-view integration not implemented";
 
 /* ── narrow write port (implemented with the user's RLS session in actions.ts,
