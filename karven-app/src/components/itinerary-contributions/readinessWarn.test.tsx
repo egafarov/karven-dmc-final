@@ -130,6 +130,7 @@ describe("F5.5 — static safety pins", () => {
         if (statSync(p).isDirectory()) { walk(p); continue; }
         if (!/\.(ts|tsx)$/.test(name) || /\.test\.tsx?$/.test(name)) continue;
         if (p.replace(/\\/g, "/").includes("components/itinerary-contributions/")) continue;
+        if (p.replace(/\\/g, "/").includes("app/qa/itinerary-collab/")) continue; // F6.1 sanctioned harness
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*itinerary-contributions\/(ContributionReadinessWidget|ContributionWarnBanner)/.test(readFileSync(p, "utf8"))) {
           offenders.push(p);
         }

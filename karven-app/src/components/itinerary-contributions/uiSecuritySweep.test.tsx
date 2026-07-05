@@ -42,7 +42,7 @@ const noopParticipant: ParticipantEditorActions = {
 /* ═══ §1 — wiring audit ═════════════════════════════════════════════════════ */
 
 describe("F5.6 §1 — wiring audit", () => {
-  it("NOTHING outside the contribution UI folder imports any F5 component", () => {
+  it("ONLY the F6.1 QA harness (outside the UI folder) imports F5 components", () => {
     const offenders: string[] = [];
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir)) {
@@ -51,6 +51,7 @@ describe("F5.6 §1 — wiring audit", () => {
         if (!/\.(ts|tsx)$/.test(name)) continue;
         const norm = p.replace(/\\/g, "/");
         if (norm.includes("components/itinerary-contributions/")) continue;
+        if (norm.includes("app/qa/itinerary-collab/")) continue; // F6.1 sanctioned harness
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*components\/itinerary-contributions\//.test(readFileSync(p, "utf8"))) {
           offenders.push(p);
         }
@@ -76,6 +77,7 @@ describe("F5.6 §1 — wiring audit", () => {
         if (!/\.(ts|tsx)$/.test(name)) continue;
         const norm = p.replace(/\\/g, "/");
         if (norm.includes("itinerary-contributions/")) continue;
+        if (norm.includes("app/qa/itinerary-collab/")) continue; // F6.1 harness (direct-URL only)
         const text = readFileSync(p, "utf8");
         if (text.includes("href=\"/itinerary-contributions") || text.includes("itinerary-contributions/")) {
           offenders.push(p);
