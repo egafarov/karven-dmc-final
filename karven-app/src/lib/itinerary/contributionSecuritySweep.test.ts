@@ -131,14 +131,16 @@ describe("F4.5 §2 — negative money sweep", () => {
 /* ═══ §3 — wiring / deployment guards (static) ══════════════════════════════ */
 
 describe("F4.5 §3 — wiring and deployment guards", () => {
-  it("actions are not imported by any page/component/route (import statements)", () => {
+  it("actions are imported ONLY by the sanctioned F5.2 connected wrapper", () => {
     const offenders: string[] = [];
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name);
         if (statSync(p).isDirectory()) { walk(p); continue; }
         if (!/\.(ts|tsx)$/.test(name)) continue;
-        if (p.replace(/\\/g, "/").includes("app/itinerary-contributions/")) continue;
+        const norm = p.replace(/\\/g, "/");
+        if (norm.includes("app/itinerary-contributions/")) continue;
+        if (norm.endsWith("components/itinerary-contributions/OwnerContributionsFlow.connected.tsx")) continue; // F5.2 binding point
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*itinerary-contributions\/actions/.test(readFileSync(p, "utf8"))) {
           offenders.push(p);
         }

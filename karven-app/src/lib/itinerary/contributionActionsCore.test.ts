@@ -173,7 +173,7 @@ describe("F4.2 — approve/read-view stay deferred; actions not wired", () => {
     expect(body).not.toContain(".from("); // never a direct quotation/reservation select
   });
 
-  it("no UI/route/component imports the contribution actions (unreachable)", () => {
+  it("only the sanctioned F5.2 connected wrapper imports the contribution actions", () => {
     const offenders: string[] = [];
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir)) {
@@ -181,7 +181,11 @@ describe("F4.2 — approve/read-view stay deferred; actions not wired", () => {
         const st = statSync(p);
         if (st.isDirectory()) { walk(p); continue; }
         if (!/\.(ts|tsx)$/.test(name)) continue;
-        if (p.replace(/\\/g, "/").endsWith("app/itinerary-contributions/actions.ts")) continue;
+        const norm = p.replace(/\\/g, "/");
+        if (norm.endsWith("app/itinerary-contributions/actions.ts")) continue;
+        // F5.2: the ONLY sanctioned importer (itself unreachable from pages/routes —
+        // pinned by ownerFlow.test.tsx)
+        if (norm.endsWith("components/itinerary-contributions/OwnerContributionsFlow.connected.tsx")) continue;
         // real IMPORT statements only (doc comments mentioning the path are fine)
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*itinerary-contributions\/actions/.test(readFileSync(p, "utf8"))) offenders.push(p);
       }
