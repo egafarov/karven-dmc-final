@@ -155,6 +155,48 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
   },
 ];
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * F3.1D — itinerary_contribution NO-MONEY invariants (0059, staging-only).
+ *
+ * itinerary_contribution is deliberately NOT a money table and MUST NOT join
+ * MONEY_TABLES: it carries operational itinerary content only. These pinned
+ * invariants let structural tests prove (statically, from the committed 0059
+ * migration source) that the no-money design cannot erode silently. The
+ * CALCULATION_FREEZE hard rule applies unchanged: stage F is authorization/
+ * collaboration only and never touches pricing/cost/invoice/payment/
+ * commission/guide-cash/report calculations.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+export const ITINERARY_CONTRIBUTION_NO_MONEY = {
+  table: "itinerary_contribution",
+  migration: "0059_itinerary_contribution (staging)",
+  /** The table's full column list — money columns are absent BY DESIGN. */
+  expectedColumns: [
+    "id", "tenant_id", "object_type", "object_id", "stage", "office_id",
+    "status", "days", "note", "returned_reason", "requested_by", "requested_at",
+    "ready_by", "ready_at", "approved_by", "approved_at", "updated_by",
+    "created_at", "updated_at",
+  ],
+  /** days jsonb guard: recursive; keys are normalized (lower-case, strip
+   *  non-alphanumerics) and rejected when they EQUAL OR CONTAIN a money term. */
+  moneyKeyGuardFunction: "private.jsonb_has_money_key",
+  guardedMoneyTerms: [
+    "price", "amount", "cost", "sell", "margin", "fx", "tier", "markup",
+    "invoice", "payment", "commission", "guidecash", "segmentsell",
+    "suppliercost", "results", "net", "gross", "currency", "rate",
+    "total", "subtotal",
+  ],
+  /** days must be a JSON ARRAY (table CHECK, REV4). */
+  daysShapeCheck: "jsonb_typeof(days) = 'array'",
+  /** Read-view RPC whitelist: these keys must NEVER appear in its output
+   *  (F3.0 §5 negative list; verified live in F3.1C, pinned statically here). */
+  forbiddenReadviewKeys: [
+    "results", "tiers", "fx", "markup", "sell", "price", "amount", "margin",
+    "cost", "invoice", "payment", "commission", "guide_cash", "segment_sell",
+    "report", "export",
+  ],
+  readviewFunction: "public.get_itinerary_readview",
+} as const;
+
 /** Slice plan. `implemented` = migration applied to staging (never production yet). */
 export const FUTURE_SLICES: Record<string, { migration: string; tables: string[]; approved: boolean; implemented?: boolean }> = {
   "B2.3.2": { migration: "0054_deny_delete_payment_invoice (staging)", tables: ["invoice", "payment"], approved: true, implemented: true },  // Q3

@@ -261,6 +261,62 @@ export const TENANT_WIDE_SETTINGS = ["brand", "office", "tenant", "tenant_settin
 /** G5 — blackout: tenant-wide SELECT, write admin/master/supervisor (accepted). */
 export const G5_TENANT_WIDE_BLACKOUT = ["blackout"];
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * F3.1D (0059, staging-only) — itinerary_contribution: ADDITIVE spec.
+ *
+ * Migration 0059 added table `itinerary_contribution` with EXACTLY 4 policies.
+ * Verified live on staging (F3.1B apply report + F3.1C security matrix,
+ * 5 July 2026): total policies 101 → 105; RLS tables 48 → 49; the fingerprint
+ * of the 101 PRE-EXISTING policies stayed byte-identical
+ * (md5 70b489b688459389b6ab8a2af5d78b0f) — NO old policy was touched, and
+ * quotation_select / reservation_select were NOT expanded.
+ *
+ * WHY the 4 new policies are NOT in the byte-exact POLICIES array above:
+ * POLICIES pins pg_policies-RENDERED text captured from a staging dump.
+ * F3.1D is a local-only slice (no staging access allowed), so the predicates
+ * below are pinned in MIGRATION-SOURCE form (0059 file = local source of
+ * truth) and cross-checked against that file by itineraryContributionSpec
+ * tests. The next staging audit slice must fold the verbatim pg_policies
+ * text of these 4 policies into POLICIES and update the totals there.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+export const ITINERARY_CONTRIBUTION_TABLE = "itinerary_contribution";
+
+/** Live totals AFTER 0059 (documented from F3.1B/F3.1C reports — not re-queried). */
+export const LIVE_TOTALS_AFTER_0059 = {
+  policies: 105,
+  rlsTables: 49,
+  /** md5 over the 101 pre-0059 policies (policyname|table|qual|with_check, sorted) — unchanged. */
+  pre0059FingerprintMd5: "70b489b688459389b6ab8a2af5d78b0f",
+} as const;
+
+export interface ContributionPolicySpec {
+  policy: string;
+  cmd: PolicyCmd;
+  /** Fragments that MUST appear in the policy's predicate — in 0059 SOURCE form. */
+  mustContain: string[];
+}
+
+/* 0059-source predicate fragments (shared by the 4 policies). */
+const C_TENANT = "tenant_id = private.auth_tenant_id()";
+const C_SEE = "coalesce(private.auth_can_see_office(office_id), false)";
+const C_OWNER = "coalesce(private.is_itinerary_object_owner(object_type, object_id), false)";
+const C_ADMIN = "coalesce(private.auth_role() = 'admin', false)";
+const C_REQUESTED = "status = 'requested'";
+
+/** The 4 policies created by 0059 — layered with the BEFORE-trigger state machine
+ *  (private.itinerary_contribution_guard); RLS here is the coarse perimeter only. */
+export const ITINERARY_CONTRIBUTION_POLICIES: ContributionPolicySpec[] = [
+  // participant office (subtree) OR object-owner office OR admin
+  { policy: "itinerary_contribution_select", cmd: "SELECT", mustContain: [C_TENANT, C_SEE, C_OWNER, C_ADMIN] },
+  // only the OBJECT OWNER office (or admin) may create a request, always as 'requested'
+  { policy: "itinerary_contribution_insert", cmd: "INSERT", mustContain: [C_TENANT, C_REQUESTED, C_OWNER, C_ADMIN] },
+  // perimeter: participant OR owner OR admin — precise transitions live in the guard trigger
+  { policy: "itinerary_contribution_update", cmd: "UPDATE", mustContain: [C_TENANT, C_SEE, C_OWNER, C_ADMIN] },
+  // owner/admin only, and only untouched requests (guard re-checks status too)
+  { policy: "itinerary_contribution_delete", cmd: "DELETE", mustContain: [C_TENANT, C_REQUESTED, C_OWNER, C_ADMIN] },
+];
+
 /** Core 0032/0033 families expected to stay on the subtree helpers. */
 export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyClass; write: PolicyClass | null }> = [
   { table: "quotation", select: "can_see", write: "can_manage" },
