@@ -86,8 +86,10 @@ Overall status: **PASS WITH DOCUMENTED OWNER-OPERATIONS MAPPING.**
 
 - [x] Нет фабрикации «семь живых персон» — §3 точен (6 live + anon; AZ-ops = mapping)
 - [x] Недостающие evidence размечены; S11b закрыт живьём (A1+A2); owner-ops = documented mapping
-- [x] Addendum — read/deny only, мутаций не было
-- [x] Ни staging-записей (addendum), ни production, ни Supabase-вызовов, ни секретов в отчёте
+- [x] Addendum (A1/A2/A3) — read/deny only, staging-записей НЕ делал (основной прогон S1–S10 писал в staging через обычный browser-UI — это ожидаемо для live-QA)
+- [x] Production не тронут
+- [x] Все взаимодействия — через обычный browser-UI; прямых Supabase/admin/CLI-вызовов в обход UI не было (server-action лог читался только как evidence)
+- [x] Секреты/куки/токены/учётные данные в отчёт не включены
 - [x] Overall = PASS WITH DOCUMENTED OWNER-OPERATIONS MAPPING
 
 *F6.2C REV2 complete. HARD STOP — далее F6.2D (cleanup + closure).*
