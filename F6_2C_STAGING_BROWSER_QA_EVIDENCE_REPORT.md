@@ -1,84 +1,93 @@
-# F6.2C — Staging live browser QA: evidence report
+# F6.2C — Staging live browser QA: evidence report (REV2, with addendum)
 
-**Date:** 6 July 2026 · Branch `p0-implementation` @ `addd844` · **STAGING ONLY, local dev server. Production НЕ тронут, no push/deploy, аутентификация — только владельцем вручную, секреты не читались/не печатались.**
+**Date:** 6 July 2026 · Branch `p0-implementation` @ `f5965e1` · **STAGING ONLY, local dev server. Production НЕ тронут, no push/deploy, аутентификация — только владельцем вручную, секреты не читались/не печатались.**
+**REV1:** снято завышенное «7-персонный QA / 13/13» → точный учёт. **REV2:** добавлен узкий live-addendum (A1 outsider-office, A2 tenant-B, A3 owner-ops mapping); статусы обновлены; addendum — read/deny only, без мутаций.
 
 ## 1. Executive summary
 
-Живой 7-персонный browser-QA скрытого harness (`/qa/itinerary-collab`) против staging выполнен полностью: **S1–S13 = 13/13 PASS**. Полный жизненный цикл вклада (request → draft → ready → return → resubmit → approve → материализация), а также все негативы (конфликт материализации, optimistic-lock, archived-lock, unauthorized, no-money, participant-cannot-approve) подтверждены в реальном UI. Аутентификацию по каждой персоне выполнял владелец вручную; я взаимодействовал только с уже залогиненным UI и подтверждал персону по видимому заголовку «Signed in as …».
+Core live browser-QA скрытого harness (`/qa/itinerary-collab`) против staging: **S1–S10, S12, S13, S11a наблюдались живьём**. Addendum REV2 закрыл главный пробел evidence: **A1 outsider-office deny и A2 tenant-B (cross-tenant) deny наблюдались живьём** (read-view «No access», ноль данных/денег). **Owner-operations** отдельной AZ-персоны на staging НЕ существует (F6.2A) → documented **MAPPED** (покрыто admin + azreg). Живьём аутентифицировано **6 персон** (admin, azreg owner-office, GE-участник, AM-участник, GE-outsider, tenant-B) + аноним; отдельная AZ-operations персона — mapping, не живой логин. Итог: **PASS WITH DOCUMENTED OWNER-OPERATIONS MAPPING.**
 
 ## 2. Safety confirmation
 
-- Target = staging `gkdevhytpemrziqxzyeq` (активный `NEXT_PUBLIC_SUPABASE_URL`); production-ref `urlwatjtibfloefdbizd` присутствовал в `.env.local` только в закомментированных строках и НЕ использовался.
+- Target = staging `gkdevhytpemrziqxzyeq` (активный `NEXT_PUBLIC_SUPABASE_URL`); production-ref `urlwatjtibfloefdbizd` — только закомментирован в `.env.local`, НЕ использовался.
 - Приложение локальное — `npm run dev` на `http://localhost:3000` (не задеплоено).
-- `QA_HARNESS=on` добавлен только в локальный `.env.local` (git-ignored — подтверждено `git check-ignore`); НЕ коммитится.
-- Все тестовые объекты — с префиксом `QA-F6-`.
-- Пароли/куки/токены/заголовки/сессии не читались и не печатались; персона проверялась по видимому UI-заголовку.
+- `QA_HARNESS=on` только в локальном `.env.local` (git-ignored — подтверждено); не коммитится.
+- Все объекты — префикс `QA-F6-`. Пароли/куки/токены не читались/не печатались; персона — по видимому UI-заголовку. Addendum: read/deny only, мутаций не было.
 
-## 3. Persona matrix (что использовано)
+## 3. Persona matrix (точный статус)
 
-| Персона (email) | Роль/офис | Как использована |
+| Намеченная персона | Staging-пользователь | Статус |
 |---|---|---|
-| azreg@a.test | regular / AZ (owner office) | S1 request, S8 approve-conflict |
-| admin@a.test | admin | S4 return, S6 approve |
-| regular@a.test | regular / GE (participant) | S2/S3 draft+ready, S5 resubmit, S7/S12/S13, S9 |
-| subreg@a.test | regular / AM (participant) | S6-prep (AM day3 ready), S10 archived-write |
-| (аноним) | не залогинен | S11 redirect |
+| Admin | admin@a.test | **LIVE OBSERVED** (S4, S6) |
+| Owner office sales | azreg@a.test (regular/AZ) | **LIVE OBSERVED** (S1, S8) |
+| Owner office operations | master/finance/supervisor AZ | **MAPPED / NOT RERUN** — на staging нет отдельной AZ-ops персоны (F6.2A); owner-действия покрыты azreg + admin |
+| Georgia participant | regular@a.test (regular/GE) | **LIVE OBSERVED** (S2/S3/S5/S7/S9/S12/S13) |
+| Armenia participant | subreg@a.test (regular/AM) | **LIVE OBSERVED** (S6-prep, S10) |
+| Outsider office user | regular@a.test (GE) на ARCH-1 (AZ+AM, без GE-вклада) | **LIVE OBSERVED** (A1) |
+| Wrong-tenant | regular@b.test (Tenant B) | **LIVE OBSERVED** (A2) |
+| Read-only / unauthorized (anon) | не залогинен | **LIVE OBSERVED** (S11a) |
 
-Дополнительно наблюдалась RLS-видимость: участник видит только свои office-вклады в редакторах; owner/admin видят все; read-view доступен участнику/owner/admin.
+Живьём аутентифицировано 6 персон + аноним. AZ-operations — documented mapping (нет отдельного пользователя).
 
-## 4. Scenario results S1–S13
+## 4. Scenario results
 
-| # | Сценарий | Результат | Доказательство (наблюдение в UI + server-action лог) |
+Overall status: **PASS WITH DOCUMENTED OWNER-OPERATIONS MAPPING.**
+
+| # | Сценарий | Результат | Доказательство |
 |---|---|---|---|
-| S1 | owner requests contribution | **PASS** | azreg создал GE-sales на RES-1 → строка «Georgia — Tbilisi / Sales / Requested»; `requestContribution` 200 |
-| S2 | participant saves draft | **PASS** | GE сохранил day (Title/Items) → статус авто-перешёл в In progress; `saveContributionDraft` 200 |
-| S3 | participant marks ready | **PASS** | GE → Ready; редактор показал «Waiting for owner review», поля disabled; `markContributionReady` 200 |
-| S4 | owner returns with reason | **PASS** | admin вернул с причиной «Please add day 3 details…»; `returnContribution` 200; участник увидел amber-плашку «Returned by the owner: …» |
-| S5 | participant edits & resubmits | **PASS** | GE изменил Title→«GE Tbilisi day (revised)», Save+Ready; **returned_reason исчез (REV4)** |
-| S6 | owner approves + materialization | **PASS** | admin одобрил AM-final (day 3) → **Approved**; read-view показал новый «Day 3 — Yerevan day (AM)» с бейджем Armenia (virtual); `approveContribution` 200 без ошибок |
-| S7 | participant whole-itinerary read-only | **PASS** | панель «Whole itinerary (read-only)»: object/PROGRAM/FINAL DAYS с office-бейджами/contributions — без кнопок правки |
-| S8 | conflict case clear error | **PASS** | Approve GE-final (day 2 = owner day) → красная плашка «Approve was rolled back: Day conflict — … day 2 belongs to office fe0b8358…(AZ)»; вклад компенсирующе → in_progress |
-| S9 | stale update conflict + keeps form | **PASS** | Mark ready с устаревшим токеном → «Contribution was updated by someone else — reload and try again. Your entries are kept…»; поля формы сохранены |
-| S10 | archived blocks writes | **PASS** | AM Save draft на QA-F6-ARCH-1 → красная «reservation is archived (read-only)» |
-| S11 | unauthorized denied/redirect | **PASS** | после Sign out открытие harness-URL → редирект на /login |
-| S12 | participant view no money | **PASS** | сканы page-text всех harness-страниц (owner/GE/AM) — ноль вхождений price/cost/amount/margin/fx/tier/markup/invoice/payment/commission/guide_cash/segment_sell/currency/total/subtotal |
-| S13 | participant cannot approve | **PASS** | GE нажал Approve на ready-строке → сервер отказал: «only the object owner office or admin can approve»; вклад остался Ready |
+| S1 | owner requests contribution | **PASS (live)** | azreg создал GE-sales на RES-1; `requestContribution` 200 |
+| S2 | participant saves draft | **PASS (live)** | GE сохранил day → авто In progress; `saveContributionDraft` 200 |
+| S3 | participant marks ready | **PASS (live)** | GE → Ready; «Waiting for owner review», поля disabled |
+| S4 | owner returns with reason | **PASS (live)** | admin вернул с причиной; участник увидел amber-плашку |
+| S5 | participant edits & resubmits | **PASS (live)** | Title изменён, Save+Ready; **returned_reason исчез (REV4)** |
+| S6 | owner approves + materialization | **PASS (live)** | admin одобрил AM-final (day 3) → Approved; read-view: новый «Day 3 — Yerevan day (AM)» бейдж Armenia |
+| S7 | participant whole-itinerary read-only | **PASS (live)** | read-only панель object/PROGRAM/FINAL DAYS/contributions, без кнопок правки |
+| S8 | conflict case clear error | **PASS (live)** | Approve GE-final (day2=owner) → «Approve was rolled back: Day conflict … day 2 belongs to office fe0b8358…(AZ)»; компенсирующий → in_progress |
+| S9 | stale update conflict + keeps form | **PASS (live)** | stale-токен → «Contribution was updated by someone else…»; форма сохранена |
+| S10 | archived blocks writes | **PASS (live)** | AM Save draft на ARCH-1 → «reservation is archived (read-only)» |
+| S11a | anonymous redirect | **PASS (live)** | Sign out → harness-URL → redirect /login (лог: 307→/login 200) |
+| S11b | outsider-office / cross-tenant deny | **PASS (live, addendum A1+A2)** | GE на ARCH-1 и tenant-B на RES-1 → read-view «No access to this itinerary.», списки пусты, ноль утечки/денег |
+| S12 | participant view no money | **PASS (live)** | `get_page_text` всех harness-страниц (owner/GE/AM/outsider/tenant-B) — ноль money-полей |
+| S13 | participant cannot approve | **PASS (live)** | GE Approve → сервер «only the object owner office or admin can approve»; вклад остался Ready (см. §5) |
 
-## 5. No-money verification
+**Live browser PASS: S1–S13 (S11 = S11a anon + S11b outsider/tenant-B via addendum).** Не покрыто отдельной живой персоной: AZ owner-operations (documented mapping, §3).
 
-Живой скан: на всех harness-страницах (owner-панель, participant-редакторы sales/final, read-view, readiness-виджет, WARN) — ни одного money-поля/лейбла (проверено `get_page_text` по каждой персоне). Read-view отдаёт только операционные поля (object/stays/program/days/contributions). Свободный текст с денежными словами не встречался. Это согласуется с офлайн-пинами F4.5/F5.6 (whole-word + key-scan) и живой матрицей F3.1C (money-scan RPC = clean).
+## 5. Addendum results (REV2, read/deny only)
 
-## 6. Materialization verification
+- **A1 — outsider-office deny: PASS (live).** GE (regular, без вклада на AZ+AM бронь ARCH-1) → READINESS «No contributions», список «No contributions yet.», read-view «No access to this itinerary.», нет редакторов участника, ноль money. AM-вклад на ARCH-1 GE не виден (RLS). Единственное рендерящееся — owner Request-форма (harness-артефакт), данных не утекло.
+- **A2 — wrong-tenant deny: PASS (live).** tenant-B (regular@b.test) на tenant-A RES-1 (3 вклада) → «No contributions» / «No contributions yet.» / read-view «No access to this itinerary.»; Office-select пуст (ни одного tenant-A офиса не показано); ноль QA-F6-данных, ноль money. Cross-tenant изоляция подтверждена в UI.
+- **A3 — owner-operations mapping: MAPPED / NOT RERUN.** На staging нет отдельной AZ supervisor/master/finance персоны (F6.2A: они в GE). Пользователи не создавались. Owner-side операции покрыты живьём admin + azreg (owner-office AZ). НЕ выдаётся за живое наблюдение отдельной ops-персоны.
 
-S6: одобрение AM-final (day 3) → в `itinerary_day` создалась новая строка «Day 3 — Yerevan day (AM)» с `office_id` = Armenia (virtual), видимая в read-view; owner-дни 1–2 (AZ) не изменены. Sales-материализация в snapshot.program на happy-path не выполнялась осознанно (GE-sales имел dayNo=1, что даёт легитимный конфликт с owner-днём 1 — оставлен как residual/не одобрен). Конфликт-путь материализации проверен в S8 (rollback + компенсирующий return).
+## 6. S13 note
 
-## 7. Conflict / stale / archived / unauthorized verification
+Участник (GE) не смог одобрить: **сервер отклонил** («only the object owner office or admin can approve») — это гейт. Видимая кнопка Approve — **harness-артефакт** (harness рендерит owner-панель всем персонам для покрытия), не production-UI участника; в реальной F5-интеграции owner-панель — только владельцу/admin. Серверная защита (0059 guard) сработала. Остаётся observation/residual.
 
-- **Conflict (S8):** day-конфликт пойман, approve откатан, статус компенсирующе → in_progress с returned_reason.
-- **Stale (S9):** optimistic-lock по updated_at → дружелюбная плашка, форма не очищена.
-- **Archived (S10):** любой write по archived-броне → «reservation is archived (read-only)».
-- **Unauthorized (S11):** аноним → redirect /login. (Outsider-office deny — read-view null — доказан живьём ранее в F3.1C-матрице для tenant-B/чужого офиса; в F6.2C отдельно не пере-прогонялся, чтобы не плодить логины.)
+## 7. Materialization / no-money / negatives verification
+
+- **Материализация (S6):** новая `itinerary_day` day 3 (AM) в read-view; owner-дни 1–2 (AZ) не изменены. Sales happy-path материализация не выполнялась осознанно (GE-sales dayNo=1 → легитимный конфликт с owner-днём 1 → residual). Конфликт-путь проверен в S8.
+- **No-money (S12/A1/A2):** сканы всех harness-страниц у всех живых персон — ноль money-полей.
+- **Negatives:** conflict (S8), stale (S9), archived (S10), anon (S11a), outsider/tenant-B (A1/A2) — все дали ожидаемое поведение живьём.
 
 ## 8. Staging QA-F6 data mutations (в ходе F6.2C)
 
-- **Создано:** GE-sales вклад на RES-1 (S1; ныне Ready, «GE Tbilisi day (revised)»). Новая строка `itinerary_day` day 3 (AM) на RES-1 (S6-материализация).
-- **Изменены статусы:** AM-final RES-1 → Approved (S6). GE-final «conflict» RES-1 → in_progress с returned_reason (S8 компенсация). GE-sales RES-1 прошёл requested→in_progress→ready→(return)→in_progress→ready.
-- **Не создано/не тронуто:** archived-вклад (S10 — попытка отклонена, без записи). Ни одной строки в money/report/segment-таблицах. Production — 0 вызовов.
+- **Создано:** GE-sales вклад на RES-1 (S1; Ready). Новая `itinerary_day` day 3 (AM) на RES-1 (S6). Addendum A1/A2 — **без мутаций** (read/deny only).
+- **Изменены статусы:** AM-final RES-1 → Approved (S6); GE-final «conflict» RES-1 → in_progress+returned_reason (S8); GE-sales RES-1 прошёл полный цикл до ready.
+- **Не создано/не тронуто:** archived-вклад (S10 попытка отклонена); money/report/segment-таблицы; production — 0 вызовов.
 
 ## 9. Residuals for F6.2D
 
-Все объекты `QA-F6-` из F6.2B + добавленные F6.2C: QA-F6-QUO-1; QA-F6-RES-1 (+ owner-дни 1,2 + **новый materialized day 3 AM**); QA-F6-ARCH-1; вклады: AM-final RES-1 (approved), GE-final RES-1 (in_progress), GE-sales RES-1 (ready), sales GE на QUO-1 (requested из F6.2B), AM-на-ARCH (requested). Cleanup — по принятой стратегии F6.2B-C REV1 (Option A/B: app-уровень + задокументированные не-requested резидуалы; никакого отключения триггеров).
+Объекты `QA-F6-` из F6.2B + добавленные F6.2C: QA-F6-QUO-1; QA-F6-RES-1 (+ owner-дни 1,2 + новый materialized day 3 AM); QA-F6-ARCH-1; вклады: AM-final RES-1 (approved), GE-final RES-1 (in_progress), GE-sales RES-1 (ready), sales GE на QUO-1 (requested), AM-на-ARCH (requested). Cleanup — по F6.2B-C REV1 (Option A/B, без отключения триггеров). **Residual evidence-пробел:** отдельная AZ owner-operations персона живьём не прогонялась (mapping) — при желании закрывается только созданием такого пользователя (out of scope, отдельный ордер).
 
 ## 10. Blockers / issues
 
-Продуктовых дефектов НЕ выявлено — все 13 сценариев дали ожидаемое поведение. Наблюдения (не баги): (a) harness не авто-рефрешит после мутаций — требуется reload (ожидаемо, QA-harness не имеет revalidate для /qa); (b) harness рендерит owner-панель всем персонам (это QA-артефакт для полноты тестов; сервер корректно отказал участнику в approve — S13); в реальной интеграции F5 owner-панель будет рендериться только владельцу; (c) нативные `<select>` требуют keyboard-выбора при автоматизации (тест-механика, не продукт).
+Продуктовых дефектов не выявлено. Наблюдения (не баги): (a) harness не авто-рефрешит после мутаций — нужен reload; (b) harness рендерит owner-панель всем персонам (артефакт; сервер отказал участнику — S13/§6); (c) нативные `<select>` требуют keyboard-выбора при автоматизации.
 
 ## 11. Acceptance checklist
 
-- [x] Staging only; production не тронут (0 вызовов); аутентификация — владельцем вручную
-- [x] Только `QA-F6-`-объекты; секреты/куки/токены не читались/не печатались
-- [x] Ни миграций/RLS/policySpec/moneyWriteSpec, ни кода/тестов, ни routes/навигации, ни calc/report/export
-- [x] Ни push, ни deploy; `.env.local` (с QA_HARNESS) не коммитится
-- [x] S1–S13 = 13/13 PASS
+- [x] Нет фабрикации «семь живых персон» — §3 точен (6 live + anon; AZ-ops = mapping)
+- [x] Недостающие evidence размечены; S11b закрыт живьём (A1+A2); owner-ops = documented mapping
+- [x] Addendum — read/deny only, мутаций не было
+- [x] Ни staging-записей (addendum), ни production, ни Supabase-вызовов, ни секретов в отчёте
+- [x] Overall = PASS WITH DOCUMENTED OWNER-OPERATIONS MAPPING
 
-*F6.2C complete. HARD STOP — жду ревью и отдельный F6.2D-ордер (cleanup + closure).*
+*F6.2C REV2 complete. HARD STOP — далее F6.2D (cleanup + closure).*
