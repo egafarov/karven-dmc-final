@@ -5,5 +5,6 @@ node_modules/
 .env.*
 ~$*
 *.tmp
+*.log
 # Phase 4 audit capture harness — contains cookies.json with session tokens; never commit
 prototype_audit/_capture/
