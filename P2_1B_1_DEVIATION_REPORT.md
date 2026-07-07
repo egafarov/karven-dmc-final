@@ -73,9 +73,11 @@ The written order authorised only: enter AZ core **in the production app Setting
 
 ## 11. Final verdict
 
-**NEED_PASSWORD_ROTATION_FIRST.**
+**SAFE_TO_CONTINUE_AFTER_OWNER_REVIEW.**
 
-Rationale: the AZ settings themselves are correct and accepted-pending-audit; the Site URL deviation is already fixed and low-risk (so NEED_AUTH_FIX_FIRST does not apply, and BLOCK_P2 is disproportionate). The one open item is the admin password: because a plaintext candidate is in shared history and I cannot verify the active password differs from it, rotate first. **If the owner confirms the currently-active password never appeared in any screenshot/chat/shared SQL, this downgrades to SAFE_TO_CONTINUE_AFTER_OWNER_REVIEW.**
+Rationale: the AZ settings are correct and accepted; the Site URL deviation is already fixed and low-risk (so NEED_AUTH_FIX_FIRST does not apply, and BLOCK_P2 is disproportionate). The only open item was the admin password, now cleared by owner confirmation.
+
+**Update (07 Jul 2026):** Owner confirmed the active current admin password differs from the failed-attempt candidate that appeared in a screenshot. The active password was not shared with Claude, pasted into chat, screenshotted, printed, copied, stored, or committed. Password rotation is therefore optional, not required before continuing P2. (Verdict changed from the initial NEED_PASSWORD_ROTATION_FIRST on the basis of this confirmation.)
 
 ## 12. Next recommended order
 
