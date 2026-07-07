@@ -81,8 +81,15 @@
 **Зависимости:** P2.5. **Acceptance:** обычные флоу без регрессий; панели видны строго нужным ролям; ноль денежных утечек.
 
 ### P3 — Next product modules · планирование отдельным раундом
-**Скоуп-кандидаты:** Work Queue; финансовый дашборд; CRM/Partners v2; операционная глубина (supplier confirmation/voucher workflow, payment schedule/due dates, document templates + email, rooming/namelist import-export — возможно раньше, по боли из P2.4).
+**Скоуп-кандидаты:** Work Queue; финансовый дашборд; CRM/Partners v2; операционная глубина (supplier confirmation/voucher workflow, payment schedule/due dates, **document template skinning v2 (скоуп ниже)** + email, rooming/namelist import-export — возможно раньше, по боли из P2.4).
 **Зависимости:** P2 стабилен. Приоритеты пересобираются по живой работе.
+
+**Document template skinning (v2) — скоуп подтверждён владельцем 07.07.2026:**
+- **НЕ полноценный drag-and-drop конструктор.** Один фиксированный, проверенный шаблон на каждый тип документа (Sales Itinerary / Final Itinerary / Invoice / Voucher / Rooming / Guide Sheet).
+- Клиент (tenant) загружает свои логотипы, реквизиты, контакты, печати — слой данных уже существует (модуль Brands), новых хранилищ не требуется.
+- Плюс выбор **максимум 2 default-цветов** для тем документов, чтобы брендинг сохранялся в заданных рамках.
+- *Предложения Claude (НЕ подтверждены, обсудить при старте слайса):* цвета хранить на уровне БРЕНДА, а не tenant'а (у одного tenant'а несколько брендов — MICE&Travel и TEMPEL нужны разные пары цветов); авто-подбор светлого/тёмного варианта логотипа под фон + автопроверка контраста; обязательный предпросмотр на dry-run данных перед сохранением; редактируемые стандартные текстовые блоки и минимальные тумблеры секций (частично уже есть в Quote Doc Defaults; банковский блок по валюте инвойса — уходит в P2.1C).
+- Полный визуальный builder — **только при появлении white-label спроса** (другие DMC-арендаторы Karven), отдельным решением.
 
 **Бэклог (без обязательств):** 4 типа заказов (Cultural/MICE/Individual/Service), нотификации, allotments/stop-sale, транспортный auto-pricing, AI-namelist, B2B-портал, Guide Chart.
 
