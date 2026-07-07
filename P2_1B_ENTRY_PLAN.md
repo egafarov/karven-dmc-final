@@ -7,7 +7,7 @@
 
 ## 1. Executive summary
 
-Production Settings are a **clean slate**: `tenant_settings` has 0 rows (config never saved), the single seeded brand "MICE&Travel" is bare (no logo/stamp/bank/contacts), 3 offices exist with correct codes/kinds, and business tables are all 0. This is the ideal baseline: every P2.1B value will be a first-time entry with trivial rollback (clear the field / delete the added brand row). No migration needed (P2.1A confirmed; re-verified here — `config jsonb` present). Entry proceeds in 4 small RED steps (B-1 AZ core → B-2 GE/AM brands → B-3 FX+commercial → B-4 numbering review), each with its own verification and stop conditions. **Blocking owner inputs before B-1: bank-block structure decision (already guided: per-invoice-currency) + tenant/AZ contact identity values (Q-block A below).**
+Production Settings are a **clean slate**: `tenant_settings` has 0 rows (config never saved), the single seeded brand "MICE&Travel" is bare (no logo/stamp/bank/contacts), 3 offices exist with correct codes/kinds, and business tables are all 0. This is the ideal baseline: every P2.1B value will be a first-time entry with trivial rollback (clear the field / delete the added brand row). No migration needed (P2.1A confirmed; re-verified here — `config jsonb` present). Entry proceeds in 4 small RED steps (B-1 AZ core → B-2 GE/AM brands → B-3 FX+commercial → B-4 numbering review), each with its own verification and stop conditions. **UPDATE 07 Jul 2026: all Q-A blockers are answered (see §6.A) — P2.1B-1 is ready for its RED order.**
 
 ## 2. Conflict check and read-only safety confirmation
 
@@ -42,11 +42,11 @@ Legend: **[owner-sensitive]** = owner types directly in UI, value never passes t
 | Field | Target |
 |---|---|
 | brand_name | MICE&Travel |
-| tagline | [Q-A2] (optional) |
-| contact_email / contact_phone | [Q-A2] |
-| emergency_contact | [Q-A2] (24/7 number for documents) |
-| address | [Q-A2] (registered/office address to print) |
-| website | [Q-A2] |
+| tagline | main public MICE&Travel tagline (optional) — **Q-A2 answered 07 Jul** |
+| contact_email / contact_phone | **main public MICE&Travel contacts** (Q-A2 answered; phone per 25-Jun records confirmed unchanged) |
+| emergency_contact | main public MICE&Travel 24/7 contact (Q-A2 answered) |
+| address | 115 H.Aliyev ave., AZ1029 Arena Plaza, **office 903** (moved from 117 — owner correction 07 Jul; Invoice 32 shows old 117), Baku |
+| website | main public MICE&Travel website (Q-A2 answered) |
 | logo_url | MICE&Travel logo upload (assets exist in repo folder: white/dark variants — pick per document background) |
 | bank_details | **leave empty** — single source of requisites = brand rows (avoids divergence); revisit only if a document is found rendering tenant-level bank |
 | invoice_notes | defer to P2.1C ([Q-D2]) |
@@ -55,7 +55,7 @@ Legend: **[owner-sensitive]** = owner types directly in UI, value never passes t
 
 | # | Brand (exact name incl. entity+country — P2.1A §4.6 mitigation) | Step | Fill |
 |---|---|---|---|
-| 1 | **MICE&Travel — INTER SG (AZ)** (rename existing default row) | B-1 | contacts/address/website [Q-A2/Q-A3] · logo (repo asset) · stamp `stamp_intersg` + signature, `show_stamp` per [Q-A4] · bank_details **[owner-sensitive]** structured as labeled per-currency blocks (AZN/USD/EUR per [Q-A1]) · invoice_notes deferred · `is_default` stays **true** (correct for AZ cascade) |
+| 1 | **MICE&Travel — INTER SG (AZ)** (rename existing default row) | B-1 | contacts/address/website = **same as tenant** (Q-A3 answered: same as tenant contacts; address = office 903) · logo (repo asset) · stamp `stamp_intersg` + signature: **show_stamp = ON** — stamp+signature appear by default on documents once uploaded (Q-A4 answered; consistent with 25-Jun mandatory-stamp rule for INTER SG invoices) · bank_details **[owner-sensitive]**: **three blocks — AZN + USD + EUR — clearly labelled by currency** (Q-A1 answered 07 Jul; supersedes the earlier same-day "USD-only for Alpha" chat agreement), values typed by owner directly in production UI, never in chat/reports · invoice_notes deferred · `is_default` stays **true** (correct for AZ cascade) |
 | 2 | **MICE&Travel — MTI (GE)** (new) | B-2 | name now; contacts [Q-B1, placeholder OK]; requisites **[owner-sensitive]** when available ([Q-C1] — required before first GE document/invoice); `is_default=false` |
 | 3 | **TEMPEL TRAVEL CAUCASUS (GE/AM)** (new) | B-2 | name now; logo/stamp assets missing ([Q-B2]); requisites **[owner-sensitive]** ([Q-C2]); `is_default=false` |
 
@@ -96,11 +96,11 @@ Quotation auto-number keeps built-in default (tour-code stays manual and is the 
 
 ## 6. Missing owner inputs (checklist by gate)
 
-**A. Required before P2.1B-1:**
-- [Q-A1] Which INTER SG accounts to include (AZN/USD/EUR from Invoice 32?) — structure only; values typed by owner in UI.
-- [Q-A2] Tenant + AZ brand identity values: print address, contact email, phone, 24/7 emergency number, website, tagline (optional).
-- [Q-A3] AZ brand document contacts if different from tenant-level.
-- [Q-A4] Stamp/signature on documents by default: show_stamp on or off?
+**A. Required before P2.1B-1 — ALL ANSWERED 07 Jul 2026 ✅:**
+- [Q-A1] **ANSWERED:** include **AZN + USD + EUR** bank blocks, clearly labelled by currency; owner enters actual values directly in production UI; full bank details/IBANs never in reports or chat. (Supersedes the earlier same-day "USD-only for Alpha" chat agreement — this order wins.)
+- [Q-A2] **ANSWERED:** use the **main public MICE&Travel contacts**; 25-Jun records confirmed unchanged except **office 903** (moved within Arena Plaza from 117).
+- [Q-A3] **ANSWERED:** AZ brand contacts = **same as tenant contacts**.
+- [Q-A4] **ANSWERED:** **show_stamp = ON** for INTER SG invoices/documents; stamp + signature appear by default once uploaded in the system.
 
 **B. Required before P2.1B-3 (B-2 has no hard blockers):**
 - [Q-B1] GE brands' contact lines (placeholders acceptable). · [Q-B2] TEMPEL logo/stamp files (or text-only for Alpha). · [Q-B3] FX numbers AZN/GEL/AMD/EUR on entry day. · [Q-B4] FX update cadence. · [Q-B5] leaders/FOC default. · [Q-B6] child-policy wording. · [Q-B7] validity days. · [Q-B8] package-excludes text.
@@ -120,7 +120,7 @@ Quotation auto-number keeps built-in default (tour-code stays manual and is the 
 
 | Step | Scope | Gate (inputs) | Verification after |
 |---|---|---|---|
-| **B-1 AZ core** (RED) | §5.1 + brand #1 | Q-A1…Q-A4 | Dry-run AZ quotation (Sep 2026): Sales Itinerary + Voucher render correct brand block/logo/stamp; read-only snapshot diff: tenant_settings=1 row, brand #1 filled; nothing else changed |
+| **B-1 AZ core** (RED) | §5.1 + brand #1 | **Q-A1…Q-A4 CLOSED 07 Jul ✅ — ready** | Dry-run AZ quotation (Sep 2026): Sales Itinerary + Voucher render correct brand block/logo/stamp; read-only snapshot diff: tenant_settings=1 row, brand #1 filled; nothing else changed |
 | **B-2 GE/AM brands + offices** (RED) | §5.2 #2–3 + §5.3 | none hard; S-3 for office toggle | brand count=3; GE dry-run quote with each pair manually selected renders correct entity; AZ dry-run still defaults to INTER SG; office states as decided; snapshot diff |
 | **B-3 FX + commercial** (RED) | §5.4–5.6 | Q-B3 (+B5–B8 or placeholders) | New dry-run quote pre-fills FX + 10% tier; change a default afterwards → existing quote's FX snapshot unchanged (frozen) ✓; rates cross-checked both directions vs owner numbers |
 | **B-4 numbering review** (RED-lite) | §5.7 | — | Numbering screen state recorded; `invoice_counter` still 0 rows; zero invoices exist |
@@ -153,4 +153,4 @@ Silent default-brand fallback → brand naming with entity+country, tenant defau
 - [x] No bank details, IBANs, secrets, tokens, or connection strings in this report (existence booleans only)
 
 ---
-*P2.1B-0 complete. Awaiting Q-A answers → P2.1B-1 RED order. HARD STOP.*
+*P2.1B-0 complete. **Update 07 Jul 2026: Q-A1…Q-A4 answered by owner (recorded in §5.1/§5.2/§6.A) — awaiting P2.1B-1 RED order.** HARD STOP.*
