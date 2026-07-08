@@ -151,8 +151,8 @@ export const POLICIES: PolicyRow[] = [
 ];
 
 /** RLS enabled but ZERO policies = deny-all to API clients on purpose.
- *  Only the SECURITY DEFINER numbering function (0038/0040) touches it. */
-export const DENY_ALL_TABLES = ["invoice_counter"];
+ *  Only the SECURITY DEFINER numbering functions (0038/0040, 0060) touch them. */
+export const DENY_ALL_TABLES = ["invoice_counter", "partner_invoice_counter"];
 
 /** Every public table confirmed RLS-enabled in the staging dump (48). */
 export const EXPECTED_RLS_TABLES = [
@@ -171,7 +171,10 @@ export const HELPERS: Record<string, string> = {
   auth_can_edit_money:
     "authorization only (0055): admin/master/finance always; others only while the reservation is NOT started (status in_operation/completed/archived or start_date <= current_date; UTC ≡ app today)",
   next_invoice_number: "per-tenant sequential INV-00001 via deny-all invoice_counter",
-  set_invoice_number: "BEFORE INSERT trigger filling invoice.number",
+  next_partner_invoice_number:
+    "P2.1C (0060): per tenant+partner CODE-DDMM-SEQ via deny-all partner_invoice_counter; validates partner.code ^[A-Z0-9]{2,5}$; DDMM = issue date (Asia/Baku fallback); min 2-digit seq, natural growth after 99, NO annual reset",
+  set_invoice_number: "BEFORE INSERT trigger filling invoice.number (0060 v2: partner-linked → partner number, partner-less → 0038 INV fallback; app-supplied numbers pass through)",
+  block_generic_invoice_send: "P2.1C (0060): BEFORE UPDATE trigger — INV-% numbers can never transition to sent",
   audit_capture: "generic audit trigger writing audit_log",
   block_archived_edit: "locks financial rows of archived reservations (0037)",
   archive_due_reservations: "cron: completed + 14 days → archived",

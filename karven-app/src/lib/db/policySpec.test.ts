@@ -18,10 +18,10 @@ const selectOf = (t: string) => byTable(t).find((p) => p.cmd === "SELECT");
 const writeOf = (t: string) => byTable(t).find((p) => p.cmd === "ALL");
 
 describe("B2.1 snapshot integrity", () => {
-  it("has the exact live shape: 101 policies over 47 tables + 1 deny-all = 48 RLS tables", () => {
+  it("has the exact live shape: 101 policies over 47 tables + 2 deny-all = 49 RLS tables", () => {
     expect(POLICIES.length).toBe(101); // 93 + 0054 (+2) + 0055 (+4) + 0056 guide_cash split (+2)
     expect(new Set(POLICIES.map((p) => p.table)).size).toBe(47);
-    expect(EXPECTED_RLS_TABLES.length).toBe(48);
+    expect(EXPECTED_RLS_TABLES.length).toBe(49); // 48 + partner_invoice_counter (0060, deny-all)
   });
 
   it("every expected public table is represented (policies or documented deny-all)", () => {
@@ -55,10 +55,15 @@ describe("B2.1 snapshot integrity", () => {
 });
 
 describe("deny-all + helpers", () => {
-  it("invoice_counter remains deny-all (RLS on, zero policies)", () => {
-    expect(DENY_ALL_TABLES).toEqual(["invoice_counter"]);
+  it("numbering counters remain deny-all (RLS on, zero policies)", () => {
+    expect(DENY_ALL_TABLES).toEqual(["invoice_counter", "partner_invoice_counter"]);
     expect(byTable("invoice_counter").length).toBe(0);
+    expect(byTable("partner_invoice_counter").length).toBe(0);
     expect(HELPERS.next_invoice_number).toContain("invoice_counter");
+    // P2.1C (0060): partner numbering pins — per tenant+partner, no annual reset, send guard
+    expect(HELPERS.next_partner_invoice_number).toContain("partner_invoice_counter");
+    expect(HELPERS.next_partner_invoice_number).toContain("NO annual reset");
+    expect(HELPERS.block_generic_invoice_send).toContain("INV-%");
   });
 
   it("subtree helpers are documented with the confirmed AM-under-GE semantics (D4)", () => {

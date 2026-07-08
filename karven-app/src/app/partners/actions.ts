@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext as context } from "@/lib/supabase/actionContext";
 import { suggestPartnerCode, type Tier, type PartnerStatus, type ContactRole, type Channel } from "@/lib/partner/terms";
+import { isValidPartnerCode } from "@/lib/invoice/partnerNumber";
 
 export interface CreatePartnerInput {
   name: string; code?: string; country?: string; tier?: Tier; status?: PartnerStatus;
@@ -15,6 +16,10 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
   if (!input.name?.trim()) throw new Error("Partner name is required.");
 
   let code = input.code?.trim().toUpperCase();
+  // P2.1C: the partner code doubles as the invoice prefix (WGN-2706-03) — a user-typed code
+  // must be 2-5 chars A-Z/0-9. (Auto-suggested codes are unchanged; invoice issue re-validates.)
+  if (code && !isValidPartnerCode(code))
+    throw new Error("Partner code must be 2-5 characters, A-Z or 0-9 only — it is used as the invoice prefix (e.g. WGN → WGN-2706-03).");
   if (!code) {
     const { data: existing } = await supabase.from("partner").select("code");
     code = suggestPartnerCode(input.name, (existing ?? []).map((r) => r.code as string));

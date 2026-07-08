@@ -4,17 +4,19 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
 import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
+import { isValidPartnerCode, assertSendableInvoiceNumber, bakuTodayISO } from "@/lib/invoice/partnerNumber";
 import { sumPayments } from "@/lib/payment/balance";
 import { saleCcy, cap } from "@/lib/validate";
 
 /** Create (or re-issue) the invoice for a reservation. Returns the existing LIVE invoice if one
  *  exists; if the only invoices are cancelled (or none exist), issues a NEW one (Option A re-issue).
- *  The invoice number is assigned by the DB sequence (migration 0038). Office & tenant inherited
- *  from the reservation, not the actor. */
+ *  The invoice number is assigned by the DB trigger (0060): partner-linked reservations get a
+ *  partner number (WGN-2706-03 style, P2.1C); partner-less internal drafts keep the 0038 INV-
+ *  fallback (which can never be sent). Office & tenant inherited from the reservation, not the actor. */
 export async function createInvoiceForReservation(reservationId: string): Promise<string> {
   const { supabase, userId, role } = await actionContext();
   const { data: r, error: er } = await supabase
-    .from("reservation").select("id, tenant_id, office_id, partner_name, title, snapshot").eq("id", reservationId).single();
+    .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot").eq("id", reservationId).single();
   if (er) throw new Error(er.message);
 
   // a live (non-cancelled) invoice already exists → return it (idempotent)
@@ -25,11 +27,26 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   // return above stays open so anyone may still OPEN an existing invoice).
   assertMoneyPrivileged(role, "issue invoices");
 
+  // P2.1C: a linked partner must carry a valid short code BEFORE an invoice can be issued —
+  // its code becomes the invoice prefix (WGN-2706-03). Partner-less reservations still get an
+  // internal INV- draft (0038 fallback) which is blocked from ever being sent.
+  if (r.partner_id) {
+    const { data: p, error: ep } = await supabase.from("partner").select("code").eq("id", r.partner_id).single();
+    if (ep) throw new Error(ep.message);
+    if (!isValidPartnerCode(String(p.code ?? "")))
+      throw new Error(
+        "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. " +
+        "Set a 2-5 character code (A-Z/0-9, e.g. WGN) on the partner card first.",
+      );
+  }
+
   const lines = buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
   const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR)
   const { data, error } = await supabase.from("invoice").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: r.id,
-    partner_name: r.partner_name, lines, currency, created_by: userId, // number assigned by DB sequence trigger
+    partner_name: r.partner_name, lines, currency, created_by: userId,
+    issue_date: bakuTodayISO(), // DDMM source for the partner number (Asia/Baku business date)
+    // number assigned by the DB trigger: partner → CODE-DDMM-SEQ (0060), else INV- (0038 fallback)
   }).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/reservations");
@@ -133,11 +150,13 @@ const NEXT: Record<string, string[]> = { draft: ["sent"], sent: ["paid"], paid: 
 export async function setInvoiceStatus(id: string, to: string): Promise<void> {
   const { supabase, role } = await actionContext();
   assertMoneyPrivileged(role, "change invoice status"); // B2.3.4.2 (D2) — state machine unchanged
-  const { data: cur, error: e1 } = await supabase.from("invoice").select("status").eq("id", id).single();
+  const { data: cur, error: e1 } = await supabase.from("invoice").select("status, number").eq("id", id).single();
   if (e1) throw new Error(e1.message);
   const from = cur.status as string;
   if (from === to) return;
   if (!NEXT[from]?.includes(to)) throw new Error(`Invalid invoice transition ${from} → ${to}`);
+  // P2.1C send guard: generic internal INV- numbers can never go live (DB trigger 0060 mirrors this).
+  if (to === "sent") assertSendableInvoiceNumber(String(cur.number ?? ""));
   const { data, error } = await supabase.from("invoice").update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
