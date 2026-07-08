@@ -68,15 +68,23 @@ Unchanged (International & domestic flights; Visa fees & insurance; Personal exp
 - No SQL, no Supabase settings change, no code/tests/CI/RLS/package/.gitignore changes, no migrations. (One read-only source inspection was used to determine the Leaders/FOC behavior.)
 - No bank values, IBANs, passwords, hashes, tokens, or secrets printed.
 
-## 10. Final verdict
+## 10. Owner-review resolution (08 Jul 2026)
 
-**NEED_OWNER_REVIEW.**
+Owner reviewed this report and resolved both open items:
 
-Core defaults are saved and verified (FX units-per-USD; markup 10%; validity 21 days; child policy retained; package excludes editable). Two items need the owner: (1) the Leaders/FOC rule cannot be done in the current UI (needs a code slice — falsy-zero fix + conditional pax-threshold), and the field is stuck at 1; (2) confirm the intended child-policy wording.
+1. **Leaders/FOC** — Owner confirms the current UI cannot support the intended rule (0 FOC below 10 pax; 1 FOC at 10 pax and above). This must **not** be approximated with the flat field, and a flat **1 must not be silently accepted** as the business rule. Recorded as a **known limitation**, carried forward to a future app-code slice: (a) fix the falsy-zero save bug so 0 can persist; (b) add conditional FOC logic (0 below 10 pax, 1 at 10+ pax). No production value is treated as the rule in the meantime.
 
-## 11. Next recommendation
+2. **Child (CHD) policy** — Owner: leave the current company/default CHD wording **unchanged for now**; do not rewrite it in this step. Recorded that the **final CHD wording must be confirmed before Beta**, because the current wording has an age-boundary ambiguity (child band 3–11 vs adult 11+, and infants 0–2 unaddressed).
 
-**P2.1B-4 — numbering review** (separate RED order). Bundle the Leaders/FOC code slice (falsy-zero fix + conditional logic) with the earlier-identified tagline/contact `DEFAULT_BRAND` fallback fix, office-sleeping behavior, and P2.1C partner invoice numbering into one app-code slice.
+## 11. Final verdict
+
+**SAFE_TO_CONTINUE_P2_1B_4.**
+
+Core defaults are saved and verified (FX units-per-USD; markup 10%; validity 21 days; child policy retained; package excludes editable). The two previously-open items are now owner-resolved: the Leaders/FOC rule is a recorded known limitation for a future code slice, and the CHD wording is intentionally deferred to a pre-Beta confirmation. Nothing blocks continuing.
+
+## 12. Next recommendation
+
+**P2.1B-4 — numbering review** (separate RED order). Bundle the Leaders/FOC code slice (falsy-zero fix + conditional pax-threshold logic) with the earlier-identified tagline/contact `DEFAULT_BRAND` fallback fix, office-sleeping behavior, the pre-Beta CHD-wording confirmation, and P2.1C partner invoice numbering into one app-code slice.
 
 ---
-*P2.1B-3 recorded. No SQL/Supabase/code/migration changes; no secrets. HARD STOP after commit.*
+*P2.1B-3 recorded and owner-review-closed (verdict SAFE_TO_CONTINUE_P2_1B_4). No SQL/Supabase/code/migration changes; no secrets. HARD STOP after commit.*
