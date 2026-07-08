@@ -100,6 +100,12 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
         </div>
       </div>
       {msg && <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 no-print">{msg}</div>}
+      {invoice.status !== "cancelled" && String(invoice.number).startsWith("INV-") && (
+        <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 no-print">
+          <b>Internal draft number.</b> This invoice has a generic <span className="font-mono">INV-</span> number and <b>cannot be sent</b>.
+          Link a partner with a valid 2–5 character code (A–Z/0–9) to the reservation and re-issue to get a partner number like <span className="font-mono">WGN-2706-03</span>.
+        </div>
+      )}
       {invoice.status === "cancelled" && (
         <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 no-print">
           <b>Cancelled.</b> {String(invoice.cancel_reason ?? "") || "No reason recorded."} Use <b>Re-issue invoice</b> to create a corrected one for this reservation.
@@ -117,6 +123,9 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
           <div className="text-right">
             <div className="text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Invoice</div>
             <div className="font-mono text-xs text-slate-600">{invoice.number}</div>
+            {String(invoice.number).startsWith("INV-") && (
+              <div className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 no-print">internal number — not sendable</div>
+            )}
             <div className="text-xs text-slate-500">Issued {fmtDate(invoice.issue_date)}</div>
           </div>
         </header>

@@ -59,7 +59,7 @@ export default function PartnersClient({ rows }: { rows: Row[] }) {
             <div className="flex flex-wrap items-end gap-3">
               <L label="Name *"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp + " w-56"} /></L>
               <L label="Country"><input value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })} className={inp + " w-40"} /></L>
-              <L label="Code (auto)"><input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="auto" className={inp + " w-24"} /></L>
+              <L label="Code · invoice prefix"><input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} placeholder="auto · e.g. WGN" maxLength={5} title="2-5 characters A-Z/0-9 — becomes the invoice prefix (WGN-2706-03)" className={inp + " w-28"} /></L>
               <L label="Tier"><select value={f.tier} onChange={(e) => setF({ ...f, tier: e.target.value as Tier })} className={inp + " w-32"}>{TIERS.map((t) => <option key={t}>{t}</option>)}</select></L>
               <L label="Status"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as PartnerStatus })} className={inp + " w-32"}>{PARTNER_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></L>
               <L label="Currency"><input value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} className={inp + " w-20"} /></L>
