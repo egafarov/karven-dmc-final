@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDaysStr } from "@/lib/quote/build";
 import { roomingList } from "@/lib/reservation/rooming";
 import { cleanProgram } from "@/lib/quote/program";
-import { restaurantsInProgramme, type RestaurantInfo, type ProgramLite } from "@/lib/reservation/guidesheet";
+import { restaurantsInProgramme, guideSheetPax, type RestaurantInfo, type ProgramLite } from "@/lib/reservation/guidesheet";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
@@ -60,13 +60,14 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   const checkIns = s.checkIns ?? [];
   const lines = s.lines ?? [];
   const rooming = roomingList(travelers ?? []);
-  // P2-CORE-1: entered names first, then truth fields (actual → expected → selected tier).
-  // Documents never guess pax from the largest quote tier anymore (AQA-019); 0 = unknown.
-  const pax = rooming.totals.pax
-    || (r.actual_pax as number | null)
-    || (r.expected_pax as number | null)
-    || (r.selected_tier_pax as number | null)
-    || 0;
+  // P2-CORE-1 (B3-FIX): entered names first, then truth fields (actual → expected → selected
+  // tier). Documents never guess pax from the largest quote tier (AQA-019); when the size is
+  // genuinely unknown, paxNum is null and the sheet prints "PAX TBD" — never "0 pax".
+  const paxNum = guideSheetPax(rooming.totals.pax, {
+    actual_pax: r.actual_pax as number | null,
+    expected_pax: r.expected_pax as number | null,
+    selected_tier_pax: r.selected_tier_pax as number | null,
+  });
 
   const byCat = new Map<string, Set<string>>();
   for (const l of lines) {
@@ -100,7 +101,7 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
           <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
           <div className="text-right"><span className="text-slate-500">Dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
           <div><span className="text-slate-500">Agent:</span> {r.partner_name ?? "—"}</div>
-          <div className="text-right"><span className="text-slate-500">Group:</span> {pax} pax ({rooming.totals.adults} ad / {rooming.totals.children} ch)</div>
+          <div className="text-right"><span className="text-slate-500">Group:</span> {paxNum != null ? `${paxNum} pax (${rooming.totals.adults} ad / ${rooming.totals.children} ch)` : "PAX TBD"}</div>
         </section>
 
         <section className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm">

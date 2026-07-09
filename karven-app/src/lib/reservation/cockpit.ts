@@ -3,6 +3,7 @@
 // future feature). Flags drive the "Needs attention" filter and KPI.
 
 import { optionReleaseStatus } from "./option";
+import { paxDisplay } from "./truth";
 
 const dayUTC = (iso: string) => new Date(iso + "T00:00:00Z").getTime();
 const DAY = 86400000;
@@ -71,4 +72,22 @@ export function departingSoon(r: CockpitRes, today: string, within = 30): boolea
   if (!LIVE.includes(r.status)) return false;
   const d = countdown(r.startDate, today);
   return d != null && d >= 0 && d < within;
+}
+
+/* ---- P2-CORE-1 (B3-FIX): reservations-list PAX cell ----------------------
+   Truth fallback (actual → expected → selected tier → "—"), reusing the SAME
+   paxDisplay helper as the detail card and voucher. The list must NEVER derive
+   pax from the quotation snapshot tiers (AQA-019 — no silent first/max tier). */
+export type CockpitPaxRow = {
+  actual_pax: number | null; actual_foc: number | null;
+  expected_pax: number | null; expected_foc: number | null;
+  selected_tier_label: string | null;
+};
+export function cockpitPax(r: CockpitPaxRow): { label: string; known: boolean } {
+  const d = paxDisplay({
+    actualPax: r.actual_pax, actualFoc: r.actual_foc,
+    expectedPax: r.expected_pax, expectedFoc: r.expected_foc,
+    selectedTierLabel: r.selected_tier_label,
+  });
+  return { label: d.source === "none" ? "—" : d.label, known: d.source !== "none" };
 }
