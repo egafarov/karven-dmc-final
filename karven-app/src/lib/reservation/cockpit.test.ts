@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { countdown, balanceDue, attentionFlags, needsAttention, departingSoon, type CockpitRes } from "./cockpit";
+import { countdown, balanceDue, attentionFlags, needsAttention, departingSoon, cockpitPax, type CockpitRes } from "./cockpit";
 
 const TODAY = "2026-06-30";
 const R = (over: Partial<CockpitRes>): CockpitRes => ({
@@ -51,4 +51,32 @@ describe("departingSoon", () => {
   it("confirmed within 30d", () => expect(departingSoon(R({ status: "confirmed", startDate: "2026-07-10" }), TODAY)).toBe(true));
   it("not for cancelled", () => expect(departingSoon(R({ status: "cancelled", startDate: "2026-07-10" }), TODAY)).toBe(false));
   it("not when far out", () => expect(departingSoon(R({ status: "confirmed", startDate: "2026-09-10" }), TODAY)).toBe(false));
+});
+
+describe("cockpitPax — reservations-list PAX (truth fallback, never snapshot tiers)", () => {
+  const P = (over: Partial<Parameters<typeof cockpitPax>[0]> = {}) => cockpitPax({
+    actual_pax: null, actual_foc: null, expected_pax: null, expected_foc: null, selected_tier_label: null, ...over,
+  });
+  it("uses ACTUAL over expected and selected tier", () => {
+    const r = P({ actual_pax: 28, actual_foc: 1, expected_pax: 32, expected_foc: 2, selected_tier_label: "40+1 FOC" });
+    expect(r.label).toBe("28+1 FOC");
+    expect(r.known).toBe(true);
+  });
+  it("uses EXPECTED when actual is null", () => {
+    expect(P({ expected_pax: 32, expected_foc: 2, selected_tier_label: "40+1 FOC" }).label).toBe("32+2 FOC (expected)");
+  });
+  it("uses SELECTED TIER when actual and expected are null", () => {
+    expect(P({ selected_tier_label: "30+1 FOC" }).label).toBe("30+1 FOC (quoted)");
+  });
+  it("shows a not-selected placeholder when all truth fields are null", () => {
+    const r = P();
+    expect(r.label).toBe("—");
+    expect(r.known).toBe(false);
+  });
+  it("never derives PAX from quote tiers — takes ONLY reservation truth, so tiers like 40/30/10 cannot leak in", () => {
+    // cockpitPax has no snapshot parameter by design; an all-null reservation shows the
+    // placeholder even when its source quotation offered tiers such as 40, 30 or 10 pax.
+    expect(P().label).toBe("—");
+    expect(P().known).toBe(false);
+  });
 });

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { coerceAlts, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
+import { tierOptionsFromSnapshot } from "@/lib/reservation/truth";
 import QuotationsClient from "./QuotationsClient";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,9 @@ export default async function QuotationsPage() {
       ...rest, from_pp: fromPp, value: value && value > 0 ? value : null,
       reservation_code: resByQuote.get(r.id as string) ?? null, stay_options: stayOptions,
       quote_number: quoteNumberFromSnapshot(r.snapshot) || null, // P1-A3 (old quotes → null)
+      // P2-CORE-1: commercial pax tiers for the OPTIONAL convert-time picker
+      // (index/pax/label only — never the snapshot itself). Never auto-selected.
+      tier_options: tierOptionsFromSnapshot(r.snapshot),
     };
   });
 

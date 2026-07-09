@@ -5,6 +5,7 @@ import { addDaysStr } from "@/lib/quote/build";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation, shouldRenderStamp } from "@/lib/settings/brand";
+import { paxDisplay } from "@/lib/reservation/truth";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -25,14 +26,20 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
   const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase
-    .from("reservation").select("code,title,partner_name,market,start_date,end_date,status,snapshot").eq("id", id).single();
+    .from("reservation").select("code,title,partner_name,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label").eq("id", id).single();
   if (!r) notFound();
 
   const s = (r.snapshot ?? {}) as Snap;
   const stays = Array.isArray(s.stays) ? s.stays : [];
   const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];
   const lines = Array.isArray(s.lines) ? s.lines : [];
-  const topPax = (s.results ?? []).reduce((m, x) => Math.max(m, Number(x.pax) || 0), 0);
+  // P2-CORE-1: truth fallback (actual → expected → selected tier → placeholder) —
+  // documents never guess pax from the largest quote tier anymore (AQA-019).
+  const paxInfo = paxDisplay({
+    actualPax: r.actual_pax as number | null, actualFoc: r.actual_foc as number | null,
+    expectedPax: r.expected_pax as number | null, expectedFoc: r.expected_foc as number | null,
+    selectedTierLabel: r.selected_tier_label as string | null,
+  });
   const voucherNo = `VCH-${String(r.code).replace(/^R-/, "")}`;
 
   const byCat = new Map<string, Set<string>>();
@@ -70,7 +77,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
           <div><span className="text-slate-500">Agent / partner:</span> <b>{r.partner_name ?? "—"}</b></div>
           <div className="text-right"><span className="text-slate-500">Travel dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
           <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
-          <div className="text-right"><span className="text-slate-500">Group size:</span> {topPax ? `up to ${topPax} pax` : "—"}</div>
+          <div className="text-right"><span className="text-slate-500">Group size:</span> {paxInfo.source === "none" ? "—" : paxInfo.label}</div>
           <div><span className="text-slate-500">Type:</span> {r.market === "individual" ? "Individual / FIT" : "Group"}</div>
         </section>
 

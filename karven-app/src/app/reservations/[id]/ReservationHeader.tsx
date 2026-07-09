@@ -22,6 +22,7 @@ export type HeaderData = {
   market: string;
   title: string;
   dates: string;            // "2026-11-08 → 2026-11-11" or "—"
+  durationLabel: string;    // P2-CORE-1: "3 nights" (NIGHTS, never days) or "—"
   phase: string;            // "departs in 129d" | "day 2 of tour" | "" …
   routeDerived: string;     // auto-derived (shown when no override)
   routeOverride: string;    // snapshot.route ("" when unset)
@@ -111,6 +112,7 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
       {/* stat grid */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         <Cell label="Dates">{h.dates}</Cell>
+        <Cell label="Duration">{h.durationLabel}</Cell>
         <Cell label="Route">
           {h.editable ? (
             <input

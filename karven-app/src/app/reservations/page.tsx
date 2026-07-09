@@ -2,10 +2,11 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import ReservationsClient, { type CockpitRow } from "./ReservationsClient";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
+import { cockpitPax } from "@/lib/reservation/cockpit";
 
 export const dynamic = "force-dynamic";
 
-type Snap = { countries?: string[]; tiers?: { pax?: number }[]; leaders?: unknown[] };
+type Snap = { countries?: string[] };
 
 export default async function ReservationsPage() {
   const supabase = await createClient();
@@ -18,7 +19,7 @@ export default async function ReservationsPage() {
 
   const [{ data: rows }, { data: invoices }, { data: payments }, { data: partners }] = await Promise.all([
     supabase.from("reservation")
-      .select("id,code,title,partner_name,partner_id,market,start_date,end_date,status,option_release_date,created_at,snapshot")
+      .select("id,code,title,partner_name,partner_id,market,start_date,end_date,status,option_release_date,created_at,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label")
       .order("created_at", { ascending: false }),
     supabase.from("invoice").select("id, reservation_id, status, lines"),
     supabase.from("payment").select("invoice_id, amount, voided").eq("kind", "client"),
@@ -47,9 +48,15 @@ export default async function ReservationsPage() {
 
   const cockpitRows: CockpitRow[] = (rows ?? []).map((r) => {
     const snap = (r.snapshot ?? {}) as Snap;
-    const tiers = Array.isArray(snap.tiers) ? snap.tiers : [];
-    const pax = tiers.length ? Math.max(...tiers.map((t) => Number(t.pax) || 0)) : 0;
-    const foc = Array.isArray(snap.leaders) ? snap.leaders.length : 0;
+    // P2-CORE-1 (B3-FIX): PAX from reservation truth (actual → expected → selected tier → "—"),
+    // NEVER from the quotation snapshot's tiers (AQA-019 — no silent first/max tier).
+    const px = cockpitPax({
+      actual_pax: (r.actual_pax as number | null) ?? null,
+      actual_foc: (r.actual_foc as number | null) ?? null,
+      expected_pax: (r.expected_pax as number | null) ?? null,
+      expected_foc: (r.expected_foc as number | null) ?? null,
+      selected_tier_label: (r.selected_tier_label as string | null) ?? null,
+    });
     const inv = invByRes.get(r.id as string) ?? { total: 0, paid: 0, has: false };
     return {
       id: r.id as string, code: r.code as string, title: r.title as string,
@@ -61,7 +68,7 @@ export default async function ReservationsPage() {
       end_date: (r.end_date as string | null) ?? null,
       status: r.status as CockpitRow["status"],
       option_release_date: (r.option_release_date as string | null) ?? null,
-      pax, foc,
+      paxLabel: px.label, paxKnown: px.known,
       invoiceTotal: inv.total, paid: inv.paid, hasInvoice: inv.has,
     };
   });

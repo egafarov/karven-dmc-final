@@ -27,3 +27,15 @@ export function restaurantsInProgramme(program: ProgramLite, byName: Record<stri
   // call-ahead first, then by name
   return out.sort((a, b) => (a.callAhead === b.callAhead ? a.name.localeCompare(b.name) : a.callAhead ? -1 : 1));
 }
+
+/* ---- P2-CORE-1 (B3-FIX): guide-sheet group size -------------------------
+   Entered travelers → actual → expected → selected tier pax. Returns null when
+   the size is genuinely unknown so the sheet shows a placeholder ("PAX TBD")
+   instead of "0 pax" (AQA-019 — 0 is not a real group size). */
+export function guideSheetPax(
+  travelersPax: number,
+  r: { actual_pax?: number | null; expected_pax?: number | null; selected_tier_pax?: number | null },
+): number | null {
+  const n = travelersPax || r.actual_pax || r.expected_pax || r.selected_tier_pax || 0;
+  return n > 0 ? n : null;
+}

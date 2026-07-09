@@ -13,7 +13,7 @@ import { createInvoiceForReservation } from "../invoices/actions";
 export type CockpitRow = {
   id: string; code: string; title: string; partner_name: string | null; source_market: string | null; market: string;
   countries: string[]; start_date: string | null; end_date: string | null; status: ReservationStatus;
-  option_release_date: string | null; pax: number; foc: number;
+  option_release_date: string | null; paxLabel: string; paxKnown: boolean;
   invoiceTotal: number; paid: number; hasInvoice: boolean;
 };
 
@@ -145,7 +145,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                           {ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
                         </div>
                       </td>
-                      <td className="text-right tabular-nums">{r.pax}{r.foc ? `+${r.foc}` : ""}</td>
+                      <td className={r.paxKnown ? "text-right tabular-nums" : "text-right text-slate-300"}>{r.paxLabel}</td>
                       <td>
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(r.status)}`}>{RESERVATION_LABEL[r.status]}</span>
                         {dueArchive && <span className="ml-1 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600" title="Completed +14 days">due archive</span>}
@@ -190,7 +190,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
               </tbody>
             </table>
           </div>
-          <p className="px-4 py-2 text-[11px] text-slate-400">Docs: <b>I</b>nvoice · <b>F</b>inal Itinerary · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide sheet (green = invoice raised). PAX = paying + FOC/leaders. Office users see only their groups; payment hidden for Regular/Supervisor. Completed groups auto-archive 14 days after the end date.</p>
+          <p className="px-4 py-2 text-[11px] text-slate-400">Docs: <b>I</b>nvoice · <b>F</b>inal Itinerary · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide sheet (green = invoice raised). PAX = actual → expected → quoted tier (— until set). Office users see only their groups; payment hidden for Regular/Supervisor. Completed groups auto-archive 14 days after the end date.</p>
         </section>
       </div>
     </main>
