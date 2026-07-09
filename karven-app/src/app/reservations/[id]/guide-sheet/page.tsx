@@ -26,7 +26,7 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot,actual_pax,expected_pax,selected_tier_pax").eq("id", id).single();
   if (!r) notFound();
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
   const { data: dayRows } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
@@ -60,8 +60,13 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   const checkIns = s.checkIns ?? [];
   const lines = s.lines ?? [];
   const rooming = roomingList(travelers ?? []);
-  const topPax = (s.results ?? []).reduce((m, x) => Math.max(m, Number(x.pax) || 0), 0);
-  const pax = rooming.totals.pax || topPax;
+  // P2-CORE-1: entered names first, then truth fields (actual → expected → selected tier).
+  // Documents never guess pax from the largest quote tier anymore (AQA-019); 0 = unknown.
+  const pax = rooming.totals.pax
+    || (r.actual_pax as number | null)
+    || (r.expected_pax as number | null)
+    || (r.selected_tier_pax as number | null)
+    || 0;
 
   const byCat = new Map<string, Set<string>>();
   for (const l of lines) {

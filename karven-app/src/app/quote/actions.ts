@@ -9,6 +9,7 @@ import {
 } from "@/lib/quote/status"; // makeReservationCode superseded by the A3 pattern renderer (default = same format)
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
+import { buildTruthOnConvert } from "@/lib/reservation/truth";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
 
 /** P1-A3 — tenant numbering patterns (invalid/missing config → built-in defaults). */
@@ -151,7 +152,7 @@ export async function setQuotationDates(id: string, dates: { followUpDate?: stri
  *  1..2 = alternate. Indexes are validated server-side against the quotation's OWN
  *  snapshot (client hotel names are never trusted). The quotation snapshot itself is
  *  never modified; the picked identity is applied only to the new reservation's copy. */
-export async function convertToReservation(quotationId: string, picks?: Record<number, number>): Promise<string> {
+export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<string> {
   const { supabase, userId } = await actionContext();
   const { data: q, error: eq } = await supabase
     .from("quotation").select("*").eq("id", quotationId).single();
@@ -175,12 +176,17 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     ? applyPicksToSnapshot(q.snapshot, picks)
     : q.snapshot;
 
+  // P2-CORE-1 (soft-A): tier selection is OPTIONAL and validated against the quotation's
+  // OWN snapshot; skipping selects NOTHING — the card shows "not selected", never the
+  // first/default tier. Expected pax/FOC default from a selected tier but stay editable.
+  const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);
+
   // office_id & tenant_id INHERITED from the source quotation (not the converting user).
   const { data: res, error: er } = await supabase.from("reservation").insert({
     tenant_id: q.tenant_id, office_id: q.office_id, code,
     quotation_id: q.id, partner_id: q.partner_id, partner_name: q.partner_name, title: q.title, market: q.market,
     start_date: q.start_date, end_date: q.end_date, status: reservationStatus,
-    snapshot: resSnapshot, created_by: userId,
+    snapshot: resSnapshot, created_by: userId, ...truth,
   }).select("id").single();
   if (er) {
     // unique index reservation_one_per_quotation guards the double-convert race.

@@ -9,9 +9,10 @@ import { attentionFlags } from "@/lib/reservation/cockpit";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
 import {
-  routeFromProgram, routeFromStays, paxSummary, serviceConfirmSummary, archiveCountdown,
+  routeFromProgram, routeFromStays, serviceConfirmSummary, archiveCountdown,
   paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
 } from "@/lib/reservation/header";
+import { paxDisplay, durationLabel, tierOptionsFromSnapshot } from "@/lib/reservation/truth";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
 import type { HeaderData } from "./ReservationHeader";
@@ -25,7 +26,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage").eq("id", id).single();
   if (!r) notFound();
   const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
   const { data: offices } = await supabase.from("office").select("id, code, name").order("code");
@@ -148,12 +149,19 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     market: r.market as string,
     title: r.title as string,
     dates: r.start_date ? `${r.start_date} → ${r.end_date ?? "—"}` : "—",
+    durationLabel: durationLabel(r.start_date as string | null, r.end_date as string | null),
     phase: tourPhaseLabel(r.start_date as string | null, r.end_date as string | null, today),
     routeDerived,
     routeOverride: stored.route,
     flightsArrival: stored.arrival,
     flightsDeparture: stored.departure,
-    paxLabel: paxSummary(snap, (travelers ?? []).length).label,
+    // P2-CORE-1: truth fallback (actual → expected → selected tier → "not selected") —
+    // NEVER the first/default quote tier (AQA-019).
+    paxLabel: paxDisplay({
+      actualPax: r.actual_pax as number | null, actualFoc: r.actual_foc as number | null,
+      expectedPax: r.expected_pax as number | null, expectedFoc: r.expected_foc as number | null,
+      selectedTierLabel: r.selected_tier_label as string | null,
+    }, (travelers ?? []).length).label,
     officesInvolved,
     ownerOffice: officeCodeById.get(r.office_id as string) ?? "—",
     quotationId: (r.quotation_id as string | null) ?? null,
@@ -180,10 +188,33 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   };
   // -------------------------------------------------------------------------
 
+  // P2-CORE-1: lifecycle truth payload + the quotation's tier OPTIONS (labels only) for the card picker.
+  const truth = {
+    selected_tier_label: r.selected_tier_label as string | null,
+    selected_tier_pax: r.selected_tier_pax as number | null,
+    selected_tier_foc: r.selected_tier_foc as number | null,
+    expected_pax: r.expected_pax as number | null,
+    expected_foc: r.expected_foc as number | null,
+    expected_pax_note: r.expected_pax_note as string | null,
+    rooming_status: (r.rooming_status as string) ?? "not_received",
+    actual_pax: r.actual_pax as number | null,
+    actual_foc: r.actual_foc as number | null,
+    room_mix: r.room_mix,
+    held_rooms_summary: r.held_rooms_summary as string | null,
+    block_log: r.block_log,
+    released_rooms_note: r.released_rooms_note as string | null,
+    sales_stage: (r.sales_stage as string) ?? "quote_sent",
+    start_date: r.start_date as string | null,
+    end_date: r.end_date as string | null,
+  };
+  const tierOptions = tierOptionsFromSnapshot(snap);
+
   return (
     <ReservationDetailClient
       reservation={r}
       header={header}
+      truth={truth}
+      tierOptions={tierOptions}
       costs={costs ?? []}
       supplierPayments={supplierPayments ?? []}
       supplierNames={supplierNames}

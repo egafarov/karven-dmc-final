@@ -20,6 +20,8 @@ type Row = {
   // P0-1: convert-modal choices (hotel NAMES only; null when no stay has alternates)
   stay_options: { lead: string; alts: string[] }[] | null;
   quote_number: string | null; // P1-A3 (old quotes → null)
+  // P2-CORE-1: commercial pax tiers for the OPTIONAL convert-time picker (never auto-selected)
+  tier_options: { index: number; pax: number; foc: number; label: string }[];
 };
 
 const badge = (s: QuotationStatus) => ({
@@ -47,18 +49,21 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     finally { setBusy(null); }
   }
 
-  // P0-1 — "Confirm hotels" modal state: when a quotation has hotel alternates,
-  // the operator must pick the confirmed hotel per stay before converting (D2).
+  // P0-1 — "Confirm hotels" + P2-CORE-1 "optional pax tier" convert modal. Every convert
+  // goes through this modal now: hotel picks appear only when the quotation has alternates;
+  // the pax tier is ALWAYS optional and defaults to "choose later" (never the first tier).
   const [pickFor, setPickFor] = useState<Row | null>(null);
   const [picks, setPicks] = useState<number[]>([]);
-  const openPick = (r: Row) => { setPickFor(r); setPicks((r.stay_options ?? []).map(() => 0)); };
+  const [tierSel, setTierSel] = useState<string>("");
+  const openPick = (r: Row) => { setPickFor(r); setPicks((r.stay_options ?? []).map(() => 0)); setTierSel(""); };
   const confirmPick = () => {
     if (!pickFor) return;
     const r = pickFor;
-    const asRecord: Record<number, number> = {};
-    picks.forEach((p, i) => { asRecord[i] = p; });
+    const asRecord: Record<number, number> | undefined = r.stay_options ? {} : undefined;
+    if (asRecord) picks.forEach((p, i) => { asRecord[i] = p; });
+    const tierIndex = tierSel === "" ? null : Number(tierSel);
     setPickFor(null);
-    run(r.id, () => convertToReservation(r.id, asRecord), "Converted → reservation created (Won).");
+    run(r.id, () => convertToReservation(r.id, asRecord, tierIndex), "Converted → reservation created (Won).");
   };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });
@@ -179,7 +184,7 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                           <span className="text-xs font-semibold text-emerald-700">→ {r.reservation_code}</span>
                         ) : canConvert(r.status) ? (
                           <button disabled={busy === r.id}
-                            onClick={() => r.stay_options ? openPick(r) : run(r.id, () => convertToReservation(r.id), "Converted → reservation created (Won).")}
+                            onClick={() => openPick(r)}
                             className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
                             {busy === r.id ? "…" : "Convert →"}
                           </button>
@@ -196,14 +201,30 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
         <p className="pb-6 text-center text-xs text-slate-400">Status is editable inline; <b>Won</b> converts to a reservation. An offer past its validity, not Won/Lost, shows as <b>Expired</b>. Office users see only their office&rsquo;s quotations (enforced server-side).</p>
       </div>
 
-      {/* P0-1 — Confirm hotels modal (hotel NAMES only — no prices, no costs) */}
+      {/* P0-1 hotels + P2-CORE-1 optional pax tier — convert modal (names/labels only) */}
       {pickFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Confirm hotels">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Convert to reservation">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Confirm hotels</h2>
-            <p className="mb-3 mt-0.5 text-xs text-slate-500">
-              {pickFor.title} — this quotation offers hotel alternatives. Choose the confirmed hotel for each stay; it becomes the reservation&rsquo;s operational hotel. All options stay in the quotation history.
-            </p>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Convert to reservation</h2>
+            <p className="mb-3 mt-0.5 text-xs text-slate-500">{pickFor.title}</p>
+
+            {/* P2-CORE-1: OPTIONAL selected pax tier — quote tiers are price options, not the
+                group size. Default = choose later; the reservation card then shows "not selected". */}
+            <div className="mb-3 rounded-xl border border-slate-200 p-3">
+              <div className="mb-1.5 text-xs font-semibold uppercase text-slate-500">Selected pax tier <span className="font-normal normal-case">(optional — what the partner seems to be buying)</span></div>
+              <select value={tierSel} onChange={(e) => setTierSel(e.target.value)}
+                className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800" aria-label="Selected pax tier (optional)">
+                <option value="">— choose later (pax not known yet)</option>
+                {pickFor.tier_options.map((t) => <option key={t.index} value={t.index}>{t.label}</option>)}
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">Skipping selects nothing — the card will show “PAX not selected”. Expected pax stays editable on the reservation card either way.</p>
+            </div>
+
+            {pickFor.stay_options && (
+              <p className="mb-2 text-xs text-slate-500">
+                This quotation offers hotel alternatives. Choose the confirmed hotel for each stay; it becomes the reservation&rsquo;s operational hotel. All options stay in the quotation history.
+              </p>
+            )}
             <div className="max-h-80 space-y-3 overflow-y-auto">
               {(pickFor.stay_options ?? []).map((so, i) => (
                 <div key={i} className="rounded-xl border border-slate-200 p-3">
