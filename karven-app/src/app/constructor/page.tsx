@@ -11,7 +11,7 @@ export default async function ConstructorPage({ searchParams }: { searchParams: 
   if (!user) redirect("/login");
 
   const [{ data: plans }, { data: landmarks }, { data: restaurants }] = await Promise.all([
-    supabase.from("itinerary_plan").select("id, name, start_date, end_date, updated_at").order("updated_at", { ascending: false }),
+    supabase.from("itinerary_plan").select("id, name, nights, countries, halal, start_date, end_date, updated_at").order("updated_at", { ascending: false }),
     supabase.from("landmark").select("id, name, type, duration_min, fee, currency, city, closed_days, active").eq("active", true).order("city"),
     supabase.from("restaurant").select("id, name, city, active").eq("active", true).order("city"),
   ]);
