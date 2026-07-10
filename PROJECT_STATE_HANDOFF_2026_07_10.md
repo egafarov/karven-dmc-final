@@ -20,7 +20,7 @@ The plan, batch order, and every AQA issue ID are defined in `P2_ALPHA_CORE_LOGI
 
 ## What was just finished — CORE-2A / AQA-023 (Batch 1, sub-slice A)
 
-The Constructor screen changed from a quote-tied, date-based tool into a **reusable draft-programme builder**: a plan is identified by nights + involved countries + halal flag, day items are authored with no fixed dates, and exact dates are assigned later in the quotation flow. Legacy date columns are kept for backward compatibility. Migration `0062` (additive) adds `nights`/`countries`/`halal` and is applied on both databases. Tests 818/0, lint 0 errors, build green. Full detail: **`P2_CORE_2A_CLOSEOUT_REPORT.md`**. Known non-blocking debt: **`TECH_DEBT_REGISTER.md`** (HIGH = non-atomic `savePlanItems()`).
+The Constructor screen changed from a quote-tied, date-based tool into a **reusable draft-programme builder**: a plan is identified by nights + involved countries + halal flag, day items are authored with no fixed dates, and exact dates are assigned later in the quotation flow. Legacy date columns are kept for backward compatibility. Migration `0062` (additive) adds `nights`/`countries`/`halal` and is applied on both databases. Tests 818/0, lint 0 errors, build green. Full detail: **`P2_CORE_2A_CLOSEOUT_REPORT.md`** — its §5 "Outstanding Technical Debt" is the single record of CORE-2A debt (HIGH = non-atomic `savePlanItems()`).
 
 ## What remains
 
@@ -44,7 +44,7 @@ Build the flow that lists saved Constructor drafts **filtered by nights + involv
 - **Migrations:** additive, sequentially numbered (next free number after `0062`). Apply to **staging → smoke test → production**, and apply to production **before** merging code that depends on the new schema (so code is never ahead of the DB).
 - **Green bar:** `npm run test` (Vitest, 818 passing today), `npm run lint` (0 errors), and `next build` must stay green.
 - **Safety:** no production data writes outside an explicitly approved migration; no secrets/keys/tokens/DB URLs in the repo; `git add` only the specific files you changed (the working tree carries a few pre-existing untracked artifacts — `.playwright-mcp/`, `m375-hero.png`, `qa-375-hero.jpeg` — that must NOT be committed).
-- **Source-of-truth docs:** `P2_ALPHA_CORE_LOGIC_DECISION_PLAN.md` (plan/batches), `karven-app/DECISIONS.md` (confirmed-decisions ledger — audits verify code against this), `TECH_DEBT_REGISTER.md`, `karven-app/KNOWN_LIMITATIONS_BEFORE_ALPHA.md`.
+- **Source-of-truth docs:** `P2_ALPHA_CORE_LOGIC_DECISION_PLAN.md` (plan/batches), `karven-app/DECISIONS.md` (confirmed-decisions ledger — audits verify code against this), `P2_CORE_2A_CLOSEOUT_REPORT.md` (CORE-2A closeout + technical debt), `karven-app/KNOWN_LIMITATIONS_BEFORE_ALPHA.md`.
 
 ## Environments
 
@@ -54,7 +54,7 @@ Build the flow that lists saved Constructor drafts **filtered by nights + involv
 
 ## Open technical debt
 
-See `TECH_DEBT_REGISTER.md`. Highest priority is **TD-2A-01 — non-atomic `savePlanItems()`** (HIGH, not blocking): make the item replace transactional. None of the current debt blocks CORE-2B.
+See `P2_CORE_2A_CLOSEOUT_REPORT.md` §5 "Outstanding Technical Debt" (the single record). Highest priority is **TD-2A-01 — non-atomic `savePlanItems()`** (HIGH, not blocking): make the item replace transactional. None of the current debt blocks CORE-2B.
 
 ---
 *Handoff dated 2026-07-10 at the CORE-2A closeout. Update or supersede with a new dated handoff at the next milestone close.*

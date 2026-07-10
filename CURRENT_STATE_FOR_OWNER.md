@@ -9,7 +9,7 @@ The reservation, quotation and finance backbone is built and live. We are now in
 - ✅ **CORE-2A** — the **Itinerary Constructor is now a reusable draft builder**: you build a programme by **nights** (no fixed dates), tag it with countries + halal, and reuse it. Exact dates come later, when the plan is used in a quotation.
 
 ## What just finished (CORE-2A)
-The Constructor no longer forces dates. You create a draft like "AZ 4 nights, halal", drag activities onto Day 1…5, and save it as a reusable plan. It is merged, live on staging and production, and passed the production sanity check. Verdict: **complete**, with a short list of non-blocking technical debt tracked for later (`TECH_DEBT_REGISTER.md`).
+The Constructor no longer forces dates. You create a draft like "AZ 4 nights, halal", drag activities onto Day 1…5, and save it as a reusable plan. It is merged, live on staging and production, and passed the production sanity check. Verdict: **complete**, with a short list of non-blocking technical debt recorded in the closeout report (see below).
 
 ## What is safe
 - **818 automated tests green, build green, lint clean (0 errors).**
@@ -23,4 +23,4 @@ The Constructor no longer forces dates. You create a draft like "AZ 4 nights, ha
 - Full closeout: `P2_CORE_2A_CLOSEOUT_REPORT.md`
 - Developer handoff (for whoever builds next): `PROJECT_STATE_HANDOFF_2026_07_10.md`
 - The plan & batch order: `P2_ALPHA_CORE_LOGIC_DECISION_PLAN.md`
-- Known technical debt: `TECH_DEBT_REGISTER.md`
+- Known technical debt: `P2_CORE_2A_CLOSEOUT_REPORT.md` (§5 "Outstanding Technical Debt")

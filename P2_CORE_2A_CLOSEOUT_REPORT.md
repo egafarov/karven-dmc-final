@@ -51,13 +51,29 @@ The Itinerary Constructor is now a **reusable, date-free, nights-based draft-pro
 - **Independent closeout audit:** three blind adversarial reviewer lanes (architecture/runtime; database/migration; security/testing/debt) run across two independent rounds — all converged on **no blocking defect and no security or data-loss blocker**. Migration rated additive/safe; office isolation confirmed intact (0048 policies on `itinerary_plan` and, via a join-to-parent policy, `itinerary_plan_item`).
 - **Non-blocking observation (recorded conservatively):** intermittent RSC 503 responses of unconfirmed cause were observed during B5; they were non-blocking in the tested flows, and their origin and relationship, if any, to the release were not established.
 
-## 5. Remaining technical debt — all NOT blocking CORE-2A
+## 5. Outstanding Technical Debt
 
-Full detail and line references in `TECH_DEBT_REGISTER.md`.
+This section is the **single authoritative record** of CORE-2A technical debt. **Every item is `Not blocking CORE-2A closeout`** — none prevented the merge, migration, deployment, or production sanity check. Priority: HIGH = fix soon (real risk under partial failure) · MEDIUM = latent, fix when convenient · LOW = minor / cosmetic / robustness.
 
-- **HIGH** — non-atomic `savePlanItems()` (delete-then-insert, no transaction, delete error swallowed): transient-failure data-loss window + possible duplicates. Pre-existing pattern, draft-only, user-recoverable.
-- **MEDIUM** — stale `Builder` state without `key={plan.id}`: latent cross-plan save on a direct plan→plan URL switch; not reachable via in-app navigation.
-- **LOW** — `deletePlan` no affected-row check; `normalizeNights` rounding vs `daysFromNights` integer-reject inconsistency; items can persist beyond `nights+1`; `overlaps()` containment false-negative (pre-existing, advisory-only); country-code/nights literal triplication + self-referential test; `page.tsx` single-plan `select("*")` over-fetch; migration has no down-script / no `NOT VALID` / `conname`-only guards; no automated E2E or RLS test of the write path.
+### HIGH
+
+- **TD-2A-01 — non-atomic `savePlanItems()`** — `karven-app/src/app/constructor/actions.ts:53–72`. Replaces a plan's items via `delete().eq("plan_id", …)` (line 58, whose error is not captured) then a separate `insert` (line 67) with no transaction: a transient partial failure between the two loses the items, and a silently-failed delete + successful insert yields duplicates. Not deterministic (rows are pre-validated), transient-only, user-recoverable (client keeps the list in memory with `dirty=true`), draft-only data, pattern pre-dates CORE-2A. Fix: one transactional RPC + check the delete error. `Not blocking CORE-2A closeout`.
+
+### MEDIUM
+
+- **TD-2A-02 — stale `Builder` state without `key={plan.id}`** — `karven-app/src/app/constructor/ConstructorClient.tsx:85` (state seeded 89–94). Builder seeds all editable state from props via `useState` with no `useEffect`/`key`, so a direct `?plan=A → ?plan=B` navigation keeps plan A's state and could overwrite plan B on Save. Not reachable via any in-app path (the drafts list interposes an unmount boundary); only a manual URL edit / bookmark / deep link triggers it. Fix: add `key={plan.id}`. `Not blocking CORE-2A closeout`.
+
+### LOW (remaining confirmed review observations — each `Not blocking CORE-2A closeout`)
+
+- **TD-2A-03** — `deletePlan` no affected-row check (`actions.ts:43–44`); an RLS-denied / nonexistent id returns silent success (fails closed).
+- **TD-2A-04** — `normalizeNights` uses `Math.round` (2.5→3) while `daysFromNights` rejects non-integers (`drafts.ts:24`) — inconsistent.
+- **TD-2A-05** — items can persist on a `day_no` beyond `nights+1` (`actions.ts:60`); no server-side clamp.
+- **TD-2A-06** — `overlaps()` containment false-negative (`conflicts.ts:10–12`) — **pre-existing, UNCHANGED by CORE-2A**, advisory-only.
+- **TD-2A-07** — country codes `{AZ,GE,AM,TR}` and nights range `1..30` triplicated across `drafts.ts`, `drafts.test.ts`, `0062_*.sql`; the first unit test is self-referential.
+- **TD-2A-08** — `page.tsx` single-plan loader uses `select("*")` (`page.tsx:36`) — RLS-bounded over-fetch.
+- **TD-2A-09** — migration `0062` has no down/rollback script, adds CHECK constraints without `NOT VALID`, and its idempotency guards match on `conname` only.
+- **TD-2A-10** — no automated integration/E2E test of the server-action write path or RLS isolation (pure-unit coverage only).
+- **TD-2A-11** — intermittent production RSC 503 of unconfirmed cause observed during B5; non-blocking in the tested flows; origin / relationship to the release not established.
 
 ## 6. Known limitations (intentional MVP boundaries — not incomplete work)
 
@@ -77,7 +93,7 @@ Full detail and line references in `TECH_DEBT_REGISTER.md`.
 - Decision plan & batch order: `P2_ALPHA_CORE_LOGIC_DECISION_PLAN.md` (§4 core model, §6 Batch 1, AQA-023/024)
 - Staging smoke: `P2_CORE_2A_B2_STAGING_SMOKE_REPORT.md`
 - Architecture decisions: `karven-app/DECISIONS.md` (Itinerary Constructor / CORE-2A block)
-- Technical debt: `TECH_DEBT_REGISTER.md`
+- Technical debt: §5 "Outstanding Technical Debt" of this report (single authoritative record)
 - Known limitations: `karven-app/KNOWN_LIMITATIONS_BEFORE_ALPHA.md`
 - Project state: `PROJECT_STATE_HANDOFF_2026_07_10.md`, `CURRENT_STATE_FOR_OWNER.md`
 - Migration: `karven-app/supabase/migrations/0062_constructor_reusable_drafts.sql`
