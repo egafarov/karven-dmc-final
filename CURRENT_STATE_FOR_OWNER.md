@@ -1,29 +1,26 @@
 # Karven DMC Software — Current State (for the owner)
 
-*Plain-language summary · 2 July 2026 (end of the P0 implementation phase)*
+*Plain-language summary · 10 July 2026 · phase: P2-Alpha core logic*
 
 ## Where we are
-**All four P0 alpha-blockers are done, verified and committed** on branch `p0-implementation`:
+The reservation, quotation and finance backbone is built and live. We are now in the **P2-Alpha core-logic** stream, reshaping the itinerary flow from your alpha-test feedback. Two core slices are done:
 
-- ✅ **P0-4 Users** — the `/users` screen works on staging (team list, create-user form, role/office dropdowns).
-- ✅ **P0-3 Reports CSV export** — Export CSV + By-office CSV on `/reports`; Regular/Supervisor exports never contain profit/cost/margin/AP columns; totals match the screen exactly. *(commit `1340c96`)*
-- ✅ **P0-2 Reservation Card header** — an operational summary header (dates, route, PAX+FOC, offices, source-quote link, editable flights, service-confirmation count, payment/invoice status, archive countdown, blackout/release/attention warnings) now sits at the top of every reservation card. Nothing below it changed. *(commit `2da42f0`)*
-- ✅ **P0-1 Quotation hotel options** — each stay can offer a lead hotel + up to 2 alternates ("+ option", "make lead", per-stay "or similar" toggle); the Sales Itinerary prints "Hotel A / Hotel B / Hotel C or similar"; converting asks you to confirm the hotel; **the lead hotel still drives the price — the verified pricing engine was not touched**. *(commit `f37f3ae`)*
+- ✅ **CORE-1** — reservation "truth" fields (expected / actual pax, rooming status, held rooms) now sit on the reservation card.
+- ✅ **CORE-2A** — the **Itinerary Constructor is now a reusable draft builder**: you build a programme by **nights** (no fixed dates), tag it with countries + halal, and reuse it. Exact dates come later, when the plan is used in a quotation.
+
+## What just finished (CORE-2A)
+The Constructor no longer forces dates. You create a draft like "AZ 4 nights, halal", drag activities onto Day 1…5, and save it as a reusable plan. It is merged, live on staging and production, and passed the production sanity check. Verdict: **complete**, with a short list of non-blocking technical debt recorded in the closeout report (see below).
 
 ## What is safe
-- **331 tests green, build green, lint green (0 errors).** Final integrated smoke across all modules passed.
-- **Production untouched. No migrations. No schema changes. No new dependencies. No secrets committed.** All P0 data uses the existing snapshot storage.
-- Old quotations, templates and reservations behave exactly as before (back-compat verified).
-- Full detail: `P0_FINAL_WRAPUP_REPORT.md` + the four per-item verification reports.
+- **818 automated tests green, build green, lint clean (0 errors).**
+- Migration `0062` applied to **staging AND production**; additive only — old plans and everything else behave exactly as before.
+- Production untouched except the one approved migration; no secrets committed; no data deleted.
 
-## What remains for P1
-- P0-derived polish: duplicate-alternate warning, blank alternate default, per-option pricing, true Excel export (needs your dependency approval), etc. — full list in `P1_BACKLOG_FROM_P0.md`.
-- The bigger P1 items from the audit (Settings production gaps, Users permission matrix, quote header fields, report catalogue…) are still in `PHASE_4_FIX_BACKLOG_DRAFT.md`.
+## What's next
+**CORE-2B** — the Quotation Builder gets a "**Use saved itinerary plan**" button: pick a saved draft (filtered by nights + involved countries), pull it into a quotation, set the real arrival/departure dates, and it re-prices under your quotation rules (pax tiers, markup, seasons). This is what makes the drafts you now create actually usable inside a quote. After that, the rest of Batch 1 follows: constructor card layout, typical meals, non-service programme notes, and a unified ITINERARIES menu.
 
-## Can alpha testing continue?
-**Yes.** The operational core plus all four P0 fixes are live on staging. Test users: your admin + `test-regular-audit@karven.local` (Regular/AZ). Useful fixtures: `AUDIT-VISUAL-001` (reservation with header/warnings) and `AUDIT-P01 Hotel Options Test` (options quote → reservation `R-260702-ADF0`).
-
-## What you should do next
-1. Skim `P0_FINAL_WRAPUP_REPORT.md` and the screenshots.
-2. Decide whether the wrap-up/verification markdown docs should be committed to the repo (they are currently untracked working files).
-3. When ready, approve the **P1 planning round** — planning only, one item per batch, same safety rules (no production, no migrations without approval, stop after each batch).
+## Where to read more
+- Full closeout: `P2_CORE_2A_CLOSEOUT_REPORT.md`
+- Developer handoff (for whoever builds next): `PROJECT_STATE_HANDOFF_2026_07_10.md`
+- The plan & batch order: `P2_ALPHA_CORE_LOGIC_DECISION_PLAN.md`
+- Known technical debt: `P2_CORE_2A_CLOSEOUT_REPORT.md` (§5 "Outstanding Technical Debt")

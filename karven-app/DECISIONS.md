@@ -76,3 +76,13 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ✅ Extra-service / cost-line price editable by any staff **before** tour start, **Master/Admin only after** start — server-side guard in `costActions.ts` + tested rules in `lib/reservation/phase.ts` + UI lock banner (fixed 2026-06-29).
 - ✅ Optional tours (on-site off-invoice vs operator-sold on-invoice; min-pax; guide/TL commission %) — `optional_tour` table (migration 0027 applied) + `lib/reservation/optionals.ts` rules (4 tests); optionals editor on reservation card; net profit (sell − cost − guide/TL commission, counted only at min-pax) folded into reservation **and** Reports operational income/P&L (fixed 2026-06-29).
 - ⛏️ Shared component library (inputs/cards) — currently copy-pasted; palette unified.
+
+## Itinerary Constructor — reusable drafts (CORE-2A / AQA-023, decided + built 2026-07-10)
+- ✅ The Itinerary Constructor is a **reusable draft-programme builder**, not a quote-tied tool — plans are saved and reused across quotations.
+- ✅ Constructor plans are **nights-based** — identified by number of nights (1–30), not by a calendar date range.
+- ✅ Constructor plans are **date-free** — no arrival/departure dates are entered in the Constructor.
+- ✅ **Arrival/departure dates belong to the quotation flow** — concrete dates are assigned when a draft is used in a quotation (AQA-024 / CORE-2B), never in the Constructor.
+- ✅ A plan stores **nights + involved countries (subset of AZ/GE/AM/TR) + halal flag** plus day-by-day items; legacy `start_date`/`end_date` are kept (nullable since 0048) for backward compatibility.
+- ⛏️ **Office derivation from countries is deferred** — the draft is authored under the creator's office; `countries[]` is captured so offices can be derived later in the consumption/operations flow (not built in CORE-2A).
+- ✅ **Closed-day checks remain advisory** — date-free days carry weekday −1, so closed-day/overlap warnings are advisory only and never block saving.
+- Built by migration `0062_constructor_reusable_drafts` (additive) + `lib/constructor/drafts.ts`; merged PR #19 (`f1c0bf8`), applied to staging + production. Verdict `CORE-2A_COMPLETE_WITH_TECH_DEBT`; non-blocking debt and full closeout in `../P2_CORE_2A_CLOSEOUT_REPORT.md` (§5 "Outstanding Technical Debt").
