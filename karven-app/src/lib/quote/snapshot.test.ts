@@ -79,3 +79,70 @@ describe("snapshotHasStopSale", () => {
     expect(snapshotHasStopSale(null)).toBe(false);
   });
 });
+
+
+describe("parseSnapshot tourDuration compatibility (CORE-2B B1)", () => {
+  const base = { stays: [] as unknown[], tiers: [{ pax: 10, veh: "bus", pct: 0, pp: 0 }] };
+
+  it("snapshot_new_roundtrip_tourDuration", () => {
+    const s = parseSnapshot({ ...base, tourDuration: { nights: 3, source: "manual" } })!;
+    expect(s.tourDuration).toEqual({ nights: 3, source: "manual" });
+  });
+
+  it("snapshot_source_preserved (manual/template/constructor/legacy)", () => {
+    for (const source of ["manual", "template", "constructor", "legacy"] as const) {
+      const s = parseSnapshot({ ...base, tourDuration: { nights: 5, source } })!;
+      expect(s.tourDuration).toEqual({ nights: 5, source });
+    }
+  });
+
+  it("snapshot_absent_tourDuration_undefined", () => {
+    const s = parseSnapshot({ ...base })!;
+    expect(s.tourDuration).toBeUndefined();
+    expect("tourDuration" in s).toBe(false);
+  });
+
+  it("snapshot_malformed_duration_ignored (never throws, parses to undefined)", () => {
+    const cases: unknown[] = [
+      { nights: 4 },                     // no source
+      { source: "manual" },              // no nights
+      { nights: 0, source: "manual" },   // nights < 1
+      { nights: 2.5, source: "manual" }, // non-integer
+      { nights: 4, source: "hotel" },    // invalid source
+      "not-an-object",
+      42,
+      null,
+    ];
+    for (const td of cases) {
+      const s = parseSnapshot({ ...base, tourDuration: td });
+      expect(s).not.toBeNull();
+      expect(s!.tourDuration).toBeUndefined();
+    }
+  });
+
+  it("snapshot_duration_over_30_allowed", () => {
+    const s = parseSnapshot({ ...base, tourDuration: { nights: 44, source: "manual" } })!;
+    expect(s.tourDuration).toEqual({ nights: 44, source: "manual" });
+  });
+
+  it("snapshot_existing_fields_unchanged", () => {
+    const baseSnap = {
+      startDate: "2026-08-01", market: "individual",
+      stays: [{ hotelId: "h", hotelName: "H", nights: 3, board: "BB", useManual: false, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }],
+      tiers: [{ pax: 20, veh: "bus", pct: 12, pp: 0 }],
+      overrides: { t0: 500 },
+    };
+    const without = parseSnapshot(baseSnap)!;
+    const withDur = parseSnapshot({ ...baseSnap, tourDuration: { nights: 3, source: "manual" } })!;
+    expect(withDur.startDate).toEqual(without.startDate);
+    expect(withDur.market).toEqual(without.market);
+    expect(withDur.stays).toEqual(without.stays);
+    expect(withDur.lines).toEqual(without.lines);
+    expect(withDur.fx).toEqual(without.fx);
+    expect(withDur.leaders).toEqual(without.leaders);
+    expect(withDur.tiers).toEqual(without.tiers);
+    expect(withDur.overrides).toEqual(without.overrides);
+    expect(without.tourDuration).toBeUndefined();
+    expect(withDur.tourDuration).toEqual({ nights: 3, source: "manual" });
+  });
+});

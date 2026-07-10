@@ -5,6 +5,7 @@ import type { Line, Tier, Leader, FxTable, VehKey } from "../pricing/engine";
 import { VEH_CAP } from "../pricing/engine";
 import type { Market } from "../rates/resolve";
 import { coerceAlts, coerceOrSimilar, type HotelAlt } from "./hotelOptions";
+import { parseTourDuration, type TourDuration } from "./duration";
 
 export interface SnapStay {
   hotelId: string; hotelName: string; nights: number; board: string;
@@ -22,6 +23,9 @@ export interface QuotationSnapshot {
   leaders: Leader[];
   tiers: Tier[];
   overrides: Record<string, number>;
+  // CORE-2B B1 — authoritative, programme-derived tour duration carried in the snapshot.
+  // Purely additive & optional: absent/malformed parses to undefined; no behaviour wiring here.
+  tourDuration?: TourDuration;
 }
 
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -82,6 +86,8 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   if (!Array.isArray(o.stays) || !Array.isArray(o.tiers)) return null;
+  // Additive: carry an explicit authoritative duration when present; absent/malformed → omitted.
+  const tourDuration = parseTourDuration(raw);
   return {
     startDate: str(o.startDate, "2026-07-10"),
     market: o.market === "individual" ? "individual" : "group",
@@ -91,6 +97,7 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
     leaders: Array.isArray(o.leaders) ? (o.leaders as unknown[]).map(coerceLeader) : [{ cost: null }],
     tiers: (o.tiers as unknown[]).map(coerceTier),
     overrides: (o.overrides && typeof o.overrides === "object" ? (o.overrides as Record<string, number>) : {}),
+    ...(tourDuration ? { tourDuration } : {}),
   };
 }
 
