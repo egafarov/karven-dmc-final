@@ -2,14 +2,19 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { parseTenantConfig } from "@/lib/settings/config";
 import { constructorSeedFromDraft } from "@/lib/quote/constructorImport";
+import { parseQuoteSearchParams } from "@/lib/quote/quoteSearchParams";
 import QuoteClient from "./QuoteClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string; constructor?: string; recalc?: string }> }) {
-  const { from, template, constructor: constructorId, recalc } = await searchParams;
-  // CORE-2B B2 — origin modes are mutually exclusive; never silently combine two (from > template > constructor > new).
-  if ([from, template, constructorId].filter(Boolean).length > 1) notFound();
+export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string; constructorId?: string; recalc?: string }> }) {
+  // CORE-2B B4 fix — parse via a pure, prototype-safe reader. Destructuring `constructor` directly
+  // read Object.prototype.constructor and 404'd EVERY /quote request (from > template > constructorId
+  // > new stay mutually exclusive). The parser reads own props only and returns a deterministic
+  // invalid result for ambiguous / malformed / legacy `?constructor=` URLs, which we answer 404.
+  const parsed = parseQuoteSearchParams(await searchParams);
+  if (!parsed.ok) notFound();
+  const { from, template, constructorId, recalc } = parsed;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");

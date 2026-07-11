@@ -40,7 +40,11 @@ export function constructorOriginUi(input: ConstructorOriginInput): ConstructorO
   return null;
 }
 
-/** The safe same-tab import route for a persisted Constructor draft (id is URL-encoded). */
+/**
+ * The safe same-tab import route for a persisted Constructor draft (id is URL-encoded).
+ * CORE-2B B4 fix: canonical param is `constructorId` — NEVER `constructor`, which collides with
+ * Object.prototype.constructor when destructured from Next's searchParams and 404s the route.
+ */
 export function constructorQuoteHref(id: string): string {
-  return `/quote?constructor=${encodeURIComponent(id ?? "")}`;
+  return `/quote?constructorId=${encodeURIComponent(id ?? "")}`;
 }

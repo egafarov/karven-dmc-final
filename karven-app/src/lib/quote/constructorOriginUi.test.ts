@@ -47,13 +47,16 @@ describe("constructorOriginUi", () => {
 });
 
 describe("constructorQuoteHref", () => {
-  it("builds the same-tab import route", () => {
-    expect(constructorQuoteHref("abc-123")).toBe("/quote?constructor=abc-123");
+  it("builds the same-tab import route on the canonical constructorId param", () => {
+    expect(constructorQuoteHref("abc-123")).toBe("/quote?constructorId=abc-123");
   });
   it("URL-encodes unsafe ids", () => {
-    expect(constructorQuoteHref("a b/c&d")).toBe("/quote?constructor=a%20b%2Fc%26d");
+    expect(constructorQuoteHref("a b/c&d")).toBe("/quote?constructorId=a%20b%2Fc%26d");
   });
-  it("empty id yields a safe non-import href (blank builder, no injection)", () => {
-    expect(constructorQuoteHref("")).toBe("/quote?constructor=");
+  it("empty id yields a safe, non-injectable href (route resolves to not-found)", () => {
+    expect(constructorQuoteHref("")).toBe("/quote?constructorId=");
+  });
+  it("never emits the legacy `?constructor=` param (Object.prototype collision)", () => {
+    expect(constructorQuoteHref("abc-123")).not.toContain("constructor=");
   });
 });
