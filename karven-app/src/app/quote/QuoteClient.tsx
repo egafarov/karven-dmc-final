@@ -18,6 +18,7 @@ import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
+import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
 
 /* ---------- helpers ---------- */
@@ -213,6 +214,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const tourEnd = durationDecision.ok ? (durationDecision.endDate ?? "—") : "—";
   const tourNights = durationDecision.ok ? durationDecision.nights : null;
   const durationWarnings = durationDecision.ok ? builderDurationWarnings(durationDecision.notices) : [];
+  // CORE-2B B3 — lineage-free origin indication: a title banner on the initial Constructor import,
+  // a generic "Constructor origin" badge on a later version whose persisted source is constructor.
+  const originUi = constructorOriginUi({ kind: loaded?.kind, title: loaded?.title, persistedSource: init?.tourDuration?.source ?? null });
 
   // build engine hotels from itinerary
   const built = useMemo(() => {
@@ -317,6 +321,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             {loaded?.kind === "version" && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
             {loaded?.kind === "template" && !props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
             {props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Recalculating template &ldquo;{loaded?.title}&rdquo; at current rates — &ldquo;Save template version&rdquo; stores a new version (old versions kept).</p>}
+            {originUi && (
+              <div className="mt-1">
+                <span className="inline-block rounded bg-[#e6f7fb] px-2 py-0.5 text-xs font-semibold text-[#0c6f84]">{originUi.label}</span>
+                {originUi.description && <p className="mt-0.5 text-xs text-slate-500">{originUi.description}</p>}
+              </div>
+            )}
           </div>
           <div className="flex gap-2">
             <Link href="/quote/multi" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Multi-country</Link>
@@ -390,6 +400,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         {/* ITINERARY */}
         <Card title="Itinerary (hotels)" accent sub="Pick hotels from the catalogue; rates resolve per night. Use Manual for off-catalogue hotels or to override a missing night.">
           <div className="space-y-3">
+            {stays.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                <div className="font-semibold text-slate-600">No accommodation added yet.</div>
+                Add real hotel stays to calculate accommodation and pricing.
+              </div>
+            )}
             {stays.map((s, i) => {
               const isManual = s.hotelId === MANUAL;
               const showManual = isManual || s.useManual;
