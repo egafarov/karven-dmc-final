@@ -7,6 +7,7 @@ import { inp } from "@/components/ui";
 import { overlaps, dayWarnings, fmtMin, type PlanItem } from "@/lib/constructor/conflicts";
 import { DRAFT_COUNTRY_CODES, NIGHTS_MIN, NIGHTS_MAX, daysFromNights, nightsFromDateSpan, draftSummary, type DraftCountry } from "@/lib/constructor/drafts";
 import { createPlan, updatePlan, deletePlan, savePlanItems, type PlanItemInput } from "./actions";
+import { constructorQuoteHref } from "@/lib/quote/constructorOriginUi";
 
 export type LibItem = { sourceKind: "landmark" | "restaurant" | "custom"; sourceId: string | null; title: string; type: "museum" | "activity" | "meal" | "transfer"; durationMin: number; fee: number; currency: string; city: string; closedDays: number[] };
 type Plan = { id: string; name: string; nights: number | null; countries: string[] | null; halal: boolean; start_date: string | null; end_date: string | null; updated_at?: string };
@@ -69,7 +70,10 @@ export default function ConstructorClient({ plans, lib, plan, items }: { plans: 
                   <tr key={p.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => router.push(`/constructor?plan=${p.id}`)}>
                     <td className="px-3 py-2 font-semibold text-[#1b2c46]">{p.name}</td>
                     <td className="text-xs text-slate-500">{draftSummary(p)}</td>
-                    <td className="px-3 text-right text-[#0c6f84]">open ›</td>
+                    <td className="px-3 py-2 text-right">
+                      <Link href={constructorQuoteHref(p.id)} onClick={(e) => e.stopPropagation()} aria-label={`Use "${p.name}" in a quotation`} className="mr-3 rounded border border-[#16a9c7] bg-white px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:bg-[#e6f7fb] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">Use</Link>
+                      <span className="text-[#0c6f84]">open ›</span>
+                    </td>
                   </tr>
                 ))}
                 {plans.length === 0 && <tr><td className="px-3 py-6 text-center text-slate-400">No draft programmes yet — create one above.</td></tr>}
@@ -144,6 +148,11 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
           <div className="flex items-center gap-1 text-xs text-slate-500">countries<CountryPicker value={countries} onChange={(c) => { setCountries(c); setDirty(true); }} /></div>
           <div className="ml-auto flex gap-2">
             {dirty && <span className="self-center text-xs text-amber-600">unsaved</span>}
+            {/* CORE-2B B2 — use this saved draft in the single Quote Builder (same tab). Disabled while
+                there are unsaved edits so the imported programme always matches the persisted draft. */}
+            {dirty
+              ? <button type="button" disabled title="Save the draft first to use it in a quotation" className="self-center cursor-not-allowed rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-400">Save changes first</button>
+              : <Link href={constructorQuoteHref(plan.id)} className="rounded-lg border border-[#16a9c7] bg-white px-3 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e6f7fb] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">Use in quotation &rarr;</Link>}
             <button onClick={save} disabled={busy} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "…" : "Save draft"}</button>
             <button onClick={() => { if (confirm("Delete this draft?")) { setBusy(true); deletePlan(plan.id).then(() => router.push("/constructor")).catch((e) => { setMsg(String(e)); setBusy(false); }); } }} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
           </div>

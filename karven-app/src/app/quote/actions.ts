@@ -11,6 +11,7 @@ import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
+import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration, resolveNewQuoteOrigin } from "@/lib/quote/persistDuration";
 
 /** P1-A3 — tenant numbering patterns (invalid/missing config → built-in defaults). */
 async function tenantNumbering(supabase: Awaited<ReturnType<typeof actionContext>>["supabase"]) {
@@ -42,6 +43,7 @@ export interface SaveQuotationInput {
   countries?: string[];        // tour countries (Tour Library filter)
   halalFriendly?: boolean;     // halal-friendly tour (Tour Library filter)
   templateId?: string | null;  // tour identity across partners (links to program_template)
+  constructorId?: string | null; // CORE-2B B2: source Constructor draft id, SERVER-verified before trust
   validUntil?: string | null;  // offer validity (Pipeline → Expired flag)
 }
 const today = () => new Date().toISOString().slice(0, 10);
@@ -59,19 +61,30 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     if (p.office_id !== officeId) throw new Error("That partner belongs to another office.");
   }
   const numbering = await tenantNumbering(supabase); // P1-A3
+  // CORE-2B B1.3 — programme is the authoritative source of tour duration: derive end_date +
+  // snapshot.tourDuration on the server; the client's endDate is never trusted (see persistDuration).
+  // CORE-2B B2: a Constructor import may pass constructorId. The SERVER verifies the draft is
+  // readable through the authenticated RLS client before trusting it; verified => origin
+  // "constructor" + template_id null, else the existing template/manual flow. Client provenance
+  // is never trusted, and a lost/deleted draft simply falls back to manual (the save still succeeds).
+  const constructorVerified = input.constructorId
+    ? Boolean((await supabase.from("itinerary_plan").select("id").eq("id", input.constructorId).maybeSingle()).data)
+    : false;
+  const origins = resolveNewQuoteOrigin({ constructorVerified, templateId: input.templateId });
+  const duration = deriveNewQuoteDuration({ ...input, origin: origins.origin });
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market,
-    start_date: input.startDate ?? null,
-    end_date: input.endDate ?? null,
+    start_date: duration.startDate,
+    end_date: duration.endDate,
     status: input.status ?? "draft",
-    snapshot: withQuoteNumber(input.snapshot, numbering.quotation),
+    snapshot: withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
-    template_id: input.templateId || null,
+    template_id: origins.templateId,
     valid_until: input.validUntil || null,
     sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,
@@ -88,7 +101,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
   const { supabase, userId } = await actionContext();
   const { data: orig, error: e0 } = await supabase
-    .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id").eq("id", parentId).single();
+    .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
   if (e0) throw new Error(e0.message);
   const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
   if (input.partnerId) {
@@ -100,6 +113,10 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
   const version = nextVersion((chain ?? []).map((r) => Number(r.version)));
   const numbering = await tenantNumbering(supabase); // P1-A3 — each version gets its own number (D4)
+  // CORE-2B B1.3 — the server derives/preserves the authoritative duration from the immutable
+  // SOURCE row + the new programme; client startDate/endDate are hints only (legacy no-op
+  // preservation is server-side — see persistDuration.deriveVersionDuration).
+  const duration = deriveVersionDuration(input, orig);
 
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: orig.tenant_id, office_id: orig.office_id,
@@ -107,8 +124,8 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_id: input.partnerId || null,
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
-    market: input.market, start_date: input.startDate ?? null, end_date: input.endDate ?? null,
-    status: input.status ?? "draft", snapshot: withQuoteNumber(input.snapshot, numbering.quotation),
+    market: input.market, start_date: duration.startDate, end_date: duration.endDate,
+    status: input.status ?? "draft", snapshot: withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,

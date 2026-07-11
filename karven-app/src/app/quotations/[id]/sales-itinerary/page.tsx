@@ -10,6 +10,7 @@ import { optionNames, printsOrSimilar, anyOrSimilar, type HotelAlt } from "@/lib
 import { headerMetaFromSnapshot, metaRowsForDocument } from "@/lib/quote/headerMeta";
 import { parseTenantConfig } from "@/lib/settings/config";
 import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
+import { salesTourDurationLabel } from "./tourDuration";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -98,7 +99,7 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
           <div><span className="text-slate-500">Prepared for:</span> <b>{q.partner_name ?? "—"}</b></div>
           <div className="text-right"><span className="text-slate-500">Date:</span> {fmtDate(q.start_date)} → {fmtDate(q.end_date)}</div>
           <div><span className="text-slate-500">Programme:</span> <b>{q.title}</b></div>
-          <div className="text-right"><span className="text-slate-500">Duration:</span> {totalNights} nights</div>
+          <div className="text-right"><span className="text-slate-500">Duration:</span> {salesTourDurationLabel(q.snapshot, q.start_date, q.end_date)}</div>
           <div><span className="text-slate-500">Type:</span> {q.market === "individual" ? "Individual / FIT" : "Group"}</div>
           {/* P1-C — operational meta (rows render only when set; client-safe strings) */}
           {metaRowsForDocument(headerMetaFromSnapshot(q.snapshot)).map((r, i) => (
