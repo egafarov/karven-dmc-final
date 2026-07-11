@@ -77,13 +77,13 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
     {hint && <div className="text-[11px] text-slate-500">{hint}</div>}</div>;
 }
 
-function CustomAdd({ onAdd }: { onAdd: (name: string) => void }) {
+function CustomAdd({ onAdd, placeholder = "+ custom note" }: { onAdd: (name: string) => void; placeholder?: string }) {
   const [v, setV] = useState("");
   const add = () => { const t = v.trim(); if (!t) return; onAdd(t); setV(""); };
   return (
     <span className="flex items-center gap-1">
       <input value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
-        placeholder="+ custom note" className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none" />
+        placeholder={placeholder} className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none" />
       <button onClick={add} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">add</button>
     </span>
   );
@@ -598,7 +598,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 <ul className="divide-y divide-dashed divide-slate-100">
                   {d.items.map((it, ii) => (
                     <li key={ii} className="flex items-center gap-2 px-3 py-1.5 text-sm">
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${it.cat === "land" ? "bg-sky-100 text-sky-700" : it.cat === "meal" ? "bg-amber-100 text-amber-700" : it.cat === "guide" ? "bg-emerald-100 text-emerald-700" : it.cat === "trans" ? "bg-slate-200 text-slate-600" : "bg-violet-100 text-violet-700"}`}>{it.cat}</span>
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${it.cat === "land" ? "bg-sky-100 text-sky-700" : it.cat === "meal" ? "bg-amber-100 text-amber-700" : it.cat === "guide" ? "bg-emerald-100 text-emerald-700" : it.cat === "trans" ? "bg-slate-200 text-slate-600" : it.cat === "note" ? "bg-teal-100 text-teal-700" : "bg-violet-100 text-violet-700"}`}>{it.cat}</span>
                       <span className="flex-1 text-slate-800">{it.name}{usageCount(program, it.name) > 1 && <span className="ml-1 text-xs font-bold text-emerald-600" title="used more than once">✔{usageCount(program, it.name)}</span>}</span>
                       <button onClick={() => patchDay(di, (dd) => { dd.items.splice(ii, 1); })} className="text-xs text-slate-400 hover:text-red-600">✕</button>
                     </li>
@@ -617,6 +617,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                     </optgroup>
                   </select>
                   <CustomAdd onAdd={(name) => addProgItem(di, "custom", name)} />
+                  <CustomAdd onAdd={(name) => addProgItem(di, "note", name)} placeholder="+ programme note" />
                 </div>
               </div>
             ))}
