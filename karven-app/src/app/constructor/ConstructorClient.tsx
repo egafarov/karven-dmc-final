@@ -144,6 +144,11 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
           <div className="flex items-center gap-1 text-xs text-slate-500">countries<CountryPicker value={countries} onChange={(c) => { setCountries(c); setDirty(true); }} /></div>
           <div className="ml-auto flex gap-2">
             {dirty && <span className="self-center text-xs text-amber-600">unsaved</span>}
+            {/* CORE-2B B2 — use this saved draft in the single Quote Builder (same tab). Disabled while
+                there are unsaved edits so the imported programme always matches the persisted draft. */}
+            {dirty
+              ? <span className="self-center rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-400" title="Save the draft first to use it in a quotation">Use in quotation</span>
+              : <Link href={`/quote?constructor=${plan.id}`} className="rounded-lg border border-[#16a9c7] bg-white px-3 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e6f7fb]">Use in quotation &rarr;</Link>}
             <button onClick={save} disabled={busy} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "…" : "Save draft"}</button>
             <button onClick={() => { if (confirm("Delete this draft?")) { setBusy(true); deletePlan(plan.id).then(() => router.push("/constructor")).catch((e) => { setMsg(String(e)); setBusy(false); }); } }} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
           </div>

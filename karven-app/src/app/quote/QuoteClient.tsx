@@ -95,7 +95,7 @@ type Loaded = {
   id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
   partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; end_date?: string | null; snapshot: unknown;
   countries?: string[] | null; halal_friendly?: boolean | null; template_id?: string | null;
-  kind?: "version" | "template";
+  kind?: "version" | "template" | "constructor";
 } | null;
 
 const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
@@ -105,7 +105,11 @@ type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; me
 export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] } }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
-  const init = loaded ? parseSnapshot(loaded.snapshot) : null;
+  // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
+  // otherwise behaves like a BRAND-NEW quote (fresh commercial defaults, empty stays) - so it is
+  // deliberately NOT parsed as a frozen snapshot the way a version/template load is.
+  const isConstructor = loaded?.kind === "constructor";
+  const init = loaded && !isConstructor ? parseSnapshot(loaded.snapshot) : null;
   const boardOf = (b: string): typeof BOARDS[number] => (BOARDS as readonly string[]).includes(b) ? (b as typeof BOARDS[number]) : "any";
   const ratesByHotel = useMemo(() => {
     const m: Record<string, RateRow[]> = {};
@@ -129,6 +133,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const setMetaField = (k: keyof typeof meta, v: string) => setMeta((p) => ({ ...p, [k]: v }));
   const [stays, setStays] = useState<UIStay[]>(() => {
     if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb, alts: s.alts, orSimilar: s.orSimilar }));
+    if (isConstructor) return []; // CORE-2B B2: an imported draft starts with NO hotels (no placeholder stays)
     const seed = props.hotels.slice(0, 3);
     const nightsSeq = [2, 1, 3];
     if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }];
@@ -160,7 +165,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // P1-A2/S1: blank NEW quotes pre-fill validity from tenant config (today + validityDays,
   // fallback 30). Loaded quotes/templates are never reseeded; the field stays editable/clearable.
   const [validUntil, setValidUntil] = useState<string>(() =>
-    loaded ? "" : addDaysStr(new Date().toISOString().slice(0, 10), Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
+    loaded && !isConstructor ? "" : addDaysStr(new Date().toISOString().slice(0, 10), Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
   // day-by-day commercial programme (descriptive — no pricing effect)
   const [program, setProgram] = useState<ProgramDay[]>(() => {
     const fromSnap = cleanProgram((loaded?.snapshot as { program?: unknown } | null)?.program);
@@ -202,6 +207,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const durationDecision = builderDurationDecision({
     startDate, program, stays,
     templateId,
+    origin: isConstructor ? "constructor" : null, // CORE-2B B2: builder provenance mirrors persistence
     source: loaded?.kind === "version" ? { start_date: loaded.start_date, end_date: loaded.end_date ?? null, snapshot: loaded.snapshot } : null,
   });
   const tourEnd = durationDecision.ok ? (durationDecision.endDate ?? "—") : "—";
@@ -262,6 +268,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
         market, startDate, endDate: durationDecision.ok ? (durationDecision.endDate ?? undefined) : undefined, status: qStatus, snapshot,
         countries, halalFriendly, templateId, validUntil: validUntil || null,
+        constructorId: isConstructor && loaded ? loaded.id : undefined, // CORE-2B B2: server verifies before trusting
       };
       if (loaded?.kind === "version") {
         const id = await saveQuotationVersion(loaded.id, payload);

@@ -11,7 +11,7 @@ import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
-import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration } from "@/lib/quote/persistDuration";
+import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration, resolveNewQuoteOrigin } from "@/lib/quote/persistDuration";
 
 /** P1-A3 — tenant numbering patterns (invalid/missing config → built-in defaults). */
 async function tenantNumbering(supabase: Awaited<ReturnType<typeof actionContext>>["supabase"]) {
@@ -43,6 +43,7 @@ export interface SaveQuotationInput {
   countries?: string[];        // tour countries (Tour Library filter)
   halalFriendly?: boolean;     // halal-friendly tour (Tour Library filter)
   templateId?: string | null;  // tour identity across partners (links to program_template)
+  constructorId?: string | null; // CORE-2B B2: source Constructor draft id, SERVER-verified before trust
   validUntil?: string | null;  // offer validity (Pipeline → Expired flag)
 }
 const today = () => new Date().toISOString().slice(0, 10);
@@ -62,7 +63,15 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
   const numbering = await tenantNumbering(supabase); // P1-A3
   // CORE-2B B1.3 — programme is the authoritative source of tour duration: derive end_date +
   // snapshot.tourDuration on the server; the client's endDate is never trusted (see persistDuration).
-  const duration = deriveNewQuoteDuration(input);
+  // CORE-2B B2: a Constructor import may pass constructorId. The SERVER verifies the draft is
+  // readable through the authenticated RLS client before trusting it; verified => origin
+  // "constructor" + template_id null, else the existing template/manual flow. Client provenance
+  // is never trusted, and a lost/deleted draft simply falls back to manual (the save still succeeds).
+  const constructorVerified = input.constructorId
+    ? Boolean((await supabase.from("itinerary_plan").select("id").eq("id", input.constructorId).maybeSingle()).data)
+    : false;
+  const origins = resolveNewQuoteOrigin({ constructorVerified, templateId: input.templateId });
+  const duration = deriveNewQuoteDuration({ ...input, origin: origins.origin });
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
@@ -75,7 +84,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     snapshot: withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
-    template_id: input.templateId || null,
+    template_id: origins.templateId,
     valid_until: input.validUntil || null,
     sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,

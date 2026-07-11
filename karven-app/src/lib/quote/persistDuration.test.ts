@@ -6,6 +6,7 @@ import { DurationError } from "./duration";
 import {
   deriveNewQuoteDuration,
   deriveVersionDuration,
+  resolveNewQuoteOrigin,
   normalizeSnapshotDuration,
   programmeDayCountFromSnapshot,
   stayNightsFromSnapshot,
@@ -239,5 +240,51 @@ describe("pricing + snapshot-key integrity", () => {
     expect(programmeDayCountFromSnapshot({ multi: true })).toBe(0);
     expect(stayNightsFromSnapshot(snap({ stays: [{ nights: 2 }, { nights: 3 }] }))).toBe(5);
     expect(stayNightsFromSnapshot({ multi: true })).toBe(0);
+  });
+});
+
+describe("CORE-2B B2 — Constructor origin (new-quote provenance)", () => {
+  const progSnap = (n: number, over: Record<string, unknown> = {}) => snap({ program: prog(n), ...over });
+
+  it("verified constructor origin stamps source:'constructor', programme-derived dates", () => {
+    const d = deriveNewQuoteDuration({ startDate: "2026-07-10", origin: "constructor", snapshot: progSnap(5) });
+    expect(d.tourDuration).toEqual({ nights: 4, source: "constructor" });
+    expect(d.endDate).toBe("2026-07-14"); // arrival + 4, never a Constructor date
+  });
+
+  it("constructor origin wins over a client-injected snapshot tourDuration and templateId", () => {
+    const d = deriveNewQuoteDuration({
+      startDate: "2026-07-10", origin: "constructor", templateId: "tpl-1",
+      snapshot: progSnap(5, { tourDuration: { nights: 99, source: "template" } }),
+    });
+    expect(d.tourDuration).toEqual({ nights: 4, source: "constructor" }); // not template, not 99
+  });
+
+  it("resolveNewQuoteOrigin: verified constructor forces origin=constructor + templateId=null", () => {
+    expect(resolveNewQuoteOrigin({ constructorVerified: true, templateId: "tpl-1" }))
+      .toEqual({ origin: "constructor", templateId: null });
+  });
+
+  it("resolveNewQuoteOrigin: unverified constructor falls back to template, else manual", () => {
+    expect(resolveNewQuoteOrigin({ constructorVerified: false, templateId: "tpl-1" }))
+      .toEqual({ origin: undefined, templateId: "tpl-1" });
+    expect(resolveNewQuoteOrigin({ constructorVerified: false }))
+      .toEqual({ origin: undefined, templateId: null });
+  });
+
+  it("without origin, template/manual provenance is unchanged", () => {
+    expect(deriveNewQuoteDuration({ startDate: "2026-07-10", templateId: "t", snapshot: progSnap(3) }).tourDuration)
+      .toEqual({ nights: 2, source: "template" });
+    expect(deriveNewQuoteDuration({ startDate: "2026-07-10", snapshot: progSnap(3) }).tourDuration)
+      .toEqual({ nights: 2, source: "manual" });
+  });
+
+  it("a constructor-origin version edit retains constructor via modern-edit", () => {
+    const src: QuoteDurationSourceRow = {
+      start_date: "2026-03-01", end_date: "2026-03-05",
+      snapshot: snap({ program: prog(5), tourDuration: { nights: 4, source: "constructor" } }),
+    };
+    const d = deriveVersionDuration({ startDate: "2026-03-01", snapshot: snap({ program: prog(8) }) }, src);
+    expect(d.tourDuration).toEqual({ nights: 7, source: "constructor" }); // programme sets nights; provenance kept
   });
 });

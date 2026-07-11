@@ -31,6 +31,8 @@ export interface QuoteDurationInput {
   endDate?: string | null;   // a client HINT only — never trusted for the authoritative end date
   snapshot: unknown;
   templateId?: string | null;
+  /** SANITIZED, server-verified origin (never a raw client string). "constructor" wins provenance. */
+  origin?: "constructor" | null;
 }
 
 /** Minimal view of the immutable source row a version save compares against. */
@@ -116,9 +118,14 @@ export function deriveNewQuoteDuration(input: QuoteDurationInput): QuoteDuration
   const nights = normalizeNights(durationFromProgramme(programmeDays));
 
   const prev = parseTourDuration(input.snapshot);
-  const source = prev
-    ? resolveSaveSource(prev.source, "modern-edit")
-    : resolveSaveSource(null, input.templateId ? "new-template" : "new-manual");
+  // A server-verified Constructor import wins provenance on a new save (over any client-injected
+  // snapshot tourDuration and templateId); otherwise modern-edit retention, else new manual/template.
+  const source =
+    input.origin === "constructor"
+      ? resolveSaveSource(null, "new-constructor")
+      : prev
+        ? resolveSaveSource(prev.source, "modern-edit")
+        : resolveSaveSource(null, input.templateId ? "new-template" : "new-manual");
 
   const notices = analyzeDurationDrift({
     nights,
@@ -183,4 +190,17 @@ export function deriveVersionDuration(input: QuoteDurationInput, src: QuoteDurat
   const notices = analyzeDurationDrift({ nights, programmeDays: newProgrammeDays, stayNights, hasHotels });
 
   return { startDate: start, endDate: deriveDeparture(start, nights), tourDuration: { nights, source }, notices };
+}
+
+/**
+ * Sanitize a NEW-quote origin AFTER the server verifies Constructor access through the RLS client.
+ * A verified Constructor draft wins and forces template_id to null; else a valid template flow;
+ * else manual. The server feeds the returned `origin` into deriveNewQuoteDuration and persists the
+ * returned `templateId`. Raw client provenance is never trusted — the server sets `constructorVerified`.
+ */
+export function resolveNewQuoteOrigin(
+  input: { constructorVerified: boolean; templateId?: string | null },
+): { origin?: "constructor"; templateId: string | null } {
+  if (input.constructorVerified) return { origin: "constructor", templateId: null };
+  return { origin: undefined, templateId: input.templateId || null };
 }

@@ -1,12 +1,15 @@
-import { redirect } from "next/navigation";
+import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { parseTenantConfig } from "@/lib/settings/config";
+import { constructorSeedFromDraft } from "@/lib/quote/constructorImport";
 import QuoteClient from "./QuoteClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string; recalc?: string }> }) {
-  const { from, template, recalc } = await searchParams;
+export default async function QuotePage({ searchParams }: { searchParams: Promise<{ from?: string; template?: string; constructor?: string; recalc?: string }> }) {
+  const { from, template, constructor: constructorId, recalc } = await searchParams;
+  // CORE-2B B2 — origin modes are mutually exclusive; never silently combine two (from > template > constructor > new).
+  if ([from, template, constructorId].filter(Boolean).length > 1) notFound();
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -45,6 +48,24 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
       id: t.id, parent_quotation_id: null, version: 0, title: t.name, status: undefined,
       partner_id: null, partner_name: null, market: t.market, start_date: null, snapshot: t.snapshot,
       countries: t.countries, halal_friendly: t.halal_friendly, template_id: t.id, kind: "template" as const,
+    };
+  } else if (constructorId) {
+    // CORE-2B B2 — DATE-FREE import of a reusable Constructor draft, loaded through the authenticated
+    // RLS client (a cross-tenant/office or missing draft returns nothing -> notFound). The pure mapper
+    // builds ONLY the programme + title + countries + halal; no dates, no hotels, no pricing and no
+    // tourDuration are imported. Refresh reconstructs the same seed deterministically.
+    const [{ data: plan }, { data: planItems }] = await Promise.all([
+      supabase.from("itinerary_plan").select("id, name, nights, countries, halal").eq("id", constructorId).maybeSingle(),
+      supabase.from("itinerary_plan_item").select("day_no, title, type, source_kind, note, start_min")
+        .eq("plan_id", constructorId).order("day_no").order("start_min"),
+    ]);
+    if (!plan) notFound();
+    const seed = constructorSeedFromDraft(plan, planItems ?? []);
+    loaded = {
+      id: plan.id, parent_quotation_id: null, version: 0, title: seed.title, status: undefined,
+      partner_id: null, partner_name: null, market: "group", start_date: null,
+      snapshot: { program: seed.program }, countries: seed.countries, halal_friendly: seed.halalFriendly,
+      template_id: null, kind: "constructor" as const,
     };
   }
 

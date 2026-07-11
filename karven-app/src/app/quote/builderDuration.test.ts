@@ -151,3 +151,24 @@ describe("builderDurationDecision — immutability", () => {
     expect(JSON.stringify(srcSnap)).toBe(before); // deep-unchanged
   });
 });
+
+describe("builderDurationDecision — Constructor import origin", () => {
+  it("stamps source:'constructor' for a verified-import new quote; dates programme-derived", () => {
+    const d = okDecision(builderDurationDecision({ startDate: "2026-07-10", program: prog(5), stays: [], origin: "constructor" }));
+    expect(d.source).toBe("constructor");
+    expect(d.endDate).toBe("2026-07-14"); // arrival + 4 from programme length (never hotels/dates)
+    expect(d.nights).toBe(4);
+    expect(d.preservedLegacy).toBe(false);
+  });
+
+  it("without origin the new quote stays manual (unchanged)", () => {
+    const d = okDecision(builderDurationDecision({ startDate: "2026-07-10", program: prog(5), stays: [] }));
+    expect(d.source).toBe("manual");
+  });
+
+  it("Constructor origin never lets hotel nights move departure", () => {
+    const d = okDecision(builderDurationDecision({ startDate: "2026-07-10", program: prog(5), stays: mkStays([9, 9]), origin: "constructor" }));
+    expect(d.endDate).toBe("2026-07-14"); // programme = 4 nights, not the 18 hotel nights
+    expect(d.source).toBe("constructor");
+  });
+});

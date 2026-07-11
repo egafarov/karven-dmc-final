@@ -24,6 +24,9 @@ export interface BuilderDurationState {
   program: unknown;             // current builder programme (ProgramDay[]) — the source of truth
   stays: unknown;               // current builder stays — hotel coverage only, never defines duration
   templateId?: string | null;
+  /** Server-verified Constructor import context ("constructor") so the builder's provenance
+   *  matches B1.3 persistence. Only affects the new-quote path; ignored when a source row exists. */
+  origin?: "constructor" | null;
   /** The immutable source row when editing an existing version; null for new / template. */
   source?: QuoteDurationSourceRow | null;
 }
@@ -52,7 +55,7 @@ const INVALID_MESSAGE =
  */
 export function builderDurationDecision(state: BuilderDurationState): BuilderDuration {
   const snapshot = { startDate: state.startDate, program: state.program, stays: state.stays };
-  const input: QuoteDurationInput = { startDate: state.startDate, snapshot, templateId: state.templateId ?? null };
+  const input: QuoteDurationInput = { startDate: state.startDate, snapshot, templateId: state.templateId ?? null, origin: state.origin ?? null };
   try {
     const decision = state.source
       ? deriveVersionDuration(input, state.source)
