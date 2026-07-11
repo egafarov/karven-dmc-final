@@ -17,6 +17,7 @@ import type { Tier } from "@/lib/pricing/engine";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
+import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { useRouter } from "next/navigation";
 
 /* ---------- helpers ---------- */
@@ -92,7 +93,7 @@ type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeo
 type PartnerOpt = { id: string; name: string; default_commission_pct: number };
 type Loaded = {
   id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
-  partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; snapshot: unknown;
+  partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; end_date?: string | null; snapshot: unknown;
   countries?: string[] | null; halal_friendly?: boolean | null; template_id?: string | null;
   kind?: "version" | "template";
 } | null;
@@ -196,7 +197,16 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     for (const s of stays) { out.push(addDaysStr(startDate, acc)); acc += Math.max(0, Math.floor(s.nights)); }
     return out;
   }, [stays, startDate]);
-  const tourEnd = addDaysStr(startDate, stays.reduce((a, s) => a + Math.max(0, Math.floor(s.nights)), 0));
+  // CORE-2B B1.4 — the builder mirrors B1.3's authoritative duration decision (programme-derived,
+  // or preserved-legacy) via the pure adapter. Hotel nights never move the tour departure.
+  const durationDecision = builderDurationDecision({
+    startDate, program, stays,
+    templateId,
+    source: loaded?.kind === "version" ? { start_date: loaded.start_date, end_date: loaded.end_date ?? null, snapshot: loaded.snapshot } : null,
+  });
+  const tourEnd = durationDecision.ok ? (durationDecision.endDate ?? "—") : "—";
+  const tourNights = durationDecision.ok ? durationDecision.nights : null;
+  const durationWarnings = durationDecision.ok ? builderDurationWarnings(durationDecision.notices) : [];
 
   // build engine hotels from itinerary
   const built = useMemo(() => {
@@ -235,6 +245,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   };
 
   async function onSave() {
+    // CORE-2B B1.4 — never call the server while the duration is locally invalid (0/1 programme
+    // day in an authoritative mode). Preserved-legacy no-ops stay valid (durationDecision.ok).
+    if (!durationDecision.ok) { setSavedMsg(`Save failed: ${durationDecision.message}`); return; }
     setSaving(true); setSavedMsg(null);
     try {
       const snapshot = {
@@ -247,7 +260,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       };
       const payload = {
         partnerId: partnerId || null, partnerName, title: title || `${partnerName || "Quotation"} · ${startDate}`,
-        market, startDate, endDate: tourEnd, status: qStatus, snapshot,
+        market, startDate, endDate: durationDecision.ok ? (durationDecision.endDate ?? undefined) : undefined, status: qStatus, snapshot,
         countries, halalFriendly, templateId, validUntil: validUntil || null,
       };
       if (loaded?.kind === "version") {
@@ -317,8 +330,26 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
               <Sel value={saleCurrency} options={["USD", "EUR"]} w="w-24" onChange={setSaleCurrency} /></label>
-            <div className="text-xs text-slate-500">End date <b className="text-slate-700">{tourEnd}</b> · {H.nights} hotel nights</div>
+            <div className="text-xs text-slate-500">
+              Departure <b className="text-slate-700">{tourEnd}</b>
+              {tourNights != null && <span> · <b className="text-slate-700">{tourNights}</b> tour night{tourNights === 1 ? "" : "s"} <span className="text-slate-400">({tourNights + 1} days)</span></span>}
+              <span className="text-slate-400"> · {H.nights} hotel night{H.nights === 1 ? "" : "s"} (accommodation)</span>
+            </div>
           </div>
+          {/* CORE-2B B1.4 — programme-authoritative tour duration: invalid-save block + advisory warnings */}
+          {!durationDecision.ok && (
+            <div className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              ⚠ {durationDecision.message} <span className="font-normal">(invalid_duration)</span>
+            </div>
+          )}
+          {durationDecision.ok && durationDecision.preservedLegacy && (
+            <div className="mt-2 text-xs text-slate-500">Stored tour dates are preserved until you change the arrival date or the number of programme days.</div>
+          )}
+          {durationWarnings.length > 0 && (
+            <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {durationWarnings.map((w, i) => <div key={i}>⚠ {w.message}</div>)}
+            </div>
+          )}
           {/* P1-C — operational header/meta fields (optional; printed on the Sales Itinerary) */}
           <div className="mt-3 flex flex-wrap items-end gap-4 border-t border-slate-100 pt-3">
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Tour code</div>
@@ -601,7 +632,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             </label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Valid until <span className="font-normal normal-case text-slate-400">(offer expiry)</span></div>
               <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
-            <button onClick={onSave} disabled={saving}
+            <button onClick={onSave} disabled={saving || !durationDecision.ok}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
             </button>

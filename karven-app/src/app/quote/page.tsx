@@ -35,7 +35,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   if (from) {
     const { data: q } = await supabase
       .from("quotation")
-      .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,snapshot,countries,halal_friendly,template_id")
+      .select("id,parent_quotation_id,version,title,status,partner_id,partner_name,market,start_date,end_date,snapshot,countries,halal_friendly,template_id")
       .eq("id", from).single();
     if (q) loaded = { ...q, kind: "version" as const };
   } else if (template) {
