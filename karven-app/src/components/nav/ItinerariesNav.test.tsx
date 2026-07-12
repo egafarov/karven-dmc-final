@@ -148,8 +148,8 @@ describe("ItinerariesNav — client wrapper & no-integration pins", () => {
     ["", "/", "/settings", "/random"].forEach((p) =>
       expect(currentAnchors(render(p))).toHaveLength(0));
   });
-  it("31: not imported by any page/route/component yet (B2 adds no integration)", () => {
-    const offenders: string[] = [];
+  it("31: imported only by the five approved module clients (B3 integration)", () => {
+    const importers: string[] = [];
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name);
@@ -161,11 +161,17 @@ describe("ItinerariesNav — client wrapper & no-integration pins", () => {
         const rel = p.replace(/\\/g, "/");
         if (rel.includes("components/nav/")) continue;
         if (/(from\s+["']|import\s*\(\s*["'])[^"']*components\/nav\/ItinerariesNav/.test(readFileSync(p, "utf8"))) {
-          offenders.push(rel);
+          importers.push(rel.slice(rel.indexOf("src/")));
         }
       }
     };
     walk(SRC);
-    expect(offenders).toEqual([]);
+    expect(importers.sort()).toEqual([
+      "src/app/constructor/ConstructorClient.tsx",
+      "src/app/library/LibraryClient.tsx",
+      "src/app/quotations/QuotationsClient.tsx",
+      "src/app/quote/QuoteClient.tsx",
+      "src/app/templates/TemplatesClient.tsx",
+    ]);
   });
 });

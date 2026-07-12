@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import { filterTours, type TourRow, type TourFilters } from "@/lib/library/tours";
 
 const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
@@ -103,6 +104,7 @@ export default function LibraryClient({ rows, routeMap }: { rows: TourRow[]; rou
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
+        <ItinerariesNav />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />

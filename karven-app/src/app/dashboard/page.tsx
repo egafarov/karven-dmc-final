@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { ITINERARIES_LABEL, ITINERARIES_NAV_ITEMS } from "@/lib/nav/itinerariesNav";
 import { createClient } from "@/lib/supabase/server";
 import { signout } from "../login/actions";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
@@ -60,12 +61,10 @@ export default async function Dashboard() {
   const arOutstanding = invWithBal.reduce((s, i) => s + Math.max(0, i.due), 0);
   const unpaid = invWithBal.filter((i) => i.due > 0 && i.status !== "paid").sort((a, b) => b.due - a.due);
 
+  // Itinerary modules (New Quotation / Saved Quotations / Itinerary Constructor / Templates / Tour
+  // Library) are grouped separately below from the shared B1 model (AQA-028) — intentionally excluded
+  // from this general Modules collection so each itinerary route appears exactly once on the Dashboard.
   const navCards: { href: string; label: string; desc: string }[] = [
-    { href: "/quote", label: "New quotation", desc: "Build & price a tour from the catalogue" },
-    { href: "/quotations", label: "Quotations", desc: "Saved offers, versions, convert to booking" },
-    { href: "/templates", label: "Templates", desc: "Reusable program itineraries" },
-    { href: "/library", label: "Tour Library", desc: "Every tour calculated — filter, reuse, recalc" },
-    { href: "/constructor", label: "Itinerary Constructor", desc: "Drag-and-drop day-by-day planner" },
     { href: "/reservations", label: "Reservations", desc: "Operations, P&L, documents" },
     { href: "/partners", label: "Partners", desc: "B2B directory, terms, history" },
     { href: "/hotels", label: "Hotels & Rates", desc: "Supplier rate catalogue" },
@@ -137,7 +136,20 @@ export default async function Dashboard() {
           </Panel>
         </section>
 
-        {/* Navigation */}
+        {/* Navigation — Itineraries (AQA-028): grouped from the shared B1 model; no duplicated labels/routes/descriptions */}
+        <section>
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">{ITINERARIES_LABEL}</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {ITINERARIES_NAV_ITEMS.map((c) => (
+              <Link key={c.id} href={c.href} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-[#16a9c7]">
+                <div className="font-bold text-[#1b2c46] group-hover:text-[#0c6f84]">{c.label} →</div>
+                <div className="text-xs text-slate-500">{c.description}</div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Navigation — other modules */}
         <section>
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">Modules</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

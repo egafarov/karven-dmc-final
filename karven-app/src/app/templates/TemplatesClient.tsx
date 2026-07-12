@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import { useRouter } from "next/navigation";
 import { deleteTemplate } from "../quote/actions";
 
@@ -22,6 +23,7 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
+        <ItinerariesNav />
         <div className="flex items-center justify-between">
           <div>
             <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
