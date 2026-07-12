@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import {
   type PricingInput, type VehKey, type Line,
   hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, warnings as engineWarnings, VEH_CAP,
@@ -313,6 +314,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
+        <ItinerariesNav />
         <div className="flex items-center justify-between">
           <div>
             <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
