@@ -2,8 +2,8 @@
 // Built inline in the quotation from the catalogue (landmarks bring their description).
 // This is descriptive only — it has NO effect on pricing (hotels + service lines + tiers).
 
-export type ProgramCat = "land" | "meal" | "guide" | "trans" | "custom";
-export const PROGRAM_CATS: ProgramCat[] = ["land", "meal", "guide", "trans", "custom"];
+export type ProgramCat = "land" | "meal" | "guide" | "trans" | "note" | "custom";
+export const PROGRAM_CATS: ProgramCat[] = ["land", "meal", "guide", "trans", "note", "custom"];
 
 export type ProgramItem = { cat: ProgramCat; name: string; desc?: string };
 export type ProgramDay = { title: string; items: ProgramItem[] };

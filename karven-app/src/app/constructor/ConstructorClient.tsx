@@ -8,6 +8,7 @@ import { overlaps, dayWarnings, fmtMin, type PlanItem } from "@/lib/constructor/
 import { DRAFT_COUNTRY_CODES, NIGHTS_MIN, NIGHTS_MAX, daysFromNights, nightsFromDateSpan, draftSummary, type DraftCountry } from "@/lib/constructor/drafts";
 import { createPlan, updatePlan, deletePlan, savePlanItems, type PlanItemInput } from "./actions";
 import { constructorQuoteHref } from "@/lib/quote/constructorOriginUi";
+import { CUSTOM_CHOICE, mealPickerOptions, notePickerOptions, notePresetNeedsCity, buildTypicalMeal, buildProgrammeNote, itemDisplayKind, isSemanticContent } from "@/lib/constructor/programmeItemView";
 
 export type LibItem = { sourceKind: "landmark" | "restaurant" | "custom"; sourceId: string | null; title: string; type: "museum" | "activity" | "meal" | "transfer"; durationMin: number; fee: number; currency: string; city: string; closedDays: number[] };
 type Plan = { id: string; name: string; nights: number | null; countries: string[] | null; halal: boolean; start_date: string | null; end_date: string | null; updated_at?: string };
@@ -20,7 +21,7 @@ const TRANSFERS: LibItem[] = [
   { sourceKind: "custom", sourceId: null, title: "Airport → hotel transfer", type: "transfer", durationMin: 45, fee: 0, currency: "USD", city: "", closedDays: [] },
   { sourceKind: "custom", sourceId: null, title: "City transfer", type: "transfer", durationMin: 30, fee: 0, currency: "USD", city: "", closedDays: [] },
 ];
-const TYPE_COLOR: Record<string, string> = { museum: "border-purple-400 bg-purple-50", activity: "border-sky-400 bg-sky-50", meal: "border-amber-400 bg-amber-50", transfer: "border-slate-400 bg-slate-50" };
+const TYPE_COLOR: Record<string, string> = { museum: "border-purple-400 bg-purple-50", activity: "border-sky-400 bg-sky-50", meal: "border-amber-400 bg-amber-50", transfer: "border-slate-400 bg-slate-50", note: "border-teal-400 bg-teal-50" };
 
 // Date-free day slots for a reusable draft — Day 1…count; weekday −1 keeps closed-day checks advisory.
 const dayTabs = (count: number): { date: string | null; wd: number }[] =>
@@ -104,6 +105,16 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
   const safeCur = Math.min(Math.max(0, curDay), days.length - 1);
   const dayNo = safeCur + 1;
   const dayItems = list.filter((i) => i.dayNo === dayNo);
+  // CORE-2C B3 — manual authoring of the two supplier-less content items (typical meals + programme notes).
+  const [mealSel, setMealSel] = useState(""); const [mealCustom, setMealCustom] = useState("");
+  const [noteSel, setNoteSel] = useState(""); const [noteCustom, setNoteCustom] = useState(""); const [noteCity, setNoteCity] = useState("");
+  const [addMsg, setAddMsg] = useState<string | null>(null);
+  const addDraftToDay = (d: { title: string; source_kind: string; type: string; source_id: null; fee: number; currency: string }) => {
+    setList((xs) => [...xs, { lid: crypto.randomUUID(), dayNo, sourceKind: d.source_kind, sourceId: d.source_id, title: d.title, type: d.type, startMin: 12 * 60, durationMin: 30, fee: d.fee, currency: d.currency, city: "", closedDays: [], note: "" }]);
+    setDirty(true); setAddMsg(null);
+  };
+  const addMeal = () => { const r = buildTypicalMeal(mealSel, mealCustom); if (!r.ok) { setAddMsg(r.error); return; } addDraftToDay(r.draft); setMealSel(""); setMealCustom(""); };
+  const addNote = () => { const r = buildProgrammeNote(noteSel, { customText: noteCustom, city: noteCity }); if (!r.ok) { setAddMsg(r.error); return; } addDraftToDay(r.draft); setNoteSel(""); setNoteCustom(""); setNoteCity(""); };
   const asPI = (i: Local): PlanItem => ({ title: i.title!, type: i.type as PlanItem["type"], start_min: i.startMin || 0, duration_min: i.durationMin || 0, fee: i.fee || 0, closed_days: i.closedDays ?? [] });
   const bad = overlaps(dayItems.map(asPI));
   const warns = dayWarnings(dayItems.map(asPI), days[safeCur]?.wd ?? -1);
@@ -195,6 +206,38 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
               </div>
             </div>
             <p className="mt-1 text-[10px] text-slate-400">Drag a card onto the day timeline →</p>
+            {/* CORE-2C B3 — manual sales content: typical meals + programme notes (no supplier, no price) */}
+            <div className="mt-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">Add sales content · Day {dayNo}</div>
+              <div className="mb-2">
+                <div className="mb-0.5 text-[11px] font-semibold text-slate-500">Typical meal</div>
+                <div className="flex gap-1">
+                  <select value={mealSel} onChange={(e) => setMealSel(e.target.value)} className={inp + " min-w-0 flex-1 text-xs"} aria-label="Typical meal preset">
+                    <option value="">Preset…</option>
+                    {mealPickerOptions().map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                    <option value={CUSTOM_CHOICE}>Custom…</option>
+                  </select>
+                  <button type="button" onClick={addMeal} disabled={!mealSel} className="shrink-0 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40">Add</button>
+                </div>
+                {mealSel === CUSTOM_CHOICE && <input value={mealCustom} onChange={(e) => setMealCustom(e.target.value)} placeholder="e.g. Street food tasting" className={inp + " mt-1 w-full text-xs"} aria-label="Custom meal text" />}
+                <p className="mt-0.5 text-[10px] text-slate-400">Typical meal — no real restaurant, no price.</p>
+              </div>
+              <div>
+                <div className="mb-0.5 text-[11px] font-semibold text-slate-500">Programme note</div>
+                <div className="flex gap-1">
+                  <select value={noteSel} onChange={(e) => setNoteSel(e.target.value)} className={inp + " min-w-0 flex-1 text-xs"} aria-label="Programme note preset">
+                    <option value="">Preset…</option>
+                    {notePickerOptions().map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                    <option value={CUSTOM_CHOICE}>Custom…</option>
+                  </select>
+                  <button type="button" onClick={addNote} disabled={!noteSel} className="shrink-0 rounded border border-teal-300 bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-40">Add</button>
+                </div>
+                {noteSel === CUSTOM_CHOICE && <input value={noteCustom} onChange={(e) => setNoteCustom(e.target.value)} placeholder="e.g. Return to Baku by coach" className={inp + " mt-1 w-full text-xs"} aria-label="Custom note text" />}
+                {notePresetNeedsCity(noteSel) && <input value={noteCity} onChange={(e) => setNoteCity(e.target.value)} placeholder="City (e.g. Baku)" className={inp + " mt-1 w-full text-xs"} aria-label="City for note" />}
+                <p className="mt-0.5 text-[10px] text-slate-400">Narrative line — no supplier, no price.</p>
+              </div>
+              {addMsg && <div className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-800" role="alert">{addMsg}</div>}
+            </div>
           </div>
 
           {/* timeline + checks */}
@@ -205,15 +248,19 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
                   <div key={h} className="absolute left-0 w-12 pr-1 text-right text-[10px] tabular-nums text-slate-400" style={{ top: (h - H0) * PXH - 6 }}>{String(h).padStart(2, "0")}:00</div>
                 ))}
                 {dayItems.map((p) => {
-                  const it = asPI(p); const top = (p.startMin! - H0 * 60) / 60 * PXH; const ht = Math.max(22, (p.durationMin! / 60) * PXH - 3);
+                  const it = asPI(p); const top = (p.startMin! - H0 * 60) / 60 * PXH; const ht = Math.max(40, (p.durationMin! / 60) * PXH - 3);
                   const closed = (p.closedDays ?? []).includes(days[safeCur]?.wd ?? -1); const isBad = bad.has(dayItems.indexOf(p)) || closed;
+                  const kindLabel = isSemanticContent(p) ? itemDisplayKind(p).label : null; // AQA-025 — semantic text label (never colour-only)
                   return (
                     <div key={p.lid} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", "move:" + p.lid)}
                       className={`absolute rounded-lg border-l-[3px] px-2 py-1 text-[11px] shadow-sm ${TYPE_COLOR[p.type as string] ?? "border-slate-400 bg-slate-50"} ${isBad ? "outline outline-2 outline-red-500" : ""}`}
                       style={{ left: 54, right: 8, top, height: ht, overflow: "hidden", cursor: "grab" }}>
-                      <span onClick={() => del(p.lid)} className="absolute right-1 top-0.5 cursor-pointer font-bold text-slate-400 hover:text-red-600">✕</span>
-                      <b>{p.title}</b>
-                      <div className="text-[10px] text-slate-500">{fmtMin(it.start_min)}–{fmtMin(it.start_min + it.duration_min)} · {it.duration_min}m{closed && <span className="font-bold text-red-600"> · CLOSED {WD[days[safeCur]?.wd ?? 0]}</span>}</div>
+                      <span onClick={() => del(p.lid)} className="absolute right-1 top-0.5 cursor-pointer font-bold text-slate-400 hover:text-red-600" role="button" aria-label="Remove item">✕</span>
+                      <b className="block break-words pr-4 leading-tight">{p.title}</b>
+                      <div className="flex items-baseline justify-between gap-1 text-[10px] text-slate-500">
+                        <span className="truncate">{fmtMin(it.start_min)}–{fmtMin(it.start_min + it.duration_min)} · {it.duration_min}m{closed && <span className="font-bold text-red-600"> · CLOSED {WD[days[safeCur]?.wd ?? 0]}</span>}</span>
+                        {kindLabel && <span className="shrink-0 font-semibold uppercase tracking-wide text-slate-400">{kindLabel}</span>}
+                      </div>
                     </div>
                   );
                 })}

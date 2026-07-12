@@ -40,3 +40,16 @@ describe("programHasContent", () => {
   it("false when all days empty", () => expect(programHasContent(seedProgram(3))).toBe(false));
   it("true when an item exists", () => expect(programHasContent([{ title: "Day 1", items: [{ cat: "land", name: "X" }] }])).toBe(true));
 });
+
+describe("cleanProgram — CORE-2C note category", () => {
+  it("preserves note as its own category (never coerced to custom)", () => {
+    const out = cleanProgram([{ title: "Day 1", items: [{ cat: "note", name: "Free time" }, { cat: "meal", name: "Local dinner" }] }]);
+    expect(out[0].items[0].cat).toBe("note");
+    expect(out[0].items[1].cat).toBe("meal");
+  });
+  it("still coerces unknown categories to custom while old categories are unchanged", () => {
+    const out = cleanProgram([{ title: "Day 1", items: [{ cat: "land", name: "A" }, { cat: "weird", name: "B" }] }]);
+    expect(out[0].items[0].cat).toBe("land");
+    expect(out[0].items[1].cat).toBe("custom");
+  });
+});

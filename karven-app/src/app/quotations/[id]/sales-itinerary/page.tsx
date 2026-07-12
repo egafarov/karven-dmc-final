@@ -145,7 +145,9 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
                         <ul className="space-y-1">
                           {d.items.map((it, ii) => (
                             <li key={ii}>
-                              <span className="font-medium text-slate-800">{it.name}</span>
+                              {it.cat === "note"
+                                ? <span className="italic text-slate-600">{it.name}</span>
+                                : <span className="font-medium text-slate-800">{it.name}</span>}
                               {it.desc ? <span className="text-slate-600"> — {it.desc}</span> : null}
                             </li>
                           ))}

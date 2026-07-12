@@ -66,6 +66,7 @@ function nightsToDays(nights: unknown): number {
 /**
  * ProgramItem category from the real Constructor item enums — never a pricing category:
  *   transfer                       -> "trans"
+ *   note                           -> "note"
  *   meal | restaurant source       -> "meal"
  *   museum | activity | landmark   -> "land"
  *   anything else / unknown        -> "custom"
@@ -74,6 +75,7 @@ export function catFromItem(type: unknown, sourceKind: unknown): ProgramCat {
   const t = String(type ?? "").toLowerCase();
   const s = String(sourceKind ?? "").toLowerCase();
   if (t === "transfer") return "trans";
+  if (t === "note") return "note";                 // CORE-2C: non-service programme note keeps its own category
   if (t === "meal" || s === "restaurant") return "meal";
   if (t === "museum" || t === "activity" || s === "landmark") return "land";
   return "custom";

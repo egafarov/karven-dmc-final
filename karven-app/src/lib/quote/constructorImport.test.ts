@@ -134,3 +134,25 @@ describe("constructorSeedFromDraft — purity", () => {
     expect(JSON.stringify(items)).toBe(itemsBefore);
   });
 });
+
+describe("constructorSeedFromDraft — CORE-2C notes & typical meals", () => {
+  it("catFromItem maps note->note and typical/real meal->meal", () => {
+    expect(catFromItem("note", "custom")).toBe("note");
+    expect(catFromItem("meal", "custom")).toBe("meal");      // typical meal (custom source)
+    expect(catFromItem("meal", "restaurant")).toBe("meal");  // real restaurant
+  });
+  it("imports a note preserving day/order/title with no fee/source/currency leak", () => {
+    const seed = constructorSeedFromDraft({ nights: 2 }, [
+      item({ day_no: 1, title: "Free time for shopping", type: "note", source_kind: "custom", start_min: 540 }),
+      item({ day_no: 1, title: "Local dinner", type: "meal", source_kind: "custom", start_min: 1080 }),
+    ]);
+    const d1 = seed.program[0].items;
+    expect(d1.map((i) => i.name)).toEqual(["Free time for shopping", "Local dinner"]);
+    expect(d1[0].cat).toBe("note");
+    expect(d1[1].cat).toBe("meal");
+    const rec = d1[0] as Record<string, unknown>;
+    expect(rec.fee).toBeUndefined();
+    expect(rec.source_id).toBeUndefined();
+    expect(rec.currency).toBeUndefined();
+  });
+});
