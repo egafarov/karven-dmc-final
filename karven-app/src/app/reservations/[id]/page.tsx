@@ -16,6 +16,7 @@ import { paxDisplay, durationLabel, tierOptionsFromSnapshot } from "@/lib/reserv
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
 import type { HeaderData } from "./ReservationHeader";
+import { isRoomingReceived } from "./supplierAssignmentPanelModel";
 
 export const dynamic = "force-dynamic";
 
@@ -209,6 +210,32 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   };
   const tierOptions = tierOptionsFromSnapshot(snap);
 
+  // CORE-3A B3 — supplier-assignment state + catalogues for the readiness panel. Read-only within the
+  // existing tenant/office RLS (normal authenticated client; no service-role). A missing category row
+  // is interpreted as not_started by the panel — NO backfill / NO row is created merely by viewing the
+  // page. Cancelled assignments still load for history. Only the fields the panel needs are selected
+  // (never cost_pp / currency — AQA-030/AQA-031 financial separation). Catalogues load without an
+  // active filter so historical assignments to a now-inactive catalogue row still resolve their name;
+  // the panel offers only active rows as new options.
+  const [
+    { data: rscRows }, { data: rsaRows },
+    { data: hotelCat }, { data: restaurantCat }, { data: menuCat }, { data: guideCat }, { data: transportCat },
+  ] = await Promise.all([
+    supabase.from("reservation_supplier_category").select("category, status, note").eq("reservation_id", id).order("category"),
+    supabase.from("reservation_supplier_assignment").select("id, category, status, hotel_supplier_id, restaurant_id, restaurant_menu_id, guide_id, transport_company_id, note").eq("reservation_id", id).order("created_at"),
+    supabase.from("supplier").select("id, name, city, active").eq("category", "hotel").order("name"),
+    supabase.from("restaurant").select("id, name, city, active").order("city").order("name"),
+    supabase.from("restaurant_menu").select("id, restaurant_id, name, menu_type, applies, active").order("name"),
+    supabase.from("guide").select("id, first_name, last_name, nickname, active").order("last_name").order("first_name"),
+    supabase.from("transport_company").select("id, name, city, active").order("name"),
+  ]);
+  const supplierAssignment = {
+    categoryRows: rscRows ?? [], assignmentRows: rsaRows ?? [],
+    hotels: hotelCat ?? [], restaurants: restaurantCat ?? [], menus: menuCat ?? [],
+    guides: guideCat ?? [], transports: transportCat ?? [],
+    roomingReceived: isRoomingReceived(r.rooming_status as string | null),
+  };
+
   return (
     <ReservationDetailClient
       reservation={r}
@@ -238,6 +265,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       audit={audit}
       canSeeAudit={canSeeAudit}
       canDeleteAny={canDeleteAny}
+      role={role}
+      supplierAssignment={supplierAssignment}
     />
   );
 }

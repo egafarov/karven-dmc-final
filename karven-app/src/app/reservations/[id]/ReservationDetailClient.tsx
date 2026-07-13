@@ -26,6 +26,8 @@ import { roomingList } from "@/lib/reservation/rooming";
 import NotesActivity, { type NoteRow, type AuditRow } from "./NotesActivity";
 import ReservationHeader, { type HeaderData } from "./ReservationHeader";
 import TruthPanel, { type TruthData } from "./TruthPanel";
+import SupplierAssignmentPanelConnected from "./SupplierAssignmentPanel.connected";
+import type { SupplierPanelData } from "./supplierAssignmentPanelModel";
 import type { TierOption } from "@/lib/reservation/truth";
 
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
@@ -45,7 +47,7 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -171,6 +173,18 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {props.truth && (
           <TruthPanel reservationId={r.id} t={props.truth} tierOptions={props.tierOptions ?? []}
             editable={props.header?.editable ?? (r.status !== "cancelled" && r.status !== "archived")} />
+        )}
+
+        {/* CORE-3A B3 — operational supplier assignment & readiness (additive section; no financial data,
+            per-reservation scope). Write-path is the B2 RPC-backed actions; RLS/0065 remain the boundary. */}
+        {props.supplierAssignment && (
+          <SupplierAssignmentPanelConnected
+            reservationId={r.id}
+            role={props.role ?? "regular"}
+            archived={r.status === "archived"}
+            cancelled={r.status === "cancelled"}
+            data={props.supplierAssignment}
+          />
         )}
 
         {(props.brands?.length ?? 0) > 1 && (
