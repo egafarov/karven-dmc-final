@@ -12,6 +12,25 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* SLICE-01A - canonical kv-* design tokens (LEG-007 restrained polish). Additive only:
+   existing screens keep their literal Tailwind colors; the shared PageHeader and
+   ui/primitives (Button, Badge) consume these. Every token below is referenced. */
+@theme {
+  --color-kv-brand: #16a9c7;
+  --color-kv-brand-strong: #0c6f84;
+  --color-kv-ink: #1b2c46;
+  --color-kv-ok: #047857;
+  --color-kv-ok-soft: #d1fae5;
+  --color-kv-warn: #b45309;
+  --color-kv-warn-soft: #fef3c7;
+  --color-kv-danger: #b91c1c;
+  --color-kv-danger-soft: #fee2e2;
+  --color-kv-info: #0369a1;
+  --color-kv-info-soft: #e0f2fe;
+  --color-kv-neutral: #475569;
+  --color-kv-neutral-soft: #f1f5f9;
+}
+
 /* Karven is an intentionally LIGHT-themed business app — no OS dark-mode flip
    (that flip made text light on our light backgrounds → low contrast). */
 

@@ -131,7 +131,7 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
         <Cell label="Owner office">{h.ownerOffice}</Cell>
         <Cell label="Source quote">
           {h.quotationId
-            ? <Link href={`/quotations/${h.quotationId}/sales-itinerary`} className="text-[#0c6f84] hover:underline">open quotation ↗</Link>
+            ? <Link href={`/quotations/${h.quotationId}/sales-itinerary`} target="_blank" rel="noopener noreferrer" className="text-[#0c6f84] hover:underline">open quotation ↗<span className="sr-only"> (opens in a new tab)</span></Link>
             : <span className="text-slate-500">—</span>}
         </Cell>
         <Cell label="Arrival flight">

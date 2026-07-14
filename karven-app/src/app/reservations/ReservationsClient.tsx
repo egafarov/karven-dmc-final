@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import PageHeader from "@/components/nav/PageHeader";
 import {
   type ReservationStatus, RESERVATION_LABEL, nextReservationStatuses, shouldArchive,
 } from "@/lib/quote/status";
@@ -73,17 +74,14 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Reservations</h1>
-            <p className="text-sm text-slate-600">Operational cockpit — every group, status, payments &amp; what needs attention. Cancelled ones keep their history.</p>
-          </div>
-          <div className="flex gap-2">
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reservations" }]}
+          title="Reservations"
+          description="Operational cockpit — every group, status, payments & what needs attention. Cancelled ones keep their history."
+          actions={
             <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
-            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-          </div>
-        </div>
+          }
+        />
 
         {/* KPIs */}
         <div className="flex flex-wrap gap-2">
