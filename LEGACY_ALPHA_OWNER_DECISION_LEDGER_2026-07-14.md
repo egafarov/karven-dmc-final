@@ -346,3 +346,32 @@ Authenticated runtime verification completed under the owner's login. Routes exe
 ### Session-protocol omission scan (per section 22)
 
 No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, reservation/assignment/cost/partner business logic, `.env*`). No schema / RLS / pricing / role / workflow / route change. No test deleted or weakened (4 test files added). Exactly the 14 manifest files changed (7 modified + 7 new). Protected QA artifacts (`.playwright-mcp/`, `m375-hero.png`, `qa-375-hero.jpeg`) untouched. The SLICE-01A code commit (`4b7ab98`) contained implementation files only; the runtime column-spacing fix is commit `1719054`. This ledger and the slice implementation report are committed as tracked evidence in the runtime-verification finalization commit (`docs`). Secret scan run before each commit.
+
+
+---
+
+## SLICE-01B1 Implementation Status — Page-Shell Rollout (catalogues) (2026-07-14)
+
+Branch `feat/slice-01b-page-shell-rollout` from `82a5a8e`; implementation commit `23bd3e1`. Presentation-only; no schema / migration / RLS / pricing / calculation / role / workflow / route change.
+
+### Rollout status (this slice)
+
+- **LEG-006 / LEG-026 (canonical page shell + header pattern) -> IMPLEMENTING (partial rollout).** The shared `PageHeader` is now adopted on 6 more pages (the reference catalogues): Partners, Restaurants, Guides, Landmarks, Optionals, Extra services — total adoption 11 pages (5 from SLICE-01A + 6 here). Each: breadcrumb Dashboard -> section, title, description, and the existing conditional "+ New …" action preserved (exact `canEdit`/view-state conditions + onClick). NOT VERIFIED_DONE: full cross-page rollout is incomplete (deferred set below).
+- **LEG-007 (restrained visual polish) -> IMPLEMENTING.** No new tokens/primitives needed; the catalogues reuse the SLICE-01A shell verbatim.
+- **LEG-018 / LEG-019 -> VERIFIED_DONE (preserved, not regressed).** Not touched by this slice.
+
+### Deferred to SLICE-01B2 (documented, not done)
+
+Management/server pages (Offices, Users, Settings, Reports, Pricing), Hotels (`HotelsClient`/`HotelsManager` — needs page-vs-manager inspection), Partner detail (`partners/[id]`), the itinerary-module pages (Library, Templates, `templates/[id]` — the ItinerariesNav/AQA-028 pattern), and the full-screen builders (Constructor, Quote, `quote/multi`). Split under the §2 size gate + three materially different shell patterns.
+
+### Excluded surfaces (outside the authenticated app shell)
+
+Login/auth (`/login`); `/` root redirect; QA harness (`/qa/itinerary-collab`); printable/client-render documents (`reservations/[id]/{final-itinerary,guide-sheet,rooming-list,voucher}`, `quotations/[id]/sales-itinerary`); the printable Invoice (`invoices/[id]`). Documents / non-shell surfaces — the standard authenticated header is intentionally not forced onto them (§4).
+
+### Evidence
+
+Full suite 92 files / 1370 tests passing (AQA-028 + AQA-025 areas preserved) — +26 new source-pin tests (`pageShellRolloutB1.test.ts`). `eslint` 0 errors (0 new warnings; net −1, Partners' logo `<img>` warning removed). `next build` clean (TypeScript 0 errors). Authenticated runtime (owner login): all 6 catalogue routes load, no console errors; Partners + Guides rendered correctly (breadcrumb / title / description / action). Five independent review lanes (coverage, nav/workflow, a11y/responsive, regression/Preserve-set, diff scope): all PASS. **Owner approved the SLICE-01B1 visual result on 2026-07-14.** 375px: same session tooling limitation (window-resize clamped) — identical PageHeader already 375px-approved in SLICE-01A.
+
+### Session-protocol omission scan (per section 22)
+
+No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, reservation/assignment/cost/partner business logic, `.env*`). No schema / RLS / pricing / role / workflow / route change. No test deleted or weakened (1 test file added). Exactly 7 files changed (6 catalogue clients + 1 test) in commit `23bd3e1`. Protected QA artifacts untouched. This ledger + the SLICE-01B report are committed as tracked evidence in a separate `docs` finalization commit.
