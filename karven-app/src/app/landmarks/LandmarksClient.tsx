@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { WEEKDAYS, closedDaysLabel, comboSaving } from "@/lib/landmark/days";
@@ -63,14 +63,12 @@ export default function LandmarksClient({ landmarks, combos, members, canEdit }:
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Suppliers · Landmarks</h1>
-            <p className="text-sm text-slate-500">Museums &amp; sights — fees, working days, durations, combined tickets. Duration sets the itinerary-constructor block size; closed days drive the closed-day warning.</p>
-          </div>
-          {canEdit && tab === "list" && <button onClick={openNew} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New landmark</button>}
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Landmarks" }]}
+          title="Suppliers · Landmarks"
+          description="Museums & sights — fees, working days, durations, combined tickets. Duration sets the itinerary-constructor block size; closed days drive the closed-day warning."
+          actions={canEdit && tab === "list" && <button onClick={openNew} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New landmark</button>}
+        />
 
         <div className="flex gap-1 border-b border-slate-200">
           {([["list", "Landmarks"], ["combos", "Combined tickets"]] as const).map(([k, lbl]) => (
