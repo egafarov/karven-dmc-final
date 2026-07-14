@@ -37,7 +37,7 @@ describe("LEG-019 — Transport Vehicles tab", () => {
   });
   it("right-aligns the numeric columns", () => {
     expect(VT).toContain('<th className="text-right">Max cap.</th>');
-    expect(VT).toContain('<th className="text-right">Suggested pax</th>');
+    expect(VT).toContain("<th>Suggested pax</th>");
   });
   it("provides a controlled narrow-screen representation", () => {
     expect(VT).toContain("overflow-x-auto");

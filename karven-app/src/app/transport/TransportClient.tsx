@@ -59,15 +59,15 @@ function VehiclesTab({ vehicles, canEdit, busy, wrap }: { vehicles: V[]; canEdit
     <div className="space-y-3">
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Vehicle type</th><th>Category</th><th className="text-right">Max cap.</th><th className="text-right">Suggested pax</th><th>Notes</th><th>Status</th><th></th></tr></thead>
+        <table className="w-full min-w-[640px] text-sm [&_th]:px-3 [&_td]:px-3">
+          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-2">Vehicle type</th><th>Category</th><th className="text-right">Max cap.</th><th>Suggested pax</th><th>Notes</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {vehicles.map((v) => (
               <tr key={v.id} className={`border-t border-slate-100 ${v.active ? "" : "opacity-50"}`}>
                 <td className="px-3 py-2 font-semibold text-[#1b2c46]">{v.name}</td>
                 <td><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{v.category}</span></td>
                 <td className="text-right tabular-nums">{v.max_capacity > 0 ? v.max_capacity : "—"}</td>
-                <td className="text-right tabular-nums">{v.max_capacity > 0 ? `${v.suggested_min || 1}–${v.max_capacity} pax` : "—"}</td>
+                <td className="whitespace-nowrap">{v.max_capacity > 0 ? `${v.suggested_min || 1}–${v.max_capacity} pax` : "—"}</td>
                 <td className="text-xs text-slate-500">{v.note ?? "—"}</td>
                 <td>{v.active ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Inactive</Badge>}</td>
                 <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => openEdit(v)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><Button variant="ghost" size="sm" onClick={() => wrap(() => setVehicleActive(v.id, !v.active))}>{v.active ? "Deactivate" : "Activate"}</Button></span>}</td>
