@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
@@ -213,13 +214,13 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     <main className="min-h-screen bg-slate-50 p-6 print:bg-white print:p-0">
       <style>{`@media print { .no-print{display:none!important} @page{margin:12mm} body{background:#fff} }`}</style>
       <div className="mx-auto max-w-6xl space-y-5">
-        <div className="flex items-center justify-between no-print">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Reports — P&amp;L / AR / AP</h1>
-            <p className="text-sm text-slate-600">By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking&apos;s FX.</p>
-          </div>
-          <div className="flex gap-2">
+        <PageHeader
+          className="no-print"
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reports" }]}
+          title="Reports — P&L / AR / AP"
+          description="By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking's FX."
+          actions={
+            <>
             <ReportExportButton
               csv={reportCsv}
               filename={reportCsvFilename(from, to, officeCodeForFile)}
@@ -256,9 +257,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               />
             )}
             <PrintButton />
-            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-          </div>
-        </div>
+            </>
+          }
+        />
 
         <form method="get" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm no-print">
           <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">From</div>

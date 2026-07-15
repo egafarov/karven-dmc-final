@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import {
   type RateRow, type Market, type Board, type RoomType,
   resolveRate, rateToEngineHotel, stopSaleHit, allotmentAvailability,
@@ -83,16 +82,7 @@ export default function HotelsClient(props: {
   const engineHotel = resolved.rate ? rateToEngineHotel(resolved.rate) : null;
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Hotels &amp; Rates</h1>
-            <p className="text-sm text-slate-600">Supplier rate catalogue · newest-created rate wins · stop-sale &amp; allotment aware.</p>
-          </div>
-          <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-        </div>
+    <div className="space-y-5">
 
         {/* RESOLVE TESTER */}
         <Card className="border-[#16a9c7]/40">
@@ -255,6 +245,5 @@ export default function HotelsClient(props: {
           Data is live from your database, scoped by RLS to your office. Rate selection = newest-created wins.
         </p>
       </div>
-    </main>
   );
 }
