@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/nav/PageHeader";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -50,13 +51,10 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">{form.name} <span className="font-mono text-sm text-slate-400">{p.code}</span></h1>
-          </div>
-          <Link href="/partners" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Partners</Link>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Partners", href: "/partners" }, { label: form.name }]}
+          title={<>{form.name} <span className="font-mono text-sm text-slate-400">{p.code}</span></>}
+        />
 
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 

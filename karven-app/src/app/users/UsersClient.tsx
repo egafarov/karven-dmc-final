@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import type { UsersResult } from "@/lib/users/list";
 import { createUser, setUserRoleOffice, setUserActive } from "./actions";
@@ -28,14 +28,11 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-4xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Users &amp; roles</h1>
-            <p className="text-sm text-slate-600">Admin/Master only. Roles drive data access; office sets visibility.</p>
-          </div>
-          <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Users" }]}
+          title="Users & roles"
+          description="Admin/Master only. Roles drive data access; office sets visibility."
+        />
 
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 
