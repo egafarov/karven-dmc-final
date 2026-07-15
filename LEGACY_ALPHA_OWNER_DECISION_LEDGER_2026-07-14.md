@@ -407,3 +407,31 @@ Full suite **93 files / 1403 tests passing** (baseline 1370 not weakened; +33 ne
 ### Session-protocol omission scan (per section 22)
 
 No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, `lib/reservation/**` business/calc, assignment/cost/payment/partner actions, role/capability logic, RLS/policy, `.env*`). No schema / migration / RLS / pricing / calculation / financial-visibility / role / workflow / document-content / route change. No test deleted or weakened (1 test file added; existing AQA-028 / AQA-025 + LEG-018/019 suites preserved and green). No already-migrated page altered; no P2 / P3 / Hotels / Reports surface edited (those were inspected read-only for classification only). Exactly **6 product/test files** changed in commit `cb6d96a`. Protected QA artifacts (`.playwright-mcp/`, `m375-hero.png`, `qa-375-hero.jpeg`) untouched. LEG-006 / LEG-007 / LEG-026 remain **IMPLEMENTING** (owner-directed; B2B surfaces outstanding); LEG-018 / LEG-019 remain **VERIFIED_DONE**. This ledger + the SLICE-01B2 report are committed as tracked evidence in a separate `docs` finalization commit.
+
+
+## SLICE-01B2B Implementation Status — Page-Shell Rollout (PARTIAL, non-builder) (2026-07-14)
+
+Branch `feat/slice-01b2b-page-shell-rollout` from `5fb77da`; implementation commit `ed8671f`. Presentation-only; no schema / migration / RLS / pricing / calculation / financial-visibility / role / workflow / document-content / route change. **Scope correction (owner decision):** the three full-screen builders (Constructor, Quote, Multi-Quote) are OUT OF SCOPE — restored to HEAD (`git restore --source=HEAD`, verified empty diff) and deferred to a separate final builder slice (not to be started without a new prompt).
+
+### Rollout status (this slice)
+
+- **LEG-006 / LEG-026 (canonical page shell + header pattern) -> IMPLEMENTING (partial).** PageHeader adopted on 5 more (non-builder) surfaces — total adoption **21 pages** (5 SLICE-01A + 6 SLICE-01B1 + 5 SLICE-01B2A + 5 here): Reports (server), Hotels (HotelsManager shell owner + HotelsClient embedded-panel demotion), Library, Templates, Template detail (server). Breadcrumbs: Reports = `Dashboard → Reports`; Hotels = `Dashboard → Hotels`; Library/Templates = `Dashboard → Itineraries → {module}` (inert "Itineraries" crumb + ItinerariesNav via `sectionNav`); Template detail = `Dashboard → Itineraries → Templates → {name}`. NOT VERIFIED_DONE: 3 builders + authenticated runtime still outstanding.
+- **LEG-007 (restrained visual polish) -> IMPLEMENTING.** No new tokens/primitives; reuse of the SLICE-01A shell.
+- **LEG-018 / LEG-019 -> VERIFIED_DONE (preserved, not regressed).** Not touched by this slice.
+
+### Hotels single-header + AQA-028
+
+- **Hotels shell owner = `HotelsManager.tsx`** (one PageHeader, `Dashboard → Hotels`, `+ New hotel` gate kept). `HotelsClient.tsx` (the `top === "resolver"` embedded panel) demoted: page `<main>` + logo + `<h1>Hotels & Rates</h1>` + `← Dashboard` removed → verified 0 PageHeader / 0 `<main>` / 0 `<h1>` / 0 logo → exactly one header on `/hotels`.
+- **AQA-028 preserved:** only library + templates migrated (ItinerariesNav → `sectionNav={<ItinerariesNav />}`, exactly one, self-closing; `href="/dashboard"` literal retained; import kept). quotations (01A) + constructor + quote (reverted to HEAD) untouched. Integration test `itinerariesIntegration.test.ts` (30) GREEN.
+
+### Deferred to the final builder slice (documented, not done)
+
+`constructor/ConstructorClient.tsx`, `quote/QuoteClient.tsx`, `quote/multi/MultiQuoteClient.tsx` — 3 full-screen builders. Restored to HEAD. Includes the §300 Constructor build-mode builder-exception decision + runtime proof. Do NOT start without a new prompt.
+
+### Evidence
+
+Full suite **94 files / 1418 tests passing** (baseline 1403 not weakened; +15 in `pageShellRolloutB2B.test.ts`). `eslint` **0 errors** (25 pre-existing warnings). `next build` clean (**TypeScript 0 errors**). `git diff --cached --check` clean; secret scan on staged diff = no matches. Unauthenticated runtime: all 5 in-scope routes resolve `307` (redirect to login), no 500. Six independent review lanes re-run on the actual 6-file diff: D/E/F PASS; A (coverage) CONCERN→resolved (non-builder set complete per the prompt's 8-surface list); B (nav) CONCERN→resolved (HotelsManager Dashboard crumb IS linked `href="/dashboard"`, back-nav preserved); C (a11y) CONCERN→runtime-confirm (no blocking defect; Library open-tour `<h1>` is an early return, mutually exclusive with the list PageHeader). **Authenticated runtime verification + owner visual approval NOT performed in this partial** (reboot cleared the session; owner scoped finalization to technical gates + commits) — deferred; consistent with LEG-006/026/007 staying IMPLEMENTING.
+
+### Session-protocol omission scan (per section 22)
+
+No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, `lib/reservation/**` business/calc, assignment/cost/payment/partner actions, role/capability logic, RLS/policy, `.env*`). No schema / migration / RLS / pricing / calculation / financial-visibility / role / workflow / document-content / route change. No test deleted or weakened (1 test file added; AQA-028 / AQA-025 + LEG-018/019 suites preserved and green). No already-migrated page altered. **The 3 builder files remain at HEAD (empty diff) — no builder change shipped.** Exactly 6 product/test files changed in commit `ed8671f`. Protected QA artifacts untouched. LEG-006 / LEG-007 / LEG-026 remain **IMPLEMENTING**; LEG-018 / LEG-019 remain **VERIFIED_DONE**. This ledger + the SLICE-01B2B report are committed as tracked evidence in a separate `docs` commit.
