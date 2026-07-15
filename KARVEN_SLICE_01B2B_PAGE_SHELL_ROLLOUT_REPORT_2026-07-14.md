@@ -67,7 +67,15 @@ Constructor / Quote / Multi-Quote are DEFERRED to a separate final builder slice
 ## 10. Runtime evidence
 
 - Unauthenticated: all in-scope routes (`/reports`, `/hotels`, `/library`, `/templates`, `/templates/[id]`) resolve **307** (redirect to login) — routes resolve, no 500.
-- **Authenticated runtime verification + owner visual approval were NOT performed in this partial.** The computer reboot cleared the browser session, and the owner scoped this finalization to the technical gates + commits. This verification (desktop + 375px screenshots, console-error check, single-header confirm on `/hotels`, Library open-tour overlay mutual-exclusivity, 375px action-wrap on Reports) remains **deferred** — consistent with LEG-006/026/007 staying `IMPLEMENTING`. It can be run as a follow-up when the owner logs in.
+- **Authenticated desktop runtime — COMPLETED 2026-07-15** under the owner's login (`admin@a.test`), fresh `:3000` dev server. Console **clean** on every surface; single page-level h1; no horizontal overflow:
+  - **Reports** — breadcrumb `Dashboard / Reports`; title `Reports — P&L / AR / AP`; actions preserved (Export all rows, By office CSV, Export by month, Export by partner, Print, Save as PDF); "Export filtered rows" correctly hidden with no active filter; server rendering preserved.
+  - **Hotels** — breadcrumb `Dashboard / Hotels`; title `Suppliers · Hotels`; `+ New hotel` visible under Admin; Manage + Rate-resolver tabs preserved; **exactly one PageHeader across BOTH tabs** — the embedded HotelsClient renders no second logo/header/h1, resolver content appears directly under the canonical shell.
+  - **Library** — breadcrumb `Dashboard / Itineraries / Library`; title `Tour Library`; actions `+ New tour` + `← Dashboard` preserved; exactly one `ItinerariesNav` via `sectionNav` with the "Tour Library" active state; AQA-028 behaviour preserved.
+  - **Templates** — breadcrumb `Dashboard / Itineraries / Templates`; title `Program templates`; actions `+ New quotation` + `← Dashboard` preserved; exactly one `ItinerariesNav` via `sectionNav` with the "Templates" active state; AQA-028 behaviour preserved.
+  - **Template detail** — breadcrumb `Dashboard / Itineraries / Templates / {template name}`; title = template name; description with version/stays/price preserved; actions `Use for a partner` + `Recalculate` preserved (correct `/quote?template=…` hrefs); server rendering preserved.
+- **375px — owner-verified via DevTools device mode (2026-07-15):** Reports — all six visible actions wrap correctly, no horizontal page overflow; Hotels — canonical header/action/tabs/resolver remain usable, no duplicate header; Template detail — the four-level breadcrumb truncates/wraps acceptably, title + actions usable, no horizontal page overflow.
+- **Owner visual approval:** the owner **APPROVED** the visual result of all five SLICE-01B2B non-builder surfaces (Reports, Hotels, Library, Templates, Template detail) on **2026-07-15**.
+- Recorded in the follow-up docs commit `docs: add slice 01b2b authenticated runtime verification` (implementation `ed8671f` + earlier docs `f9c84ed` preserved unchanged).
 
 ## 11. Reviewer verdicts (six lanes, on the corrected diff)
 
@@ -75,7 +83,7 @@ Six independent lanes were re-run on the actual 6-file diff (earlier builder-sco
 - **D (AQA/regression), E (server/client), F (Hotels/scope): PASS.**
 - **A (coverage): CONCERN → resolved** — completeness of the non-builder set is established by the B2B prompt's explicit 8-surface list (5 non-builder + 3 builder); nothing in-scope is unclassified.
 - **B (nav/workflow): CONCERN → resolved** — flagged that `/hotels` dropped both `← Dashboard` links; verified the HotelsManager breadcrumb Dashboard crumb IS linked (`{ label: "Dashboard", href: "/dashboard" }`, line 54), so back-nav to `/dashboard` is preserved. All actions/handlers/conditions preserved.
-- **C (a11y/responsive): CONCERN → runtime-confirm** — no blocking defect; aria-current binds only to the last crumb (inert "Itineraries" middle crumb carries none); actions slot is `flex-wrap`. Verified structurally: Library's open-tour `<h1>` is an early return (`if (open)` at line 50), so it never coexists with the list PageHeader; HotelsClient has no standalone route (embedded-only), so removing its `<main>` cannot create a landmark-less view. Live 375px overflow/contrast checks remain part of the deferred runtime pass.
+- **C (a11y/responsive): CONCERN → runtime-confirm** — no blocking defect; aria-current binds only to the last crumb (inert "Itineraries" middle crumb carries none); actions slot is `flex-wrap`. Verified structurally: Library's open-tour `<h1>` is an early return (`if (open)` at line 50), so it never coexists with the list PageHeader; HotelsClient has no standalone route (embedded-only), so removing its `<main>` cannot create a landmark-less view. Live 375px checks were **completed in the 2026-07-15 runtime pass** (owner-verified: Reports actions wrap with no overflow; Hotels usable with no duplicate header; Template-detail 4-level breadcrumb wraps acceptably).
 
 ## 12. Scope / safety proofs
 
@@ -85,7 +93,7 @@ Six independent lanes were re-run on the actual 6-file diff (earlier builder-sco
 
 ## 13. Resulting Decision-ID statuses
 
-- **LEG-006 → IMPLEMENTING** (non-builder shell surfaces done; 3 builders + authenticated runtime still outstanding).
+- **LEG-006 → IMPLEMENTING** (non-builder shell surfaces done + authenticated runtime verified & owner-approved 2026-07-15; the 3 builders remain outstanding → separate builder slice).
 - **LEG-026 → IMPLEMENTING.**
 - **LEG-007 → IMPLEMENTING.**
 - **LEG-018 → VERIFIED_DONE** (preserve, untouched). **LEG-019 → VERIFIED_DONE** (preserve, untouched).
@@ -93,13 +101,14 @@ Six independent lanes were re-run on the actual 6-file diff (earlier builder-sco
 ## 14. Remaining work
 
 - **Final builder slice (separate prompt required):** `constructor/ConstructorClient.tsx`, `quote/QuoteClient.tsx`, `quote/multi/MultiQuoteClient.tsx`. Includes the §300 Constructor build-mode builder-exception decision + runtime proof.
-- **Authenticated runtime verification + owner visual approval** for the 5 surfaces in THIS slice (deferred; see §10).
-- LEG-006/007/026 close to VERIFIED_DONE only after both of the above.
+- **Authenticated runtime verification + owner visual approval** for the 5 surfaces in THIS slice — **COMPLETED 2026-07-15** (§10); no longer outstanding.
+- LEG-006/007/026 close to VERIFIED_DONE only after the final builder slice above.
 
 ## 15. Commits
 
 - Implementation: **`ed8671f`** — `feat: continue final canonical page shell rollout` (6 product files + 1 test).
-- Documentation: this `docs: finalize slice 01b2b partial page shell rollout` commit (this report + the canonical ledger update).
+- Documentation (initial): `docs: finalize slice 01b2b partial page shell rollout` = **`f9c84ed`** (created before runtime; preserved unchanged — NOT amended).
+- Documentation (runtime follow-up, this commit): `docs: add slice 01b2b authenticated runtime verification` — records the 2026-07-15 authenticated desktop runtime + 375px owner verification + owner visual approval.
 - No push / PR / merge / deploy.
 
 **Final verdict: `SLICE_01B2B_PARTIAL_COMPLETE`.**
