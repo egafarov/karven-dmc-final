@@ -195,3 +195,47 @@ into reservation readiness badges. Those slices supply the authenticated runtime
 ---
 
 **Final verdict:** `SLICE_03_S7A_READINESS_SELECTOR_COMPLETE`
+
+
+---
+
+## 18. Correction R1 - Invariant 21 (duplicate category rows)
+
+**Corrective commits (append-only; initial `2aeca10` + `72d4f41` preserved UNCHANGED):**
+
+- `6d57bfd` - `fix: handle duplicate supplier category rows in readiness selector`
+- (this documentation commit) - `docs: record slice 03 duplicate-row invariant verification`
+
+History: initial impl `2aeca10` -> initial docs `72d4f41` -> corrective impl `6d57bfd` -> corrective docs. The original SLICE-03 history is preserved, not erased.
+
+### Defect (found before any consumer wiring)
+
+The initial selector derived each category's `ready`/`isNA` from `matching[0]`. With DUPLICATE rows for one mandatory category, category-level `ready` could be `true` (disposition `confirmed`) while the aggregate `supplierReady` was already `false` (B1 `isReservationSupplierReady` rejects `states.length !== 1`) - an internally inconsistent readiness result a later Final/Invoice consumer must never receive. No consumer was wired, so no runtime behaviour was affected.
+
+### Fix
+
+Per-category `ready` and `isNA` are gated on `hasExactlyOneState = matching.length === 1`:
+
+```ts
+const hasExactlyOneState = matching.length === 1;
+const ready = hasExactlyOneState && isSupplierCategoryReady(state, input.assignments);
+const isNA  = hasExactlyOneState && state.status === "na";
+```
+
+Missing (0) or duplicate (>1) rows are now UNRESOLVED at category level: `ready=false`, `isNA=false`, disposition `tba` (transport stays `internal_only`), `SUPPLIER_CATEGORY_UNRESOLVED` emitted, `supplierReady=false`, other categories unaffected, assignment counts unchanged. B1 is reused (the guard mirrors `isReservationSupplierReady`'s own `states.length !== 1` rule), not duplicated.
+
+### Invariant 21 - new tests (all 10 proof points)
+
+Three tests pin it: (1) duplicate hotel with a single-row **control** proving the first row alone would be ready, then the duplicate -> `ready:false` / `isNA:false` / `tba` / `SUPPLIER_CATEGORY_UNRESOLVED` / `supplierReady:false`, other categories still ready, deterministic category + issue order; (2) EVERY hotel/guide/restaurant duplicated -> `ready:false` + disposition `tba`; (3) duplicate transport -> `internal_only` + still emits `UNRESOLVED` + `supplierReady:false`, others ready. No existing invariant weakened.
+
+### Gates + reviews (at corrective commit `6d57bfd`)
+
+Vitest **97 files / 1455 tests passing** (was 1452; +3). ESLint **0 errors** (23 pre-existing warnings; 0 in the 2 files). `next build` **Compiled successfully; TypeScript 0 errors**. `git diff --cached --check` clean; secret scan = no matches. Six review lanes on the cumulative SLICE-03 state - A domain-rule reuse, B duplicate-row consistency, C LEG-024/025 semantics, D edge cases, E purity/scope, F future-consumer safety - **all PASS**. No authenticated runtime required (pure lib, no consumer wired); production build still run.
+
+### Decision-ID statuses (unchanged by the correction)
+
+`LEG-024` -> **IMPLEMENTING**; `LEG-025` -> **IMPLEMENTING**; **S7 remains incomplete**; no consumer wired.
+
+---
+
+**Correction verdict:** `SLICE_03_DUPLICATE_ROW_INVARIANT_CORRECTED`
