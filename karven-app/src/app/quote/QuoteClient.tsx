@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
+import PageHeader from "@/components/nav/PageHeader";
 import {
   type PricingInput, type VehKey, type Line,
   hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, warnings as engineWarnings, VEH_CAP,
@@ -314,30 +315,30 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
-        <ItinerariesNav />
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Quotation builder</h1>
-            <p className="text-sm text-slate-600">Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine.</p>
-            {loaded?.kind === "version" && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
-            {loaded?.kind === "template" && !props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
-            {props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Recalculating template &ldquo;{loaded?.title}&rdquo; at current rates — &ldquo;Save template version&rdquo; stores a new version (old versions kept).</p>}
-            {originUi && (
-              <div className="mt-1">
-                <span className="inline-block rounded bg-[#e6f7fb] px-2 py-0.5 text-xs font-semibold text-[#0c6f84]">{originUi.label}</span>
-                {originUi.description && <p className="mt-0.5 text-xs text-slate-500">{originUi.description}</p>}
-              </div>
-            )}
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Itineraries" }, { label: "Quotation Builder" }]}
+          title="Quotation builder"
+          description="Itinerary → catalogue rates (per-night, newest-wins) → live price from the verified engine."
+          actions={
+            <>
+              <Link href="/quote/multi" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Multi-country</Link>
+              <Link href="/templates" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Templates</Link>
+              <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
+              <Link href="/hotels" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Hotels</Link>
+              <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+            </>
+          }
+          sectionNav={<ItinerariesNav />}
+        />
+        {loaded?.kind === "version" && <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Recalculating from v{loaded.version} — prices refreshed against current rates; saving creates a new version (old kept).</p>}
+        {loaded?.kind === "template" && !props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">From template &ldquo;{loaded.title}&rdquo; — prices recalculated at current rates; pick a partner and save as a new quotation.</p>}
+        {props.templateRecalc && <p className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Recalculating template &ldquo;{loaded?.title}&rdquo; at current rates — &ldquo;Save template version&rdquo; stores a new version (old versions kept).</p>}
+        {originUi && (
+          <div className="mt-1">
+            <span className="inline-block rounded bg-[#e6f7fb] px-2 py-0.5 text-xs font-semibold text-[#0c6f84]">{originUi.label}</span>
+            {originUi.description && <p className="mt-0.5 text-xs text-slate-500">{originUi.description}</p>}
           </div>
-          <div className="flex gap-2">
-            <Link href="/quote/multi" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Multi-country</Link>
-            <Link href="/templates" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Templates</Link>
-            <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
-            <Link href="/hotels" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Hotels</Link>
-            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-          </div>
-        </div>
+        )}
 
         {/* tour params */}
         <Card title="Tour" sub="Check-in dates chain automatically from the start date and each stay's nights.">

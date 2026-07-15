@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { combineQuote, type Segment } from "@/lib/pricing/multi";
 import { sell as engineSell, type PricingInput } from "@/lib/pricing/engine";
@@ -90,18 +91,18 @@ export default function MultiQuoteClient() {
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Multi-country quote</h1>
-            <p className="text-sm text-slate-600">Each country/office is a segment in its own cost currency with its own markup; the combined per-pax price is summed in the sale currency.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <label className="text-sm text-slate-700"><span className="mr-2 text-xs font-semibold uppercase text-slate-500">Sale currency</span>
-              <select value={saleCurrency} onChange={(e) => setSaleCurrency(e.target.value)} className={inp + " w-24"}>{["USD", "EUR"].map((c) => <option key={c}>{c}</option>)}</select></label>
-            <Link href="/quote" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Single quote</Link>
-          </div>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Multi-country Quote" }]}
+          title="Multi-country quote"
+          description="Each country/office is a segment in its own cost currency with its own markup; the combined per-pax price is summed in the sale currency."
+          actions={
+            <>
+              <label className="text-sm text-slate-700"><span className="mr-2 text-xs font-semibold uppercase text-slate-500">Sale currency</span>
+                <select value={saleCurrency} onChange={(e) => setSaleCurrency(e.target.value)} className={inp + " w-24"}>{["USD", "EUR"].map((c) => <option key={c}>{c}</option>)}</select></label>
+              <Link href="/quote" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Single quote</Link>
+            </>
+          }
+        />
 
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Quotation title (e.g. WG LMKIG11N 3-country)" className={inp + " min-w-64 flex-1"} />

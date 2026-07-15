@@ -3,6 +3,7 @@
 import { useState, useRef, useMemo } from "react";
 import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { overlaps, dayWarnings, fmtMin, type PlanItem } from "@/lib/constructor/conflicts";
@@ -50,10 +51,13 @@ export default function ConstructorClient({ plans, lib, plan, items }: { plans: 
     return (
       <main className="min-h-screen bg-slate-50 p-6">
         <div className="mx-auto max-w-4xl space-y-4">
-          <ItinerariesNav />
-          <div><Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Itinerary Constructor</h1>
-            <p className="text-sm text-slate-500">Build a reusable draft programme by nights — no fixed dates. Drag activities from the catalogue onto each day; exact dates are set later when the plan is used in a quotation.</p></div>
+          <PageHeader
+            breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Itineraries" }, { label: "Constructor" }]}
+            title="Itinerary Constructor"
+            description="Build a reusable draft programme by nights — no fixed dates. Drag activities from the catalogue onto each day; exact dates are set later when the plan is used in a quotation."
+            actions={<Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>}
+            sectionNav={<ItinerariesNav />}
+          />
           {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
           <div className="rounded-2xl border border-[#16a9c7] bg-white p-5 shadow-sm">
             <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">New draft programme</h2>
