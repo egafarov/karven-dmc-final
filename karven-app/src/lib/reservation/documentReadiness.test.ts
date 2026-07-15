@@ -240,3 +240,64 @@ describe("SLICE-03 S7a — integration", () => {
     expect(r.issues).toEqual([]);
   });
 });
+describe("SLICE-03 S7a — invariant 21: duplicate category rows are unresolved", () => {
+  it("21: a duplicated hotel row makes the category unresolved even though the first row alone is ready; others unaffected", () => {
+    // control — exactly ONE hotel row (complete + a confirmed active assignment) is individually ready
+    const single = run({
+      categoryStates: [cat("hotel", "complete"), cat("transport", "complete"), cat("guide", "complete"), cat("restaurant", "complete")],
+      assignments: readyAssignments(),
+      roomingReceived: true,
+    });
+    expect(pick(single, "hotel").ready).toBe(true); // the first row alone WOULD be ready ...
+    expect(single.supplierReady).toBe(true);
+
+    // ... but a SECOND hotel row must make the category unresolved (matching.length !== 1)
+    const dup = run({
+      categoryStates: [cat("hotel", "complete"), cat("hotel", "complete"), cat("transport", "complete"), cat("guide", "complete"), cat("restaurant", "complete")],
+      assignments: readyAssignments(),
+      roomingReceived: true,
+    });
+    const h = pick(dup, "hotel");
+    expect(h.ready).toBe(false);
+    expect(h.isNA).toBe(false);
+    expect(h.finalDisposition).toBe("tba");
+    expect(h.activeCount).toBe(1); // counts stay truthful (assignments are by category, not by state row)
+    expect(h.confirmedActiveCount).toBe(1);
+    expect(dup.supplierReady).toBe(false);
+    expect(dup.readyForFinalItinerary).toBe(false);
+    expect(dup.readyForInvoice).toBe(false);
+    expect(pick(dup, "guide").ready).toBe(true); // other categories remain unaffected + ready
+    expect(pick(dup, "restaurant").ready).toBe(true);
+    expect(pick(dup, "transport").finalDisposition).toBe("internal_only");
+    expect(dup.categories.map((c) => c.category)).toEqual(["hotel", "transport", "guide", "restaurant"]);
+    expect(dup.issues).toEqual([{ code: "SUPPLIER_CATEGORY_UNRESOLVED", category: "hotel" }]);
+  });
+
+  it("21: EVERY hotel/guide/restaurant category, when duplicated, becomes ready false with disposition tba", () => {
+    for (const c of ["hotel", "guide", "restaurant"] as const) {
+      const states = [cat("hotel", "complete"), cat("transport", "complete"), cat("guide", "complete"), cat("restaurant", "complete"), cat(c, "complete")];
+      const r = run({ categoryStates: states, assignments: readyAssignments(), roomingReceived: true });
+      expect(pick(r, c).ready).toBe(false);
+      expect(pick(r, c).isNA).toBe(false);
+      expect(pick(r, c).finalDisposition).toBe("tba");
+      expect(r.issues).toContainEqual({ code: "SUPPLIER_CATEGORY_UNRESOLVED", category: c });
+      expect(r.supplierReady).toBe(false);
+    }
+  });
+
+  it("21: a duplicated transport row stays internal_only, still emits UNRESOLVED, keeps supplierReady false", () => {
+    const dup = run({
+      categoryStates: [cat("hotel", "complete"), cat("transport", "complete"), cat("transport", "complete"), cat("guide", "complete"), cat("restaurant", "complete")],
+      assignments: readyAssignments(),
+      roomingReceived: true,
+    });
+    const t = pick(dup, "transport");
+    expect(t.ready).toBe(false);
+    expect(t.isNA).toBe(false);
+    expect(t.finalDisposition).toBe("internal_only"); // transport is never TBA and never surfaces a name
+    expect(dup.supplierReady).toBe(false);
+    expect(dup.issues).toContainEqual({ code: "SUPPLIER_CATEGORY_UNRESOLVED", category: "transport" });
+    for (const c of ["hotel", "guide", "restaurant"] as const) expect(pick(dup, c).ready).toBe(true);
+    expect(dup.categories.map((c) => c.category)).toEqual(["hotel", "transport", "guide", "restaurant"]);
+  });
+});

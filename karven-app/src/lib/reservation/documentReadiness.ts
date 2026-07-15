@@ -76,12 +76,16 @@ export function computeDocumentReadiness(input: DocumentReadinessInput): Documen
   const categories: readonly DocumentReadinessCategory[] = SUPPLIER_ASSIGNMENT_CATEGORIES.map(
     (cat): DocumentReadinessCategory => {
       const matching = input.categoryStates.filter((s) => s.category === cat);
+      // Invariant 21: a category is resolvable ONLY with EXACTLY ONE state row. Missing (0) or duplicate
+      // (>1) rows are UNRESOLVED at category level, mirroring isReservationSupplierReady (states.length
+      // !== 1 → not ready) so the per-category view can never contradict the aggregate supplierReady.
+      const hasExactlyOneState = matching.length === 1;
       const state: SupplierCategoryState = matching[0] ?? { category: cat, status: "not_started" };
       const active = activeAssignmentsForCategory(input.assignments, cat);
       const confirmedActiveCount = active.filter((a) => a.status === "confirmed").length;
       const unresolvedActiveCount = active.length - confirmedActiveCount;
-      const ready = isSupplierCategoryReady(state, input.assignments);
-      const isNA = state.status === "na";
+      const ready = hasExactlyOneState && isSupplierCategoryReady(state, input.assignments);
+      const isNA = hasExactlyOneState && state.status === "na";
       const finalDisposition: FinalDisposition =
         cat === "transport" ? "internal_only" : isNA ? "na" : ready ? "confirmed" : "tba";
       return {
