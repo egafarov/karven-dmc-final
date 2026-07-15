@@ -375,3 +375,35 @@ Full suite 92 files / 1370 tests passing (AQA-028 + AQA-025 areas preserved) —
 ### Session-protocol omission scan (per section 22)
 
 No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, reservation/assignment/cost/partner business logic, `.env*`). No schema / RLS / pricing / role / workflow / route change. No test deleted or weakened (1 test file added). Exactly 7 files changed (6 catalogue clients + 1 test) in commit `23bd3e1`. Protected QA artifacts untouched. This ledger + the SLICE-01B report are committed as tracked evidence in a separate `docs` finalization commit.
+
+
+## SLICE-01B2A Implementation Status — Page-Shell Rollout (first B2 batch) (2026-07-14)
+
+Branch `feat/slice-01b2-page-shell-rollout` from `f16da8b`; implementation commit `cb6d96a`. Presentation-only; no schema / migration / RLS / pricing / calculation / financial-visibility / role / workflow / document-content / route change.
+
+### Rollout status (this slice)
+
+- **LEG-006 / LEG-026 (canonical page shell + header pattern) -> IMPLEMENTING (partial rollout).** The shared `PageHeader` is now adopted on 5 more pages — total adoption **16 pages** (5 SLICE-01A + 6 SLICE-01B1 + 5 here): Offices, Users, Settings, Pricing, and the Partner detail (`partners/[id]`). Patterns: Offices/Users/Settings/Pricing = `Dashboard -> section` (current crumb inert); Partner detail = `Dashboard -> Partners -> {partner name}` (`{name}` inert, mono `{code}` retained in the title). Existing header actions moved into the action slot with exact render/permission conditions preserved — Offices `+ New office` (`isAdmin && !current && !creating`), Pricing `Reset to demo` (`setInput(structuredClone(DEMO_INPUT))`); Users/Settings/Partner-detail are action-less. NOT VERIFIED_DONE: full cross-page rollout is incomplete (deferred set below).
+- **LEG-007 (restrained visual polish) -> IMPLEMENTING.** No new tokens/primitives; the 5 surfaces reuse the SLICE-01A shell verbatim (logo + ad-hoc `<- back` strip removed; breadcrumb replaces the back-link).
+- **LEG-018 / LEG-019 -> VERIFIED_DONE (preserved, not regressed).** Not touched by this slice; the 11 already-migrated pages (incl. the AQA-028 ItinerariesNav clients) untouched — full suite green.
+
+### Classification of the deferred B2 surfaces (inspected read-only; migration deferred)
+
+- **Hotels shell owner = `HotelsManager.tsx`.** `hotels/page.tsx` renders `HotelsManager` (title "Suppliers · Hotels"); `HotelsManager` embeds `HotelsClient` (title "Hotels & Rates") as its "resolver" tab, so `HotelsClient` currently carries a second in-page header. B2B must place one PageHeader on `HotelsManager` and demote `HotelsClient`'s embedded header ("never two PageHeaders per page").
+- **Builders (Constructor, Quote, Multi-Quote) — preliminary MIGRATE-able; no builder-specific exception anticipated.** All three use the standard `min-h-screen bg-slate-50 p-6` container + an application-level header strip, with NO sticky / full-viewport / builder chrome. The §4 builder exception (and its blocking question about closing LEG-006/026) therefore does NOT arise for this partial; final MIGRATE classification + runtime proof deferred to B2B (Constructor/Quote carry ItinerariesNav -> MIGRATE_WITH_SECTION_NAV; Multi-Quote has none).
+
+### Deferred to SLICE-01B2B (documented, not done)
+
+Reports (`reports/page.tsx`, server page — needs server-safe JSX actions), Hotels (`HotelsManager` shell + embedded `HotelsClient`), the itinerary-module P2 pages (`library/LibraryClient.tsx`, `templates/TemplatesClient.tsx`, `templates/[id]/page.tsx` — AQA-028 ItinerariesNav via `sectionNav`; `templates/[id]` is a server page), and the P3 builders (`constructor/ConstructorClient.tsx`, `quote/QuoteClient.tsx`, `quote/multi/MultiQuoteClient.tsx`). **8 surfaces.** Split under the §2 size gate — "the builder work proves materially distinct".
+
+### Excluded surfaces (outside the authenticated app shell)
+
+Unchanged from SLICE-01B1: Login/auth (`/login`); `/` root redirect; QA harness (`/qa/itinerary-collab` + nested); printable/client-render documents (`reservations/[id]/{final-itinerary,guide-sheet,rooming-list,voucher}`, `quotations/[id]/sales-itinerary`); the printable Invoice (`invoices/[id]`).
+
+### Evidence
+
+Full suite **93 files / 1403 tests passing** (baseline 1370 not weakened; +33 new source-pin assertions in `pageShellRolloutB2A.test.ts`, incl. regex-anchored action-slot preservation + exact title pins). `eslint` **0 errors** (30 pre-existing warnings; the 4 removed header logos net-reduced `<img>` warnings). `next build` clean (**TypeScript 0 errors**). Six independent review lanes (coverage; nav/workflow; a11y/responsive; AQA/regression + LEG-018/019 preserve; server/client boundaries; builder/scope): 5 PASS; the coverage lane's one point — anchor the action assertions inside `actions={…}` because the label/handler strings pre-exist in the old source — was addressed by strengthening the tests before commit. Authenticated runtime (owner login `admin@a.test`, fresh `:3000` dev server): Offices (admin `+ New office` visible), Users, Settings (single page header; sub-managers intact), Partner detail (`Dashboard -> Partners -> WINGON`; long-name check = graceful breadcrumb ellipsis + two-line title wrap, exercised via client-state only with nothing saved), Pricing (`Reset to demo`) — correct breadcrumb / title / action, single header, no horizontal overflow, no console errors. **Owner approved the SLICE-01B2A visual result on 2026-07-14** (desktop + 375px via DevTools device mode for Offices and Partner detail; window-resize clamped as in prior slices).
+
+### Session-protocol omission scan (per section 22)
+
+No forbidden path touched (no `supabase/migrations/**`, `lib/db/**`, `lib/pricing/**`, `lib/quote/**`, `lib/reservation/**` business/calc, assignment/cost/payment/partner actions, role/capability logic, RLS/policy, `.env*`). No schema / migration / RLS / pricing / calculation / financial-visibility / role / workflow / document-content / route change. No test deleted or weakened (1 test file added; existing AQA-028 / AQA-025 + LEG-018/019 suites preserved and green). No already-migrated page altered; no P2 / P3 / Hotels / Reports surface edited (those were inspected read-only for classification only). Exactly **6 product/test files** changed in commit `cb6d96a`. Protected QA artifacts (`.playwright-mcp/`, `m375-hero.png`, `qa-375-hero.jpeg`) untouched. LEG-006 / LEG-007 / LEG-026 remain **IMPLEMENTING** (owner-directed; B2B surfaces outstanding); LEG-018 / LEG-019 remain **VERIFIED_DONE**. This ledger + the SLICE-01B2 report are committed as tracked evidence in a separate `docs` finalization commit.
