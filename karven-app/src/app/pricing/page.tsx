@@ -5,7 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import {
   type PricingInput, type VehKey, type Hotel, type Line,
   hotelAgg, ssCost, perPersonCost, groupTotalUSD, transportUSD,
-  focTotal, computedLeaderCost, netCost, sell, marginPct, tripleNet,
+  focTotal, computedLeaderCost, netCost, sell, tripleNet,
   childInfo, warnings, VEH_CAP,
 } from "@/lib/pricing/engine";
 import { DEMO_INPUT } from "./demoInput";
@@ -13,8 +13,6 @@ import { DEMO_INPUT } from "./demoInput";
 /* ---------- helpers ---------- */
 const fmt = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
-const num = (n: number, d = 2) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const VEHS: VehKey[] = ["sedan", "sprinter", "midi", "bus"];
 const CATS = ["meal", "museum", "water", "guide", "transport", "exp", "other"];
 
@@ -137,7 +135,6 @@ export default function PricingPage() {
                   <th scope="col">or $/pp</th>
                   <th className="text-right" scope="col">Net /pp</th>
                   <th className="text-right" scope="col">Sell /pp</th>
-                  <th className="text-right" scope="col">Margin</th>
                   <th className="text-right" scope="col">Triple net</th>
                   <th className="text-right" scope="col">Override $</th>
                   <th></th>
@@ -147,7 +144,6 @@ export default function PricingPage() {
                 {input.tiers.map((t, i) => {
                   const net = netCost(t, input);
                   const s = sell(i, input);
-                  const m = marginPct(s, net);
                   const tn = tripleNet(t, input);
                   const overCap = t.pax + input.leaders.length > VEH_CAP[t.veh];
                   const ov = input.overrides?.["t" + i];
@@ -165,11 +161,6 @@ export default function PricingPage() {
                       <td><NumIn w="w-16" value={t.pp} onChange={(v) => patch((d) => { d.tiers[i].pp = v; })} /></td>
                       <td className="text-right font-medium tabular-nums">{fmt(net)}</td>
                       <td className="text-right font-bold tabular-nums text-[#1b2c46]">{fmt(s)}</td>
-                      <td className="text-right">
-                        <span className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${
-                          m < 0 ? "bg-red-100 text-red-700" : m < 10 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"
-                        }`}>{num(m, 1)}%</span>
-                      </td>
                       <td className="text-right tabular-nums text-slate-600">{fmt(tn)}</td>
                       <td className="text-right">
                         <NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
