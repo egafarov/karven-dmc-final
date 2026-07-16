@@ -89,8 +89,8 @@ describe("S3 roles — Partner detail UI", () => {
   });
 });
 
-describe("S3 — migration 0067 pins", () => {
-  it("envelope CHECK, column guard trigger and audit attach are all present", () => {
+describe("S3 — migration 0067 pins (security-hardened)", () => {
+  it("envelope CHECK + column guard trigger present; NO partner audit in 0067", () => {
     expect(migration).toContain("add column if not exists default_pax_tiers jsonb");
     expect(migration).toContain("jsonb_array_length(default_pax_tiers) between 1 and 10");
     expect(migration).toContain("create or replace function private.partner_pax_tiers_guard()");
@@ -98,7 +98,11 @@ describe("S3 — migration 0067 pins", () => {
     expect(migration).toContain("before insert or update of default_pax_tiers on public.partner");
     expect(migration).toContain("private.auth_can_see_office(new.office_id)");
     expect(migration).toContain("PARTNER_PAX_TIERS_FORBIDDEN");
-    expect(migration).toContain("execute function private.audit_capture()");
+    // security hardening: the unsafe intermediate full-row audit was REMOVED — the partner
+    // audit trigger first appears in 0068 as the allowlist capture.
+    expect(migration).not.toContain("create trigger audit_partner");
+    expect(migration).not.toContain("execute function private.audit_capture");
+    expect(migration).toContain("revoke all on function private.partner_pax_tiers_guard() from public, anon, authenticated;");
     expect(migration).not.toMatch(/00000000-0000-0000-0000-000000000001/); // no hardcoded ids
   });
 });
@@ -115,18 +119,30 @@ describe("S3 — migration 0068 pins (owner directives 2026-07-16)", () => {
     expect(migration0068).toContain("(new.snapshot -> 'tiersOrigin') is distinct from (old.snapshot -> 'tiersOrigin')");
   });
 
-  it("partner audit is redacted: no tier JSON, no financial fields; origin + row count only", () => {
+  it("partner audit payload is a strict ALLOWLIST (jsonb_build_object, not row subtraction)", () => {
     expect(migration0068).toContain("create or replace function private.partner_audit_redact");
-    for (const stripped of ["'default_pax_tiers'", "'credit_limit'", "'credit_days'", "'default_commission_pct'", "'payment_terms'", "'notes'"]) {
-      expect(migration0068).toContain(`- ${stripped}`);
-    }
-    expect(migration0068).toContain("pax_tiers_origin");
-    expect(migration0068).toContain("pax_tiers_rows");
-    expect(migration0068).toContain("pax_tiers_changed");
+    expect(migration0068).toContain("select jsonb_build_object(");
+    expect(migration0068).toContain("'tenant_id', v_row -> 'tenant_id'");
+    expect(migration0068).toContain("'office_id', v_row -> 'office_id'");
+    expect(migration0068).toContain("'pax_tiers_origin'");
+    expect(migration0068).toContain("'pax_tiers_rows'");
+    expect(migration0068).toContain("'pax_tiers_changed'");
+    // allowlist, NOT a denylist: the payload is never derived by subtracting keys from the row
+    expect(migration0068).not.toMatch(/v_row\s*-\s*'/);
     expect(migration0068).toContain("execute function private.partner_audit_capture()");
     // the generic 0036 capture is never redefined — it stays in use for the other tables
     expect(migration0068).not.toContain("create or replace function private.audit_capture");
     expect(migration0068).not.toMatch(/00000000-0000-0000-0000-000000000001/); // no hardcoded ids
+  });
+
+  it("EXECUTE privileges: every 0068 function is locked for public/anon/authenticated", () => {
+    for (const fn of [
+      "private.quotation_tiers_guard()",
+      "private.partner_audit_redact(jsonb)",
+      "private.partner_audit_capture()",
+    ]) {
+      expect(migration0068).toContain(`revoke all on function ${fn} from public, anon, authenticated;`);
+    }
   });
 });
 

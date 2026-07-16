@@ -1,5 +1,6 @@
 -- S3 pax-tier storage + role-matrix tests (LOCAL DISPOSABLE DB ONLY; LEG-008/009/010;
--- covers migrations 0067 + 0068 — finance tier DB-guard and redacted partner audit).
+-- covers migrations 0067 + 0068 — finance tier DB-guard, ALLOWLIST partner audit (0067
+-- attaches NO partner audit; it first appears in 0068) and EXECUTE-privilege hardening).
 -- Run with: psql -v ON_ERROR_STOP=1 -f s3_pax_tier_matrix.sql   (as postgres, supabase local)
 -- NEVER against staging/production. ONE transaction, ROLLBACK at the end — DB left unchanged.
 -- Graph mirrors the F1 suite: tenant S1: Root A ─ Child A1 ─ Grandchild A1a; tenant S2: Root C.
@@ -291,56 +292,128 @@ begin
   raise notice 'S3 finance tier DB-guard (0068): 7 probes passed';
 end $$;
 
--- ─── 5. audit trail — partner-dedicated REDACTED capture (migration 0068; owner
--- directive 2026-07-16: never store the tier JSON / financial values in audit_log) ───
+-- ─── 5. audit trail — ALLOWLIST partner capture (migration 0068): EXACT-KEY contract.
+-- Payload may contain ONLY tenant_id + office_id + pax_tiers_origin + pax_tiers_rows
+-- (+ pax_tiers_changed in UPDATE after_json); actor/action/table/row_id/reason are
+-- audit_log's own columns and must NOT be duplicated inside the JSON. ───
+create function pg_temp.audit_keys(p jsonb) returns text language sql as $$
+  select coalesce(string_agg(k, ',' order by k), '') from jsonb_object_keys(p) as t(k);
+$$;
+
 do $$
 declare n0 bigint; n1 bigint; r record;
 begin
+  -- the audit trigger fired for AUTHENTICATED DML in section 3 (no client EXECUTE needed)
+  perform pg_temp.assert(exists (select 1 from public.audit_log
+      where table_name = 'partner' and actor = '51000000-0000-4000-8000-000000000001'),
+    'audit trigger fires for authenticated DML (actor uid recorded from section-3 writes)');
   -- drop the lingering impersonation GUCs → auth.uid() = NULL = trusted server context
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '', true);
+
+  -- future-column proof: a brand-new partner column can NEVER enter the payload
+  alter table public.partner add column zz_future_secret text default 'S3-FUTURE-SECRET';
+
   select count(*) into n0 from public.audit_log where table_name = 'partner';
+  -- inherit → custom
   update public.partner set default_pax_tiers = '[{"pax":15,"veh":"midi","pct":15,"pp":0}]'::jsonb
     where code = 'S3PA1';
   select count(*) into n1 from public.audit_log where table_name = 'partner';
   perform pg_temp.assert(n1 = n0 + 1, 'partner tier-setup change lands in audit_log');
   select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
-  perform pg_temp.assert(r.action = 'UPDATE', 'audit row records the UPDATE');
-  -- REDACTION: payloads never contain the tier JSON or the financial fields
-  perform pg_temp.assert(not (r.after_json ? 'default_pax_tiers')
-                     and not (r.before_json ? 'default_pax_tiers'),
-    'default_pax_tiers JSON is NOT stored in audit payloads (redacted)');
-  perform pg_temp.assert(position('"pct"' in r.after_json::text) = 0
-                     and position('"pp"' in r.after_json::text) = 0,
-    'no markup / per-person financial values leak into the audit payload');
-  perform pg_temp.assert(not (r.after_json ? 'credit_limit') and not (r.after_json ? 'credit_days')
-                     and not (r.after_json ? 'default_commission_pct')
-                     and not (r.after_json ? 'payment_terms') and not (r.after_json ? 'notes'),
-    'financial partner fields are stripped from audit payloads');
-  -- what IS recorded: action + partner + office + origin transition + row count + flag
-  perform pg_temp.assert(r.row_id = '51aa0000-0000-4000-8000-0000000000a1'::uuid,
-    'partner row id recorded');
-  perform pg_temp.assert(r.after_json ->> 'office_id' = '510f0000-0000-4000-8000-0000000000a1',
-    'partner office recorded');
+  perform pg_temp.assert(r.action = 'UPDATE' and r.row_id = '51aa0000-0000-4000-8000-0000000000a1'::uuid,
+    'action + partner row id recorded (audit_log columns, not JSON)');
+  -- EXACT key sets (deterministic ordered aggregation — the allowlist contract itself)
+  perform pg_temp.assert(
+    pg_temp.audit_keys(r.before_json) = 'office_id,pax_tiers_origin,pax_tiers_rows,tenant_id',
+    format('before_json keys EXACT allowlist (got: %s)', pg_temp.audit_keys(r.before_json)));
+  perform pg_temp.assert(
+    pg_temp.audit_keys(r.after_json) = 'office_id,pax_tiers_changed,pax_tiers_origin,pax_tiers_rows,tenant_id',
+    format('after_json keys EXACT allowlist + changed flag (got: %s)', pg_temp.audit_keys(r.after_json)));
+  perform pg_temp.assert(r.after_json ->> 'office_id' = '510f0000-0000-4000-8000-0000000000a1'
+                     and r.after_json ->> 'tenant_id' = '51a00000-0000-4000-8000-0000000000f1',
+    'office + tenant recorded');
   perform pg_temp.assert(r.before_json ->> 'pax_tiers_origin' = 'inherit'
-                     and r.after_json ->> 'pax_tiers_origin' = 'custom',
-    'origin transition inherit → custom recorded');
-  perform pg_temp.assert((r.before_json ->> 'pax_tiers_rows')::int = 0
-                     and (r.after_json ->> 'pax_tiers_rows')::int = 1,
-    'tier row count recorded (0 → 1)');
-  perform pg_temp.assert((r.after_json ->> 'pax_tiers_changed')::boolean = true,
-    'pax_tiers_changed flag recorded');
-  -- a custom→custom REPLACEMENT with the SAME row count still produces a flagged audit row
+                     and r.after_json ->> 'pax_tiers_origin' = 'custom'
+                     and (r.before_json ->> 'pax_tiers_rows')::int = 0
+                     and (r.after_json ->> 'pax_tiers_rows')::int = 1
+                     and (r.after_json ->> 'pax_tiers_changed')::boolean = true,
+    'origin transition inherit→custom + row count 0→1 + changed flag');
+  -- no tier JSON / commercial values / free-text / future-column values in EITHER payload
+  perform pg_temp.assert(position('"pct"' in r.after_json::text || r.before_json::text) = 0
+                     and position('"pp"' in r.after_json::text || r.before_json::text) = 0
+                     and position('S3-FUTURE-SECRET' in r.after_json::text || r.before_json::text) = 0
+                     and position('Partner A1' in r.after_json::text || r.before_json::text) = 0,
+    'no markup/PP values, no partner name, no future-column value in payloads');
+
+  -- custom → custom with the SAME row count still produces a flagged audit action
   update public.partner set default_pax_tiers = '[{"pax":20,"veh":"midi","pct":14,"pp":0}]'::jsonb
     where code = 'S3PA1';
   select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
   perform pg_temp.assert(r.action = 'UPDATE'
-                     and r.after_json ->> 'pax_tiers_origin' = 'custom'
                      and (r.after_json ->> 'pax_tiers_rows')::int = 1
                      and (r.after_json ->> 'pax_tiers_changed')::boolean = true
-                     and position('"pct"' in r.after_json::text) = 0,
-    'custom→custom same-count replacement is still audited + flagged (redaction hides values, never actions)');
-  raise notice 'S3 audit redaction (0068): passed';
+                     and pg_temp.audit_keys(r.after_json) = 'office_id,pax_tiers_changed,pax_tiers_origin,pax_tiers_rows,tenant_id',
+    'custom→custom same-count replacement audited + flagged (allowlist hides values, never actions)');
+
+  -- custom → inherit
+  update public.partner set default_pax_tiers = null where code = 'S3PA1';
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.after_json ->> 'pax_tiers_origin' = 'inherit'
+                     and (r.after_json ->> 'pax_tiers_rows')::int = 0
+                     and (r.after_json ->> 'pax_tiers_changed')::boolean = true,
+    'custom→inherit transition recorded');
+
+  -- INSERT payload: exactly the 4 allowlist keys (no changed flag; name/contacts never stored)
+  insert into public.partner (tenant_id, office_id, code, name)
+    values ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX3','Audit insert probe');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'INSERT' and r.before_json is null
+                     and pg_temp.audit_keys(r.after_json) = 'office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+                     and position('Audit insert probe' in r.after_json::text) = 0,
+    'INSERT after_json keys EXACT allowlist');
+  raise notice 'S3 audit ALLOWLIST exact-key contract (0068): passed';
+end $$;
+
+-- ─── 6. EXECUTE-privilege hardening (0067/0068 functions are trigger-/internal-only).
+-- Trigger execution needs no client EXECUTE (checked once at CREATE TRIGGER time): sections
+-- 3/4b raised the guard errors FROM INSIDE the triggers under `set local role authenticated`,
+-- and section 5 proved the audit trigger fires for authenticated DML. This section pins the
+-- DIRECT-call denial. ───
+do $$
+begin
+  -- anon+authenticated=false covers PUBLIC too (a PUBLIC grant would surface through members)
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.partner_pax_tiers_guard()', 'execute')
+    and not has_function_privilege('authenticated', 'private.partner_pax_tiers_guard()', 'execute'),
+    'partner_pax_tiers_guard: trigger-only (no direct EXECUTE)');
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.quotation_tiers_guard()', 'execute')
+    and not has_function_privilege('authenticated', 'private.quotation_tiers_guard()', 'execute'),
+    'quotation_tiers_guard: trigger-only (no direct EXECUTE)');
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.partner_audit_capture()', 'execute')
+    and not has_function_privilege('authenticated', 'private.partner_audit_capture()', 'execute'),
+    'partner_audit_capture: trigger-only (no direct EXECUTE)');
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.partner_audit_redact(jsonb)', 'execute')
+    and not has_function_privilege('authenticated', 'private.partner_audit_redact(jsonb)', 'execute'),
+    'partner_audit_redact: internal-only (no direct EXECUTE)');
+  raise notice 'S3 privilege flags: 0067/0068 functions locked';
+end $$;
+
+do $$
+begin
+  perform pg_temp.impersonate('51000000-0000-4000-8000-000000000006');  -- regular@A1
+  execute 'set local role authenticated';
+  begin
+    execute $q$select private.partner_audit_redact('{}'::jsonb)$q$;
+    execute 'reset role';
+    raise exception 'S3 ASSERT FAILED: direct partner_audit_redact call unexpectedly SUCCEEDED';
+  exception when insufficient_privilege then
+    execute 'reset role';  -- 42501 — expected
+  end;
+  raise notice 'S3 direct-execution denial: internal helper not callable by authenticated';
 end $$;
 
 rollback;

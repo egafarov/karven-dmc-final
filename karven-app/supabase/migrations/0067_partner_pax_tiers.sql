@@ -10,15 +10,17 @@
 -- fields are unchanged); the COLUMN is guarded by a BEFORE trigger using the F1 helpers —
 -- zero policy rewrites. Finance/Supervisor/Regular attempts fail with 42501.
 --
--- Auditing: the EXISTING private.audit_capture trigger (0036 pattern) is attached to partner,
--- so setup create/replace/remove (and the explicit "save current tiers as partner default")
--- are recorded with actor / before / after — no new audit subsystem.
+-- Auditing: DELIBERATELY NOT ATTACHED HERE (security hardening, owner review 2026-07-16).
+-- The generic 0036 capture stores FULL row JSON — tier markup/PP plus credit/payment fields
+-- would land in audit_log (readable by admin/master/finance tenant-wide), and even a
+-- seconds-long intermediate state would be unsafe if the next migration failed. The partner
+-- audit first appears in 0068 as a dedicated ALLOWLIST capture; after only 0066+0067 there
+-- is NO partner audit trigger at all.
 --
 -- Non-destructive: no backfill (every existing partner stays NULL = inherit); existing
 -- quotations/snapshots are untouched; no office/partner/quotation IDs hardcoded.
 --
 -- ============================== ROLLBACK BLOCK ==============================
---   drop trigger if exists audit_partner on public.partner;
 --   drop trigger if exists partner_pax_tiers_guard on public.partner;
 --   drop function if exists private.partner_pax_tiers_guard();
 --   alter table public.partner drop constraint if exists partner_default_pax_tiers_shape;
@@ -62,10 +64,8 @@ create trigger partner_pax_tiers_guard
   before insert or update of default_pax_tiers on public.partner
   for each row execute function private.partner_pax_tiers_guard();
 
--- Audit partner changes through the EXISTING generic capture (0036 pattern).
-drop trigger if exists audit_partner on public.partner;
-create trigger audit_partner
-  after insert or update or delete on public.partner
-  for each row execute function private.audit_capture();
+-- Least-privilege EXECUTE hardening: the guard is trigger-only (EXECUTE is checked once at
+-- CREATE TRIGGER time by the migration role, never per-DML), so no client role may call it.
+revoke all on function private.partner_pax_tiers_guard() from public, anon, authenticated;
 
 commit;
