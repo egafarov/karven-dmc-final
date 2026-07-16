@@ -1,4 +1,5 @@
--- S3 pax-tier storage + role-matrix tests (LOCAL DISPOSABLE DB ONLY; LEG-008/009/010).
+-- S3 pax-tier storage + role-matrix tests (LOCAL DISPOSABLE DB ONLY; LEG-008/009/010;
+-- covers migrations 0067 + 0068 — finance tier DB-guard and redacted partner audit).
 -- Run with: psql -v ON_ERROR_STOP=1 -f s3_pax_tier_matrix.sql   (as postgres, supabase local)
 -- NEVER against staging/production. ONE transaction, ROLLBACK at the end — DB left unchanged.
 -- Graph mirrors the F1 suite: tenant S1: Root A ─ Child A1 ─ Grandchild A1a; tenant S2: Root C.
@@ -227,18 +228,73 @@ begin
     'REGULAR writes its exact-office quotation');
   perform pg_temp.assert(pg_temp.try_update_quote('51000000-0000-4000-8000-000000000009','S3 Q A1') = 0,
     'tenant-2 master writes NOTHING in tenant 1');
-  -- Documented posture pin (owner Q1, 2026-07-02; unchanged by S3): the PARENT policy keeps
-  -- finance own-office row writes at the DB level; the S3 Finance read-only rule for quotation
-  -- AUTHORING is enforced in the server actions (assertQuotationAuthor) + the UI. If this pin
-  -- ever flips, the ledger decision must be revisited explicitly.
-  perform pg_temp.assert(pg_temp.try_update_quote('51000000-0000-4000-8000-000000000004','S3 Q A1') = 1,
-    'DB posture (Q1): finance own-office parent-row write remains possible — gated at action/UI');
-  raise notice 'S3 quotation-override matrix: 8 probes passed';
+  raise notice 'S3 quotation-override matrix: 7 non-finance probes passed';
 end $$;
 
--- ─── 5. audit trail via the EXISTING audit_capture (0036) ───
+-- ─── 4b. finance tier DB-guard (migration 0068; owner directive 2026-07-16 — FLIPS the
+-- 2026-07-02 Q1 posture pin for TIER storage: finance tier writes are now blocked in the
+-- database itself, not only in the server actions and the UI) ───
+create function pg_temp.expect_blocked(p_uid uuid, p_sql text, p_msg text) returns void
+language plpgsql as $$
+begin
+  perform pg_temp.impersonate(p_uid);
+  execute 'set local role authenticated';
+  begin
+    execute p_sql;
+    execute 'reset role';
+    raise exception 'S3 ASSERT FAILED: % — statement unexpectedly SUCCEEDED', p_msg;
+  exception when insufficient_privilege then
+    execute 'reset role';  -- 42501 — expected
+  end;
+end $$;
+
 do $$
-declare n0 bigint; n1 bigint;
+declare n int;
+begin
+  perform pg_temp.expect_blocked('51000000-0000-4000-8000-000000000004',
+    $q$update public.quotation set snapshot = jsonb_set(snapshot, '{tiersOrigin}', '"partner"'::jsonb) where title = 'S3 Q A1'$q$,
+    'FINANCE own-office tiersOrigin write must be DB-blocked (0068)');
+  perform pg_temp.expect_blocked('51000000-0000-4000-8000-000000000004',
+    $q$update public.quotation set snapshot = jsonb_set(snapshot, '{tiers,0,pct}', '99'::jsonb) where title = 'S3 Q A1'$q$,
+    'FINANCE own-office tiers-array write must be DB-blocked (0068)');
+  perform pg_temp.expect_blocked('51000000-0000-4000-8000-000000000004',
+    $q$insert into public.quotation (tenant_id, office_id, title, snapshot) values ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3 Q FIN','{"stays":[],"tiers":[]}'::jsonb)$q$,
+    'FINANCE quotation INSERT (authoring) must be DB-blocked (0068)');
+  -- narrowness: non-tier finance writes keep the EXISTING RLS posture (no policy rewrites)
+  perform pg_temp.impersonate('51000000-0000-4000-8000-000000000004');
+  execute 'set local role authenticated';
+  update public.quotation set title = title where title = 'S3 Q A1';
+  get diagnostics n = row_count;
+  execute 'reset role';
+  perform pg_temp.assert(n = 1, 'FINANCE non-snapshot own-office write still passes (guard is tier-narrow)');
+  perform pg_temp.impersonate('51000000-0000-4000-8000-000000000004');
+  execute 'set local role authenticated';
+  update public.quotation set snapshot = jsonb_set(snapshot, '{stays}', '[]'::jsonb) where title = 'S3 Q A1';
+  get diagnostics n = row_count;
+  execute 'reset role';
+  perform pg_temp.assert(n = 1, 'FINANCE snapshot write NOT touching tiers/tiersOrigin still passes (tier-narrow)');
+  -- control: the guard targets finance only
+  perform pg_temp.impersonate('51000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  insert into public.quotation (tenant_id, office_id, title, snapshot) values
+    ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3 Q REG','{"stays":[],"tiers":[]}'::jsonb);
+  get diagnostics n = row_count;
+  execute 'reset role';
+  perform pg_temp.assert(n = 1, 'REGULAR own-office quotation INSERT unaffected by the finance guard');
+  -- trusted server context (auth.uid() NULL) bypasses the guard by design (migrations/seeds)
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
+  update public.quotation set snapshot = jsonb_set(snapshot, '{tiersOrigin}', '"global"'::jsonb)
+    where title = 'S3 Q A1';
+  get diagnostics n = row_count;
+  perform pg_temp.assert(n = 1, 'trusted server context (uid NULL) still writes tiers (seeds/migrations path)');
+  raise notice 'S3 finance tier DB-guard (0068): 7 probes passed';
+end $$;
+
+-- ─── 5. audit trail — partner-dedicated REDACTED capture (migration 0068; owner
+-- directive 2026-07-16: never store the tier JSON / financial values in audit_log) ───
+do $$
+declare n0 bigint; n1 bigint; r record;
 begin
   -- drop the lingering impersonation GUCs → auth.uid() = NULL = trusted server context
   perform set_config('request.jwt.claim.sub', '', true);
@@ -247,10 +303,44 @@ begin
   update public.partner set default_pax_tiers = '[{"pax":15,"veh":"midi","pct":15,"pp":0}]'::jsonb
     where code = 'S3PA1';
   select count(*) into n1 from public.audit_log where table_name = 'partner';
-  perform pg_temp.assert(n1 = n0 + 1, 'partner tier-setup change lands in audit_log (existing subsystem)');
-  perform pg_temp.assert((select action from public.audit_log where table_name='partner' order by id desc limit 1) = 'UPDATE',
-    'audit row records the UPDATE with before/after payload');
-  raise notice 'S3 audit: passed';
+  perform pg_temp.assert(n1 = n0 + 1, 'partner tier-setup change lands in audit_log');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'UPDATE', 'audit row records the UPDATE');
+  -- REDACTION: payloads never contain the tier JSON or the financial fields
+  perform pg_temp.assert(not (r.after_json ? 'default_pax_tiers')
+                     and not (r.before_json ? 'default_pax_tiers'),
+    'default_pax_tiers JSON is NOT stored in audit payloads (redacted)');
+  perform pg_temp.assert(position('"pct"' in r.after_json::text) = 0
+                     and position('"pp"' in r.after_json::text) = 0,
+    'no markup / per-person financial values leak into the audit payload');
+  perform pg_temp.assert(not (r.after_json ? 'credit_limit') and not (r.after_json ? 'credit_days')
+                     and not (r.after_json ? 'default_commission_pct')
+                     and not (r.after_json ? 'payment_terms') and not (r.after_json ? 'notes'),
+    'financial partner fields are stripped from audit payloads');
+  -- what IS recorded: action + partner + office + origin transition + row count + flag
+  perform pg_temp.assert(r.row_id = '51aa0000-0000-4000-8000-0000000000a1'::uuid,
+    'partner row id recorded');
+  perform pg_temp.assert(r.after_json ->> 'office_id' = '510f0000-0000-4000-8000-0000000000a1',
+    'partner office recorded');
+  perform pg_temp.assert(r.before_json ->> 'pax_tiers_origin' = 'inherit'
+                     and r.after_json ->> 'pax_tiers_origin' = 'custom',
+    'origin transition inherit → custom recorded');
+  perform pg_temp.assert((r.before_json ->> 'pax_tiers_rows')::int = 0
+                     and (r.after_json ->> 'pax_tiers_rows')::int = 1,
+    'tier row count recorded (0 → 1)');
+  perform pg_temp.assert((r.after_json ->> 'pax_tiers_changed')::boolean = true,
+    'pax_tiers_changed flag recorded');
+  -- a custom→custom REPLACEMENT with the SAME row count still produces a flagged audit row
+  update public.partner set default_pax_tiers = '[{"pax":20,"veh":"midi","pct":14,"pp":0}]'::jsonb
+    where code = 'S3PA1';
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'UPDATE'
+                     and r.after_json ->> 'pax_tiers_origin' = 'custom'
+                     and (r.after_json ->> 'pax_tiers_rows')::int = 1
+                     and (r.after_json ->> 'pax_tiers_changed')::boolean = true
+                     and position('"pct"' in r.after_json::text) = 0,
+    'custom→custom same-count replacement is still audited + flagged (redaction hides values, never actions)');
+  raise notice 'S3 audit redaction (0068): passed';
 end $$;
 
 rollback;

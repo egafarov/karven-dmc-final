@@ -14,6 +14,7 @@ const partnerDetail = read("app", "partners", "[id]", "PartnerDetailClient.tsx")
 const partnerPage = read("app", "partners", "[id]", "page.tsx");
 const pricingPage = read("app", "pricing", "page.tsx");
 const migration = readFileSync(join(process.cwd(), "supabase", "migrations", "0067_partner_pax_tiers.sql"), "utf8");
+const migration0068 = readFileSync(join(process.cwd(), "supabase", "migrations", "0068_finance_tier_guard_audit_redaction.sql"), "utf8");
 
 describe("S3 roles — server actions", () => {
   it("quotation authoring rejects Finance in BOTH save paths (LEG-010)", () => {
@@ -99,6 +100,33 @@ describe("S3 — migration 0067 pins", () => {
     expect(migration).toContain("PARTNER_PAX_TIERS_FORBIDDEN");
     expect(migration).toContain("execute function private.audit_capture()");
     expect(migration).not.toMatch(/00000000-0000-0000-0000-000000000001/); // no hardcoded ids
+  });
+});
+
+describe("S3 — migration 0068 pins (owner directives 2026-07-16)", () => {
+  it("finance quotation-tier DB guard: INSERT blocked, tier/tiersOrigin UPDATE blocked", () => {
+    expect(migration0068).toContain("create or replace function private.quotation_tiers_guard()");
+    expect(migration0068).toContain("security definer set search_path to 'public'");
+    expect(migration0068).toContain("if auth.uid() is null then return new; end if;");
+    expect(migration0068).toContain("FINANCE_QUOTATION_AUTHORING_FORBIDDEN");
+    expect(migration0068).toContain("FINANCE_QUOTATION_TIERS_FORBIDDEN");
+    expect(migration0068).toContain("before insert or update of snapshot on public.quotation");
+    expect(migration0068).toContain("(new.snapshot -> 'tiers') is distinct from (old.snapshot -> 'tiers')");
+    expect(migration0068).toContain("(new.snapshot -> 'tiersOrigin') is distinct from (old.snapshot -> 'tiersOrigin')");
+  });
+
+  it("partner audit is redacted: no tier JSON, no financial fields; origin + row count only", () => {
+    expect(migration0068).toContain("create or replace function private.partner_audit_redact");
+    for (const stripped of ["'default_pax_tiers'", "'credit_limit'", "'credit_days'", "'default_commission_pct'", "'payment_terms'", "'notes'"]) {
+      expect(migration0068).toContain(`- ${stripped}`);
+    }
+    expect(migration0068).toContain("pax_tiers_origin");
+    expect(migration0068).toContain("pax_tiers_rows");
+    expect(migration0068).toContain("pax_tiers_changed");
+    expect(migration0068).toContain("execute function private.partner_audit_capture()");
+    // the generic 0036 capture is never redefined — it stays in use for the other tables
+    expect(migration0068).not.toContain("create or replace function private.audit_capture");
+    expect(migration0068).not.toMatch(/00000000-0000-0000-0000-000000000001/); // no hardcoded ids
   });
 });
 
