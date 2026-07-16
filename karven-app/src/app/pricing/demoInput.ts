@@ -27,11 +27,17 @@ export const DEMO_INPUT: PricingInput = {
     { name: "Ateshgah + Yanardag combo", members: ["Ateshgah", "Yanardag"], price: 25, cur: "AZN", applied: false },
   ],
   veh: { cur: "USD", sedan: 1100, sprinter: 1850, midi: 2300, bus: 3050 },
+  // S3 / LEG-008 — the canonical EIGHT-row global ladder (owner markup fill, option A 2026-07-16).
+  // Literal copy of GLOBAL_PAX_TIER_LADDER; config.test.ts pins deep-equality with the source.
   tiers: [
-    { pax: 40, veh: "bus", pct: 11, pp: 0 },
-    { pax: 30, veh: "bus", pct: 12, pp: 0 },
+    { pax: 40, veh: "bus", pct: 11, pp: 0, note: "Coach" },
+    { pax: 35, veh: "bus", pct: 11.5, pp: 0, note: "Coach" },
+    { pax: 30, veh: "bus", pct: 12, pp: 0, note: "Coach" },
+    { pax: 25, veh: "bus", pct: 13, pp: 0, note: "Coach" },
+    { pax: 20, veh: "midi", pct: 14, pp: 0, note: "Midi" },
+    { pax: 15, veh: "midi", pct: 15, pp: 0, note: "Midi" },
+    { pax: 10, veh: "midi", pct: 16, pp: 0, note: "Midi" },
     { pax: 10, veh: "sprinter", pct: 17, pp: 0, note: "Sprinter" },
-    { pax: 10, veh: "midi", pct: 16, pp: 0, note: "Midi-bus" },
   ],
   leaders: [{ cost: null }],
   childPolicy: { bed: 10, noBed: 20, adult: 11 },

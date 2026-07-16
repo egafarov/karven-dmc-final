@@ -9,16 +9,21 @@ import {
   type Tier, type PartnerStatus, type ContactRole, type Channel,
 } from "@/lib/partner/terms";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
-import { updatePartner, addContact, setContactActive } from "../actions";
+import { updatePartner, addContact, setContactActive, savePartnerPaxTiers } from "../actions";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
+import type { Tier as PaxTier, VehKey } from "@/lib/pricing/engine";
+import { VEH_CAP } from "@/lib/pricing/engine";
+import {
+  parsePartnerPaxTiers, addTierRow, removeTierRow, duplicateTierRow, moveTierRow, PAX_TIERS_MAX,
+} from "@/lib/pricing/paxTiers";
 
 type Partner = Record<string, unknown> & { id: string; code: string; name: string };
 type Contact = Record<string, unknown> & { id: string; name: string; role: ContactRole; active: boolean };
 type Quote = { id: string; title: string; market: string; start_date: string | null; end_date: string | null; status: QuotationStatus; created_at: string };
 type Res = { id: string; code: string; title: string; status: ReservationStatus; start_date: string | null; end_date: string | null; created_at: string };
 
-export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[] }) {
+export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[]; role: string; canManagePaxTiers: boolean; globalTiers: PaxTier[] }) {
   const router = useRouter();
   const p = props.partner;
   const [busy, setBusy] = useState(false);
@@ -90,6 +95,16 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
             </div>
           )}
         </section>
+
+        {/* PAX TIERS (S3 — LEG-008/009/010) */}
+        <PaxTiersCard
+          partnerId={p.id}
+          stored={p.default_pax_tiers}
+          globalTiers={props.globalTiers}
+          canManage={props.canManagePaxTiers}
+          role={props.role}
+          onSaved={() => router.refresh()}
+        />
 
         {/* CONTACTS */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -163,4 +178,106 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
 
 function F({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return <label className={`text-sm text-slate-700 ${className}`}><div className="mb-1 text-xs font-semibold uppercase text-slate-500">{label}</div>{children}</label>;
+}
+
+/* ---- S3: partner pax-tier default setup (LEG-008/009/010) ---- */
+const PAX_VEHS: VehKey[] = ["sedan", "sprinter", "midi", "bus"];
+
+function PaxTiersCard(props: { partnerId: string; stored: unknown; globalTiers: PaxTier[]; canManage: boolean; role: string; onSaved: () => void }) {
+  const storedSetup = parsePartnerPaxTiers(props.stored);
+  const [rows, setRows] = useState<PaxTier[] | null>(() => (storedSetup ? structuredClone(storedSetup) : null));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const isCustom = rows !== null;
+  const shown: readonly PaxTier[] = rows ?? props.globalTiers;
+  const readOnly = !props.canManage;
+  const op = (fn: (s: { tiers: readonly PaxTier[]; overrides: Record<string, number> }) => { tiers: readonly PaxTier[] }) =>
+    setRows((r) => (r ? (fn({ tiers: r, overrides: {} }).tiers as PaxTier[]) : r));
+  const edit = (i: number, patch: Partial<PaxTier>) => setRows((r) => (r ? r.map((x, k) => (k === i ? { ...x, ...patch } : x)) : r));
+  async function persist(next: PaxTier[] | null, done: string) {
+    setBusy(true); setMsg(null);
+    try {
+      await savePartnerPaxTiers(props.partnerId, next);
+      setMsg(done); setConfirmReplace(false); setConfirmRemove(false);
+      if (next === null) setRows(null);
+      props.onSaved();
+    } catch (e) { setMsg(`Failed: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Pax tiers (partner default)</h2>
+        <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${isCustom ? "border-sky-300 bg-sky-50 text-sky-700" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
+          {isCustom ? `Custom full setup · ${rows!.length} rows` : "Inherits global defaults"}
+        </span>
+        {props.role === "finance" && <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-700">Finance · read-only</span>}
+      </div>
+      <p className="mb-3 text-xs text-slate-500">A custom setup COMPLETELY replaces the global ladder for this partner and seeds future/new quotations. Saved quotations and their versions are never rewritten. Managed by Admin or the office-tree Master.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
+            <th className="py-2" scope="col">#</th><th scope="col">Label</th><th scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp</th><th></th></tr></thead>
+          <tbody>
+            {shown.map((t, i) => (
+              <tr key={i} className="border-t border-slate-100 text-slate-800">
+                <td className="py-2 text-xs text-slate-400">{i + 1}</td>
+                {(!isCustom || readOnly) ? (<>
+                  <td>{t.note ?? ""}</td>
+                  <td className="tabular-nums">{t.pax}</td>
+                  <td>{t.veh}<span className="ml-1 text-[11px] text-slate-400">cap {VEH_CAP[t.veh]}</span></td>
+                  <td className="tabular-nums">{t.pct}</td>
+                  <td className="tabular-nums">{t.pp}</td>
+                  <td></td>
+                </>) : (<>
+                  <td><input value={t.note ?? ""} onChange={(e) => edit(i, { note: e.target.value })} className={inp + " w-28"} aria-label={`Row ${i + 1} label`} /></td>
+                  <td><input type="number" value={t.pax} onChange={(e) => edit(i, { pax: parseInt(e.target.value) || 0 })} className={inp + " w-16 text-right"} aria-label={`Row ${i + 1} pax`} /></td>
+                  <td><select value={t.veh} onChange={(e) => edit(i, { veh: e.target.value as VehKey })} className={inp + " w-24"} aria-label={`Row ${i + 1} vehicle`}>{PAX_VEHS.map((v) => <option key={v}>{v}</option>)}</select>
+                    <span className="ml-1 text-[11px] text-slate-400">cap {VEH_CAP[t.veh]}</span></td>
+                  <td><input type="number" step="any" value={t.pct} onChange={(e) => edit(i, { pct: parseFloat(e.target.value) || 0 })} className={inp + " w-16 text-right"} aria-label={`Row ${i + 1} markup %`} /></td>
+                  <td><input type="number" step="any" value={t.pp} onChange={(e) => edit(i, { pp: parseFloat(e.target.value) || 0 })} className={inp + " w-20 text-right"} aria-label={`Row ${i + 1} markup per person`} /></td>
+                  <td className="whitespace-nowrap text-right">
+                    <button type="button" onClick={() => op((s) => moveTierRow(s, i, -1))} disabled={i === 0} title="Move up" aria-label={`Move row ${i + 1} up`} className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30">↑</button>
+                    <button type="button" onClick={() => op((s) => moveTierRow(s, i, 1))} disabled={i === shown.length - 1} title="Move down" aria-label={`Move row ${i + 1} down`} className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30">↓</button>
+                    <button type="button" onClick={() => op((s) => duplicateTierRow(s, i))} disabled={shown.length >= PAX_TIERS_MAX} title="Duplicate" aria-label={`Duplicate row ${i + 1}`} className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30">⧉</button>
+                    <button type="button" onClick={() => op((s) => removeTierRow(s, i))} disabled={shown.length <= 1} title="Remove" aria-label={`Remove row ${i + 1}`} className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30">✕</button>
+                  </td>
+                </>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {props.canManage && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {!isCustom && (
+            <button type="button" onClick={() => setRows(structuredClone(props.globalTiers))} className="rounded-lg border border-[#16a9c7] bg-white px-3 py-1.5 text-xs font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">Create custom setup (start from global)</button>
+          )}
+          {isCustom && (<>
+            <button type="button" onClick={() => op((s) => addTierRow(s))} disabled={shown.length >= PAX_TIERS_MAX} className="rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-40">+ Add row</button>
+            {!confirmReplace && <button type="button" onClick={() => setConfirmReplace(true)} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Save full setup</button>}
+            {confirmReplace && (
+              <span className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                Replace this partner’s COMPLETE default setup? Future/new quotations inherit it; saved quotations are not changed.
+                <button type="button" onClick={() => rows && persist(rows, "Partner default setup saved ✓")} disabled={busy} className="rounded bg-[#16a9c7] px-2 py-0.5 font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Replace setup"}</button>
+                <button type="button" onClick={() => setConfirmReplace(false)} disabled={busy} className="rounded border border-sky-300 bg-white px-2 py-0.5 font-semibold text-sky-900">Cancel</button>
+              </span>
+            )}
+            {storedSetup && !confirmRemove && <button type="button" onClick={() => setConfirmRemove(true)} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-red-400 hover:text-red-600 disabled:opacity-50">Use global defaults</button>}
+            {confirmRemove && (
+              <span className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                Remove the custom setup? This partner will INHERIT the global default ladder for future/new quotations.
+                <button type="button" onClick={() => persist(null, "Custom setup removed — partner inherits global defaults ✓")} disabled={busy} className="rounded bg-amber-600 px-2 py-0.5 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{busy ? "Saving…" : "Remove & inherit"}</button>
+                <button type="button" onClick={() => setConfirmRemove(false)} disabled={busy} className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-800">Cancel</button>
+              </span>
+            )}
+            {!storedSetup && <button type="button" onClick={() => { setRows(null); setMsg(null); }} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">Discard draft</button>}
+          </>)}
+          {msg && <span className={`text-xs ${msg.startsWith("Failed") ? "text-red-600" : "text-emerald-700"}`}>{msg}</span>}
+        </div>
+      )}
+    </section>
+  );
 }

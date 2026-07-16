@@ -16,9 +16,14 @@ import { MAX_ALTS, findDuplicateOptions, type HotelAlt } from "@/lib/quote/hotel
 import { ORDER_TYPES, headerMetaFromSnapshot, headerMetaToSnapshotFields } from "@/lib/quote/headerMeta";
 import { fxForNewQuote } from "@/lib/settings/config";
 import type { Tier } from "@/lib/pricing/engine";
+import {
+  resolvePaxTiers, parsePartnerPaxTiers, PAX_TIERS_ORIGIN_LABEL, type PaxTiersOrigin,
+  addTierRow, removeTierRow, duplicateTierRow, moveTierRow,
+} from "@/lib/pricing/paxTiers";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
+import { savePartnerPaxTiers } from "../partners/actions";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
@@ -93,7 +98,7 @@ function CustomAdd({ onAdd, placeholder = "+ custom note" }: { onAdd: (name: str
 
 type UIStay = { hotelId: string; hotelName: string; nights: number; board: typeof BOARDS[number]; useManual: boolean; mCur: string; mSingle: number; mSuppl: number; mExb: number; alts: HotelAlt[]; orSimilar: boolean };
 
-type PartnerOpt = { id: string; name: string; default_commission_pct: number };
+type PartnerOpt = { id: string; name: string; default_commission_pct: number; default_pax_tiers?: unknown };
 type Loaded = {
   id: string; parent_quotation_id: string | null; version: number; title: string | null; status?: QuotationStatus;
   partner_id: string | null; partner_name: string | null; market: string; start_date: string | null; end_date?: string | null; snapshot: unknown;
@@ -105,7 +110,7 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] } }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
@@ -153,10 +158,20 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [leaders, setLeaders] = useState(() => (init ? structuredClone(init.leaders)
     : props.commercialDefaults ? Array.from({ length: props.commercialDefaults.leaders }, () => ({ cost: null }))
     : structuredClone(DEMO_INPUT.leaders)));
+  // S3 / LEG-009 — tiers + their EXPLICIT origin. Loaded snapshots keep their frozen rows; a
+  // legacy snapshot without a marker is treated as an explicit override (authored-as-saved, so a
+  // later Partner change can never silently rewrite it). NEW quotes resolve
+  // Global default → Partner full setup (→ user edits create a Quotation override).
+  const globalDefaultTiers = props.commercialDefaults?.tiers.length ? props.commercialDefaults.tiers : DEMO_INPUT.tiers;
+  const partnerSetupOf = (pid: string): Tier[] | null =>
+    parsePartnerPaxTiers(props.partners.find((x) => x.id === pid)?.default_pax_tiers);
   const [tiers, setTiers] = useState(() => (init?.tiers.length ? structuredClone(init.tiers)
-    : props.commercialDefaults?.tiers.length ? structuredClone(props.commercialDefaults.tiers)
-    : structuredClone(DEMO_INPUT.tiers)));
+    : resolvePaxTiers({ globalDefault: globalDefaultTiers, partnerSetup: partnerSetupOf(loaded?.partner_id ?? "") }).tiers));
+  const [tiersOrigin, setTiersOrigin] = useState<PaxTiersOrigin>(() => (init?.tiers.length
+    ? (init.tiersOrigin ?? "quotation")
+    : resolvePaxTiers({ globalDefault: globalDefaultTiers, partnerSetup: partnerSetupOf(loaded?.partner_id ?? "") }).origin));
   const [overrides, setOverrides] = useState<Record<string, number>>(() => init?.overrides ?? {});
+  const tiersReadOnly = props.role === "finance"; // LEG-010: Finance is read-only for tier authoring
 
   // save panel
   const [partnerId, setPartnerId] = useState(loaded?.partner_id ?? "");
@@ -240,20 +255,59 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, note: t.note ?? "", net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
   const localFmt = (x: number) => `${saleCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  // Add / remove a pax option. Overrides are keyed by tier index ("t<i>"), so a removal
-  // must drop t<i> and shift higher keys down by one to stay aligned with the tiers array.
-  const addTier = () => setTiers((p) => [...p, { pax: 10, veh: "sprinter", pct: 0, pp: 0, note: "" }]);
-  const removeTier = (i: number) => {
-    setTiers((p) => p.filter((_, k) => k !== i));
-    setOverrides((o) => {
-      const nx: Record<string, number> = {};
-      for (const key of Object.keys(o)) {
-        const idx = Number(key.slice(1));
-        if (idx === i) continue;
-        nx["t" + (idx > i ? idx - 1 : idx)] = o[key];
-      }
-      return nx;
-    });
+  // S3 — tier row operations (shared pure ops from lib/pricing/paxTiers; overrides "t<i>" keys
+  // are remapped in the SAME operation). Any structural or field edit of inherited rows turns
+  // the setup into an EXPLICIT Quotation override (LEG-009 — badge updates, nothing else moves).
+  const markTiersEdited = () => setTiersOrigin((o) => (o === "quotation" ? o : "quotation"));
+  const applyTierOp = (op: (s: { tiers: readonly Tier[]; overrides: Record<string, number> }) => { tiers: readonly Tier[]; overrides: Record<string, number> }) => {
+    if (tiersReadOnly) return;
+    const next = op({ tiers, overrides });
+    setTiers(next.tiers as Tier[]);
+    setOverrides(next.overrides);
+    markTiersEdited();
+  };
+  const addTier = () => applyTierOp((s) => addTierRow(s));
+  const removeTier = (i: number) => applyTierOp((s) => removeTierRow(s, i));
+  const duplicateTier = (i: number) => applyTierOp((s) => duplicateTierRow(s, i));
+  const moveTier = (i: number, dir: -1 | 1) => applyTierOp((s) => moveTierRow(s, i, dir));
+  const editTier = (i: number, patch: Partial<Tier>) => {
+    if (tiersReadOnly) return;
+    setTiers((p) => p.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+    markTiersEdited();
+  };
+  // Explicit reset/revert to the CURRENT inherited resolution (Partner setup else global).
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resetTiersToInherited = () => {
+    const resolved = resolvePaxTiers({ globalDefault: globalDefaultTiers, partnerSetup: partnerSetupOf(partnerId) });
+    setTiers(resolved.tiers);
+    setTiersOrigin(resolved.origin);
+    setOverrides({});
+    setConfirmReset(false);
+  };
+  // Explicit, confirmed "Save current tiers as partner default" (Admin/Master only — LEG-009/010).
+  const canSaveAsPartnerDefault = (props.role === "admin" || props.role === "master") && Boolean(partnerId);
+  const [confirmSaveAsDefault, setConfirmSaveAsDefault] = useState(false);
+  const [savingPartnerTiers, setSavingPartnerTiers] = useState(false);
+  const [partnerTiersMsg, setPartnerTiersMsg] = useState<string | null>(null);
+  async function saveTiersAsPartnerDefault() {
+    setSavingPartnerTiers(true); setPartnerTiersMsg(null);
+    try {
+      await savePartnerPaxTiers(partnerId, structuredClone(tiers));
+      setPartnerTiersMsg("Partner default replaced ✓ (future/new quotations inherit it; this quotation and saved versions are unchanged)");
+    } catch (e) {
+      setPartnerTiersMsg(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSavingPartnerTiers(false); setConfirmSaveAsDefault(false);
+    }
+  }
+  // Picking a partner BEFORE any tier edit re-resolves the inherited setup; after an explicit
+  // override it never touches the rows (no silent replacement — LEG-009).
+  const onPartnerPicked = (pid: string) => {
+    if (tiersReadOnly || tiersOrigin === "quotation") return;
+    const resolved = resolvePaxTiers({ globalDefault: globalDefaultTiers, partnerSetup: partnerSetupOf(pid) });
+    setTiers(resolved.tiers);
+    setTiersOrigin(resolved.origin);
+    setOverrides({});
   };
 
   async function onSave() {
@@ -264,7 +318,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     try {
       const snapshot = {
         startDate, market, stays, checkIns,
-        lines, fx, leaders, tiers, overrides,
+        lines, fx, leaders, tiers, overrides, tiersOrigin, // S3/LEG-009: explicit origin marker
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
         countries, halalFriendly, program,
         ...headerMetaToSnapshotFields(meta), // P1-C: tourCode/orderType/airports/flights (empty fields omitted)
@@ -516,6 +570,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
 
         {/* RESULTS */}
         <Card title="Price per pax tier" sub={`Supplier costs convert to the sale currency (${saleCurrency}); markup/fixed profit is added in it; the partner is QUOTED in ${saleCurrency}, rounded up to the cent. The USD column is the management/P&L figure.`}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tiersOrigin === "quotation" ? "border-violet-300 bg-violet-50 text-violet-700" : tiersOrigin === "partner" ? "border-sky-300 bg-sky-50 text-sky-700" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
+              {PAX_TIERS_ORIGIN_LABEL[tiersOrigin]}
+            </span>
+            {tiersReadOnly && <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-700">Finance · read-only</span>}
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
@@ -529,25 +589,65 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                   const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
                   return (
                     <tr key={i} className="border-t border-slate-100 text-slate-800">
-                      <td className="py-2"><input value={t.note ?? ""} placeholder="e.g. 23+1 FOC" onChange={(e) => setTiers((p) => p.map((x, k) => k === i ? { ...x, note: e.target.value } : x))} className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></td>
-                      <td><NumIn w="w-16" value={t.pax} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pax: v } : x))} /></td>
-                      <td><Sel value={t.veh} options={VEHS} w="w-24" onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, veh: v } : x))} />
-                        <span className={`ml-1 text-[11px] ${overCap ? "font-bold text-red-600" : "text-slate-400"}`}>cap {VEH_CAP[t.veh]}</span></td>
-                      <td><NumIn w="w-14" value={t.pct} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pct: v } : x))} /></td>
-                      <td><NumIn w="w-20" value={t.pp} onChange={(v) => setTiers((p) => p.map((x, k) => k === i ? { ...x, pp: v } : x))} /></td>
+                      {tiersReadOnly ? (<>
+                        <td className="py-2 text-slate-700">{t.note ?? ""}</td>
+                        <td className="tabular-nums">{t.pax}</td>
+                        <td>{t.veh}<span className="ml-1 text-[11px] text-slate-400">cap {VEH_CAP[t.veh]}</span></td>
+                        <td className="tabular-nums">{t.pct}</td>
+                        <td className="tabular-nums">{t.pp}</td>
+                      </>) : (<>
+                        <td className="py-2"><input value={t.note ?? ""} placeholder="e.g. 23+1 FOC" onChange={(e) => editTier(i, { note: e.target.value })} className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></td>
+                        <td><NumIn w="w-16" value={t.pax} onChange={(v) => editTier(i, { pax: v })} /></td>
+                        <td><Sel value={t.veh} options={VEHS} w="w-24" onChange={(v) => editTier(i, { veh: v })} />
+                          <span className={`ml-1 text-[11px] ${overCap ? "font-bold text-red-600" : "text-slate-400"}`}>cap {VEH_CAP[t.veh]}</span></td>
+                        <td><NumIn w="w-14" value={t.pct} onChange={(v) => editTier(i, { pct: v })} /></td>
+                        <td><NumIn w="w-20" value={t.pp} onChange={(v) => editTier(i, { pp: v })} /></td>
+                      </>)}
                       <td className="text-right tabular-nums text-slate-500">{localFmt(netLocal)}</td>
                       <td className="text-right font-bold tabular-nums text-[#1b2c46]">{localFmt(sLocal)}</td>
                       <td className="text-right tabular-nums text-slate-600">{fmt(s)}</td>
-                      <td className="text-right"><NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
-                        onChange={(v) => setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; })} /></td>
-                      <td className="text-right"><button type="button" onClick={() => removeTier(i)} disabled={tiers.length <= 1} title="Remove option" className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30">✕</button></td>
+                      <td className="text-right">{tiersReadOnly ? <span className="tabular-nums text-slate-500">{ov ?? "—"}</span> : <NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
+                        onChange={(v) => { setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; }); markTiersEdited(); }} />}</td>
+                      <td className="text-right whitespace-nowrap">
+                        {!tiersReadOnly && (<>
+                          <button type="button" onClick={() => moveTier(i, -1)} disabled={i === 0} title="Move up" aria-label={`Move tier ${i + 1} up`} className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30">↑</button>
+                          <button type="button" onClick={() => moveTier(i, 1)} disabled={i === tiers.length - 1} title="Move down" aria-label={`Move tier ${i + 1} down`} className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30">↓</button>
+                          <button type="button" onClick={() => duplicateTier(i)} title="Duplicate option" aria-label={`Duplicate tier ${i + 1}`} className="px-1 text-slate-400 hover:text-[#0c6f84]">⧉</button>
+                          <button type="button" onClick={() => removeTier(i)} disabled={tiers.length <= 1} title="Remove option" aria-label={`Remove tier ${i + 1}`} className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30">✕</button>
+                        </>)}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <button type="button" onClick={addTier} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add pax option</button>
+          {!tiersReadOnly && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={addTier} className="rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add pax option</button>
+              {tiersOrigin === "quotation" && !confirmReset && (
+                <button type="button" onClick={() => setConfirmReset(true)} className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">Reset to inherited tiers</button>
+              )}
+              {confirmReset && (
+                <span className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                  Replace these rows with the current {partnerSetupOf(partnerId) ? "Partner default" : "Global default"} setup? Sell overrides are cleared.
+                  <button type="button" onClick={resetTiersToInherited} className="rounded bg-amber-600 px-2 py-0.5 font-semibold text-white hover:bg-amber-700">Reset</button>
+                  <button type="button" onClick={() => setConfirmReset(false)} className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-800">Cancel</button>
+                </span>
+              )}
+              {canSaveAsPartnerDefault && !confirmSaveAsDefault && (
+                <button type="button" onClick={() => setConfirmSaveAsDefault(true)} className="rounded-lg border border-[#16a9c7] bg-white px-3 py-1 text-xs font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">Save current tiers as partner default</button>
+              )}
+              {confirmSaveAsDefault && (
+                <span className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                  This REPLACES the partner’s complete default setup and affects future/new inherited quotations. Already saved quotations, versions and this quotation’s override are NOT rewritten.
+                  <button type="button" onClick={saveTiersAsPartnerDefault} disabled={savingPartnerTiers} className="rounded bg-[#16a9c7] px-2 py-0.5 font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{savingPartnerTiers ? "Saving…" : "Replace partner default"}</button>
+                  <button type="button" onClick={() => setConfirmSaveAsDefault(false)} disabled={savingPartnerTiers} className="rounded border border-sky-300 bg-white px-2 py-0.5 font-semibold text-sky-900">Cancel</button>
+                </span>
+              )}
+              {partnerTiersMsg && <span className={`text-xs ${partnerTiersMsg.startsWith("Failed") ? "text-red-600" : "text-emerald-700"}`}>{partnerTiersMsg}</span>}
+            </div>
+          )}
           <p className="mt-1 text-xs text-slate-500">Add multiple options for the same pax range (e.g. <b>10+1 FOC Sprinter</b> vs <b>10+1 FOC coach</b>) or a custom group like <b>23+1 FOC</b>. The +1 FOC / tour leader is set in the leaders section, not the pax count.</p>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="Hotel DBL pp" value={fmt(H.dblpp)} hint={`${H.nights} nights`} />
@@ -632,7 +732,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         <Card title="Save quotation" accent sub="Freezes this calculation (itinerary + prices + results) under the partner. A quotation is not a reservation until confirmed.">
           <div className="flex flex-wrap items-end gap-4">
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
-              <select value={partnerId} onChange={(e) => { const v = e.target.value; setPartnerId(v); const found = props.partners.find((x) => x.id === v); if (found) setPartnerName(found.name); }}
+              <select value={partnerId} onChange={(e) => { const v = e.target.value; setPartnerId(v); const found = props.partners.find((x) => x.id === v); if (found) setPartnerName(found.name); onPartnerPicked(v); }}
                 className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">
                 <option value="">— free text / none —</option>
                 {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -658,11 +758,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             </label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Valid until <span className="font-normal normal-case text-slate-400">(offer expiry)</span></div>
               <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
-            <button onClick={onSave} disabled={saving || !durationDecision.ok}
+            <button onClick={onSave} disabled={saving || !durationDecision.ok || tiersReadOnly}
+              title={tiersReadOnly ? "Finance is read-only for quotation authoring" : undefined}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
             </button>
-            <button onClick={onSaveTemplate} disabled={saving}
+            <button onClick={onSaveTemplate} disabled={saving || tiersReadOnly}
+              title={tiersReadOnly ? "Finance is read-only for quotation authoring" : undefined}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
               {props.templateRecalc ? "Save template version" : "Save as template"}
             </button>

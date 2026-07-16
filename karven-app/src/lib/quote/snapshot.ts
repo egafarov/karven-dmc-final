@@ -3,6 +3,7 @@
 
 import type { Line, Tier, Leader, FxTable, VehKey } from "../pricing/engine";
 import { VEH_CAP } from "../pricing/engine";
+import { isPaxTiersOrigin, type PaxTiersOrigin } from "../pricing/paxTiers";
 import type { Market } from "../rates/resolve";
 import { coerceAlts, coerceOrSimilar, type HotelAlt } from "./hotelOptions";
 import { parseTourDuration, type TourDuration } from "./duration";
@@ -26,6 +27,11 @@ export interface QuotationSnapshot {
   // CORE-2B B1 — authoritative, programme-derived tour duration carried in the snapshot.
   // Purely additive & optional: absent/malformed parses to undefined; no behaviour wiring here.
   tourDuration?: TourDuration;
+  // S3 / LEG-009 — EXPLICIT origin of the snapshot's tiers: "global" | "partner" (inherited,
+  // unedited) or "quotation" (explicit override). Purely additive & optional: absent/malformed
+  // parses to undefined (legacy snapshots stay authored-as-saved; a Partner change never
+  // rewrites them). Origin is never INFERRED from row equality with the inherited setup.
+  tiersOrigin?: PaxTiersOrigin;
 }
 
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -88,6 +94,7 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
   if (!Array.isArray(o.stays) || !Array.isArray(o.tiers)) return null;
   // Additive: carry an explicit authoritative duration when present; absent/malformed → omitted.
   const tourDuration = parseTourDuration(raw);
+  const tiersOrigin = isPaxTiersOrigin(o.tiersOrigin) ? o.tiersOrigin : undefined;
   return {
     startDate: str(o.startDate, "2026-07-10"),
     market: o.market === "individual" ? "individual" : "group",
@@ -98,6 +105,7 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
     tiers: (o.tiers as unknown[]).map(coerceTier),
     overrides: (o.overrides && typeof o.overrides === "object" ? (o.overrides as Record<string, number>) : {}),
     ...(tourDuration ? { tourDuration } : {}),
+    ...(tiersOrigin ? { tiersOrigin } : {}),
   };
 }
 

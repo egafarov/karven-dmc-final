@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import {
-  type PricingInput, type VehKey, type Hotel, type Line,
+  type PricingInput, type VehKey, type Hotel, type Line, type Tier,
   hotelAgg, ssCost, perPersonCost, groupTotalUSD, transportUSD,
   focTotal, computedLeaderCost, netCost, sell, tripleNet,
   childInfo, warnings, VEH_CAP,
 } from "@/lib/pricing/engine";
+import { addTierRow, removeTierRow, duplicateTierRow, moveTierRow } from "@/lib/pricing/paxTiers";
 import { DEMO_INPUT } from "./demoInput";
 
 /* ---------- helpers ---------- */
@@ -82,6 +83,17 @@ export default function PricingPage() {
 
   const patch = (fn: (d: PricingInput) => void) =>
     setInput((prev) => { const next = structuredClone(prev); fn(next); return next; });
+
+  // S3 — shared tier row ops (lib/pricing/paxTiers): reorder/duplicate/remove keep the
+  // "t<i>"-keyed sell overrides aligned with the rows in the SAME operation.
+  const tierOp = (fn: (s: { tiers: readonly Tier[]; overrides: Record<string, number> }) => { tiers: readonly Tier[]; overrides: Record<string, number> }) =>
+    setInput((prev) => {
+      const next = structuredClone(prev);
+      const r = fn({ tiers: next.tiers, overrides: next.overrides ?? {} });
+      next.tiers = r.tiers as Tier[];
+      next.overrides = r.overrides;
+      return next;
+    });
 
   const fxKeys = useMemo(() => Object.keys(input.fx), [input.fx]);
 
@@ -169,11 +181,15 @@ export default function PricingPage() {
                             if (!v) delete d.overrides["t" + i]; else d.overrides["t" + i] = v;
                           })} />
                       </td>
-                      <td className="text-right">
-                        {input.tiers.length > 1 && (
-                          <button onClick={() => patch((d) => { d.tiers.splice(i, 1); })}
-                            className="text-slate-400 hover:text-red-600" title="Remove tier">✕</button>
-                        )}
+                      <td className="text-right whitespace-nowrap">
+                        <button onClick={() => tierOp((s) => moveTierRow(s, i, -1))} disabled={i === 0}
+                          className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30" title="Move up" aria-label={`Move tier ${i + 1} up`}>↑</button>
+                        <button onClick={() => tierOp((s) => moveTierRow(s, i, 1))} disabled={i === input.tiers.length - 1}
+                          className="px-1 text-slate-400 hover:text-[#0c6f84] disabled:opacity-30" title="Move down" aria-label={`Move tier ${i + 1} down`}>↓</button>
+                        <button onClick={() => tierOp((s) => duplicateTierRow(s, i))}
+                          className="px-1 text-slate-400 hover:text-[#0c6f84]" title="Duplicate tier" aria-label={`Duplicate tier ${i + 1}`}>⧉</button>
+                        <button onClick={() => tierOp((s) => removeTierRow(s, i))} disabled={input.tiers.length <= 1}
+                          className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30" title="Remove tier" aria-label={`Remove tier ${i + 1}`}>✕</button>
                       </td>
                     </tr>
                   );
@@ -182,7 +198,7 @@ export default function PricingPage() {
             </table>
           </div>
           <button
-            onClick={() => patch((d) => { d.tiers.push({ pax: 10, veh: "sprinter", pct: 15, pp: 0 }); })}
+            onClick={() => tierOp((s) => addTierRow(s, { pax: 10, veh: "sprinter", pct: 15, pp: 0 }))}
             className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]"
           >+ Add tier</button>
 

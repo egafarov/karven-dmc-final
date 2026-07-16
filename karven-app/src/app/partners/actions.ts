@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { actionContext as context } from "@/lib/supabase/actionContext";
 import { suggestPartnerCode, type Tier, type PartnerStatus, type ContactRole, type Channel } from "@/lib/partner/terms";
 import { isValidPartnerCode } from "@/lib/invoice/partnerNumber";
+import { validatePartnerPaxTiersInput } from "@/lib/pricing/paxTiers";
+import type { Tier as PaxTier } from "@/lib/pricing/engine";
 
 export interface CreatePartnerInput {
   name: string; code?: string; country?: string; tier?: Tier; status?: PartnerStatus;
@@ -47,6 +49,29 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/partners/${id}`);
+  revalidatePath("/partners");
+}
+
+/** S3 / LEG-009/010 — replace (or remove, with null) a partner's COMPLETE pax-tier setup.
+ *  Full replacement in ONE update (transactional); row order + duplicates stored verbatim.
+ *  Role matrix: Admin (global) or Master (office tree) — enforced here for a clean message AND
+ *  authoritatively in the DB by the 0067 column-guard trigger (F1 helpers; never client role).
+ *  Finance / Supervisor / Regular are rejected. Saved quotations are NEVER touched by this. */
+export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | null): Promise<void> {
+  const { supabase, role } = await context();
+  if (role !== "admin" && role !== "master")
+    throw new Error("Partner default tiers are managed by Admin or the office-tree Master only.");
+  const clean = validatePartnerPaxTiersInput(tiers);
+  const { data, error } = await supabase.from("partner")
+    .update({ default_pax_tiers: clean, updated_at: new Date().toISOString() })
+    .eq("id", partnerId).select("id");
+  if (error) {
+    if (error.message.includes("PARTNER_PAX_TIERS_FORBIDDEN"))
+      throw new Error("You may only manage default tiers for partners inside your office tree.");
+    throw new Error(error.message);
+  }
+  if (!data?.length) throw new Error("Partner not found or not permitted.");
+  revalidatePath(`/partners/${partnerId}`);
   revalidatePath("/partners");
 }
 
