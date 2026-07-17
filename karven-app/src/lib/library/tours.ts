@@ -13,7 +13,6 @@ export type NormQuote = {
   title: string;
   status: string;            // quotation status (draft/sent/follow_up/revised/won/lost/expired)
   partner: string | null;    // partner display name
-  sourceMarket: string | null;
   version: number;
   countries: string[];
   halal: boolean;
@@ -38,7 +37,6 @@ export type TourRow = {
   fromPp: number | null;
   status: string;            // overall: Won | Sent | Lost | Draft
   freshness: "cur" | "old";
-  sourceMarkets: string[];
   sendCount: number;
   partnerCount: number;
   versionCount: number;
@@ -90,7 +88,6 @@ export function buildTours(quotes: NormQuote[], now: Date = new Date()): TourRow
     const latest = sorted[0];
     const sends: Send[] = sorted.map((q) => ({ date: q.createdAt, partner: q.partner, version: q.version, status: q.status, by: q.createdBy }));
     const partners = new Set(sorted.map((q) => q.partner).filter((p): p is string => !!p));
-    const markets = [...new Set(sorted.map((q) => q.sourceMarket).filter((m): m is string => !!m))];
     const fromVals = sorted.map((q) => q.fromPp).filter((v): v is number => v != null && Number.isFinite(v));
     const newestSaved = sorted.map((q) => q.savedAt).filter((s): s is string => !!s)
       .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
@@ -108,7 +105,6 @@ export function buildTours(quotes: NormQuote[], now: Date = new Date()): TourRow
       fromPp: fromVals.length ? Math.min(...fromVals) : null,
       status: overallStatus(sorted.map((q) => q.status)),
       freshness: freshnessOf(newestSaved, now),
-      sourceMarkets: markets,
       sendCount: sorted.length,
       partnerCount: partners.size,
       versionCount,
@@ -132,7 +128,6 @@ export type TourFilters = {
   partner?: string;
   status?: string;          // Won/Sent/Lost/Draft or ""
   opt?: "1" | "0" | "";
-  market?: string;          // source market or ""
   meal?: string;            // BB/HB/FB or ""
 };
 
@@ -154,7 +149,6 @@ export function filterTours(rows: TourRow[], f: TourFilters): TourRow[] {
     if (f.status && t.status !== f.status) return false;
     if (f.opt === "1" && !t.hasOpt) return false;
     if (f.opt === "0" && t.hasOpt) return false;
-    if (f.market && !t.sourceMarkets.includes(f.market)) return false;
     if (f.meal && t.meal !== f.meal) return false;
     return true;
   });

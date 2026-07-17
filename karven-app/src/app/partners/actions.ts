@@ -6,16 +6,27 @@ import { suggestPartnerCode, type Tier, type PartnerStatus, type ContactRole, ty
 import { isValidPartnerCode } from "@/lib/invoice/partnerNumber";
 import { validatePartnerPaxTiersInput } from "@/lib/pricing/paxTiers";
 import type { Tier as PaxTier } from "@/lib/pricing/engine";
+import { isValidCountryCode } from "@/lib/geo/countries";
+import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
+
+// S1 / LEG-001 — Partner geography is CONTROLLED: country is a required ISO 3166-1 code,
+// city is an approved tenant catalogue row (tenant-bound composite FK in 0069 makes a
+// city/country mismatch impossible at the DB), languages are ISO 639-1 codes written only
+// through the set_partner_languages RPC. Source market is REMOVED (LEG-001) — it must
+// never reappear in inputs or allowlists. Free-text country/languages columns are gone.
 
 export interface CreatePartnerInput {
-  name: string; code?: string; country?: string; tier?: Tier; status?: PartnerStatus;
-  currency?: string; sourceMarkets?: string; languages?: string; segmentFocus?: string;
+  name: string; code?: string; countryCode: string; tier?: Tier; status?: PartnerStatus;
+  currency?: string; segmentFocus?: string;
   creditLimit?: number | null; creditDays?: number; defaultCommissionPct?: number; paymentTerms?: string; notes?: string;
 }
 
 export async function createPartner(input: CreatePartnerInput): Promise<string> {
   const { supabase, userId, tenantId, officeId } = await context();
   if (!input.name?.trim()) throw new Error("Partner name is required.");
+  const countryCode = input.countryCode?.trim().toUpperCase();
+  if (!countryCode) throw new Error("Country is required.");
+  if (!isValidCountryCode(countryCode)) throw new Error("Unknown country — pick one from the list.");
 
   let code = input.code?.trim().toUpperCase();
   // P2.1C: the partner code doubles as the invoice prefix (WGN-2706-03) — a user-typed code
@@ -28,8 +39,8 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
   }
   const { data, error } = await supabase.from("partner").insert({
     tenant_id: tenantId, office_id: officeId, code, name: input.name.trim(),
-    country: input.country?.trim() || null, tier: input.tier ?? "regular", status: input.status ?? "active",
-    currency: input.currency || "USD", source_markets: input.sourceMarkets || null, languages: input.languages || null,
+    country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
+    currency: input.currency || "USD",
     segment_focus: input.segmentFocus || null, credit_limit: input.creditLimit ?? null, credit_days: input.creditDays ?? 0,
     default_commission_pct: input.defaultCommissionPct ?? 0, payment_terms: input.paymentTerms || null, notes: input.notes || null,
     created_by: userId,
@@ -41,14 +52,121 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase } = await context();
-  const allowed = ["name", "country", "tier", "status", "currency", "source_markets", "languages",
+  const allowed = ["name", "country_code", "city_id", "tier", "status", "currency",
     "segment_focus", "credit_limit", "credit_days", "default_commission_pct", "payment_terms", "notes", "active"];
   const clean: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
+
+  // Controlled geography rules (LEG-001). The 0069 composite FK is the DB authority;
+  // these checks produce clear messages and forbid ANY silent behavior.
+  if ("country_code" in clean) {
+    const cc = typeof clean.country_code === "string" ? clean.country_code.trim().toUpperCase() : clean.country_code;
+    if (!cc) throw new Error("Country is required and cannot be cleared.");
+    if (!isValidCountryCode(cc as string)) throw new Error("Unknown country — pick one from the list.");
+    clean.country_code = cc;
+  }
+  if ("country_code" in clean || ("city_id" in clean && clean.city_id != null)) {
+    const { data: cur, error: e0 } = await supabase.from("partner")
+      .select("id, country_code, city_id").eq("id", id).single();
+    if (e0) throw new Error(e0.message);
+    const nextCountry = ("country_code" in clean ? clean.country_code : cur.country_code) as string | null;
+    const nextCity = ("city_id" in clean ? clean.city_id : cur.city_id) as string | null;
+    if (nextCity != null) {
+      if (!nextCountry) throw new Error("Pick a country before picking a city.");
+      const { data: city, error: e1 } = await supabase.from("city")
+        .select("id, country_code").eq("id", nextCity).maybeSingle();
+      if (e1) throw new Error(e1.message);
+      if (!city) throw new Error("City not found in the catalogue.");
+      if (city.country_code !== nextCountry) {
+        throw new Error("The selected city belongs to another country — changing the country clears the city (confirm in the form).");
+      }
+    }
+  }
+
   const { data, error } = await supabase.from("partner").update(clean).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/partners/${id}`);
+  revalidatePath("/partners");
+}
+
+/** S1 / LEG-001 — one-click geography save: country/city patch + controlled language set.
+ *  Languages go through the set_partner_languages RPC (transactional full replacement,
+ *  exact-key audit, DB-side role mirror of the partner-edit posture). Unknown codes are
+ *  REJECTED loudly — never silently dropped. */
+export async function savePartnerGeography(
+  partnerId: string,
+  input: { countryCode: string; cityId: string | null; languageCodes: string[] },
+): Promise<void> {
+  const { supabase } = await context();
+  const unknown = (input.languageCodes ?? []).filter((c) => !isValidLanguageCode(c));
+  if (unknown.length) throw new Error(`Unknown language code(s): ${unknown.join(", ")}`);
+  const codes = normalizeLanguageCodes(input.languageCodes);
+  await updatePartner(partnerId, { country_code: input.countryCode, city_id: input.cityId });
+  const { error } = await supabase.rpc("set_partner_languages", { p_partner_id: partnerId, p_codes: codes });
+  if (error) {
+    if (error.message.includes("PARTNER_LANGUAGES_FORBIDDEN"))
+      throw new Error("You may not edit this partner's languages.");
+    throw new Error(error.message);
+  }
+  revalidatePath(`/partners/${partnerId}`);
+}
+
+/** S1 / LEG-001 (FINAL, RPC-only) — employee requests a missing city through the 0069
+ *  `request_city` DEFINER RPC. The client supplies ONLY partnerId + countryCode + name;
+ *  actor/tenant/office/status/normalized-name are derived inside the database. Strict
+ *  Country rules: the partner must already have a SAVED country and the request must
+ *  match it exactly — the UI says "Save the Partner Country first, then request a
+ *  missing City." A pending request is never canonical. */
+export type CityRequestResult = "exists" | "already_pending" | "requested";
+
+export async function requestCity(input: { countryCode: string; name: string; partnerId: string }): Promise<CityRequestResult> {
+  const { supabase } = await context();
+  const { data, error } = await supabase.rpc("request_city", {
+    p_partner_id: input.partnerId,
+    p_country_code: input.countryCode,
+    p_name: input.name,
+  });
+  if (error) {
+    if (error.message.includes("PARTNER_COUNTRY_REQUIRED")) throw new Error("Save the Partner Country first, then request a missing City.");
+    if (error.message.includes("CITY_REQUEST_COUNTRY_MISMATCH")) throw new Error("The requested country must match the partner's saved country.");
+    if (error.message.includes("CITY_REQUEST_NAME_INVALID")) throw new Error("City name is required (max 120 characters).");
+    if (error.message.includes("CITY_REQUEST_FORBIDDEN")) throw new Error("You may not request cities for this partner.");
+    if (error.message.includes("PARTNER_NOT_FOUND")) throw new Error("Partner not found.");
+    throw new Error(error.message);
+  }
+  const kind = ((data as { kind?: string } | null)?.kind ?? "requested") as CityRequestResult;
+  revalidatePath(`/partners/${input.partnerId}`);
+  revalidatePath("/partners");
+  return kind;
+}
+
+/** Admin (tenant-global) / Master (own office tree) approve: links or creates the
+ *  canonical City under the request's country — enforced inside the 0069 DEFINER RPC. */
+export async function approveCityRequest(requestId: string, partnerId?: string | null): Promise<string> {
+  const { supabase } = await context();
+  const { data, error } = await supabase.rpc("approve_city_request", { p_request_id: requestId });
+  if (error) {
+    if (error.message.includes("CITY_APPROVAL_FORBIDDEN")) throw new Error("Only Admin or the office-tree Master may approve city requests.");
+    if (error.message.includes("CITY_REQUEST_NOT_PENDING")) throw new Error("This request has already been reviewed.");
+    if (error.message.includes("CITY_REQUEST_NOT_FOUND")) throw new Error("Request not found.");
+    throw new Error(error.message);
+  }
+  if (partnerId) revalidatePath(`/partners/${partnerId}`);
+  revalidatePath("/partners");
+  return data as string;
+}
+
+export async function rejectCityRequest(requestId: string, reason?: string, partnerId?: string | null): Promise<void> {
+  const { supabase } = await context();
+  const { error } = await supabase.rpc("reject_city_request", { p_request_id: requestId, p_reason: reason ?? null });
+  if (error) {
+    if (error.message.includes("CITY_APPROVAL_FORBIDDEN")) throw new Error("Only Admin or the office-tree Master may reject city requests.");
+    if (error.message.includes("CITY_REQUEST_NOT_PENDING")) throw new Error("This request has already been reviewed.");
+    if (error.message.includes("CITY_REQUEST_NOT_FOUND")) throw new Error("Request not found.");
+    throw new Error(error.message);
+  }
+  if (partnerId) revalidatePath(`/partners/${partnerId}`);
   revalidatePath("/partners");
 }
 

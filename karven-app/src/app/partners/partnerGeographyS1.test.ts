@@ -1,0 +1,189 @@
+// S1 Phase A — source pins for controlled Partner geography (LEG-001; FINAL discovery
+// architecture). Client components use hooks, so — like paxTierAuthoringS3.test — we pin
+// SOURCE regions instead of rendering: 0069 migration contracts (RPC-only city requests,
+// DB Country guard, independently safe Partner audit, ACLs), action allowlists, UI rules
+// and the complete removal of Source market from every active path.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
+const m69 = readFileSync(join(process.cwd(), "supabase", "migrations", "0069_partner_geography_reference.sql"), "utf8");
+const partnerActions = read("app", "partners", "actions.ts");
+const geoCard = read("app", "partners", "GeographyCard.tsx");
+const requestsPanel = read("app", "partners", "CityRequestsPanel.tsx");
+const partnersClient = read("app", "partners", "PartnersClient.tsx");
+const partnersPage = read("app", "partners", "page.tsx");
+const partnerDetail = read("app", "partners", "[id]", "PartnerDetailClient.tsx");
+const partnerDetailPage = read("app", "partners", "[id]", "page.tsx");
+const reservationsPage = read("app", "reservations", "page.tsx");
+const reservationsClient = read("app", "reservations", "ReservationsClient.tsx");
+const libraryPage = read("app", "library", "page.tsx");
+const libraryClient = read("app", "library", "LibraryClient.tsx");
+const toursLib = read("lib", "library", "tours.ts");
+
+describe("0069 — city requests are RPC-only (FINAL Blocker A)", () => {
+  it("no client INSERT/UPDATE/DELETE policy exists on city_request", () => {
+    expect(m69).not.toMatch(/create policy\s+\w*city_request\w*\s+on public\.city_request for (insert|update|delete|all)/i);
+    expect(m69).toMatch(/create policy city_request_select on public\.city_request for select/);
+  });
+  it("request_city derives context internally and enforces strict Country rules", () => {
+    expect(m69).toContain("create or replace function public.request_city(p_partner_id uuid, p_country_code text, p_name text)");
+    expect(m69).toContain("PARTNER_COUNTRY_REQUIRED");
+    expect(m69).toContain("CITY_REQUEST_COUNTRY_MISMATCH");
+    expect(m69).toContain("CITY_REQUEST_NAME_INVALID");
+    // trusted boundary: office/tenant anchored from the Partner row, requester from auth.uid()
+    expect(m69).toContain("values (prt.tenant_id, prt.office_id, prt.id, v_cc, v_name, auth.uid())");
+    // narrow result kinds
+    expect(m69).toContain("'kind', 'exists'");
+    expect(m69).toContain("'kind', 'already_pending'");
+    expect(m69).toContain("'kind', 'requested'");
+  });
+  it("approval stays Admin-global / Master-tree and never assigns partner.city_id", () => {
+    expect(m69).toContain("CITY_APPROVAL_FORBIDDEN");
+    expect(m69).toContain("private.auth_can_manage_office(req.office_id)");
+    expect(m69).not.toMatch(/update public\.partner[\s\S]{0,120}set[\s\S]{0,120}city_id/i);
+  });
+});
+
+describe("0069 — DB Country transition guard (FINAL Blocker A/§2)", () => {
+  it("partner_geography_guard exists with the exact trigger surface", () => {
+    expect(m69).toContain("create or replace function private.partner_geography_guard()");
+    expect(m69).toContain("before insert or update of country_code, city_id on public.partner");
+  });
+  it("INSERT requires Country; UPDATE has the byte-equivalence grandfather escape", () => {
+    expect(m69).toMatch(/tg_op = 'INSERT'[\s\S]{0,200}PARTNER_COUNTRY_REQUIRED/);
+    expect(m69).toContain("(new.country_code, new.city_id) is not distinct from (old.country_code, old.city_id)");
+  });
+  it("tenant-bound composite FK + city-needs-country CHECK stay in place", () => {
+    expect(m69).toContain("foreign key (tenant_id, city_id, country_code)");
+    expect(m69).toContain("references public.city (tenant_id, id, country_code)");
+    expect(m69).toContain("partner_city_requires_country");
+  });
+});
+
+describe("0069 — independently safe Partner audit (FINAL Blocker B/§3)", () => {
+  it("S3 audit_partner is narrowed to REAL tier changes only (0068 untouched)", () => {
+    expect(m69).toMatch(/create trigger audit_partner\s+after update of default_pax_tiers on public\.partner\s+for each row\s+when \(old\.default_pax_tiers is distinct from new\.default_pax_tiers\)/);
+    expect(m69).toContain("execute function private.partner_audit_capture()");
+  });
+  it("S1 capture emits lifecycle + geography events with exact allowlist payloads", () => {
+    expect(m69).toContain("'audit_event', 'partner_created'");
+    expect(m69).toContain("'audit_event', 'partner_deleted'");
+    expect(m69).toContain("'audit_event', 'partner_geography_changed'");
+    expect(m69).toContain("after insert or delete or update of country_code, city_id on public.partner");
+    // lifecycle reuses the 0068 redact (tenant/office/pax_tiers_origin/pax_tiers_rows) — allowlist, not full row
+    expect(m69).toMatch(/partner_audit_redact\(to_jsonb\(new\)\) \|\| jsonb_build_object\('audit_event', 'partner_created'\)/);
+  });
+  it("languages RPC writes exactly one event with old/new sorted code arrays", () => {
+    expect(m69).toContain("'audit_event', 'partner_languages_changed'");
+    expect(m69).toContain("'old_language_codes', to_jsonb(v_old), 'new_language_codes', to_jsonb(v_new)");
+  });
+  it("city workflow events carry audit_event discriminators", () => {
+    expect(m69).toContain("'city_request_created'");
+    expect(m69).toContain("'city_request_approved'");
+    expect(m69).toContain("'city_request_rejected'");
+    expect(m69).toContain("'audit_event', 'city_created'");
+  });
+  it("payloads are built ONLY via jsonb_build_object allowlists (never full-row minus keys)", () => {
+    expect(m69).not.toMatch(/to_jsonb\((new|old)\)\s*-\s*'/);
+  });
+});
+
+describe("0069 — least-privilege ACLs (FINAL §9)", () => {
+  it("geo_normalize is internal-only (authenticated revoked too — Blocker E)", () => {
+    expect(m69).toContain("revoke all on function private.geo_normalize(text) from public, anon, authenticated;");
+    expect(m69).not.toMatch(/grant execute on function private\.geo_normalize/);
+  });
+  it("exactly the four intentional RPCs are granted to authenticated", () => {
+    const grants = m69.match(/grant execute on function public\.\w+/g) ?? [];
+    expect(grants.sort()).toEqual([
+      "grant execute on function public.approve_city_request",
+      "grant execute on function public.reject_city_request",
+      "grant execute on function public.request_city",
+      "grant execute on function public.set_partner_languages",
+    ]);
+    for (const fn of ["partner_geography_guard()", "city_request_guard()", "partner_s1_audit_capture()",
+      "city_request_audit_redact(jsonb)", "city_request_audit_capture()", "city_audit_capture()"]) {
+      expect(m69).toContain(`revoke all on function private.${fn} from public, anon, authenticated;`);
+    }
+  });
+});
+
+describe("actions.ts — controlled geography surface", () => {
+  it("requestCity goes through the request_city RPC (no direct table insert anywhere)", () => {
+    expect(partnerActions).toContain('supabase.rpc("request_city"');
+    expect(partnerActions).not.toContain('from("city_request").insert');
+    expect(partnerActions).toContain("Save the Partner Country first, then request a missing City.");
+  });
+  it("createPartner requires a valid Country; updatePartner allowlist is geography-controlled", () => {
+    expect(partnerActions).toContain('if (!countryCode) throw new Error("Country is required.")');
+    expect(partnerActions).toContain("isValidCountryCode(countryCode)");
+    const allowed = partnerActions.slice(partnerActions.indexOf("const allowed"), partnerActions.indexOf("];", partnerActions.indexOf("const allowed")));
+    expect(allowed).toContain('"country_code"');
+    expect(allowed).toContain('"city_id"');
+    expect(allowed).not.toContain('"country"');
+    expect(allowed).not.toContain('"source_markets"');
+    expect(allowed).not.toContain('"languages"');
+  });
+  it("languages are replaced ONLY via the set_partner_languages RPC with loud unknown-code rejection", () => {
+    expect(partnerActions).toContain('supabase.rpc("set_partner_languages"');
+    expect(partnerActions).toContain("Unknown language code(s)");
+    expect(partnerActions).not.toContain('from("partner_language").insert');
+  });
+});
+
+describe("UI — geography card, create form, approval panel", () => {
+  it("country change with a selected city requires explicit confirmation (no silent clear)", () => {
+    expect(geoCard).toContain("setConfirmCountry(next)");
+    expect(geoCard).toContain("Change &amp; clear city");
+    expect(geoCard).toMatch(/setCountry\(confirmCountry\); setCity\(null\); setConfirmCountry\(null\)/);
+  });
+  it("city requests are gated on the SAVED partner country with the pinned hint", () => {
+    expect(geoCard).toContain("const canRequestCity = props.countryCode !== null && country === props.countryCode;");
+    expect(geoCard).toContain("Save the Partner Country first, then request a missing City.");
+    expect(geoCard).toContain('kind === "exists"');
+    expect(geoCard).toContain('kind === "already_pending"');
+  });
+  it("create form requires Country via the searchable select", () => {
+    expect(partnersClient).toContain("SearchableSelect");
+    expect(partnersClient).toContain("!f.countryCode");
+    expect(partnersClient).toContain("searchCountries");
+  });
+  it("approval panel uses only the approve/reject RPC actions", () => {
+    expect(requestsPanel).toContain("approveCityRequest");
+    expect(requestsPanel).toContain("rejectCityRequest");
+    expect(partnersPage).toContain('role === "admin" || role === "master"');
+  });
+  it("segment focus stays free text; pending requests render as visibly pending", () => {
+    expect(partnerDetail).toContain('label="Segment focus"');
+    expect(geoCard).toContain("Pending:");
+    expect(partnerDetailPage).toContain('.eq("status", "pending")');
+  });
+});
+
+describe("Source market — removed from EVERY active path (LEG-001)", () => {
+  // identifier-level pins (snake_case + camelCase); prose comments explaining the removal are fine
+  const GONE = /source_markets|sourceMarket/;
+  it("partners surface has no source market", () => {
+    for (const src of [partnerActions, partnersClient, partnerDetail, partnersPage, partnerDetailPage, geoCard]) {
+      expect(src).not.toMatch(GONE);
+    }
+  });
+  it("reservations cockpit has no source market", () => {
+    expect(reservationsPage).not.toMatch(GONE);
+    expect(reservationsClient).not.toMatch(GONE);
+  });
+  it("tour library has no source market but keeps the pinned filterTours name", () => {
+    expect(libraryPage).not.toMatch(GONE);
+    expect(libraryClient).not.toMatch(GONE);
+    expect(toursLib).not.toMatch(GONE);
+    expect(toursLib).toContain("export function filterTours");
+  });
+  it("0069 preserves legacy values as evidence and drops the column (no rename, no Region)", () => {
+    expect(m69).toContain("'source_markets', p.source_markets, 'preserved'");
+    expect(m69).toContain("alter table public.partner drop column if exists source_markets;");
+    expect(m69).not.toMatch(/rename\s+column\s+source_markets/i);
+    expect(m69).not.toMatch(/add column\s+region/i);
+  });
+});

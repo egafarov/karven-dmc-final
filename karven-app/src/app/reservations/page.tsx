@@ -17,13 +17,14 @@ export default async function ReservationsPage() {
   const role = (profile?.role as string) ?? "regular";
   const canSeeFinance = ["admin", "master", "finance"].includes(role);
 
-  const [{ data: rows }, { data: invoices }, { data: payments }, { data: partners }] = await Promise.all([
+  // S1 / LEG-001: Source market is REMOVED from active behavior — the cockpit no longer
+  // reads partner source markets (the column itself is dropped in migration 0069).
+  const [{ data: rows }, { data: invoices }, { data: payments }] = await Promise.all([
     supabase.from("reservation")
       .select("id,code,title,partner_name,partner_id,market,start_date,end_date,status,option_release_date,created_at,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label")
       .order("created_at", { ascending: false }),
     supabase.from("invoice").select("id, reservation_id, status, lines"),
     supabase.from("payment").select("invoice_id, amount, voided").eq("kind", "client"),
-    supabase.from("partner").select("id, source_markets"),
   ]);
 
   // paid-by-invoice
@@ -44,8 +45,6 @@ export default async function ReservationsPage() {
     }
     invByRes.set(inv.reservation_id, agg);
   }
-  const marketByPartner = new Map((partners ?? []).map((p) => [p.id as string, (p.source_markets as string | null) ?? null]));
-
   const cockpitRows: CockpitRow[] = (rows ?? []).map((r) => {
     const snap = (r.snapshot ?? {}) as Snap;
     // P2-CORE-1 (B3-FIX): PAX from reservation truth (actual → expected → selected tier → "—"),
@@ -61,7 +60,6 @@ export default async function ReservationsPage() {
     return {
       id: r.id as string, code: r.code as string, title: r.title as string,
       partner_name: (r.partner_name as string | null) ?? null,
-      source_market: r.partner_id ? marketByPartner.get(r.partner_id as string) ?? null : null,
       market: r.market as string,
       countries: (snap.countries as string[] | undefined) ?? [],
       start_date: (r.start_date as string | null) ?? null,

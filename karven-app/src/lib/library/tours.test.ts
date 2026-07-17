@@ -5,7 +5,7 @@ const NOW = new Date("2026-06-30T00:00:00Z");
 
 const q = (over: Partial<NormQuote>): NormQuote => ({
   id: "x", root: "tpl:1", tourName: "AZ-GE Cultural", title: "AZ-GE Cultural", status: "sent",
-  partner: "Gezi Tours", sourceMarket: "Türkiye", version: 1, countries: ["AZ", "GE"], halal: true,
+  partner: "Gezi Tours", version: 1, countries: ["AZ", "GE"], halal: true,
   nights: 6, meal: "BB", fromPp: 600, hasOpt: false, savedAt: "2026-06-20T00:00:00Z",
   createdAt: "2026-06-20T00:00:00Z", createdBy: "u1", ...over,
 });
@@ -57,8 +57,8 @@ describe("buildTours", () => {
 
 describe("filterTours", () => {
   const rows = buildTours([
-    q({ id: "a", root: "tpl:1", countries: ["AZ", "GE"], nights: 6, meal: "BB", halal: true, hasOpt: false, sourceMarket: "Türkiye", partner: "Gezi", status: "won" }),
-    q({ id: "b", root: "tpl:2", countries: ["AZ"], nights: 4, meal: "HB", halal: false, hasOpt: true, sourceMarket: "Thailand", partner: "Siam", status: "sent", tourName: "Baku Break" }),
+    q({ id: "a", root: "tpl:1", countries: ["AZ", "GE"], nights: 6, meal: "BB", halal: true, hasOpt: false, partner: "Gezi", status: "won" }),
+    q({ id: "b", root: "tpl:2", countries: ["AZ"], nights: 4, meal: "HB", halal: false, hasOpt: true, partner: "Siam", status: "sent", tourName: "Baku Break" }),
   ], NOW);
 
   it("country subset + exact", () => {
@@ -68,7 +68,13 @@ describe("filterTours", () => {
   it("nights range", () => expect(filterTours(rows, { nightsMax: 4 }).length).toBe(1));
   it("halal only", () => expect(filterTours(rows, { halal: true }).length).toBe(1));
   it("optionals", () => expect(filterTours(rows, { opt: "1" }).length).toBe(1));
-  it("source market", () => expect(filterTours(rows, { market: "Thailand" }).length).toBe(1));
+  it("S1/LEG-001: source market is gone from the library model (removed, not renamed)", () => {
+    // structural absence pins — the field/filter can never silently return
+    expect(JSON.stringify(rows)).not.toContain("sourceMarket");
+    const rowKeys = Object.keys(rows[0]);
+    expect(rowKeys).not.toContain("sourceMarkets");
+    expect(rowKeys).not.toContain("region"); // no Region replacement either (LEG-001)
+  });
   it("meal", () => expect(filterTours(rows, { meal: "BB" }).length).toBe(1));
   it("partner substring", () => expect(filterTours(rows, { partner: "siam" }).length).toBe(1));
   it("status", () => expect(filterTours(rows, { status: "Won" }).length).toBe(1));

@@ -15,7 +15,7 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
   const { data: partner } = await supabase.from("partner").select("*").eq("id", id).single();
   if (!partner) notFound();
 
-  const [{ data: contacts }, { data: quotations }, { data: reservations }, { data: brands }, { data: prof }, { data: offices }, { data: ts }] = await Promise.all([
+  const [{ data: contacts }, { data: quotations }, { data: reservations }, { data: brands }, { data: prof }, { data: offices }, { data: ts }, { data: langRows }, { data: cities }, { data: pendingReqs }, { data: reviewRows }] = await Promise.all([
     supabase.from("partner_contact").select("*").eq("partner_id", id).order("created_at"),
     supabase.from("quotation").select("id,title,market,start_date,end_date,status,created_at").eq("partner_id", id).order("created_at", { ascending: false }),
     supabase.from("reservation").select("id,code,title,status,start_date,end_date,created_at").eq("partner_id", id).order("created_at", { ascending: false }),
@@ -23,6 +23,10 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
     supabase.from("profile").select("role, office_id, tenant_id").eq("id", user.id).single(), // S3/LEG-010
     supabase.from("office").select("id, tenant_id, parent_office_id"),                        // F1 office graph
     supabase.from("tenant_settings").select("config").maybeSingle(),                          // global default ladder
+    supabase.from("partner_language").select("language_code").eq("partner_id", id).order("language_code"), // S1
+    supabase.from("city").select("id, country_code, name").order("name"),                     // S1 approved catalogue
+    supabase.from("city_request").select("id, country_code, requested_name").eq("partner_id", id).eq("status", "pending").order("created_at"), // S1
+    supabase.from("partner_migration_review").select("field, legacy_value, classification").eq("partner_id", id), // S1 evidence
   ]);
 
   // S3 / LEG-010: partner default tiers are managed by Admin (global) or Master over the
@@ -37,6 +41,13 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
           officeNodes, partner.office_id as string));
   const globalTiers = parseTenantConfig(ts?.config).quoteDefaults.tiers;
 
+  // S1 / LEG-001: a review warning stays visible while the legacy value is unmapped AND the
+  // controlled field is still empty (ambiguous/unmapped rows only; 'mapped'/'preserved' are evidence).
+  const reviewNotes = (reviewRows ?? [])
+    .filter((r) => r.classification === "ambiguous" || r.classification === "unmapped")
+    .filter((r) => (r.field === "country" ? partner.country_code == null : true))
+    .map((r) => ({ field: r.field as string, legacyValue: r.legacy_value as string }));
+
   return (
     <PartnerDetailClient
       partner={partner}
@@ -47,6 +58,10 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
       role={role}
       canManagePaxTiers={canManagePaxTiers}
       globalTiers={globalTiers}
+      languageCodes={(langRows ?? []).map((r) => r.language_code as string)}
+      cities={(cities ?? []).map((c) => ({ id: c.id as string, countryCode: c.country_code as string, name: c.name as string }))}
+      pendingCityRequests={(pendingReqs ?? []).map((r) => ({ id: r.id as string, countryCode: r.country_code as string, requestedName: r.requested_name as string }))}
+      reviewNotes={reviewNotes}
     />
   );
 }

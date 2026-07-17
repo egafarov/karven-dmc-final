@@ -1,0 +1,566 @@
+-- S1 State A matrix — controlled Partner geography (0069; FINAL discovery architecture).
+-- Proves on a FRESH full chain through 0069: reference-seed integrity & deterministic
+-- mapping rules, the DB Country transition guard (incl. grandfather escape), tenant-bound
+-- City integrity, the RPC-only city-request lifecycle with the full role matrix, the
+-- independently safe Partner audit matrix (lifecycle/geography/languages + narrowed S3),
+-- and least-privilege ACLs. ONE transaction, plpgsql exception blocks act as savepoints
+-- around every expected failure, final ROLLBACK — the database is left untouched.
+begin;
+
+create function pg_temp.assert(p bool, msg text) returns void language plpgsql as $$
+begin if p is distinct from true then raise exception 'S1 ASSERT FAILED: %', msg; end if; end $$;
+
+create function pg_temp.impersonate(p_uid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', p_uid::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+end $$;
+
+create function pg_temp.clear_auth() returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+-- deterministic ordered key list — the allowlist contract itself (s3 matrix pattern)
+create function pg_temp.audit_keys(j jsonb) returns text language sql as $$
+  select coalesce(string_agg(k, ',' order by k), '') from jsonb_object_keys(coalesce(j, '{}'::jsonb)) as t(k);
+$$;
+
+create function pg_temp.expect_err(p_sql text, p_state text, p_msg text) returns void language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+    raise exception 'S1 ASSERT FAILED (no error): %', p_msg;
+  exception when others then
+    if sqlstate = p_state then return; end if;
+    if sqlerrm like 'S1 ASSERT FAILED%' then raise; end if;
+    raise exception 'S1 ASSERT FAILED (state % <> %): % [%]', sqlstate, p_state, p_msg, sqlerrm;
+  end;
+end $$;
+
+-- ─── fixtures: tenant/office tree + all six roles + partners (prefix 61) ───
+insert into public.tenant (id, name) values
+  ('61a00000-0000-4000-8000-0000000000f1','S1 T1'), ('61a00000-0000-4000-8000-0000000000f2','S1 T2');
+insert into public.office (id, tenant_id, code, name, parent_office_id) values
+  ('610f0000-0000-4000-8000-0000000000aa','61a00000-0000-4000-8000-0000000000f1','S1AA','Root A',   null),
+  ('610f0000-0000-4000-8000-0000000000a1','61a00000-0000-4000-8000-0000000000f1','S1A1','Child A1', '610f0000-0000-4000-8000-0000000000aa'),
+  ('610f0000-0000-4000-8000-00000000a1a0','61a00000-0000-4000-8000-0000000000f1','S1AG','Grand A1a','610f0000-0000-4000-8000-0000000000a1'),
+  ('610f0000-0000-4000-8000-0000000000cc','61a00000-0000-4000-8000-0000000000f2','S1CC','Root C',   null);
+insert into auth.users (id, email) values
+  ('61000000-0000-4000-8000-000000000001','s1-admin@test.local'),
+  ('61000000-0000-4000-8000-000000000002','s1-master-root@test.local'),
+  ('61000000-0000-4000-8000-000000000003','s1-master-a1@test.local'),
+  ('61000000-0000-4000-8000-000000000004','s1-finance@test.local'),
+  ('61000000-0000-4000-8000-000000000005','s1-supervisor@test.local'),
+  ('61000000-0000-4000-8000-000000000006','s1-regular@test.local'),
+  ('61000000-0000-4000-8000-000000000009','s1-master-t2@test.local');
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='admin',      office_id=null                                   where id='61000000-0000-4000-8000-000000000001';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='master',     office_id='610f0000-0000-4000-8000-0000000000aa' where id='61000000-0000-4000-8000-000000000002';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='master',     office_id='610f0000-0000-4000-8000-0000000000a1' where id='61000000-0000-4000-8000-000000000003';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='finance',    office_id='610f0000-0000-4000-8000-0000000000a1' where id='61000000-0000-4000-8000-000000000004';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='supervisor', office_id='610f0000-0000-4000-8000-0000000000a1' where id='61000000-0000-4000-8000-000000000005';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f1', role='regular',    office_id='610f0000-0000-4000-8000-0000000000a1' where id='61000000-0000-4000-8000-000000000006';
+update public.profile set tenant_id='61a00000-0000-4000-8000-0000000000f2', role='master',     office_id='610f0000-0000-4000-8000-0000000000cc' where id='61000000-0000-4000-8000-000000000009';
+
+insert into public.partner (id, tenant_id, office_id, code, name, country_code) values
+  ('61aa0000-0000-4000-8000-0000000000b1','61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1P1','Geo Partner A1','AZ'),
+  ('61aa0000-0000-4000-8000-0000000000b2','61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000aa','S1P2','Root Partner','AZ'),
+  ('61aa0000-0000-4000-8000-0000000000b3','61a00000-0000-4000-8000-0000000000f2','610f0000-0000-4000-8000-0000000000cc','S1P3','T2 Partner','GE'),
+  ('61aa0000-0000-4000-8000-0000000000b4','61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1P4','GE Partner A1','GE');
+
+-- grandfathered legacy row: the ONLY legitimate source of country_code=NULL is a pre-0069
+-- row surviving the migration backfill; the guard is created AFTER that backfill, so we
+-- simulate the identical temporal window by toggling the trigger (rolled back with the tx).
+alter table public.partner disable trigger partner_geography_guard;
+insert into public.partner (id, tenant_id, office_id, code, name) values
+  ('61aa0000-0000-4000-8000-0000000000b0','61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1P0','Legacy NoCountry');
+alter table public.partner enable trigger partner_geography_guard;
+
+-- ─── 1. reference seeds: counts, uniqueness, deterministic mapping rules ───
+do $$
+declare v int;
+begin
+  select count(*) into v from public.country;  perform pg_temp.assert(v = 250, 'country seed = 250 (world-countries@5.1.0 full ISO 3166-1)');
+  select count(*) into v from public.language; perform pg_temp.assert(v = 183, 'language seed = 183 (iso-639-1@3.1.6 full ISO 639-1)');
+  select count(*) into v from (select a.alias from public.country c cross join lateral unnest(c.aliases) a(alias)
+    group by a.alias having count(distinct c.code) > 1) d;
+  perform pg_temp.assert(v = 0, 'country aliases globally unique (deterministic backfill guarantee)');
+  select count(*) into v from (select a.alias from public.language l cross join lateral unnest(l.aliases) a(alias)
+    group by a.alias having count(distinct l.code) > 1) d;
+  perform pg_temp.assert(v = 0, 'language aliases globally unique');
+  -- the EXACT deterministic mapping expressions the 0069 backfill used (real staging values)
+  perform pg_temp.assert((select count(*) from public.country where private.geo_normalize('HONGKONG') = any(aliases)) = 1, 'HONGKONG maps to exactly one country');
+  perform pg_temp.assert((select code from public.country where private.geo_normalize('HONGKONG') = any(aliases)) = 'HK', 'HONGKONG -> HK');
+  perform pg_temp.assert((select code from public.language where private.geo_normalize('ENGLISH') = any(aliases)) = 'en', 'ENGLISH -> en');
+  perform pg_temp.assert((select count(*) from public.country where private.geo_normalize('XYZLANDIA') = any(aliases)) = 0, 'unknown value maps to NOTHING (no fuzzy, no Other)');
+  perform pg_temp.assert((select count(*) from public.country where code in ('AZ','GE','HK','TR','RU','CN','TH')) = 7, 'core countries present');
+  perform pg_temp.assert((select count(*) from public.language where code in ('en','ru','tr','az','zh','th')) = 6, 'core languages present');
+  raise notice 'S1 1. reference seeds: passed';
+end $$;
+
+-- ─── 2. source market & legacy text columns are GONE; evidence table in place ───
+do $$
+begin
+  perform pg_temp.assert((select count(*) from information_schema.columns
+    where table_schema='public' and table_name='partner'
+      and column_name in ('source_markets','country','languages')) = 0,
+    'partner.source_markets/country/languages columns dropped (0069)');
+  perform pg_temp.assert((select count(*) from information_schema.columns
+    where table_schema='public' and table_name='partner' and column_name in ('country_code','city_id')) = 2,
+    'partner.country_code + city_id present');
+  perform pg_temp.assert(to_regclass('public.partner_migration_review') is not null, 'evidence table exists');
+  perform pg_temp.assert((select count(*) from information_schema.columns
+    where table_schema='public' and table_name='partner' and column_name like '%region%') = 0,
+    'no Region replacement column (LEG-001)');
+  raise notice 'S1 2. legacy column removal/evidence: passed';
+end $$;
+
+-- ─── 3. DB Country transition guard — full FINAL §2 matrix (owner/trusted context:
+-- the guard has NO uid escape, so these rejections hold for trusted writers too) ───
+do $$
+begin
+  -- new row: Country null (city null) → rejected, even in trusted/owner context
+  perform pg_temp.expect_err(
+    $q$insert into public.partner (tenant_id, office_id, code, name)
+       values ('61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1PX1','No Country')$q$,
+    '23514', 'trusted INSERT without Country rejected (PARTNER_COUNTRY_REQUIRED)');
+  -- new row: Country null + City set → rejected
+  perform pg_temp.expect_err(
+    $q$insert into public.partner (tenant_id, office_id, code, name, city_id)
+       values ('61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1PX2','City NoCountry','61aa0000-0000-4000-8000-00000000c0de')$q$,
+    '23514', 'INSERT City without Country rejected');
+  -- grandfather: unrelated update allowed (geo tuple untouched)
+  update public.partner set notes = 'legacy touch ok' where code = 'S1P0';
+  perform pg_temp.assert((select notes from public.partner where code='S1P0') = 'legacy touch ok',
+    'grandfathered null-Country row: unrelated update allowed');
+  -- grandfather: byte-equivalent echo in SET list allowed
+  update public.partner set country_code = null, city_id = null, notes = 'echo ok' where code = 'S1P0';
+  perform pg_temp.assert((select notes from public.partner where code='S1P0') = 'echo ok',
+    'grandfathered row: byte-equivalent geography echo allowed');
+  -- grandfather: geography touch must become canonical (city w/o country rejected)
+  perform pg_temp.expect_err(
+    $q$update public.partner set city_id = '61aa0000-0000-4000-8000-00000000c0de' where code = 'S1P0'$q$,
+    '23514', 'legacy row: set City while Country stays null rejected');
+  -- grandfather → canonical: set valid Country allowed; then clearing is rejected forever
+  update public.partner set country_code = 'AZ' where code = 'S1P0';
+  perform pg_temp.assert((select country_code from public.partner where code='S1P0') = 'AZ',
+    'legacy row: set valid Country -> canonical');
+  perform pg_temp.expect_err(
+    $q$update public.partner set country_code = null where code = 'S1P0'$q$,
+    '23514', 'canonical row: clearing Country rejected (no path back to NULL)');
+  raise notice 'S1 3. geography guard transitions: passed';
+end $$;
+
+-- ─── 4. RPC-only city lifecycle: direct writes denied; request/approve/reject matrix ───
+do $$
+declare r jsonb; v_req uuid; v_req2 uuid; v_city uuid; v_cnt int; v_p1_city uuid;
+begin
+  -- 4a. direct table writes under authenticated: INSERT erred (no policy), UPDATE/DELETE 0 rows
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  begin
+    insert into public.city_request (tenant_id, office_id, country_code, requested_name, requested_by)
+    values ('61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','AZ','Spoofed','61000000-0000-4000-8000-000000000006');
+    execute 'reset role';
+    raise exception 'S1 ASSERT FAILED: direct city_request INSERT was not denied';
+  exception when insufficient_privilege then execute 'reset role';
+  end;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  begin
+    insert into public.city (tenant_id, country_code, name)
+    values ('61a00000-0000-4000-8000-0000000000f1','AZ','Spoofed City');
+    execute 'reset role';
+    raise exception 'S1 ASSERT FAILED: direct city INSERT was not denied';
+  exception when insufficient_privilege then execute 'reset role';
+  end;
+
+  -- 4b. request_city happy path (regular @ own-office partner S1P1/AZ)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Sheki') into r;
+  execute 'reset role';
+  perform pg_temp.assert(r->>'kind' = 'requested', 'request_city -> requested');
+  v_req := (r->>'request_id')::uuid;
+  perform pg_temp.assert((select status from public.city_request where id = v_req) = 'pending', 'request row pending');
+  perform pg_temp.assert((select office_id from public.city_request where id = v_req) = '610f0000-0000-4000-8000-0000000000a1',
+    'office anchored from the PARTNER row (not client input)');
+
+  -- duplicate pending → already_pending (no second row)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ',' sheki ') into r;
+  execute 'reset role';
+  perform pg_temp.assert(r->>'kind' = 'already_pending' and (r->>'request_id')::uuid = v_req,
+    'normalized duplicate pending -> already_pending, same row');
+  select count(*) into v_cnt from public.city_request where requested_name_normalized = 'SHEKI';
+  perform pg_temp.assert(v_cnt = 1, 'no duplicate pending rows');
+
+  -- 4c. strict Country rules
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b1','GE','Tbilisi')$q$,
+    '23514', 'country mismatch rejected (CITY_REQUEST_COUNTRY_MISMATCH)');
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','   !!!   ')$q$,
+    '23514', 'blank/unnormalizable name rejected');
+  execute 'reset role';
+  raise notice 'S1 4a-4c. RPC-only lifecycle basics: passed';
+end $$;
+
+do $$
+declare r jsonb; v_req uuid; v_reqp2 uuid; v_reqrej uuid; v_city_az uuid; v_city_ge uuid; v_city_t2 uuid;
+begin
+  -- 4d. access rules: inaccessible partner / cross-tenant / NULL uid / null-Country partner
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006'); -- regular@A1
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b2','AZ','Baku')$q$,
+    '42501', 'regular cannot anchor a request on an out-of-office partner');
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b3','GE','Batumi')$q$,
+    'P0002', 'cross-tenant partner reads as NOT_FOUND');
+  execute 'reset role';
+  perform pg_temp.clear_auth();
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Ganja')$q$,
+    '42501', 'NULL uid (no actor) cannot request');
+  -- null-Country partner: temporarily grandfather S1P4 back? NO — use a fresh legacy-style row
+  alter table public.partner disable trigger partner_geography_guard;
+  update public.partner set country_code = null where code = 'S1P4';
+  alter table public.partner enable trigger partner_geography_guard;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(
+    $q$select public.request_city('61aa0000-0000-4000-8000-0000000000b4','GE','Tbilisi')$q$,
+    '23514', 'null Partner Country rejected (PARTNER_COUNTRY_REQUIRED) — RPC never establishes Country');
+  execute 'reset role';
+  update public.partner set country_code = 'GE' where code = 'S1P4';  -- restore canonical
+
+  -- 4e. approval role matrix on the pending 'Sheki' request (office = Child A1)
+  select id into v_req from public.city_request where requested_name_normalized = 'SHEKI' and status = 'pending';
+  -- finance / supervisor / regular / out-of-tree master(GrandA1a has no masters; use T2) blocked
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000004');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), '42501', 'finance cannot approve');
+  execute 'reset role';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000005');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), '42501', 'supervisor cannot approve');
+  execute 'reset role';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), '42501', 'regular cannot approve');
+  execute 'reset role';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000009'); -- T2 master
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), 'P0002', 'cross-tenant approval reads as NOT_FOUND');
+  execute 'reset role';
+
+  -- Master out-of-tree: request anchored at ROOT office partner (S1P2) cannot be approved
+  -- by master@ChildA1 (parent is NOT inside the child's subtree)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001'); -- admin requests for S1P2
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b2','AZ','Baku') into r;
+  execute 'reset role';
+  v_reqp2 := (r->>'request_id')::uuid;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000003'); -- master@ChildA1
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_reqp2), '42501', 'master OUT of tree cannot approve');
+  -- master in-tree approves the Child A1 request
+  select public.approve_city_request(v_req) into v_city_az;
+  execute 'reset role';
+  perform pg_temp.assert((select status from public.city_request where id = v_req) = 'approved', 'master in-tree approval works');
+  perform pg_temp.assert((select country_code from public.city where id = v_city_az) = 'AZ', 'approved city under the REQUEST country');
+  perform pg_temp.assert((select city_id from public.partner where code = 'S1P1') is null, 'approval does NOT silently assign partner.city_id');
+  -- admin approves tenant-globally (root-office request)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  select public.approve_city_request(v_reqp2) into v_city_t2;  -- reuse var for Baku id
+  perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), '23514', 're-approving a reviewed request rejected (NOT_PENDING)');
+  execute 'reset role';
+
+  -- 4f. rejection with capped reason
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Lankaran') into r;
+  execute 'reset role';
+  v_reqrej := (r->>'request_id')::uuid;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  perform public.reject_city_request(v_reqrej, repeat('why ', 100));
+  execute 'reset role';
+  perform pg_temp.assert((select status from public.city_request where id = v_reqrej) = 'rejected', 'rejection sets status');
+  perform pg_temp.assert(length((select rejection_reason from public.city_request where id = v_reqrej)) <= 300, 'reason capped at 300');
+
+  -- 4g. exists-kind: requesting an already-approved canonical city
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','SHEKI!') into r;
+  execute 'reset role';
+  perform pg_temp.assert(r->>'kind' = 'exists' and (r->>'city_id')::uuid = v_city_az, 'canonical city -> exists kind');
+
+  raise notice 'S1 4d-4g. request/approval matrix: passed';
+end $$;
+
+-- ─── 4h. composite City integrity + confirmed Country change on the partner row ───
+do $$
+declare v_city_az uuid; v_city_ge uuid; v_city_t2 uuid; r jsonb;
+begin
+  select id into v_city_az from public.city where name_normalized = 'SHEKI';
+  -- build a GE city (S1P4) and a T2 city (S1P3) through the governed flow
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b4','GE','Tbilisi') into r;
+  execute 'reset role';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  select public.approve_city_request((r->>'request_id')::uuid) into v_city_ge;
+  execute 'reset role';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000009'); -- T2 master, own partner
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b3','GE','Batumi') into r;
+  select public.approve_city_request((r->>'request_id')::uuid) into v_city_t2;
+  execute 'reset role';
+
+  -- valid same-country assignment works
+  update public.partner set city_id = v_city_az where code = 'S1P1';
+  perform pg_temp.assert((select city_id from public.partner where code='S1P1') = v_city_az, 'AZ partner takes AZ city');
+  -- cross-country city rejected by the tenant-bound composite FK
+  perform pg_temp.expect_err(
+    format($q$update public.partner set city_id = '%s' where code = 'S1P1'$q$, v_city_ge),
+    '23503', 'city of another COUNTRY rejected (composite FK)');
+  -- cross-tenant city rejected (same GE country, other tenant)
+  perform pg_temp.expect_err(
+    format($q$update public.partner set city_id = '%s' where code = 'S1P4'$q$, v_city_t2),
+    '23503', 'city of another TENANT rejected (tenant-bound composite FK)');
+  -- Country change keeping the stale City rejected; confirmed change + clear allowed
+  perform pg_temp.expect_err(
+    $q$update public.partner set country_code = 'GE' where code = 'S1P1'$q$,
+    '23503', 'Country change with stale City rejected (FK pair)');
+  update public.partner set country_code = 'GE', city_id = null where code = 'S1P1';
+  perform pg_temp.assert((select country_code from public.partner where code='S1P1') = 'GE', 'confirmed change + explicit City clear allowed');
+  update public.partner set country_code = 'AZ', city_id = v_city_az where code = 'S1P1';  -- restore for later sections
+  raise notice 'S1 4h. composite integrity + confirmed change: passed';
+end $$;
+
+-- ─── 5. set_partner_languages — controlled set, posture mirror, exactly one audit event ───
+do $$
+declare r record; n0 bigint; n1 bigint;
+begin
+  -- direct junction writes are impossible for clients (no write policies)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  begin
+    insert into public.partner_language (tenant_id, partner_id, language_code)
+    values ('61a00000-0000-4000-8000-0000000000f1','61aa0000-0000-4000-8000-0000000000b1','en');
+    execute 'reset role';
+    raise exception 'S1 ASSERT FAILED: direct partner_language INSERT was not denied';
+  exception when insufficient_privilege then execute 'reset role';
+  end;
+
+  -- regular replaces languages on an OWN-OFFICE partner (0010 posture mirror), duplicates deduped
+  select count(*) into n0 from public.audit_log where table_name = 'partner_language';
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform public.set_partner_languages('61aa0000-0000-4000-8000-0000000000b1', array['ru','en','EN '::text,'en']);
+  execute 'reset role';
+  perform pg_temp.assert((select array_agg(language_code order by language_code) from public.partner_language
+    where partner_id = '61aa0000-0000-4000-8000-0000000000b1') = array['en','ru'],
+    'languages replaced as a deduped controlled set');
+  select count(*) into n1 from public.audit_log where table_name = 'partner_language';
+  perform pg_temp.assert(n1 = n0 + 1, 'exactly ONE languages audit event');
+  select * into r from public.audit_log where table_name = 'partner_language' order by id desc limit 1;
+  perform pg_temp.assert(r.before_json is null
+    and pg_temp.audit_keys(r.after_json) = 'audit_event,new_language_codes,office_id,old_language_codes,tenant_id'
+    and r.after_json ->> 'audit_event' = 'partner_languages_changed'
+    and r.after_json -> 'new_language_codes' = '["en","ru"]'::jsonb
+    and r.after_json -> 'old_language_codes' = '[]'::jsonb,
+    'languages payload EXACT allowlist with sorted old/new arrays');
+
+  -- no-op replacement writes nothing
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform public.set_partner_languages('61aa0000-0000-4000-8000-0000000000b1', array['en','ru']);
+  execute 'reset role';
+  select count(*) into n0 from public.audit_log where table_name = 'partner_language';
+  perform pg_temp.assert(n0 = n1, 'no-op language replacement: no writes, no audit noise');
+
+  -- unknown code rejected loudly; out-of-office regular blocked; NULL uid blocked
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  perform pg_temp.expect_err(
+    $q$select public.set_partner_languages('61aa0000-0000-4000-8000-0000000000b1', array['en','xx'])$q$,
+    '23514', 'unknown language code rejected (UNKNOWN_LANGUAGE_CODE)');
+  perform pg_temp.expect_err(
+    $q$select public.set_partner_languages('61aa0000-0000-4000-8000-0000000000b2', array['en'])$q$,
+    '42501', 'regular cannot edit an out-of-office partner''s languages');
+  execute 'reset role';
+  perform pg_temp.clear_auth();
+  perform pg_temp.expect_err(
+    $q$select public.set_partner_languages('61aa0000-0000-4000-8000-0000000000b1', array['en'])$q$,
+    '42501', 'NULL uid cannot replace languages');
+  raise notice 'S1 5. languages RPC: passed';
+end $$;
+
+-- ─── 6. independently safe Partner audit matrix (FINAL §3 — State A form) ───
+do $$
+declare n0 bigint; n1 bigint; r record; v_city uuid;
+begin
+  select id into v_city from public.city where name_normalized = 'SHEKI';
+  -- future-column probe: a brand-new column can never leak into any S1/S3 payload
+  alter table public.partner add column zz_s1_secret text default 'S1-FUTURE-SECRET';
+
+  -- INSERT → exactly 1 lifecycle row
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  insert into public.partner (id, tenant_id, office_id, code, name, country_code) values
+    ('61aa0000-0000-4000-8000-0000000000b5','61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000a1','S1P5','Audit Probe','AZ');
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 1, 'INSERT -> exactly one lifecycle row');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'INSERT' and r.before_json is null
+    and pg_temp.audit_keys(r.after_json) = 'audit_event,office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+    and r.after_json ->> 'audit_event' = 'partner_created'
+    and r.after_json ->> 'pax_tiers_origin' = 'inherit'
+    and position('S1-FUTURE-SECRET' in r.after_json::text) = 0
+    and position('Audit Probe' in r.after_json::text) = 0,
+    'partner_created payload EXACT allowlist (tier origin/rows preserved, no leakage)');
+
+  -- geography-only UPDATE → exactly 1 S1 row, NO S3 row
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  update public.partner set country_code = 'GE', city_id = null where code = 'S1P5';
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 1, 'geography-only update -> exactly one row (no misleading S3 row)');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'UPDATE' and r.before_json is null
+    and pg_temp.audit_keys(r.after_json) = 'audit_event,new_city_id,new_country_code,office_id,old_city_id,old_country_code,tenant_id'
+    and r.after_json ->> 'audit_event' = 'partner_geography_changed'
+    and r.after_json ->> 'old_country_code' = 'AZ' and r.after_json ->> 'new_country_code' = 'GE'
+    and position('S1-FUTURE-SECRET' in r.after_json::text) = 0,
+    'partner_geography_changed payload EXACT allowlist with old/new keys');
+
+  -- tier-only UPDATE → exactly 1 S3 row with the UNCHANGED 0068 exact key sets
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  update public.partner set default_pax_tiers = '[{"pax":15,"veh":"midi","pct":15,"pp":0}]'::jsonb where code = 'S1P5';
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 1, 'tier-only update -> exactly one S3 row');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(
+    pg_temp.audit_keys(r.before_json) = 'office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+    and pg_temp.audit_keys(r.after_json) = 'office_id,pax_tiers_changed,pax_tiers_origin,pax_tiers_rows,tenant_id'
+    and (r.after_json ->> 'pax_tiers_changed')::boolean = true
+    and position('"pct"' in r.after_json::text || r.before_json::text) = 0,
+    'S3 tier allowlist BYTE-EXACT (0068 contract preserved, no audit_event key)');
+
+  -- unchanged tiers echoed in SET → 0 S3 rows; unrelated update → 0 rows
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  update public.partner set default_pax_tiers = default_pax_tiers, notes = 'echo probe' where code = 'S1P5';
+  update public.partner set name = 'Audit Probe 2', segment_focus = 'MICE' where code = 'S1P5';
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0, 'unchanged-tier echo + unrelated updates -> ZERO audit rows');
+
+  -- tier + geography mixed UPDATE → exactly 2 deterministic rows (1 S3 + 1 S1)
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  update public.partner
+     set default_pax_tiers = '[{"pax":20,"veh":"midi","pct":14,"pp":0}]'::jsonb,
+         country_code = 'AZ', city_id = null
+   where code = 'S1P5';
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 2, 'tier+geography mixed update -> EXACTLY two rows');
+  perform pg_temp.assert(
+    (select count(*) from (select * from public.audit_log where table_name='partner' order by id desc limit 2) t
+      where t.after_json ->> 'audit_event' = 'partner_geography_changed') = 1
+    and (select count(*) from (select * from public.audit_log where table_name='partner' order by id desc limit 2) t
+      where pg_temp.audit_keys(t.after_json) = 'office_id,pax_tiers_changed,pax_tiers_origin,pax_tiers_rows,tenant_id') = 1,
+    'mixed update rows: one S1 geography event + one S3 tier row');
+
+  -- DELETE → exactly 1 lifecycle row (payload in before_json)
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  delete from public.partner where code = 'S1P5';
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 1, 'DELETE -> exactly one lifecycle row');
+  select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
+  perform pg_temp.assert(r.action = 'DELETE' and r.after_json is null
+    and pg_temp.audit_keys(r.before_json) = 'audit_event,office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+    and r.before_json ->> 'audit_event' = 'partner_deleted'
+    and (r.before_json ->> 'pax_tiers_rows')::int = 1,
+    'partner_deleted payload EXACT allowlist (tier state preserved)');
+
+  alter table public.partner drop column zz_s1_secret;
+  raise notice 'S1 6. safe Partner audit matrix: passed';
+end $$;
+
+-- ─── 7. city/city-request audit exact keys ───
+do $$
+declare r record;
+begin
+  select * into r from public.audit_log where table_name = 'city_request'
+   and after_json ->> 'audit_event' = 'city_request_created' order by id desc limit 1;
+  perform pg_temp.assert(r.before_json is null
+    and pg_temp.audit_keys(r.after_json) = 'approved_city_id,audit_event,country_code,office_id,rejection_reason,requested_name_normalized,status,tenant_id',
+    'city_request_created payload EXACT allowlist');
+  select * into r from public.audit_log where table_name = 'city_request'
+   and after_json ->> 'audit_event' = 'city_request_approved' order by id desc limit 1;
+  perform pg_temp.assert(r.after_json ->> 'status' = 'approved' and (r.after_json ->> 'approved_city_id') is not null
+    and pg_temp.audit_keys(r.before_json) = pg_temp.audit_keys(r.after_json),
+    'city_request_approved payload symmetric exact keys');
+  select * into r from public.audit_log where table_name = 'city_request'
+   and after_json ->> 'audit_event' = 'city_request_rejected' order by id desc limit 1;
+  perform pg_temp.assert(r.after_json ->> 'status' = 'rejected', 'city_request_rejected recorded');
+  select * into r from public.audit_log where table_name = 'city' order by id desc limit 1;
+  perform pg_temp.assert(pg_temp.audit_keys(r.after_json) = 'audit_event,country_code,name_normalized,source_request_id,tenant_id'
+    and r.after_json ->> 'audit_event' = 'city_created',
+    'city_created payload EXACT allowlist');
+  raise notice 'S1 7. city workflow audit keys: passed';
+end $$;
+
+-- ─── 8. least-privilege ACLs (FINAL §9) + live denial probe ───
+do $$
+begin
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.geo_normalize(text)', 'execute')
+    and not has_function_privilege('authenticated', 'private.geo_normalize(text)', 'execute'),
+    'geo_normalize internal-only (authenticated revoked — FINAL Blocker E)');
+  perform pg_temp.assert(
+    not has_function_privilege('authenticated', 'private.partner_geography_guard()', 'execute')
+    and not has_function_privilege('authenticated', 'private.city_request_guard()', 'execute')
+    and not has_function_privilege('authenticated', 'private.partner_s1_audit_capture()', 'execute')
+    and not has_function_privilege('authenticated', 'private.city_request_audit_capture()', 'execute')
+    and not has_function_privilege('authenticated', 'private.city_request_audit_redact(jsonb)', 'execute')
+    and not has_function_privilege('authenticated', 'private.city_audit_capture()', 'execute'),
+    'all S1 guards/captures are trigger-/internal-only');
+  perform pg_temp.assert(
+    has_function_privilege('authenticated', 'public.request_city(uuid,text,text)', 'execute')
+    and has_function_privilege('authenticated', 'public.approve_city_request(uuid)', 'execute')
+    and has_function_privilege('authenticated', 'public.reject_city_request(uuid,text)', 'execute')
+    and has_function_privilege('authenticated', 'public.set_partner_languages(uuid,text[])', 'execute')
+    and not has_function_privilege('anon', 'public.request_city(uuid,text,text)', 'execute')
+    and not has_function_privilege('anon', 'public.approve_city_request(uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.reject_city_request(uuid,text)', 'execute')
+    and not has_function_privilege('anon', 'public.set_partner_languages(uuid,text[])', 'execute'),
+    'exactly the four intentional RPCs are authenticated-only entry points');
+  -- F1 helpers keep working for policy evaluation after all revokes
+  perform pg_temp.assert(
+    has_function_privilege('authenticated', 'private.auth_can_see_office(uuid)', 'execute')
+    and has_function_privilege('authenticated', 'private.auth_can_manage_office(uuid)', 'execute'),
+    'F1 policy helpers keep authenticated EXECUTE (0066 ACLs untouched)');
+end $$;
+
+do $$
+begin
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  begin
+    execute $q$select private.geo_normalize('probe')$q$;
+    execute 'reset role';
+    raise exception 'S1 ASSERT FAILED: direct geo_normalize call unexpectedly SUCCEEDED';
+  exception when insufficient_privilege then
+    execute 'reset role';  -- 42501 — expected
+  end;
+  raise notice 'S1 8. ACL matrix + live denial: passed';
+end $$;
+
+rollback;
+\echo S1 GEO MATRIX (State A): ALL ASSERTIONS PASSED (transaction rolled back; database unchanged)

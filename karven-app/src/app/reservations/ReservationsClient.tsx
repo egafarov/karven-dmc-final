@@ -11,8 +11,9 @@ import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, t
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
 
+// S1 / LEG-001: source market removed from active behavior (no cockpit field/sub-label).
 export type CockpitRow = {
-  id: string; code: string; title: string; partner_name: string | null; source_market: string | null; market: string;
+  id: string; code: string; title: string; partner_name: string | null; market: string;
   countries: string[]; start_date: string | null; end_date: string | null; status: ReservationStatus;
   option_release_date: string | null; paxLabel: string; paxKnown: boolean;
   invoiceTotal: number; paid: number; hasInvoice: boolean;
@@ -135,7 +136,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                         <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link>
                         <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
                       </td>
-                      <td className="whitespace-nowrap">{r.partner_name ?? "—"}{r.source_market && <div className="text-[10px] text-slate-400">{r.source_market}</div>}</td>
+                      <td className="whitespace-nowrap">{r.partner_name ?? "—"}</td>
                       <td>{r.countries.length ? r.countries.map((x) => <span key={x} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>) : <span className="text-slate-300">—</span>}</td>
                       <td className="whitespace-nowrap text-xs">
                         {r.start_date ?? "—"}
