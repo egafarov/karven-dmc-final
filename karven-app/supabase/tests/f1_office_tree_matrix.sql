@@ -9,11 +9,27 @@
 \set ON_ERROR_STOP on
 begin;
 
--- Local supabase/postgres:17 image quirk: tables created by `postgres` via CLI migrations give
--- client roles only TRUNCATE/REFERENCES/TRIGGER by default, while HOSTED projects grant full CRUD
--- through default privileges (the deployed app's authenticated queries work). Grant CRUD here so
--- the row-level probes exercise RLS (not missing table privileges); the final ROLLBACK reverts it.
-grant select, insert, update, delete on all tables in schema public to authenticated;
+-- 0. ENVIRONMENT BASELINE GATE (replaces the former transactional self-grant, which
+-- masked harness ACL drift). The local stack must ALREADY provide the verified
+-- staging/production default-privilege model: creation-time table DML for
+-- anon/authenticated/service_role (bootstrap: f1-localdb supabase/roles.sql; evidence:
+-- S1 staging migration review package, ACL investigation). If this gate fails, fix the
+-- stack bootstrap - do NOT weaken the gate, do NOT grant here, do NOT touch migrations.
+do $$
+begin
+  if not (has_table_privilege('authenticated','public.partner','select')
+      and has_table_privilege('authenticated','public.partner','update')
+      and has_table_privilege('authenticated','public.quotation','update')
+      and has_table_privilege('authenticated','public.reservation','update')
+      and has_table_privilege('anon','public.partner','select')
+      and has_table_privilege('service_role','public.partner','delete')
+      and not has_table_privilege('authenticated','public.profile','update')                        -- 0011 narrowing intact
+      and not has_table_privilege('authenticated','public.reservation_supplier_assignment','delete') -- 0065 narrowing intact
+  ) then
+    raise exception 'F1 0. ENVIRONMENT BASELINE MISMATCH: local stack does not reproduce the deploy-target ACL model (or a chain narrowing regressed)';
+  end if;
+  raise notice 'F1 0. environment baseline: deploy-target ACL model + chain narrowings verified';
+end $$;
 
 -- ─── helpers ───
 create function pg_temp.assert(p_ok boolean, p_msg text) returns void language plpgsql as $$

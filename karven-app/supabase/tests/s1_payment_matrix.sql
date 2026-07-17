@@ -8,6 +8,25 @@
 -- matrices are re-run separately on the same reset and must stay green.
 begin;
 
+-- 0. ENVIRONMENT BASELINE GATE (same contract as the F1 suite gate; see the S1 review
+-- package ACL investigation). This suite's section 3 exercises POSITIVE direct
+-- authenticated DML - the deploy-target creation-time table grants must be present.
+do $$
+begin
+  if not (has_table_privilege('authenticated','public.partner','select')
+      and has_table_privilege('authenticated','public.partner','update')
+      and has_table_privilege('authenticated','public.quotation','update')
+      and has_table_privilege('authenticated','public.reservation','update')
+      and has_table_privilege('anon','public.partner','select')
+      and has_table_privilege('service_role','public.partner','delete')
+      and not has_table_privilege('authenticated','public.profile','update')                        -- 0011 narrowing intact
+      and not has_table_privilege('authenticated','public.reservation_supplier_assignment','delete') -- 0065 narrowing intact
+  ) then
+    raise exception 'S1B 0. ENVIRONMENT BASELINE MISMATCH: local stack does not reproduce the deploy-target ACL model (or a chain narrowing regressed)';
+  end if;
+  raise notice 'S1B 0. environment baseline: deploy-target ACL model + chain narrowings verified';
+end $$;
+
 create function pg_temp.assert(p bool, msg text) returns void language plpgsql as $$
 begin if p is distinct from true then raise exception 'S1B ASSERT FAILED: %', msg; end if; end $$;
 
