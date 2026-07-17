@@ -17,6 +17,7 @@ const rhActions = read("app", "reservations", "paymentPolicyActions.ts");
 const scheduleCard = read("app", "reservations", "[id]", "PaymentScheduleCard.tsx");
 const resDetail = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
 const resDetailPage = read("app", "reservations", "[id]", "page.tsx");
+const paymentLib = read("lib", "partner", "payment.ts");
 
 describe("0070 — durable CHECKs + transition guard (FINAL §4)", () => {
   it("canonical term shapes are CHECK-enforced on partner AND reservation", () => {
@@ -118,6 +119,26 @@ describe("actions — one-unit payment policy + conversion snapshot + return-hom
     const conv = quoteActions.slice(quoteActions.indexOf("paymentSnapshot"), quoteActions.indexOf("reservation_one_per_quotation"));
     expect(conv.length).toBeGreaterThan(100);
     expect(conv).not.toContain("return_home_date");
+  });
+  it("conversion copies ONLY a canonical policy (owner correction: no stale null-term leak)", () => {
+    // the raw inline copy is gone; the shared canonical normalizer is the only path
+    expect(quoteActions).toContain("paymentSnapshot = normalizePaymentSnapshot(pp);");
+    expect(quoteActions).toContain('import { normalizePaymentSnapshot } from "@/lib/partner/payment";');
+    expect(quoteActions).not.toMatch(/pp\?\.payment_term_code/);
+    expect(paymentLib).toContain("export function normalizePaymentSnapshot");
+    expect(paymentLib).toContain("if (!pp || !pp.payment_term_code || !isValidPaymentTermCode(pp.payment_term_code)) return {};");
+  });
+  it("reservation CHECK is the complete canonical rule — NO grandfather escape (owner correction)", () => {
+    const resAnchor = "conname = 'reservation_payment_term_chk'";
+    const resChk = m70.slice(m70.indexOf(resAnchor), m70.indexOf("conname = 'reservation_prepay_days_nonneg_chk'"));
+    expect(resChk).toContain("when payment_term_code is null");
+    expect(resChk).toContain("then credit_days is null and prepayment_days_before_arrival is null");
+    expect(resChk).toContain("else false");
+    // the lax partner-style prefix must NOT guard the reservation constraint
+    expect(resChk).not.toContain("payment_term_code is null or (case");
+    // the PARTNER constraint legitimately keeps its grandfather-compatible shape
+    const pChk = m70.slice(m70.indexOf("conname = 'partner_payment_term_chk'"), m70.indexOf("conname = 'partner_prepay_days_nonneg_chk'"));
+    expect(pChk).toContain("payment_term_code is null or (case payment_term_code");
   });
   it("setReturnHomeDate writes EXACTLY return_home_date + updated_at with the status guard", () => {
     expect(rhActions).toMatch(/\.update\(\{ return_home_date: clean, updated_at: new Date\(\)\.toISOString\(\) \}\)/);

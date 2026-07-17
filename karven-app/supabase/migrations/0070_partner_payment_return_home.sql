@@ -11,9 +11,13 @@
 --     mapped term is applied ONLY when the resulting row is canonical, otherwise the row
 --     stays grandfathered with an 'ambiguous' review record); originals preserved in
 --     partner_migration_review BEFORE the free-text column is dropped;
---   * reservation payment-policy snapshot (same 4 fields + CHECKs) copied from the
---     partner at conversion; migration backfill ONLY where the partner policy is set
---     (staging inventory: none) — later partner edits never mutate reservations;
+--   * reservation payment-policy snapshot (same 4 fields; STRICTER canonical CHECK:
+--     NULL term may never carry credit_days/prepayment days — no grandfather escape,
+--     these columns are S1-new so every pre-existing row starts empty) copied from the
+--     partner at conversion via the canonical normalizer (a grandfathered partner with
+--     term NULL never leaks stale term-specific values; a term is never manufactured);
+--     migration backfill ONLY where the partner policy is set (staging inventory:
+--     none) — later partner edits never mutate reservations;
 --   * reservation.return_home_date date NULL — the date the group returns to its HOME
 --     country; NEVER derived/backfilled from end_date/quotation/checkout/release dates;
 --   * dedicated exact Return-home audit (payload EXACTLY reservation_id /
@@ -202,14 +206,26 @@ alter table public.reservation
   add column if not exists return_home_date date;
 
 do $$ begin
+  -- CANONICAL complete rule (owner correction 2026-07-17): the Reservation snapshot has
+  -- NO grandfather escape — the columns are introduced by S1, every existing row starts
+  -- empty, so a NULL term may NEVER carry term-specific values (unlike partner, where
+  -- legacy grandfathered rows exist and the transition guard handles them). Payment
+  -- method stays independent of the term per the approved model.
   if not exists (select 1 from pg_constraint where conname = 'reservation_payment_term_chk') then
     alter table public.reservation add constraint reservation_payment_term_chk check (
-      payment_term_code is null or (case payment_term_code
-        when 'full_prepayment' then credit_days is null
-        when 'upon_arrival'    then credit_days is null and prepayment_days_before_arrival is null
-        when 'split_50_50'     then credit_days is null
-        when 'credit'          then credit_days is not null and credit_days > 0 and prepayment_days_before_arrival is null
-        else false end));
+      case
+        when payment_term_code is null
+          then credit_days is null and prepayment_days_before_arrival is null
+        when payment_term_code = 'full_prepayment'
+          then credit_days is null
+        when payment_term_code = 'upon_arrival'
+          then credit_days is null and prepayment_days_before_arrival is null
+        when payment_term_code = 'split_50_50'
+          then credit_days is null
+        when payment_term_code = 'credit'
+          then credit_days is not null and credit_days > 0 and prepayment_days_before_arrival is null
+        else false
+      end);
   end if;
   if not exists (select 1 from pg_constraint where conname = 'reservation_prepay_days_nonneg_chk') then
     alter table public.reservation add constraint reservation_prepay_days_nonneg_chk

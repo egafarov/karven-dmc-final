@@ -301,7 +301,9 @@ begin
   perform pg_temp.expect_err(format($q$select public.approve_city_request('%s')$q$, v_req), '23514', 're-approving a reviewed request rejected (NOT_PENDING)');
   execute 'reset role';
 
-  -- 4f. rejection with capped reason
+  -- 4f. rejection REQUIRES a meaningful trimmed 1..300 reason (owner contract; no
+  -- silent truncation). Every invalid attempt must leave the request COMPLETELY
+  -- untouched (status/reviewer/reviewed_at) and add ZERO rejection audit rows.
   perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
   execute 'set local role authenticated';
   select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Lankaran') into r;
@@ -309,10 +311,69 @@ begin
   v_reqrej := (r->>'request_id')::uuid;
   perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
   execute 'set local role authenticated';
-  perform public.reject_city_request(v_reqrej, repeat('why ', 100));
+  perform pg_temp.expect_err(format($q$select public.reject_city_request('%s', null)$q$, v_reqrej),
+    '23514', 'NULL reason rejected (CITY_REJECTION_REASON_REQUIRED)');
+  perform pg_temp.expect_err(format($q$select public.reject_city_request('%s', '')$q$, v_reqrej),
+    '23514', 'empty reason rejected');
+  perform pg_temp.expect_err(format($q$select public.reject_city_request('%s', '   ')$q$, v_reqrej),
+    '23514', 'whitespace-only reason rejected');
+  perform pg_temp.expect_err(format($q$select public.reject_city_request('%s', repeat('x', 301))$q$, v_reqrej),
+    '23514', '301-char reason rejected (CITY_REJECTION_REASON_TOO_LONG), never truncated');
+  execute 'reset role';
+  perform pg_temp.assert((select status from public.city_request where id = v_reqrej) = 'pending'
+                     and (select reviewed_by from public.city_request where id = v_reqrej) is null
+                     and (select reviewed_at from public.city_request where id = v_reqrej) is null,
+    'failed rejections leave status/reviewer/reviewed_at untouched');
+  perform pg_temp.assert((select count(*) from public.audit_log
+                           where table_name = 'city_request' and row_id = v_reqrej
+                             and after_json->>'audit_event' = 'city_request_rejected') = 0,
+    'failed rejections produce ZERO rejection audit rows');
+  -- boundary acceptance: exactly 300 chars is legal; reason is stored TRIMMED
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  perform public.reject_city_request(v_reqrej, '  ' || repeat('x', 298) || 'y ');
   execute 'reset role';
   perform pg_temp.assert((select status from public.city_request where id = v_reqrej) = 'rejected', 'rejection sets status');
-  perform pg_temp.assert(length((select rejection_reason from public.city_request where id = v_reqrej)) <= 300, 'reason capped at 300');
+  perform pg_temp.assert((select rejection_reason from public.city_request where id = v_reqrej) = repeat('x', 298) || 'y'
+                     and length((select rejection_reason from public.city_request where id = v_reqrej)) = 299,
+    'reason stored trimmed at its exact submitted length');
+  -- 1-char reason accepted on a fresh request; 300-char boundary accepted
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Astara') into r;
+  execute 'reset role';
+  v_reqrej := (r->>'request_id')::uuid;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  perform public.reject_city_request(v_reqrej, 'n');
+  execute 'reset role';
+  perform pg_temp.assert((select rejection_reason from public.city_request where id = v_reqrej) = 'n',
+    '1-char reason accepted');
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Gabala') into r;
+  execute 'reset role';
+  v_reqrej := (r->>'request_id')::uuid;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  perform public.reject_city_request(v_reqrej, repeat('y', 300));
+  execute 'reset role';
+  perform pg_temp.assert(length((select rejection_reason from public.city_request where id = v_reqrej)) = 300,
+    '300-char reason accepted verbatim');
+  -- durable shape CHECKs protect INTERNAL writers too (as postgres, no RPC):
+  perform pg_temp.expect_err(format($q$update public.city_request set rejection_reason=null where id='%s'$q$, v_reqrej),
+    '23514', 'internal rejected row cannot drop its reason (CHECK)');
+  perform pg_temp.expect_err(format($q$update public.city_request set rejection_reason='  padded  ' where id='%s'$q$, v_reqrej),
+    '23514', 'untrimmed stored reason rejected by CHECK');
+  -- pending/approved rows can NEVER carry a rejection reason (internal writes included)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Zaqatala') into r;
+  execute 'reset role';
+  perform pg_temp.expect_err(format($q$update public.city_request set rejection_reason='x' where id='%s'$q$, (r->>'request_id')::uuid),
+    '23514', 'pending row cannot carry a rejection reason (CHECK)');
+  perform pg_temp.expect_err(format($q$update public.city_request set rejection_reason='x' where id='%s'$q$, v_req),
+    '23514', 'approved row cannot carry a rejection reason (CHECK)');
 
   -- 4g. exists-kind: requesting an already-approved canonical city
   perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
@@ -363,6 +424,79 @@ begin
   perform pg_temp.assert((select country_code from public.partner where code='S1P1') = 'GE', 'confirmed change + explicit City clear allowed');
   update public.partner set country_code = 'AZ', city_id = v_city_az where code = 'S1P1';  -- restore for later sections
   raise notice 'S1 4h. composite integrity + confirmed change: passed';
+end $$;
+
+-- ─── 4i. THE shared normalization algorithm: SQL == committed TypeScript vectors ───
+-- These literals mirror src/lib/geo/normalize.test.ts EXACTLY (cross-vector contract:
+-- explicit transliteration map + NFKD + strip combining marks + upper + [A-Z0-9]).
+do $$
+declare v_fail int;
+begin
+  select count(*) filter (where private.geo_normalize(v.i) is distinct from v.e) into v_fail
+  from (values
+    ('São Paulo','SAOPAULO'), ('Sao Paulo','SAOPAULO'),
+    ('München','MUNCHEN'),    ('Munchen','MUNCHEN'),
+    ('İzmir','IZMIR'),        ('Izmir','IZMIR'),
+    ('Réunion','REUNION'),    ('Reunion','REUNION'),
+    ('Bakı','BAKI'),          ('Baki','BAKI'),
+    ('Azərbaycan','AZERBAYCAN'),
+    ('Tbilisi','TBILISI'),
+    ('Hong Kong','HONGKONG'), ('HONGKONG','HONGKONG'),
+    ('O''Hare','OHARE'),      ('Saint-Denis','SAINTDENIS'),
+    ('  double   space  ','DOUBLESPACE'),
+    ('Åland','ALAND'),        ('Curaçao','CURACAO'),
+    ('Þórshöfn','THORSHOFN'), ('Łódź','LODZ'),
+    ('ﬁne','FINE'),
+    ('Баку',''), ('',''), (null,'')
+  ) as v(i, e);
+  perform pg_temp.assert(v_fail = 0, format('normalization cross-vectors: %s mismatches vs TS expectations', v_fail));
+  -- idempotence on the SQL side
+  perform pg_temp.assert(private.geo_normalize(private.geo_normalize('São Paulo')) = 'SAOPAULO', 'SQL normalization is idempotent');
+  raise notice 'S1 4i. SQL/TS normalization cross-vectors: passed';
+end $$;
+
+-- ─── 4j. diacritic spellings can NEVER create duplicate canonical Cities ───
+do $$
+declare r jsonb; v_req uuid; v_sp uuid; n0 bigint;
+begin
+  -- approve 'São Paulo' through the governed flow (S1P1 partner is under AZ after 4h)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','São Paulo') into r;
+  execute 'reset role';
+  v_req := (r->>'request_id')::uuid;
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  select public.approve_city_request(v_req) into v_sp;
+  execute 'reset role';
+  perform pg_temp.assert((select name_normalized from public.city where id = v_sp) = 'SAOPAULO',
+    'canonical São Paulo stored with NFKD-folded normalized name');
+  -- requesting the ASCII spelling of an approved diacritic city -> EXISTS (no second canonical row)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006');
+  execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Sao Paulo') into r;
+  perform pg_temp.assert(r->>'kind' = 'exists' and (r->>'city_id')::uuid = v_sp,
+    'ASCII spelling of an approved diacritic City -> exists, never a duplicate');
+  -- reverse order: a PENDING diacritic request folds against the ASCII variant too
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Sumqayit') into r;
+  perform pg_temp.assert(r->>'kind' = 'requested', 'fresh ASCII request pending');
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Sumqayıt') into r;
+  perform pg_temp.assert(r->>'kind' = 'already_pending', 'diacritic spelling of a pending request -> already_pending');
+  execute 'reset role';
+  -- uniqueness holds even for INTERNAL writers (unique (tenant, country, normalized))
+  perform pg_temp.expect_err(format($q$insert into public.city (tenant_id, country_code, name)
+      values ('%s', 'AZ', 'SÃO PAULO')$q$, (select tenant_id from public.city where id = v_sp)),
+    '23505', 'internal duplicate normalized City rejected by the unique index');
+  -- the SAME normalized name in a DIFFERENT Country of the same tenant stays allowed
+  insert into public.city (tenant_id, country_code, name)
+  values ((select tenant_id from public.city where id = v_sp), 'GE', 'Sao Paulo');
+  -- and in a DIFFERENT tenant under the same Country as well
+  select count(*) into n0 from public.tenant where id <> (select tenant_id from public.city where id = v_sp);
+  if n0 > 0 then
+    insert into public.city (tenant_id, country_code, name)
+    values ((select id from public.tenant where id <> (select tenant_id from public.city where id = v_sp) limit 1), 'AZ', 'São Paulo');
+  end if;
+  raise notice 'S1 4j. diacritic duplicate-City prevention: passed';
 end $$;
 
 -- ─── 5. set_partner_languages — controlled set, posture mirror, exactly one audit event ───

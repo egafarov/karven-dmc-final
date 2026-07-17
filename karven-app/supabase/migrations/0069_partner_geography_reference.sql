@@ -18,9 +18,14 @@
 --     free-text columns are dropped; ambiguous values are flagged for manual review
 --     (never guessed, never forced, never silently valid).
 -- Backfill is strictly deterministic: exact normalized name/alpha-2/alpha-3/approved-alias
--- matches only (SQL-side normalization = private.geo_normalize; diacritic legacy values
--- conservatively fall to manual review). Source market is REMOVED from active behavior
--- per LEG-001 (not renamed, no Region replacement).
+-- matches only. SQL-side normalization = private.geo_normalize — the ONE shared
+-- algorithm (explicit non-decomposable-Latin transliteration map + NFKD + strip
+-- combining marks + uppercase + [A-Z0-9] only), literally identical to the TypeScript
+-- normalizer and the seed generator, so diacritic spellings (Sao Paulo / São Paulo,
+-- Munchen / München, İzmir / Izmir, Bakı / Baki) can never create duplicate canonical
+-- rows or mismapped backfills; unmatched values still fall to manual review.
+-- Source market is REMOVED from active behavior per LEG-001 (not renamed, no Region
+-- replacement).
 -- Country requirement for NEW/EDITED partners is enforced in the server actions +
 -- shared validation (legacy rows may remain NULL until corrected; UI shows a warning).
 --
@@ -63,12 +68,36 @@ begin;
 
 
 -- ─────────────── 1. SQL-side normalizer (authority for stored normalized names) ───────────────
--- IMMUTABLE so it can drive GENERATED columns; ASCII-only folding (no unaccent dependency).
--- The seed aliases were pre-normalized at generation time with a diacritic-stripping superset
--- of this rule, so exotic legacy spellings conservatively fall to manual review, never mismap.
+-- The ONE S1 geo normalization algorithm, implemented literally identically in THREE
+-- places (this function; src/lib/geo/normalize.ts; the seed generator) and pinned by
+-- normalize.test.ts vectors plus the s1_geo_matrix SQL cross-vector section:
+--   1) explicit transliteration map for Latin letters that do NOT decompose under
+--      Unicode normalization (Azerbaijani/Turkish + common European set);
+--   2) Unicode NFKD decomposition (also folds compatibility ligatures);
+--   3) strip combining marks U+0300-U+036F;  4) uppercase;  5) keep [A-Z0-9] only.
+-- Honestly IMMUTABLE (drives the STORED generated columns + unique indexes below):
+-- replace/translate/upper/regexp_replace are immutable and pg_catalog's normalize()
+-- is marked immutable (provolatile 'i'; verified on PG17 local AND on staging).
+-- unaccent was deliberately NOT used: it is STABLE (dictionary-dependent) and may not
+-- be wrapped as IMMUTABLE for generated columns. Non-Latin scripts fold to '' by
+-- design on BOTH sides (canonical names are Latin-script), so no false equality is
+-- implied for unsupported Unicode.
 create or replace function private.geo_normalize(t text)
 returns text language sql immutable set search_path to 'public' as $$
-  select upper(regexp_replace(coalesce(t, ''), '[^a-zA-Z0-9]', '', 'g'));
+  select regexp_replace(
+           upper(
+             regexp_replace(
+               normalize(
+                 translate(
+                   replace(replace(replace(replace(
+                   replace(replace(replace(replace(coalesce(t, ''),
+                     'ß', 'ss'), 'ẞ', 'SS'), 'þ', 'th'), 'Þ', 'TH'),
+                     'æ', 'ae'), 'Æ', 'AE'), 'œ', 'oe'), 'Œ', 'OE'),
+                   'əƏıİøØđĐłŁðÐ',
+                   'eEiIoOdDlLdD'),
+                 NFKD),
+               '[' || chr(768) || '-' || chr(879) || ']', '', 'g')),
+           '[^A-Z0-9]', '', 'g');
 $$;
 
 -- ─────────────── 2. Global reference tables (read-only for clients) ───────────────
@@ -114,7 +143,7 @@ insert into public.country (code, code3, name, aliases) values
   ('AW', 'ABW', 'Aruba', array['ABW','ARUBA','AW']),
   ('AU', 'AUS', 'Australia', array['AU','AUS','AUSTRALIA','COMMONWEALTHOFAUSTRALIA']),
   ('AT', 'AUT', 'Austria', array['AT','AUSTRIA','AUT','OESTERREICH','OSTERREICH','REPUBLICOFAUSTRIA']),
-  ('AZ', 'AZE', 'Azerbaijan', array['AZ','AZE','AZERBAIJAN','AZRBAYCANRESPUBLIKASI','REPUBLICOFAZERBAIJAN']),
+  ('AZ', 'AZE', 'Azerbaijan', array['AZ','AZE','AZERBAIJAN','AZERBAYCANRESPUBLIKASI','REPUBLICOFAZERBAIJAN']),
   ('BS', 'BHS', 'Bahamas', array['BAHAMAS','BHS','BS','COMMONWEALTHOFTHEBAHAMAS']),
   ('BH', 'BHR', 'Bahrain', array['BAHRAIN','BH','BHR','KINGDOMOFBAHRAIN','MAMLAKATALBAHRAYN']),
   ('BD', 'BGD', 'Bangladesh', array['BANGLADESH','BD','BGD','GONOPROJATONTRIBANGLADESH','PEOPLESREPUBLICOFBANGLADESH']),
@@ -128,7 +157,7 @@ insert into public.country (code, code3, name, aliases) values
   ('BO', 'BOL', 'Bolivia', array['BO','BOL','BOLIVIA','BOLIVIAPLURINATIONALSTATEOF','BULIWYA','BULIWYAMAMALLAQTA','ESTADOPLURINACIONALDEBOLIVIA','PLURINATIONALSTATEOFBOLIVIA','TETAVOLIVIA','WULIWYA','WULIWYASUYU']),
   ('BA', 'BIH', 'Bosnia and Herzegovina', array['BA','BIH','BOSNIAANDHERZEGOVINA','BOSNIAHERZEGOVINA']),
   ('BW', 'BWA', 'Botswana', array['BOTSWANA','BW','BWA','LEFATSHELABOTSWANA','REPUBLICOFBOTSWANA']),
-  ('BV', 'BVT', 'Bouvet Island', array['BOUVETISLAND','BOUVETYA','BV','BVT']),
+  ('BV', 'BVT', 'Bouvet Island', array['BOUVETISLAND','BOUVETOYA','BV','BVT']),
   ('BR', 'BRA', 'Brazil', array['BR','BRA','BRASIL','BRAZIL','FEDERATIVEREPUBLICOFBRAZIL','REPUBLICAFEDERATIVADOBRASIL']),
   ('IO', 'IOT', 'British Indian Ocean Territory', array['BRITISHINDIANOCEANTERRITORY','IO','IOT']),
   ('VG', 'VGB', 'British Virgin Islands', array['BRITISHVIRGINISLANDS','VG','VGB','VIRGINISLANDS','VIRGINISLANDSBRITISH']),
@@ -171,7 +200,7 @@ insert into public.country (code, code3, name, aliases) values
   ('SZ', 'SWZ', 'Eswatini', array['ESWATINI','KINGDOMOFESWATINI','NGWANE','SWATINI','SWAZILAND','SWZ','SZ','UMBUSOWESWATINI','WESWATINI']),
   ('ET', 'ETH', 'Ethiopia', array['ET','ETH','ETHIOPIA','FEDERALDEMOCRATICREPUBLICOFETHIOPIA','ITYOPPYA']),
   ('FK', 'FLK', 'Falkland Islands', array['FALKLANDISLANDS','FALKLANDISLANDSMALVINAS','FK','FLK','ISLASMALVINAS']),
-  ('FO', 'FRO', 'Faroe Islands', array['FAEROEISLANDS','FAROEISLANDS','FO','FRERNE','FRO','FROYAR']),
+  ('FO', 'FRO', 'Faroe Islands', array['FAEROEISLANDS','FAEROERNE','FAROEISLANDS','FO','FOROYAR','FRO']),
   ('FJ', 'FJI', 'Fiji', array['FIJI','FIJIGANARAJYA','FJ','FJI','MATANITUKOVITI','REPUBLICOFFIJI','VITI']),
   ('FI', 'FIN', 'Finland', array['FI','FIN','FINLAND','REPUBLICOFFINLAND','REPUBLIKENFINLAND','SUOMENTASAVALTA','SUOMI']),
   ('FR', 'FRA', 'France', array['FR','FRA','FRANCE','FRENCHREPUBLIC','REPUBLIQUEFRANCAISE']),
@@ -185,7 +214,7 @@ insert into public.country (code, code3, name, aliases) values
   ('GH', 'GHA', 'Ghana', array['GH','GHA','GHANA','REPUBLICOFGHANA']),
   ('GI', 'GIB', 'Gibraltar', array['GI','GIB','GIBRALTAR']),
   ('GR', 'GRC', 'Greece', array['ELLADA','GR','GRC','GREECE','HELLENICREPUBLIC']),
-  ('GL', 'GRL', 'Greenland', array['GL','GREENLAND','GRL','GRNLAND']),
+  ('GL', 'GRL', 'Greenland', array['GL','GREENLAND','GRL','GRONLAND']),
   ('GD', 'GRD', 'Grenada', array['GD','GRD','GRENADA']),
   ('GP', 'GLP', 'Guadeloupe', array['GLP','GP','GUADELOUPE','GWADLOUP']),
   ('GU', 'GUM', 'Guam', array['GU','GUAHAN','GUAM','GUM']),
@@ -199,7 +228,7 @@ insert into public.country (code, code3, name, aliases) values
   ('HN', 'HND', 'Honduras', array['HN','HND','HONDURAS','REPUBLICADEHONDURAS','REPUBLICOFHONDURAS']),
   ('HK', 'HKG', 'Hong Kong', array['HK','HKG','HONGKONG','HONGKONGSPECIALADMINISTRATIVEREGIONOFTHEPEOPLESREPUBLICOFCHINA']),
   ('HU', 'HUN', 'Hungary', array['HU','HUN','HUNGARY']),
-  ('IS', 'ISL', 'Iceland', array['ICELAND','IS','ISL','ISLAND','LYVELDIISLAND','REPUBLICOFICELAND']),
+  ('IS', 'ISL', 'Iceland', array['ICELAND','IS','ISL','ISLAND','LYDVELDIDISLAND','REPUBLICOFICELAND']),
   ('IN', 'IND', 'India', array['BHARAT','BHARATGANRAJYA','IN','IND','INDIA','REPUBLICOFINDIA']),
   ('ID', 'IDN', 'Indonesia', array['ID','IDN','INDONESIA','REPUBLICOFINDONESIA','REPUBLIKINDONESIA']),
   ('IR', 'IRN', 'Iran', array['IR','IRAN','IRANISLAMICREPUBLICOF','IRN','ISLAMICREPUBLICOFIRAN','JOMHURIYEESLAMIYEIRAN']),
@@ -366,7 +395,7 @@ insert into public.language (code, name, native_name, aliases) values
   ('av', 'Avaric', 'авар мацӀ', array['AV','AVARIC']),
   ('ae', 'Avestan', 'avesta', array['AE','AVESTA','AVESTAN']),
   ('ay', 'Aymara', 'aymar aru', array['AY','AYMARA','AYMARARU']),
-  ('az', 'Azerbaijani', 'azərbaycan dili', array['AZ','AZERBAIJANI','AZRBAYCANDILI']),
+  ('az', 'Azerbaijani', 'azərbaycan dili', array['AZ','AZERBAIJANI','AZERBAYCANDILI']),
   ('bm', 'Bambara', 'bamanankan', array['BAMANANKAN','BAMBARA','BM']),
   ('ba', 'Bashkir', 'башҡорт теле', array['BA','BASHKIR']),
   ('eu', 'Basque', 'euskara', array['BASQUE','EU','EUSKARA']),
@@ -396,7 +425,7 @@ insert into public.language (code, name, native_name, aliases) values
   ('eo', 'Esperanto', 'Esperanto', array['EO','ESPERANTO']),
   ('et', 'Estonian', 'eesti', array['EESTI','ESTONIAN','ET']),
   ('ee', 'Ewe', 'Eʋegbe', array['EE','EEGBE','EWE']),
-  ('fo', 'Faroese', 'Føroyskt', array['FAROESE','FO','FROYSKT']),
+  ('fo', 'Faroese', 'Føroyskt', array['FAROESE','FO','FOROYSKT']),
   ('fj', 'Fijian', 'vosa Vakaviti', array['FIJIAN','FJ','VOSAVAKAVITI']),
   ('fi', 'Finnish', 'suomi', array['FI','FINNISH','SUOMI']),
   ('fr', 'French', 'Français', array['FR','FRANCAIS','FRENCH']),
@@ -564,14 +593,22 @@ create table if not exists public.city_request (
   requested_by              uuid not null references auth.users(id),
   reviewed_by               uuid references auth.users(id),
   reviewed_at               timestamptz,
-  rejection_reason          text check (rejection_reason is null or length(rejection_reason) <= 300),
+  -- a stored reason is ALWAYS trimmed, non-empty and 1..300 chars (owner contract);
+  -- NULL is legal only while the row is not rejected (see the shape CHECK below)
+  rejection_reason          text check (rejection_reason is null
+                                        or (rejection_reason = btrim(rejection_reason)
+                                            and length(rejection_reason) between 1 and 300)),
   approved_city_id          uuid references public.city(id),
   created_at                timestamptz not null default now(),
+  -- durable row-shape contract (protects direct/internal writes even though the table
+  -- is RPC-only): pending/approved carry NO rejection reason; a rejected row REQUIRES
+  -- a meaningful reason (non-null; the column CHECK above already guarantees trimmed
+  -- non-empty 1..300).
   constraint city_request_shape_chk check (
     case status
       when 'pending'  then reviewed_by is null     and reviewed_at is null     and approved_city_id is null     and rejection_reason is null
       when 'approved' then reviewed_by is not null and reviewed_at is not null and approved_city_id is not null and rejection_reason is null
-      else                 reviewed_by is not null and reviewed_at is not null and approved_city_id is null
+      else                 reviewed_by is not null and reviewed_at is not null and approved_city_id is null     and rejection_reason is not null
     end)
 );
 -- one pending request per tenant+country+normalized name (duplicates surface as 23505)
@@ -818,7 +855,7 @@ end $$;
 
 create or replace function public.reject_city_request(p_request_id uuid, p_reason text default null)
 returns void language plpgsql security definer set search_path to 'public' as $$
-declare req record; v_role text;
+declare req record; v_role text; v_reason text;
 begin
   select * into req from public.city_request where id = p_request_id for update;
   if not found or req.tenant_id is distinct from private.auth_tenant_id() then
@@ -832,9 +869,19 @@ begin
   if req.status <> 'pending' then
     raise exception 'CITY_REQUEST_NOT_PENDING' using errcode = 'check_violation';
   end if;
+  -- owner contract: a rejection ALWAYS carries a meaningful reason. Validate BEFORE the
+  -- state transition; never truncate silently. The durable CHECKs on city_request
+  -- (trimmed non-empty 1..300 + rejected-shape) back this up for any internal writer.
+  v_reason := btrim(coalesce(p_reason, ''));
+  if v_reason = '' then
+    raise exception 'CITY_REJECTION_REASON_REQUIRED' using errcode = 'check_violation';
+  end if;
+  if length(v_reason) > 300 then
+    raise exception 'CITY_REJECTION_REASON_TOO_LONG' using errcode = 'check_violation';
+  end if;
   update public.city_request
      set status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(),
-         rejection_reason = nullif(left(btrim(coalesce(p_reason, '')), 300), '')
+         rejection_reason = v_reason
    where id = req.id;
 end $$;
 

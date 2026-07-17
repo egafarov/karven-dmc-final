@@ -175,6 +175,46 @@ begin
   raise notice 'S1B 4. snapshot isolation: passed';
 end $$;
 
+-- ─── 4b. CANONICAL null-term rule on reservation (owner correction: NO grandfather) ───
+-- Direct authenticated writes on an RLS-permitted row: a NULL term may NEVER carry
+-- term-specific values; the four canonical shapes stay accepted; failed writes leave the
+-- row AND the audit stream untouched. Conversion-side normalization (a grandfathered
+-- partner contributes NOTHING) is pinned in TS: normalizePaymentSnapshot + its unit
+-- tests; here we prove the DB invariant it relies on.
+do $$
+declare n0 bigint;
+begin
+  perform pg_temp.impersonate('62000000-0000-4000-8000-000000000001');
+  execute 'set local role authenticated';
+  -- start canonical-null (the exact state a conversion from a grandfathered partner produces)
+  update public.reservation set payment_term_code=null, payment_method='Cash', prepayment_days_before_arrival=null, credit_days=null where code='S1B-2609-01';
+  select count(*) into n0 from public.audit_log where table_name = 'reservation';
+  -- stale null-term shapes are UNREACHABLE (no grandfather escape on reservation)
+  perform pg_temp.expect_err($q$update public.reservation set credit_days=30 where code='S1B-2609-01'$q$,
+    '23514', 'null term + credit_days=30 rejected');
+  perform pg_temp.expect_err($q$update public.reservation set prepayment_days_before_arrival=10 where code='S1B-2609-01'$q$,
+    '23514', 'null term + prepayment_days=10 rejected');
+  perform pg_temp.expect_err($q$update public.reservation set payment_term_code=null, credit_days=45, prepayment_days_before_arrival=5 where code='S1B-2609-01'$q$,
+    '23514', 'later UPDATE cannot recreate a stale null-term shape');
+  perform pg_temp.assert((select count(*) from public.audit_log where table_name = 'reservation') = n0,
+    'failed canonical-rule writes add ZERO reservation audit rows');
+  perform pg_temp.assert((select payment_term_code is null and credit_days is null and prepayment_days_before_arrival is null
+                            from public.reservation where code='S1B-2609-01'),
+    'failed writes leave the canonical-null row byte-untouched');
+  -- null term + both null is the accepted empty snapshot (method stays independent)
+  update public.reservation set payment_method=null where code='S1B-2609-01';
+  -- all four canonical term shapes accepted on the reservation snapshot
+  update public.reservation set payment_term_code='full_prepayment', payment_method='Bank transfer', prepayment_days_before_arrival=14, credit_days=null where code='S1B-2609-01';
+  update public.reservation set payment_term_code='upon_arrival',    payment_method='Cash',          prepayment_days_before_arrival=null, credit_days=null where code='S1B-2609-01';
+  update public.reservation set payment_term_code='split_50_50',     payment_method='Bank transfer', prepayment_days_before_arrival=7,  credit_days=null where code='S1B-2609-01';
+  update public.reservation set payment_term_code='credit',          payment_method='Wire',          prepayment_days_before_arrival=null, credit_days=21 where code='S1B-2609-01';
+  -- restore the section-4 shape for the sections that follow
+  update public.reservation set payment_term_code='split_50_50', payment_method='Bank transfer', prepayment_days_before_arrival=10, credit_days=null where code='S1B-2609-01';
+  perform pg_temp.clear_auth();
+  execute 'reset role';
+  raise notice 'S1B 4b. canonical null-term reservation rule: passed';
+end $$;
+
 -- ─── 5. return-home date: exact audit + SNAPSHOT-INCLUSIVE mixed guard ───
 do $$
 declare n0 bigint; n1 bigint; r record; v_row jsonb;

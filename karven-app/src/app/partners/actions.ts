@@ -183,10 +183,19 @@ export async function approveCityRequest(requestId: string, partnerId?: string |
   return data as string;
 }
 
-export async function rejectCityRequest(requestId: string, reason?: string, partnerId?: string | null): Promise<void> {
+/** S1 owner contract: a rejection ALWAYS carries a meaningful reason — trimmed,
+ *  1..300 characters. Validated here for a clear message AND enforced by the 0069 RPC
+ *  (CITY_REJECTION_REASON_REQUIRED / CITY_REJECTION_REASON_TOO_LONG) + durable CHECKs:
+ *  the database stays authoritative; nothing is silently truncated. */
+export async function rejectCityRequest(requestId: string, reason: string, partnerId?: string | null): Promise<void> {
+  const clean = (reason ?? "").trim();
+  if (clean === "") throw new Error("A rejection reason is required (1–300 characters).");
+  if (clean.length > 300) throw new Error("The rejection reason must be at most 300 characters.");
   const { supabase } = await context();
-  const { error } = await supabase.rpc("reject_city_request", { p_request_id: requestId, p_reason: reason ?? null });
+  const { error } = await supabase.rpc("reject_city_request", { p_request_id: requestId, p_reason: clean });
   if (error) {
+    if (error.message.includes("CITY_REJECTION_REASON_REQUIRED")) throw new Error("A rejection reason is required (1–300 characters).");
+    if (error.message.includes("CITY_REJECTION_REASON_TOO_LONG")) throw new Error("The rejection reason must be at most 300 characters.");
     if (error.message.includes("CITY_APPROVAL_FORBIDDEN")) throw new Error("Only Admin or the office-tree Master may reject city requests.");
     if (error.message.includes("CITY_REQUEST_NOT_PENDING")) throw new Error("This request has already been reviewed.");
     if (error.message.includes("CITY_REQUEST_NOT_FOUND")) throw new Error("Request not found.");

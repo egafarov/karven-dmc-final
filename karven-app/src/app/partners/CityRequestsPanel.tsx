@@ -2,8 +2,10 @@
 // S1 / LEG-001 — governed approval view for pending city requests. Rendered on /partners
 // for Admin (tenant-global) and Master (own office tree). Approve links-or-creates the
 // canonical City (DEFINER RPC enforces the role matrix server-side; Finance/Supervisor/
-// Regular are always rejected there regardless of what the UI shows). Reject asks for an
-// optional short reason. Pending rows are visibly pending — never canonical.
+// Regular are always rejected there regardless of what the UI shows). Reject REQUIRES a
+// meaningful reason (trimmed, 1–300 chars) — the UI blocks empty input with a clear
+// message and the 0069 RPC + durable CHECKs stay authoritative. Pending rows are visibly
+// pending — never canonical.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { countryName } from "@/lib/geo/countries";
@@ -54,9 +56,14 @@ export default function CityRequestsPanel({ rows }: { rows: CityRequestRow[] }) 
                   </>)}
                   {rejecting === r.id && (
                     <span className="inline-flex flex-wrap items-center gap-1">
-                      <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Reason (optional)"
-                        className="w-40 rounded border border-slate-300 px-1.5 py-0.5 text-xs focus:border-[#16a9c7] focus:outline-none" />
-                      <button type="button" disabled={busy === r.id} onClick={() => run(() => rejectCityRequest(r.id, reason || undefined), r.id)}
+                      <span className="inline-flex flex-col items-start gap-0.5">
+                        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Reason (required)"
+                          aria-label={`Rejection reason for ${r.requestedName}`} aria-required="true"
+                          className="w-44 rounded border border-slate-300 px-1.5 py-0.5 text-xs focus:border-[#16a9c7] focus:outline-none" />
+                        {reason.trim() === "" && <span className="text-[10px] text-red-600">A rejection reason is required (1–300 characters).</span>}
+                      </span>
+                      <button type="button" disabled={busy === r.id || reason.trim() === ""}
+                        onClick={() => run(() => rejectCityRequest(r.id, reason.trim()), r.id)}
                         className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50">Confirm reject</button>
                       <button type="button" disabled={busy === r.id} onClick={() => setRejecting(null)}
                         className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600">Cancel</button>

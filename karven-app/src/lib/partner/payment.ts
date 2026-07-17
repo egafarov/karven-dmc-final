@@ -87,3 +87,34 @@ export function validatePaymentPolicy(input: PaymentPolicyInput): PaymentPolicy 
     credit_days: term === "credit" ? credit : null,
   };
 }
+
+/** S1 / LEG-002 — conversion-time snapshot normalizer (0070 canonical Reservation rule:
+ *  a NULL term NEVER carries term-specific values, and a term is NEVER manufactured).
+ *  The partner policy is copied as ONE unit only when the stored term is canonical.
+ *  A grandfathered/unset partner (term NULL — possibly still holding stale legacy
+ *  credit_days) contributes NOTHING: every snapshot field stays NULL, the reservation
+ *  CHECK stays satisfied and the schedule shows "unresolved" instead of fabricated
+ *  deadlines. Unrelated legacy conversions therefore never fail on payment data. */
+export type PaymentSnapshotSource = {
+  payment_term_code?: string | null;
+  payment_method?: string | null;
+  prepayment_days_before_arrival?: number | null;
+  credit_days?: number | null;
+} | null | undefined;
+
+export type PaymentSnapshot = {
+  payment_term_code: PaymentTermCode;
+  payment_method: string | null;
+  prepayment_days_before_arrival: number | null;
+  credit_days: number | null;
+};
+
+export function normalizePaymentSnapshot(pp: PaymentSnapshotSource): PaymentSnapshot | Record<string, never> {
+  if (!pp || !pp.payment_term_code || !isValidPaymentTermCode(pp.payment_term_code)) return {};
+  return {
+    payment_term_code: pp.payment_term_code,
+    payment_method: pp.payment_method ?? null,
+    prepayment_days_before_arrival: pp.prepayment_days_before_arrival ?? null,
+    credit_days: pp.credit_days ?? null,
+  };
+}

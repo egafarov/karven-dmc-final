@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PAYMENT_TERM_CODES, PAYMENT_TERM_LABEL, isValidPaymentTermCode, validatePaymentPolicy, PAYMENT_METHOD_MAX_LEN } from "./payment";
+import { PAYMENT_TERM_CODES, PAYMENT_TERM_LABEL, isValidPaymentTermCode, validatePaymentPolicy, PAYMENT_METHOD_MAX_LEN, normalizePaymentSnapshot } from "./payment";
 
 const base = { termCode: null as string | null, method: null as string | null, prepaymentDays: null as number | string | null, creditDays: null as number | string | null };
 
@@ -59,5 +59,42 @@ describe("term-specific validation (LEG-003; §23 30-36)", () => {
     expect(p.payment_method).toBe("SWIFT");
     expect(p.payment_term_code).toBe("credit");
     expect(() => validatePaymentPolicy({ ...base, termCode: "credit", creditDays: 14, method: "x".repeat(PAYMENT_METHOD_MAX_LEN + 1) })).toThrow(/too long/);
+  });
+});
+
+describe("normalizePaymentSnapshot — canonical conversion copy (owner correction)", () => {
+  it("copies a canonical policy as ONE unit", () => {
+    expect(normalizePaymentSnapshot({
+      payment_term_code: "credit", payment_method: "Wire",
+      prepayment_days_before_arrival: null, credit_days: 21,
+    })).toEqual({
+      payment_term_code: "credit", payment_method: "Wire",
+      prepayment_days_before_arrival: null, credit_days: 21,
+    });
+    expect(normalizePaymentSnapshot({
+      payment_term_code: "full_prepayment", payment_method: null,
+      prepayment_days_before_arrival: 14, credit_days: null,
+    })).toEqual({
+      payment_term_code: "full_prepayment", payment_method: null,
+      prepayment_days_before_arrival: 14, credit_days: null,
+    });
+  });
+  it("a grandfathered partner (term NULL + stale credit_days) contributes NOTHING", () => {
+    expect(normalizePaymentSnapshot({
+      payment_term_code: null, payment_method: "Cash",
+      prepayment_days_before_arrival: null, credit_days: 30,
+    })).toEqual({});
+  });
+  it("never manufactures a term: null/missing/unknown terms produce an empty snapshot", () => {
+    expect(normalizePaymentSnapshot(null)).toEqual({});
+    expect(normalizePaymentSnapshot(undefined)).toEqual({});
+    expect(normalizePaymentSnapshot({})).toEqual({});
+    expect(normalizePaymentSnapshot({ payment_term_code: "deposit", credit_days: 5 })).toEqual({});
+  });
+  it("missing optional fields coerce to explicit NULLs (stable insert shape)", () => {
+    expect(normalizePaymentSnapshot({ payment_term_code: "upon_arrival", payment_method: "Cash" })).toEqual({
+      payment_term_code: "upon_arrival", payment_method: "Cash",
+      prepayment_days_before_arrival: null, credit_days: null,
+    });
   });
 });

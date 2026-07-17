@@ -187,3 +187,43 @@ describe("Source market — removed from EVERY active path (LEG-001)", () => {
     expect(m69).not.toMatch(/add column\s+region/i);
   });
 });
+
+describe("owner correction 2026-07-17 — rejection reason is REQUIRED at every layer", () => {
+  const normalizeLib = read("lib", "geo", "normalize.ts");
+  it("0069 RPC validates a trimmed 1..300 reason with stable error codes", () => {
+    expect(m69).toContain("CITY_REJECTION_REASON_REQUIRED");
+    expect(m69).toContain("CITY_REJECTION_REASON_TOO_LONG");
+    expect(m69).toContain("v_reason := btrim(coalesce(p_reason, ''));");
+    expect(m69).toContain("if length(v_reason) > 300 then");
+    // the silent-truncation path is GONE
+    expect(m69).not.toContain("nullif(left(btrim(coalesce(p_reason, '')), 300), '')");
+  });
+  it("0069 durable CHECKs pin trimmed non-empty 1..300 + rejected-requires-reason", () => {
+    expect(m69).toContain("rejection_reason = btrim(rejection_reason)");
+    expect(m69).toContain("and length(rejection_reason) between 1 and 300");
+    expect(m69).toMatch(/else\s+reviewed_by is not null and reviewed_at is not null and approved_city_id is null\s+and rejection_reason is not null/);
+  });
+  it("server action requires the reason and maps the DB codes to clear messages", () => {
+    expect(partnerActions).toContain("rejectCityRequest(requestId: string, reason: string");
+    expect(partnerActions).toContain('if (clean === "") throw new Error("A rejection reason is required (1–300 characters).");');
+    expect(partnerActions).toContain('if (clean.length > 300) throw new Error("The rejection reason must be at most 300 characters.");');
+    expect(partnerActions).toContain("CITY_REJECTION_REASON_REQUIRED");
+    expect(partnerActions).toContain("CITY_REJECTION_REASON_TOO_LONG");
+  });
+  it("approval panel blocks empty input with a visible message (DB stays authoritative)", () => {
+    expect(requestsPanel).toContain('placeholder="Reason (required)"');
+    expect(requestsPanel).toContain('busy === r.id || reason.trim() === ""');
+    expect(requestsPanel).toContain("A rejection reason is required (1–300 characters).");
+    expect(requestsPanel).toContain("rejectCityRequest(r.id, reason.trim())");
+    expect(requestsPanel).not.toContain("Reason (optional)");
+  });
+  it("SQL/TS/seed normalization is ONE NFKD-based algorithm (cross-pinned)", () => {
+    expect(m69).toContain("NFKD)");
+    expect(m69).toContain("chr(768)");
+    expect(m69).toContain("'eEiIoOdDlLdD'");
+    expect(normalizeLib).toContain('.normalize("NFKD")');
+    expect(normalizeLib).toContain("TRANSLIT");
+    // the old ASCII-strip-only SQL rule is GONE
+    expect(m69).not.toContain("'[^a-zA-Z0-9]'");
+  });
+});
