@@ -207,12 +207,32 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // first/default tier. Expected pax/FOC default from a selected tier but stay editable.
   const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);
 
+  // S1 / LEG-002..004 (0070): snapshot the partner's CURRENT normalized payment policy
+  // onto the reservation at conversion time — financial deadlines must never depend on
+  // mutable partner defaults. Partner absent or policy unset → all four stay NULL
+  // (schedule shows "unresolved", nothing is fabricated). return_home_date is NEVER set
+  // here — it is entered manually later (LEG-004; not derived from any tour date).
+  let paymentSnapshot: Record<string, unknown> = {};
+  if (q.partner_id) {
+    const { data: pp } = await supabase.from("partner")
+      .select("payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
+      .eq("id", q.partner_id).maybeSingle();
+    if (pp?.payment_term_code) {
+      paymentSnapshot = {
+        payment_term_code: pp.payment_term_code,
+        payment_method: pp.payment_method ?? null,
+        prepayment_days_before_arrival: pp.prepayment_days_before_arrival ?? null,
+        credit_days: pp.credit_days ?? null,
+      };
+    }
+  }
+
   // office_id & tenant_id INHERITED from the source quotation (not the converting user).
   const { data: res, error: er } = await supabase.from("reservation").insert({
     tenant_id: q.tenant_id, office_id: q.office_id, code,
     quotation_id: q.id, partner_id: q.partner_id, partner_name: q.partner_name, title: q.title, market: q.market,
     start_date: q.start_date, end_date: q.end_date, status: reservationStatus,
-    snapshot: resSnapshot, created_by: userId, ...truth,
+    snapshot: resSnapshot, created_by: userId, ...truth, ...paymentSnapshot,
   }).select("id").single();
   if (er) {
     // unique index reservation_one_per_quotation guards the double-convert race.

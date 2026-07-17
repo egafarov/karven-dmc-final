@@ -27,7 +27,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days, return_home_date").eq("id", id).single();
   if (!r) notFound();
   const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
   const { data: offices } = await supabase.from("office").select("id, code, name").order("code");

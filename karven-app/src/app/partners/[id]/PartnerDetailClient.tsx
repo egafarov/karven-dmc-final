@@ -11,6 +11,7 @@ import {
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import { updatePartner, addContact, setContactActive, savePartnerPaxTiers } from "../actions";
 import GeographyCard, { type CityOpt, type PendingCityReq, type ReviewNote } from "../GeographyCard";
+import PaymentCard from "../PaymentCard";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
 import type { Tier as PaxTier, VehKey } from "@/lib/pricing/engine";
@@ -33,8 +34,8 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
     name: String(p.name ?? ""), tier: (p.tier as Tier) ?? "regular",
     status: (p.status as PartnerStatus) ?? "active", currency: String(p.currency ?? "USD"),
     segment_focus: String(p.segment_focus ?? ""),
-    credit_limit: p.credit_limit == null ? "" : String(p.credit_limit), credit_days: Number(p.credit_days ?? 0),
-    default_commission_pct: Number(p.default_commission_pct ?? 0), payment_terms: String(p.payment_terms ?? ""), notes: String(p.notes ?? ""),
+    credit_limit: p.credit_limit == null ? "" : String(p.credit_limit),
+    default_commission_pct: Number(p.default_commission_pct ?? 0), notes: String(p.notes ?? ""),
   });
   const [contact, setContact] = useState({ name: "", role: "reservations" as ContactRole, email: "", phone: "", channel: "" as "" | Channel, language: "", isDecisionMaker: false, isEmergency: false });
 
@@ -75,8 +76,6 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
             <F label="Default commission %"><input type="number" step="any" value={form.default_commission_pct} onChange={(e) => setForm({ ...form, default_commission_pct: parseFloat(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
             <F label="Segment focus"><input value={form.segment_focus} onChange={(e) => setForm({ ...form, segment_focus: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /></F>
-            <F label="Credit days"><input type="number" value={form.credit_days} onChange={(e) => setForm({ ...form, credit_days: parseInt(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
-            <F label="Payment terms"><input value={form.payment_terms} onChange={(e) => setForm({ ...form, payment_terms: e.target.value })} className={inp + " w-full"} /></F>
           </div>
           <F label="Notes" className="mt-3"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inp + " w-full"} rows={2} /></F>
           <button onClick={save} disabled={busy} className="mt-3 rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>
@@ -102,7 +101,17 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           cities={props.cities}
           languageCodes={props.languageCodes}
           pendingRequests={props.pendingCityRequests}
-          reviewNotes={props.reviewNotes}
+          reviewNotes={props.reviewNotes.filter((n) => n.field !== "payment_terms")}
+        />
+
+        {/* PAYMENT POLICY (S1 — LEG-002/003) */}
+        <PaymentCard
+          partnerId={p.id}
+          termCode={(p.payment_term_code as string | null) ?? null}
+          method={(p.payment_method as string | null) ?? null}
+          prepaymentDays={(p.prepayment_days_before_arrival as number | null) ?? null}
+          creditDays={(p.credit_days as number | null) ?? null}
+          reviewNotes={props.reviewNotes.filter((n) => n.field === "payment_terms")}
         />
 
         {/* PAX TIERS (S3 — LEG-008/009/010) */}

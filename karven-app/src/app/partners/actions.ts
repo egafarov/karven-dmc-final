@@ -8,6 +8,7 @@ import { validatePartnerPaxTiersInput } from "@/lib/pricing/paxTiers";
 import type { Tier as PaxTier } from "@/lib/pricing/engine";
 import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
+import { validatePaymentPolicy } from "@/lib/partner/payment";
 
 // S1 / LEG-001 — Partner geography is CONTROLLED: country is a required ISO 3166-1 code,
 // city is an approved tenant catalogue row (tenant-bound composite FK in 0069 makes a
@@ -15,10 +16,15 @@ import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages
 // through the set_partner_languages RPC. Source market is REMOVED (LEG-001) — it must
 // never reappear in inputs or allowlists. Free-text country/languages columns are gone.
 
+// S1 / LEG-002/003 — payment policy is CONTROLLED after 0070: term codes + separate
+// method + conditional day fields, validated by lib/partner/payment (mirror of the DB
+// CHECKs + partner_payment_policy_guard). New partners start with NO policy (all NULL);
+// the policy is configured on the detail Payment card. Free-text payment_terms is gone.
+
 export interface CreatePartnerInput {
   name: string; code?: string; countryCode: string; tier?: Tier; status?: PartnerStatus;
   currency?: string; segmentFocus?: string;
-  creditLimit?: number | null; creditDays?: number; defaultCommissionPct?: number; paymentTerms?: string; notes?: string;
+  creditLimit?: number | null; defaultCommissionPct?: number; notes?: string;
 }
 
 export async function createPartner(input: CreatePartnerInput): Promise<string> {
@@ -41,9 +47,9 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
     tenant_id: tenantId, office_id: officeId, code, name: input.name.trim(),
     country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
     currency: input.currency || "USD",
-    segment_focus: input.segmentFocus || null, credit_limit: input.creditLimit ?? null, credit_days: input.creditDays ?? 0,
-    default_commission_pct: input.defaultCommissionPct ?? 0, payment_terms: input.paymentTerms || null, notes: input.notes || null,
-    created_by: userId,
+    segment_focus: input.segmentFocus || null, credit_limit: input.creditLimit ?? null,
+    default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
+    created_by: userId, // payment policy starts unset (0070 canonical: null term + null days)
   }).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/partners");
@@ -53,9 +59,29 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase } = await context();
   const allowed = ["name", "country_code", "city_id", "tier", "status", "currency",
-    "segment_focus", "credit_limit", "credit_days", "default_commission_pct", "payment_terms", "notes", "active"];
+    "segment_focus", "credit_limit", "default_commission_pct", "notes", "active",
+    "payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"];
   const clean: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
+
+  // Controlled payment policy (LEG-002/003): whenever ANY payment field is patched, the
+  // FULL four-field tuple is validated/normalized as one unit (shared lib = mirror of the
+  // 0070 CHECKs + transition guard; contradictions are rejected with clear messages).
+  const PAY_KEYS = ["payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"] as const;
+  if (PAY_KEYS.some((k) => k in clean)) {
+    if (!PAY_KEYS.every((k) => k in clean))
+      throw new Error("Payment policy is saved as one unit — send term, method and day fields together.");
+    const policy = validatePaymentPolicy({
+      termCode: (clean.payment_term_code as string | null) ?? null,
+      method: (clean.payment_method as string | null) ?? null,
+      prepaymentDays: (clean.prepayment_days_before_arrival as number | string | null) ?? null,
+      creditDays: (clean.credit_days as number | string | null) ?? null,
+    });
+    clean.payment_term_code = policy.payment_term_code;
+    clean.payment_method = policy.payment_method;
+    clean.prepayment_days_before_arrival = policy.prepayment_days_before_arrival;
+    clean.credit_days = policy.credit_days;
+  }
 
   // Controlled geography rules (LEG-001). The 0069 composite FK is the DB authority;
   // these checks produce clear messages and forbid ANY silent behavior.

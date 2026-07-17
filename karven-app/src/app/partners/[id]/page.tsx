@@ -45,7 +45,8 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
   // controlled field is still empty (ambiguous/unmapped rows only; 'mapped'/'preserved' are evidence).
   const reviewNotes = (reviewRows ?? [])
     .filter((r) => r.classification === "ambiguous" || r.classification === "unmapped")
-    .filter((r) => (r.field === "country" ? partner.country_code == null : true))
+    .filter((r) => (r.field === "country" ? partner.country_code == null
+      : r.field === "payment_terms" ? partner.payment_term_code == null : true))
     .map((r) => ({ field: r.field as string, legacyValue: r.legacy_value as string }));
 
   return (
