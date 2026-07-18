@@ -1,5 +1,5 @@
 -- S1 State A matrix — controlled Partner geography (0069; FINAL discovery architecture).
--- Proves on a FRESH full chain through 0069: reference-seed integrity & deterministic
+-- Proves on a FRESH full chain through 0071 (adds the 0071 advisor hardening below): reference-seed integrity & deterministic
 -- mapping rules, the DB Country transition guard (incl. grandfather escape), tenant-bound
 -- City integrity, the RPC-only city-request lifecycle with the full role matrix, the
 -- independently safe Partner audit matrix (lifecycle/geography/languages + narrowed S3),
@@ -713,6 +713,168 @@ begin
     execute 'reset role';  -- 42501 — expected
   end;
   raise notice 'S1 8. ACL matrix + live denial: passed';
+end $$;
+
+-- 9. 0071 advisor hardening — exact scope proof + behavior-preserving RLS rewrite.
+-- Two covering FK indexes (city_request_partner_id_idx, city_request_requested_by_idx) plus the
+-- initplan-safe city_request_select rewrite (requested_by = auth.uid() -> = (select auth.uid())).
+do $$
+declare
+  v_amname text; v_uniq bool; v_natts int; v_nkey int; v_lead text; v_nopred bool; v_noexpr bool; v_tbl text; v_sch text;
+begin
+  -- 9.1a city_request_partner_id_idx: btree, non-unique, single leading/only column partner_id, no predicate/expr
+  select am.amname, ix.indisunique, ix.indnatts, ix.indnkeyatts,
+         (select attname from pg_attribute where attrelid = ix.indrelid and attnum = ix.indkey[0]),
+         (ix.indpred is null), (ix.indexprs is null), t.relname, n.nspname
+    into v_amname, v_uniq, v_natts, v_nkey, v_lead, v_nopred, v_noexpr, v_tbl, v_sch
+  from pg_index ix
+  join pg_class i on i.oid = ix.indexrelid
+  join pg_class t on t.oid = ix.indrelid
+  join pg_namespace n on n.oid = t.relnamespace
+  join pg_am am on am.oid = i.relam
+  where i.relname = 'city_request_partner_id_idx';
+  perform pg_temp.assert(v_amname is not null, '0071: city_request_partner_id_idx exists');
+  perform pg_temp.assert(v_sch = 'public' and v_tbl = 'city_request', '0071: partner_id idx is on public.city_request');
+  perform pg_temp.assert(v_amname = 'btree', '0071: partner_id idx is btree');
+  perform pg_temp.assert(v_uniq is false, '0071: partner_id idx is non-unique');
+  perform pg_temp.assert(v_natts = 1 and v_nkey = 1, '0071: partner_id idx is single-column');
+  perform pg_temp.assert(v_lead = 'partner_id', '0071: partner_id idx leading/only column = partner_id');
+  perform pg_temp.assert(v_nopred and v_noexpr, '0071: partner_id idx has no predicate/expression');
+
+  -- 9.1b city_request_requested_by_idx: btree, non-unique, single leading/only column requested_by, no predicate/expr
+  select am.amname, ix.indisunique, ix.indnatts, ix.indnkeyatts,
+         (select attname from pg_attribute where attrelid = ix.indrelid and attnum = ix.indkey[0]),
+         (ix.indpred is null), (ix.indexprs is null), t.relname, n.nspname
+    into v_amname, v_uniq, v_natts, v_nkey, v_lead, v_nopred, v_noexpr, v_tbl, v_sch
+  from pg_index ix
+  join pg_class i on i.oid = ix.indexrelid
+  join pg_class t on t.oid = ix.indrelid
+  join pg_namespace n on n.oid = t.relnamespace
+  join pg_am am on am.oid = i.relam
+  where i.relname = 'city_request_requested_by_idx';
+  perform pg_temp.assert(v_amname is not null, '0071: city_request_requested_by_idx exists');
+  perform pg_temp.assert(v_sch = 'public' and v_tbl = 'city_request', '0071: requested_by idx is on public.city_request');
+  perform pg_temp.assert(v_amname = 'btree', '0071: requested_by idx is btree');
+  perform pg_temp.assert(v_uniq is false, '0071: requested_by idx is non-unique');
+  perform pg_temp.assert(v_natts = 1 and v_nkey = 1, '0071: requested_by idx is single-column');
+  perform pg_temp.assert(v_lead = 'requested_by', '0071: requested_by idx leading/only column = requested_by');
+  perform pg_temp.assert(v_nopred and v_noexpr, '0071: requested_by idx has no predicate/expression');
+
+  -- 9.1c kept indexes untouched; no deferred-FK index added (exact pre+2 count)
+  perform pg_temp.assert(
+    (select indexdef from pg_indexes where schemaname='public' and indexname='city_request_office_idx')
+      = 'CREATE INDEX city_request_office_idx ON public.city_request USING btree (tenant_id, office_id, status)',
+    '0071: city_request_office_idx unchanged');
+  perform pg_temp.assert(
+    (select indexdef from pg_indexes where schemaname='public' and indexname='partner_country_idx')
+      = 'CREATE INDEX partner_country_idx ON public.partner USING btree (tenant_id, country_code)',
+    '0071: partner_country_idx unchanged');
+  perform pg_temp.assert(
+    (select count(*) from pg_indexes where schemaname='public' and tablename='city_request') = 5,
+    '0071: city_request has exactly 5 indexes (3 pre-existing + 2 new; no extra/deferred index)');
+  raise notice 'S1 9.1. 0071 indexes (exact shape; kept indexes intact; no deferred index): passed';
+end $$;
+
+do $$
+declare v_qual text; v_cmd text; v_roles text; v_wc text; v_npol int; v_nwrite int;
+begin
+  -- 9.2 exact city_request_select after ALTER POLICY (metadata/roles/predicates preserved; initplan-safe own-request)
+  select qual, cmd, roles::text, coalesce(with_check,'<null>')
+    into v_qual, v_cmd, v_roles, v_wc
+  from pg_policies where schemaname='public' and tablename='city_request' and policyname='city_request_select';
+  perform pg_temp.assert(v_qual is not null, '0071: city_request_select still exists (ALTER POLICY, not drop/recreate)');
+  perform pg_temp.assert(v_cmd = 'SELECT', '0071: policy command remains SELECT');
+  perform pg_temp.assert(v_roles = '{public}', '0071: policy roles preserved exactly ({public})');
+  perform pg_temp.assert(v_wc = '<null>', '0071: SELECT policy has no WITH CHECK (unchanged)');
+  perform pg_temp.assert(v_qual ~ 'tenant_id = private\.auth_tenant_id\(\)', '0071: tenant predicate preserved');
+  perform pg_temp.assert(v_qual ~* 'requested_by\s*=\s*\(\s*select\s+auth\.uid\(\)', '0071: own-request predicate is initplan-safe (select auth.uid())');
+  perform pg_temp.assert(v_qual ~ 'private\.auth_can_see_office\(office_id\)', '0071: F1 office-tree predicate preserved');
+  perform pg_temp.assert(v_qual !~* 'requested_by\s*=\s*auth\.uid\(\)', '0071: direct per-row requested_by = auth.uid() no longer present');
+
+  -- 9.2b no write policy introduced (city_request write surface stays RPC-only)
+  select count(*) into v_npol   from pg_policies where schemaname='public' and tablename='city_request';
+  select count(*) into v_nwrite from pg_policies where schemaname='public' and tablename='city_request' and cmd <> 'SELECT';
+  perform pg_temp.assert(v_npol = 1, '0071: city_request still has exactly one RLS policy');
+  perform pg_temp.assert(v_nwrite = 0, '0071: no INSERT/UPDATE/DELETE/ALL policy introduced');
+  raise notice 'S1 9.2. 0071 policy initplan-safe rewrite (metadata/roles/predicates preserved): passed';
+end $$;
+
+do $$
+declare r jsonb; v_own uuid; v_iso uuid; v_o int; v_i int;
+begin
+  -- 9.3 visibility parity across the full role matrix — the rewrite is behavior-preserving.
+  -- R_own: RPC by regular@A1 on own-office partner S1P1 -> office A1, requested_by = regular.
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006'); execute 'set local role authenticated';
+  select public.request_city('61aa0000-0000-4000-8000-0000000000b1','AZ','Zparityown') into r;
+  execute 'reset role';
+  v_own := (r->>'request_id')::uuid;
+  perform pg_temp.assert((select status from public.city_request where id = v_own) = 'pending', '0071 parity: R_own pending');
+  perform pg_temp.assert((select office_id from public.city_request where id = v_own) = '610f0000-0000-4000-8000-0000000000a1', '0071 parity: R_own anchored at office A1');
+
+  -- R_iso: direct insert (as postgres, RLS bypassed) at ROOT-A office but requested_by = regular@A1.
+  -- regular@A1 cannot see office Root A (regular = own office only), so any R_iso visibility for
+  -- regular comes SOLELY from the requested_by = (select auth.uid()) branch that 0071 rewrote.
+  insert into public.city_request (tenant_id, office_id, country_code, requested_name, requested_by)
+    values ('61a00000-0000-4000-8000-0000000000f1','610f0000-0000-4000-8000-0000000000aa','AZ','Zparityiso','61000000-0000-4000-8000-000000000006')
+    returning id into v_iso;
+
+  -- admin: tenant-wide -> sees both
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000001'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 1, '0071 parity: admin sees R_own and R_iso');
+
+  -- master@RootA: R_own via subtree, R_iso via own office
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000002'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 1, '0071 parity: master@RootA sees R_own (subtree) and R_iso (own office)');
+
+  -- master@A1: R_own via own office; NOT R_iso (RootA outside A1 subtree, not requester)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000003'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 0, '0071 parity: master@A1 sees R_own only (office branch denies R_iso)');
+
+  -- finance@A1: same shape as master@A1
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000004'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 0, '0071 parity: finance@A1 sees R_own only');
+
+  -- supervisor@A1: same shape
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000005'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 0, '0071 parity: supervisor@A1 sees R_own only');
+
+  -- regular@A1 (requester of both): R_own (office+requester) AND R_iso (requester branch ONLY)
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000006'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 1 and v_i = 1, '0071 parity: regular requester sees R_own AND R_iso via initplan-safe requested_by branch');
+
+  -- tenant-B master: tenant isolation -> neither
+  perform pg_temp.impersonate('61000000-0000-4000-8000-000000000009'); execute 'set local role authenticated';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 0 and v_i = 0, '0071 parity: tenant-B user sees neither (tenant isolation preserved)');
+
+  -- anon: sees none
+  perform pg_temp.clear_auth(); execute 'set local role anon';
+  select count(*) into v_o from public.city_request where id = v_own;
+  select count(*) into v_i from public.city_request where id = v_iso;
+  execute 'reset role';
+  perform pg_temp.assert(v_o = 0 and v_i = 0, '0071 parity: anon sees none');
+
+  raise notice 'S1 9.3. 0071 visibility parity across full role matrix (requester branch isolated): passed';
 end $$;
 
 rollback;
