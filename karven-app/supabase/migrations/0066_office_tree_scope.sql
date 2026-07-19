@@ -161,8 +161,19 @@ create policy profile_self on public.profile for select
               or (private.auth_role() = any (array['master','finance'])
                   and private.auth_can_see_office(office_id)))));
 
--- ─────────────── 5. Least-privilege grants (private schema is not API-exposed) ───────────────
-grant execute on function private.office_subtree_ids(uuid) to authenticated;
-grant execute on function private.auth_accessible_office_ids() to authenticated;
+-- ─────────────── 5. Least-privilege EXECUTE hardening (internal-only functions) ───────────────
+-- Schema non-exposure is not a substitute for least privilege. The three NEW functions are
+-- internal-only: policies reach the tree ONLY through the auth_can_see/manage helpers, which
+-- run as their DEFINER (owner), so they keep calling office_subtree_ids without any client
+-- EXECUTE privilege. auth_accessible_office_ids has NO direct application consumer (verified:
+-- zero call sites in src/ — the TS mirror accessibleOfficeIds is pure in-memory); a future
+-- consumer slice must add its own explicit minimal grant. office_parent_guard is trigger-only
+-- (EXECUTE is checked once at CREATE TRIGGER time, by the migration role — never per-DML).
+-- The PRE-EXISTING helpers auth_can_see_office / auth_can_manage_office keep their existing
+-- ACLs untouched: RLS policy expressions execute as the CALLING role, so authenticated must
+-- retain EXECUTE on them (CREATE OR REPLACE above preserves ACLs by design).
+revoke all on function private.office_subtree_ids(uuid) from public, anon, authenticated;
+revoke all on function private.auth_accessible_office_ids() from public, anon, authenticated;
+revoke all on function private.office_parent_guard() from public, anon, authenticated;
 
 commit;
