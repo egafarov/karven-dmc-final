@@ -8,15 +8,22 @@
  * `policySpec.test.ts` pins today's classification so risk flags cannot change
  * silently. Future migration slices (B2.2+) must update this spec on purpose.
  *
- * ── Office model (owner decisions D2–D6, confirmed live) ──────────────────────
+ * ── Office model (owner decisions D2–D6; F1 canonical upgrade in migration 0066) ──
  * Role decides capability; office membership decides record scope.
  * Offices: AZ (real), GE (real), AM = "Armenia (virtual)" with
  * office.parent_office_id → GE. TR does not exist (removed by migration 0005).
- * `private.auth_can_see_office(target)` = own office ∨ admin ∨ (master|finance
- * and target is a virtual CHILD of my office). So a GE master/finance sees
+ * F1 (0066, ROLE-001…005): `private.auth_can_see_office(target)` = own office ∨ admin ∨
+ * (master|finance|supervisor and target inside my office SUBTREE — root + ALL descendants,
+ * recursive, tenant-bounded, was: direct children only). A GE master/finance still sees
  * GE + AM but never AZ; ADMIN IS THE ONLY TENANT-WIDE ROLE.
- * `private.auth_can_manage_office` = the same minus finance (finance reads, but
- * does not create/edit operational records).
+ * `private.auth_can_manage_office` = the same minus finance on the tree part (tree writes =
+ * master+supervisor; finance writes only its own office). New SQL primitives:
+ * private.office_subtree_ids(root), private.auth_accessible_office_ids(), and the
+ * office_parent_guard trigger (self-parent/cycle/cross-tenant rejection; FK now RESTRICT).
+ * F1 rewrote exactly TWO policies: office_write → admin-only (INF-003) and profile_self →
+ * self ∨ admin(tenant) ∨ master/finance over their office tree. Their quals below are the
+ * byte-exact pg_policies rendering captured from the LOCAL DISPOSABLE verification DB
+ * (0066 is not applied to staging yet — the next staging audit slice must re-verify totals).
  *
  * ── Known-gap flags (owner-gated; see P1_B2_MULTI_OFFICE_RLS_PLAN.md §2) ─────
  * G1 pre-0032 families — HARMONIZED by migration 0053 (B2.2, owner Q1–Q7): the 10
@@ -88,7 +95,10 @@ const Q_SEGMENT = `(${T} AND (private.auth_can_see_office(office_id) OR (reserva
 const Q_NOTE_SELECT = `(${T} AND ((${roleAny(AMF)}) OR (created_by = auth.uid()) OR ((visibility = 'office'::text) AND (office_id = private.auth_office_id())) OR ((visibility = 'shared'::text) AND (reservation_id IN ( SELECT reservation.id\n   FROM reservation)))))`;
 const Q_NOTE_INSERT = `(${T} AND (created_by = auth.uid()) AND (office_id = private.auth_office_id()) AND (reservation_id IN ( SELECT reservation.id\n   FROM reservation)))`;
 const Q_NOTE_DELETE = `(${T} AND ((created_by = auth.uid()) OR ${roleAny(AM)}))`;
-const Q_PROFILE_SELF = `((id = auth.uid()) OR (${T} AND ${roleAny(AMF)}))`;
+/** F1 (0066): self OR admin(tenant) OR master/finance over their office TREE (byte-exact). */
+const Q_PROFILE_SELF = `((id = auth.uid()) OR (${T} AND ((private.auth_role() = 'admin'::text) OR (${roleAny(["master", "finance"])} AND private.auth_can_see_office(office_id)))))`;
+/** F1 (0066): org structure is Admin-only (INF-003). */
+const Q_ADMIN_ONLY = `(${T} AND (private.auth_role() = 'admin'::text))`;
 
 /** All live policies, ordered by table then policy name (as pg_policies returns). */
 export const POLICIES: PolicyRow[] = [
@@ -111,7 +121,7 @@ export const POLICIES: PolicyRow[] = [
   sel("landmark", T), all("landmark", qRole(AMS)),
   sel("landmark_combo", T), all("landmark_combo", qRole(AMS)),
   sel("landmark_combo_member", Q_COMBO_MEMBER_SEL), all("landmark_combo_member", Q_COMBO_MEMBER_WRITE),
-  sel("office", T), all("office", qRole(AM)),
+  sel("office", T), all("office", Q_ADMIN_ONLY),
   sel("optional_catalog", T), all("optional_catalog", qRole(AMS)),
   sel("optional_catalog_cost", Q_OCC_SEL), all("optional_catalog_cost", Q_OCC_WRITE),
   sel("optional_tour", Q_SEE), all("optional_tour", Q_SEE),
@@ -166,8 +176,15 @@ export const HELPERS: Record<string, string> = {
   auth_role: "role of the calling user's profile",
   auth_office_id: "office_id of the calling user's profile",
   auth_can_see_office:
-    "own office OR admin OR (master|finance AND target is a virtual child of my office) — GE sees GE+AM, never AZ",
-  auth_can_manage_office: "same as can_see minus finance (finance cannot write operational records)",
+    "F1 (0066): own office OR admin OR (master|finance|supervisor AND target inside my office SUBTREE — root + all descendants, tenant-bounded) — GE sees GE+AM, never AZ",
+  auth_can_manage_office:
+    "same as can_see minus finance on the tree part (tree writes = master+supervisor; finance cannot write operational records outside its own office)",
+  office_subtree_ids:
+    "F1 (0066): root + all descendant office ids, tenant-bounded, cycle-safe (path array), depth ≤ 64",
+  auth_accessible_office_ids:
+    "F1 (0066): admin → all tenant offices; master/finance/supervisor → own subtree; regular → exact office; null office/unknown role → empty",
+  office_parent_guard:
+    "F1 (0066): BEFORE trigger — rejects self-parent, cycles, cross-tenant parenting and cross-tenant child orphaning; parent FK is ON DELETE RESTRICT",
   auth_can_edit_money:
     "authorization only (0055): admin/master/finance always; others only while the reservation is NOT started (status in_operation/completed/archived or start_date <= current_date; UTC ≡ app today)",
   next_invoice_number: "per-tenant sequential INV-00001 via deny-all invoice_counter",

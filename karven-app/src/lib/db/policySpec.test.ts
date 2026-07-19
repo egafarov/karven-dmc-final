@@ -207,16 +207,20 @@ describe("G4/G5 — tenant-wide by design (D11): shared catalogues, settings, bl
     );
   });
 
-  it("catalogue/blackout writes stay role-gated (supervisor included), settings writes admin/master", () => {
+  it("catalogue/blackout writes stay role-gated (supervisor included), settings writes admin/master; office is Admin-only (F1)", () => {
     for (const t of [...G4_SHARED_CATALOGUES, ...G5_TENANT_WIDE_BLACKOUT]) {
       const w = writeOf(t);
       if (!w) continue; // none currently — every catalogue has a write policy
       expect(w.qual).toContain("'supervisor'::text");
     }
-    for (const t of ["brand", "office", "tenant_settings"]) {
+    for (const t of ["brand", "tenant_settings"]) {
       expect(writeOf(t)!.qual).toContain("'master'::text");
       expect(writeOf(t)!.qual).not.toContain("'supervisor'::text");
     }
+    // F1 (0066, INF-003): org structure is Admin-only — master/supervisor can no longer write offices
+    expect(writeOf("office")!.qual).toContain("'admin'::text");
+    expect(writeOf("office")!.qual).not.toContain("'master'::text");
+    expect(writeOf("office")!.qual).not.toContain("'supervisor'::text");
     expect(writeOf("tenant")).toBeUndefined(); // tenant table is read-only to clients
   });
 });
