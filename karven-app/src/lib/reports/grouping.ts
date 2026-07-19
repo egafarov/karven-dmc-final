@@ -17,7 +17,6 @@ export interface ReportRow {
   cost: number;
   commission: number; // displayed as Op.income
   profit: number;
-  margin: number;
   ar: number;
   ap: number;
 }
@@ -50,7 +49,7 @@ export function applyReportFilters<T extends ReportRow>(rows: T[], f: ReportFilt
 
 /** Sortable columns. Finance keys are canP-only; a hidden key falls back to default order. */
 const SORT_KEYS_BASE = ["code", "office", "partner", "start", "end", "status", "revenue", "ar"] as const;
-const SORT_KEYS_FINANCE = ["cost", "opincome", "profit", "margin", "ap"] as const;
+const SORT_KEYS_FINANCE = ["cost", "opincome", "profit", "ap"] as const;
 export type SortKey = (typeof SORT_KEYS_BASE)[number] | (typeof SORT_KEYS_FINANCE)[number];
 
 export function isSortAllowed(key: string, canP: boolean): key is SortKey {
@@ -76,7 +75,6 @@ export function sortReportRows<T extends SortableRow>(rows: T[], key: string | u
       case "cost": return r.cost;
       case "opincome": return r.commission;
       case "profit": return r.profit;
-      case "margin": return r.margin;
       case "ap": return r.ap;
       case "ar": default: return r.ar;
     }
@@ -98,13 +96,8 @@ export interface GroupSummary {
   cost?: number;
   opIncome?: number;
   profit?: number;
-  margin?: number;
   ap?: number;
 }
-
-/** Same display convention as the existing by-office table cell — NOT a new formula. */
-const displayMargin = (profit: number, revenue: number): number =>
-  revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : 0;
 
 function summarize(key: string, rs: ReportRow[], canP: boolean): GroupSummary {
   const revenue = rs.reduce((a, r) => a + r.revenue, 0);
@@ -114,7 +107,7 @@ function summarize(key: string, rs: ReportRow[], canP: boolean): GroupSummary {
   const opIncome = rs.reduce((a, r) => a + r.commission, 0);
   const profit = rs.reduce((a, r) => a + r.profit, 0);
   const ap = rs.reduce((a, r) => a + r.ap, 0);
-  return { key, count: rs.length, revenue, ar, cost, opIncome, profit, margin: displayMargin(profit, revenue), ap };
+  return { key, count: rs.length, revenue, ar, cost, opIncome, profit, ap };
 }
 
 const monthKey = (startDate: string | null | undefined): string =>

@@ -99,11 +99,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const commUSD = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
     const optProfit = r.status === "cancelled" ? 0 : optionalsTotals((optBy.get(r.id) ?? []) as unknown as OptionalTour[], fx).profitUSD;
     const pl = reservationPL(revenue, costUSD, commUSD + optProfit); // optionals net profit = operational income
-    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, margin: pl.marginPct, ar, ap };
+    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, ar, ap };
   });
 
   const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
-  const tMargin = T.revenue > 0 ? Math.round((T.profit / T.revenue) * 1000) / 10 : 0;
 
   // P&L grouped by operating office (entity breakdown)
   const byOfficeOf = (src: typeof rows) => [...new Set(src.map((r) => r.office_id as string))].map((oid) => {
@@ -130,7 +129,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // does NOT count (owner decision #3); AP counts only for canP (#4).
   const exportFiltersActive = isFilteredExportActive({ statusCount: statusFilter.length, partner: partnerFilter, arOnly, apOnly, canP });
   const Tv = visible.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
-  const tvMargin = Tv.revenue > 0 ? Math.round((Tv.profit / Tv.revenue) * 1000) / 10 : 0;
   const byOfficeV = byOfficeOf(visible);
   const byMonth = groupByMonth(visible, canP);
   const byPartner = groupByPartner(visible, canP);
@@ -163,10 +161,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   // ---- CSV export payloads (P0-3) ----------------------------------------
   // Built SERVER-SIDE after canP is known. When canP is false the gated
-  // finance fields (cost / op.income / profit / margin / AP) and the whole
+  // finance fields (cost / op.income / profit / AP) and the whole
   // by-office breakdown are NEVER serialized into the client payload — the
   // spread below adds nothing, so hidden values cannot leak via page source.
-  // Values are the ALREADY-COMPUTED rows/T/tMargin — nothing is recomputed.
+  // Values are the ALREADY-COMPUTED rows/T — nothing is recomputed.
   const toExportRow = (r: (typeof rows)[number]): ExportRow => ({
     code: String(r.code ?? ""),
     office: officeCode[r.office_id as string] ?? "—",
@@ -175,24 +173,24 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     status: RESERVATION_LABEL[r.status as ReservationStatus] ?? String(r.status),
     revenue: r.revenue,
     ar: r.ar,
-    ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, margin: r.margin, ap: r.ap } : {}),
+    ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, ap: r.ap } : {}),
   });
   const exportRows: ExportRow[] = rows.map(toExportRow);
   const exportTotals = {
     revenue: T.revenue,
     ar: T.ar,
-    ...(canP ? { cost: T.cost, opIncome: T.commission, profit: T.profit, margin: tMargin, ap: T.ap } : {}),
+    ...(canP ? { cost: T.cost, opIncome: T.commission, profit: T.profit, ap: T.ap } : {}),
   };
   const reportCsv = serializeReportCsv(exportRows, exportTotals, canP);
   // D1.3.2 — "Export filtered rows" payload: built ONLY when real filters are
   // active. Same serializer + same role stripping (toExportRow); rows are the
   // displayed `visible` in their current order; totals are the ALREADY-COMPUTED
-  // screen Tv/tvMargin ("Total (filtered)"). Nothing is recalculated.
+  // screen Tv ("Total (filtered)"). Nothing is recalculated.
   const filteredReportCsv = exportFiltersActive
     ? serializeReportCsv(visible.map(toExportRow), {
         revenue: Tv.revenue,
         ar: Tv.ar,
-        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, profit: Tv.profit, margin: tvMargin, ap: Tv.ap } : {}),
+        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, profit: Tv.profit, ap: Tv.ap } : {}),
       }, canP)
     : null;
   // D1.3.3 — by-month / by-partner CSV: serialize the SAME GroupSummary objects
@@ -204,7 +202,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const byOfficeCsv = canP && byOffice.length > 1
     ? serializeByOfficeCsv(byOffice.map((o) => ({
         office: o.office, count: o.count, revenue: o.revenue, cost: o.cost, profit: o.profit,
-        margin: o.revenue > 0 ? Math.round((o.profit / o.revenue) * 1000) / 10 : 0, // same formula as the table cell
       })))
     : null;
   const officeCodeForFile = office ? officeCode[office] : undefined;
@@ -303,7 +300,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
         )}
 
-        {!canP && <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Profit, cost and margin are visible to Master, Finance and Admin only. You see operational figures (revenue, receivables).</div>}
+        {!canP && <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Profit and cost are visible to Master, Finance and Admin only. You see operational figures (revenue, receivables).</div>}
 
         {canP && byOfficeV.length > 1 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -311,7 +308,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share{filtersActive ? " (filtered rows)" : ""}. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th><th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></tr></thead>
+                <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th><th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th></tr></thead>
               <tbody>
                 {byOfficeV.map((o) => (
                   <tr key={o.oid} className="border-t border-slate-100 text-slate-800">
@@ -320,7 +317,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums">{usd(o.revenue)}</td>
                     <td className="text-right tabular-nums">{usd(o.cost)}</td>
                     <td className={`text-right font-semibold tabular-nums ${o.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(o.profit)}</td>
-                    <td className="text-right tabular-nums text-slate-600">{o.revenue > 0 ? Math.round((o.profit / o.revenue) * 1000) / 10 : 0}%</td>
                   </tr>
                 ))}
               </tbody>
@@ -339,7 +335,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-1" scope="col">{sec.keyHead}</th><th className="text-right" scope="col">Reservations</th>
                 <th className="text-right" scope="col">Revenue</th>
-                {canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th><th className="text-right" scope="col">Margin</th></>}
+                {canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th></>}
                 <th className="text-right" scope="col">AR</th>{canP && <th className="text-right" scope="col">AP</th>}</tr></thead>
               <tbody>
                 {sec.groups.map((g) => (
@@ -351,7 +347,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                       <td className="text-right tabular-nums">{usd(g.cost ?? 0)}</td>
                       <td className="text-right tabular-nums text-emerald-700">{(g.opIncome ?? 0) > 0 ? usd(g.opIncome ?? 0) : "—"}</td>
                       <td className={`text-right font-semibold tabular-nums ${(g.profit ?? 0) < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(g.profit ?? 0)}</td>
-                      <td className="text-right tabular-nums text-slate-600">{g.margin ?? 0}%</td>
                     </>}
                     <td className="text-right tabular-nums text-slate-600">{g.ar > 0 ? usd(g.ar) : "—"}</td>
                     {canP && <td className="text-right tabular-nums text-slate-600">{(g.ap ?? 0) > 0 ? usd(g.ap ?? 0) : "—"}</td>}
@@ -369,7 +364,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 {th("code", "Code", false, "py-2")}{th("office", "Office")}{th("partner", "Partner")}{th("start", "Start")}{th("end", "End")}{th("status", "Status")}
-                {th("revenue", "Revenue", true)}{canP && <>{th("cost", "Cost", true)}{th("opincome", "Op.income", true)}{th("profit", "Profit", true)}{th("margin", "Margin", true)}</>}
+                {th("revenue", "Revenue", true)}{canP && <>{th("cost", "Cost", true)}{th("opincome", "Op.income", true)}{th("profit", "Profit", true)}</>}
                 {th("ar", "AR", true)}{canP && th("ap", "AP", true)}</tr></thead>
               <tbody>
                 {visible.map((r) => (
@@ -385,13 +380,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                       <td className="text-right tabular-nums">{usd(r.cost)}</td>
                       <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
                       <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
-                      <td className={`text-right tabular-nums ${r.margin < 10 ? "text-amber-600" : "text-emerald-700"}`}>{r.margin}%</td>
                     </>}
                     <td className="text-right tabular-nums text-slate-600">{r.ar > 0 ? usd(r.ar) : "—"}</td>
                     {canP && <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>}
                   </tr>
                 ))}
-                {visible.length === 0 && <tr><td colSpan={canP ? 13 : 8} className="py-8 text-center text-slate-400">{rows.length === 0 ? "No reservations in this period." : "No reservations match the current filters."}</td></tr>}
+                {visible.length === 0 && <tr><td colSpan={canP ? 12 : 8} className="py-8 text-center text-slate-400">{rows.length === 0 ? "No reservations in this period." : "No reservations match the current filters."}</td></tr>}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
@@ -401,7 +395,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums">{usd(Tv.cost)}</td>
                     <td className="text-right tabular-nums">{usd(Tv.commission)}</td>
                     <td className="text-right tabular-nums">{usd(Tv.profit)}</td>
-                    <td className="text-right tabular-nums">{tvMargin}%</td>
                   </>}
                   <td className="text-right tabular-nums">{usd(Tv.ar)}</td>
                   {canP && <td className="text-right tabular-nums">{usd(Tv.ap)}</td>}

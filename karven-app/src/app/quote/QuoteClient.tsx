@@ -521,10 +521,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-2" scope="col">Label</th><th scope="col">Pax</th><th scope="col">Vehicle</th><th scope="col">Markup %</th><th scope="col">Markup /pp ({saleCurrency})</th>
                 <th className="text-right" scope="col">Net /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp ({saleCurrency})</th><th className="text-right" scope="col">Sale /pp (USD)</th>
-                <th className="text-right" scope="col">Margin</th><th className="text-right" scope="col">Override ({saleCurrency})</th><th></th></tr></thead>
+                <th className="text-right" scope="col">Override ({saleCurrency})</th><th></th></tr></thead>
               <tbody>
                 {tiers.map((t, i) => {
-                  const net = netCost(t, input); const s = sell(i, input); const sLocal = sellLocal(i, input); const m = marginPct(s, net);
+                  const net = netCost(t, input); const s = sell(i, input); const sLocal = sellLocal(i, input);
                   const netLocal = net * (fx[saleCurrency] ?? 1);
                   const overCap = t.pax + leaders.length > VEH_CAP[t.veh]; const ov = overrides["t" + i];
                   return (
@@ -538,7 +538,6 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       <td className="text-right tabular-nums text-slate-500">{localFmt(netLocal)}</td>
                       <td className="text-right font-bold tabular-nums text-[#1b2c46]">{localFmt(sLocal)}</td>
                       <td className="text-right tabular-nums text-slate-600">{fmt(s)}</td>
-                      <td className="text-right"><span className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${m < 0 ? "bg-red-100 text-red-700" : m < 10 ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>{num(m, 1)}%</span></td>
                       <td className="text-right"><NumIn w="w-20" placeholder="auto" value={ov ?? NaN}
                         onChange={(v) => setOverrides((o) => { const nx = { ...o }; if (!v) delete nx["t" + i]; else nx["t" + i] = v; return nx; })} /></td>
                       <td className="text-right"><button type="button" onClick={() => removeTier(i)} disabled={tiers.length <= 1} title="Remove option" className="px-1 text-slate-400 hover:text-red-600 disabled:opacity-30">✕</button></td>

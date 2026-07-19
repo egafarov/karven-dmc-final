@@ -7,16 +7,16 @@ import * as exportCsvModule from "./exportCsv";
 
 const rowFull: ExportRow = {
   code: "AUD-001", office: "AZ", partner: "WINGON", start: "2026-11-08", status: "Confirmed",
-  revenue: 11600.4, ar: 3400.6, cost: 4002.34, opIncome: 120.5, profit: 7597.66, margin: 65.5, ap: 1500.2,
+  revenue: 11600.4, ar: 3400.6, cost: 4002.34, opIncome: 120.5, profit: 7597.66, ap: 1500.2,
 };
 const rowOps: ExportRow = {
   code: "AUD-002", office: "GE", partner: "Plain Partner", start: "2026-11-12", status: "Option",
   revenue: 900, ar: 0,
 };
-const totalsFull: ExportTotals = { revenue: 12500.4, cost: 4002.34, opIncome: 120.5, profit: 7718.16, margin: 61.7, ar: 3400.6, ap: 1500.2 };
+const totalsFull: ExportTotals = { revenue: 12500.4, cost: 4002.34, opIncome: 120.5, profit: 7718.16, ar: 3400.6, ap: 1500.2 };
 const totalsOps: ExportTotals = { revenue: 12500.4, ar: 3400.6 };
 
-const GATED_HEADERS = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "Margin %", "AP (USD)"];
+const GATED_HEADERS = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "AP (USD)"];
 
 describe("csvField escaping", () => {
   it("escapes commas, quotes and newlines per RFC 4180", () => {
@@ -43,18 +43,18 @@ describe("serializeReportCsv — canP=true", () => {
   const lines = csv.replace(CSV_BOM, "").split("\r\n");
 
   it("includes all finance columns in screen order", () => {
-    expect(lines[0]).toBe("Code,Office,Partner,Start,Status,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),Margin %,AR (USD),AP (USD)");
+    expect(lines[0]).toBe("Code,Office,Partner,Start,Status,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),AR (USD),AP (USD)");
   });
-  it("serializes rows with screen rounding (Math.round money, margin as-is)", () => {
-    expect(lines[1]).toBe("AUD-001,AZ,WINGON,2026-11-08,Confirmed,11600,4002,121,7598,65.5,3401,1500");
+  it("serializes rows with screen rounding (Math.round money)", () => {
+    expect(lines[1]).toBe("AUD-001,AZ,WINGON,2026-11-08,Confirmed,11600,4002,121,7598,3401,1500");
   });
   it("fills missing finance fields as 0 and keeps ISO dates", () => {
-    expect(lines[2]).toBe("AUD-002,GE,Plain Partner,2026-11-12,Option,900,0,0,0,0,0,0");
+    expect(lines[2]).toBe("AUD-002,GE,Plain Partner,2026-11-12,Option,900,0,0,0,0,0");
   });
   it("Total row serializes the passed-in totals — not recomputed from rows", () => {
     // totalsFull.revenue (12500.4 → 12500) is deliberately ≠ sum of row revenues (12500.4+900):
     // the serializer must echo T, proving it computes nothing new.
-    expect(lines[3]).toBe("Total,,,,,12500,4002,121,7718,61.7,3401,1500");
+    expect(lines[3]).toBe("Total,,,,,12500,4002,121,7718,3401,1500");
   });
 });
 
@@ -79,7 +79,6 @@ describe("serializeReportCsv — canP=false (security gating)", () => {
     const leaky = serializeReportCsv([rowFull], totalsOps, false);
     expect(leaky).not.toContain("7598"); // profit
     expect(leaky).not.toContain("4002"); // cost
-    expect(leaky).not.toContain("65.5"); // margin
   });
 });
 
@@ -103,16 +102,16 @@ describe("CSV file format", () => {
 
 describe("serializeByOfficeCsv (canP-only payload)", () => {
   const rows: ByOfficeExportRow[] = [
-    { office: "AZ", count: 2, revenue: 12500.4, cost: 4002.34, profit: 7718.16, margin: 61.7 },
-    { office: "GE", count: 1, revenue: 900, cost: 700, profit: 200, margin: 22.2 },
+    { office: "AZ", count: 2, revenue: 12500.4, cost: 4002.34, profit: 7718.16 },
+    { office: "GE", count: 1, revenue: 900, cost: 700, profit: 200 },
   ];
   const csv = serializeByOfficeCsv(rows);
   it("mirrors the on-screen by-office table (no total row)", () => {
     const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
     expect(lines).toEqual([
-      "Office,Reservations,Revenue (USD),Cost (USD),Profit (USD),Margin %",
-      "AZ,2,12500,4002,7718,61.7",
-      "GE,1,900,700,200,22.2",
+      "Office,Reservations,Revenue (USD),Cost (USD),Profit (USD)",
+      "AZ,2,12500,4002,7718",
+      "GE,1,900,700,200",
     ]);
   });
   it("has BOM + CRLF like the main export", () => {
@@ -123,20 +122,20 @@ describe("serializeByOfficeCsv (canP-only payload)", () => {
 
 // ---- D1.3.3 — by-month / by-partner group-summary CSV -----------------------
 describe("D1.3.3 serializeReportGroupCsv", () => {
-  const gFull: GroupExportRow = { key: "2026-11", count: 1, revenue: 11600.4, ar: 6600, cost: 4352.8, opIncome: 351, profit: 7598.2, margin: 65.5, ap: 3764.6 };
+  const gFull: GroupExportRow = { key: "2026-11", count: 1, revenue: 11600.4, ar: 6600, cost: 4352.8, opIncome: 351, profit: 7598.2, ap: 3764.6 };
   const gPlain: GroupExportRow = { key: "2026-07", count: 3, revenue: 63760.5, ar: 0 };
 
   it("by-month canP header is exact and rows echo supplied group values (screen rounding, no recalculation)", () => {
     const csv = serializeReportGroupCsv("Month", [gFull], true);
     const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
-    expect(lines[0]).toBe("Month,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),Margin %,AR (USD),AP (USD)");
-    expect(lines[1]).toBe("2026-11,1,11600,4353,351,7598,65.5,6600,3765"); // echoed values, money=Math.round, margin as-is
+    expect(lines[0]).toBe("Month,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),AR (USD),AP (USD)");
+    expect(lines[1]).toBe("2026-11,1,11600,4353,351,7598,6600,3765"); // echoed values, money=Math.round
     expect(lines).toHaveLength(2); // no total row — mirrors the on-screen summary table
   });
 
   it("by-partner canP header is exact", () => {
     const csv = serializeReportGroupCsv("Partner", [{ ...gFull, key: "WINGON" }], true);
-    expect(csv.replace(CSV_BOM, "").split("\r\n")[0]).toBe("Partner,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),Margin %,AR (USD),AP (USD)");
+    expect(csv.replace(CSV_BOM, "").split("\r\n")[0]).toBe("Partner,Reservations,Revenue (USD),Cost (USD),Op.income (USD),Profit (USD),AR (USD),AP (USD)");
     expect(csv).toContain("WINGON,1,11600,");
   });
 
@@ -154,7 +153,6 @@ describe("D1.3.3 serializeReportGroupCsv", () => {
     const csv = serializeReportGroupCsv("Month", [gFull], false);
     expect(csv).not.toContain("4353"); // cost
     expect(csv).not.toContain("7598"); // profit
-    expect(csv).not.toContain("65.5"); // margin
     expect(csv).not.toContain("3765"); // ap
   });
 
@@ -208,13 +206,13 @@ describe("D1.3.2 filtered export", () => {
 
   it("filtered payload reuses serializeReportCsv: echoes the supplied subset + filtered totals, no recalculation", () => {
     // Subset (1 of 2 rows) with deliberately independent totals — the serializer must echo them.
-    const filteredTotals: ExportTotals = { revenue: 11600.4, cost: 4002.34, opIncome: 120.5, profit: 7597.66, margin: 65.5, ar: 3400.6, ap: 1500.2 };
+    const filteredTotals: ExportTotals = { revenue: 11600.4, cost: 4002.34, opIncome: 120.5, profit: 7597.66, ar: 3400.6, ap: 1500.2 };
     const csv = serializeReportCsv([rowFull], filteredTotals, true);
     const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
     expect(lines).toHaveLength(3); // header + 1 visible row + Total (filtered subset only)
     expect(lines[1].startsWith("AUD-001,")).toBe(true);
     expect(csv).not.toContain("AUD-002"); // non-visible rows are absent
-    expect(lines[2]).toBe("Total,,,,,11600,4002,121,7598,65.5,3401,1500"); // echoed Tv, screen rounding
+    expect(lines[2]).toBe("Total,,,,,11600,4002,121,7598,3401,1500"); // echoed Tv, screen rounding
     expect(csv.charCodeAt(0)).toBe(0xfeff); // BOM + CRLF preserved for the filtered variant
     expect(csv.endsWith("\r\n")).toBe(true);
   });

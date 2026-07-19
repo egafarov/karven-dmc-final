@@ -1,7 +1,7 @@
 // Reports CSV export — PURE serializers, no DB, no I/O. Tested in exportCsv.test.ts.
 //
 // Security rule (P0-3): when canP is false the gated finance columns
-// (Cost / Op.income / Profit / Margin / AP) are ABSENT — not blank — from the
+// (Cost / Op.income / Profit / AP) are ABSENT — not blank — from the
 // header, every data row and the Total row. The caller (reports page) must
 // already have stripped those values from the payload server-side; these
 // serializers additionally never read gated fields when canP is false.
@@ -22,7 +22,6 @@ export type ExportRow = {
   cost?: number;
   opIncome?: number;
   profit?: number;
-  margin?: number; // percent number, e.g. 65.5
   ap?: number;
 };
 
@@ -32,7 +31,6 @@ export type ExportTotals = {
   cost?: number;
   opIncome?: number;
   profit?: number;
-  margin?: number;
   ap?: number;
 };
 
@@ -42,7 +40,6 @@ export type ByOfficeExportRow = {
   revenue: number;
   cost: number;
   profit: number;
-  margin: number; // percent number, same formula as on screen
 };
 
 export const CSV_BOM = "﻿";
@@ -63,12 +60,12 @@ const money = (x: number): number => Math.round(x);
 const line = (fields: (string | number)[]): string => fields.map(csvField).join(",");
 
 const HEAD_BASE_LEFT = ["Code", "Office", "Partner", "Start", "Status", "Revenue (USD)"] as const;
-const HEAD_FINANCE = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "Margin %"] as const;
+const HEAD_FINANCE = ["Cost (USD)", "Op.income (USD)", "Profit (USD)"] as const;
 
 /**
  * Main management-report CSV.
  * Column order mirrors the screen:
- *   canP: Code, Office, Partner, Start, Status, Revenue, Cost, Op.income, Profit, Margin, AR, AP
+ *   canP: Code, Office, Partner, Start, Status, Revenue, Cost, Op.income, Profit, AR, AP
  *  !canP: Code, Office, Partner, Start, Status, Revenue, AR
  * Totals are the ALREADY-COMPUTED screen totals — nothing is recomputed here.
  */
@@ -82,7 +79,7 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
       ? line([
           r.code, r.office, r.partner, r.start, r.status,
           money(r.revenue), money(r.cost ?? 0), money(r.opIncome ?? 0), money(r.profit ?? 0),
-          r.margin ?? 0, money(r.ar), money(r.ap ?? 0),
+          money(r.ar), money(r.ap ?? 0),
         ])
       : line([r.code, r.office, r.partner, r.start, r.status, money(r.revenue), money(r.ar)]),
   );
@@ -91,7 +88,7 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
     ? line([
         "Total", "", "", "", "",
         money(totals.revenue), money(totals.cost ?? 0), money(totals.opIncome ?? 0), money(totals.profit ?? 0),
-        totals.margin ?? 0, money(totals.ar), money(totals.ap ?? 0),
+        money(totals.ar), money(totals.ap ?? 0),
       ])
     : line(["Total", "", "", "", "", money(totals.revenue), money(totals.ar)]);
 
@@ -104,8 +101,8 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
  * Mirrors the on-screen table (which has no total row).
  */
 export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
-  const header = line(["Office", "Reservations", "Revenue (USD)", "Cost (USD)", "Profit (USD)", "Margin %"]);
-  const body = rows.map((o) => line([o.office, o.count, money(o.revenue), money(o.cost), money(o.profit), o.margin]));
+  const header = line(["Office", "Reservations", "Revenue (USD)", "Cost (USD)", "Profit (USD)"]);
+  const body = rows.map((o) => line([o.office, o.count, money(o.revenue), money(o.cost), money(o.profit)]));
   return CSV_BOM + [header, ...body].join(CRLF) + CRLF;
 }
 
@@ -116,7 +113,7 @@ export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
  * here, no DB, no pricing/FX/pl/balance/lines imports. Mirrors the on-screen
  * summary tables (which have no total row).
  * Role gating (P0-3 contract): when canP is false the gated finance columns
- * (Cost / Op.income / Profit / Margin / AP) are ABSENT — not blank — and the
+ * (Cost / Op.income / Profit / AP) are ABSENT — not blank — and the
  * serializer never reads those fields; the non-canP GroupSummary objects don't
  * even carry them (pinned by grouping tests).
  */
@@ -129,7 +126,6 @@ export type GroupExportRow = {
   cost?: number;
   opIncome?: number;
   profit?: number;
-  margin?: number; // percent number, same display convention as by-office
   ap?: number;
 };
 
@@ -139,12 +135,12 @@ export function serializeReportGroupCsv(label: "Month" | "Partner", groups: Grou
     : [label, "Reservations", "Revenue (USD)", "AR (USD)"];
   const body = groups.map((g) =>
     canP
-      ? line([g.key, g.count, money(g.revenue), money(g.cost ?? 0), money(g.opIncome ?? 0), money(g.profit ?? 0), g.margin ?? 0, money(g.ar), money(g.ap ?? 0)])
+      ? line([g.key, g.count, money(g.revenue), money(g.cost ?? 0), money(g.opIncome ?? 0), money(g.profit ?? 0), money(g.ar), money(g.ap ?? 0)])
       : line([g.key, g.count, money(g.revenue), money(g.ar)]),
   );
   return CSV_BOM + [line([...header]), ...body].join(CRLF) + CRLF;
 }
-const HEAD_FINANCE_GROUP = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "Margin %"] as const;
+const HEAD_FINANCE_GROUP = ["Cost (USD)", "Op.income (USD)", "Profit (USD)"] as const;
 
 /**
  * karven-report_{from}_{to}[_OFFICE].csv — per HANDOFF §7 / approved plan §4.

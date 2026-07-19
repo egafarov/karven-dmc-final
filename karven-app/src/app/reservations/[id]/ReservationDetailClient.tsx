@@ -263,12 +263,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {props.showProfit !== false && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Reservation P&amp;L (USD)</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Revenue" value={usd(pl.revenue)} hint={`from ${props.revenueSource}`} />
             <Stat label="Supplier cost" value={usd(pl.cost)} hint={`${activeLines.length} lines`} />
             <Stat label="Commission" value={usd(pl.commission)} hintColor="text-emerald-700" />
-            <Stat label="Profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />
-            <Stat label="Margin" value={`${pl.marginPct}%`} hintColor={pl.marginPct < 10 ? "text-amber-600" : "text-emerald-700"} />
+            {activeLines.length === 0
+              ? <Stat label="Profit" value="Profit not calculated" hint="no supplier costs entered yet" />
+              : <Stat label="Provisional profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />}
           </div>
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>

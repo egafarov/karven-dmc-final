@@ -10,14 +10,14 @@ import {
 
 const row = (p: Partial<ReportRow> & { code?: string; end_date?: string | null; officeCode?: string }): ReportRow & { code?: string; end_date?: string | null; officeCode?: string } => ({
   partner_name: "Acme", start_date: "2026-03-10", status: "confirmed",
-  revenue: 0, cost: 0, commission: 0, profit: 0, margin: 0, ar: 0, ap: 0, ...p,
+  revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0, ...p,
 });
 
 const SAMPLE = [
-  row({ code: "R1", partner_name: "Acme", start_date: "2026-01-05", status: "confirmed", revenue: 1000, cost: 400, commission: 50, profit: 650, margin: 65, ar: 200, ap: 100 }),
-  row({ code: "R2", partner_name: "Acme", start_date: "2026-01-20", status: "option", revenue: 500, cost: 100, commission: 0, profit: 400, margin: 80, ar: 0, ap: 0 }),
-  row({ code: "R3", partner_name: "Beta", start_date: "2026-02-01", status: "cancelled", revenue: 0, cost: 300, commission: 0, profit: -300, margin: 0, ar: 0, ap: 300 }),
-  row({ code: "R4", partner_name: null, start_date: "2026-02-15", status: "confirmed", revenue: 2000, cost: 900, commission: 100, profit: 1200, margin: 60, ar: 500, ap: 0 }),
+  row({ code: "R1", partner_name: "Acme", start_date: "2026-01-05", status: "confirmed", revenue: 1000, cost: 400, commission: 50, profit: 650, ar: 200, ap: 100 }),
+  row({ code: "R2", partner_name: "Acme", start_date: "2026-01-20", status: "option", revenue: 500, cost: 100, commission: 0, profit: 400, ar: 0, ap: 0 }),
+  row({ code: "R3", partner_name: "Beta", start_date: "2026-02-01", status: "cancelled", revenue: 0, cost: 300, commission: 0, profit: -300, ar: 0, ap: 300 }),
+  row({ code: "R4", partner_name: null, start_date: "2026-02-15", status: "confirmed", revenue: 2000, cost: 900, commission: 100, profit: 1200, ar: 500, ap: 0 }),
 ];
 const total = (rs: ReportRow[]) => rs.reduce((a, r) => ({
   revenue: a.revenue + r.revenue, cost: a.cost + r.cost, opIncome: a.opIncome + r.commission,
@@ -45,15 +45,7 @@ describe("grouping — sums of groups ≡ totals of input (no recalculation)", (
     expect(partnerLabel(null)).toBe(NO_PARTNER);
   });
 
-  it("group margin uses the existing display convention (profit/revenue; 0 when revenue is 0)", () => {
-    const g = groupByMonth(SAMPLE, true);
-    const jan = g.find((x) => x.key === "2026-01")!;
-    expect(jan.margin).toBe(Math.round(((650 + 400) / (1000 + 500)) * 1000) / 10); // same expression as by-office cell
-    const zero = groupByMonth([row({ revenue: 0, profit: -5 })], true)[0];
-    expect(zero.margin).toBe(0);
-  });
-
-  it("non-canP groups NEVER contain finance fields (cost/opIncome/profit/margin/ap)", () => {
+  it("non-canP groups NEVER contain finance fields (cost/opIncome/profit/ap)", () => {
     for (const g of [...groupByMonth(SAMPLE, false), ...groupByPartner(SAMPLE, false)]) {
       expect(g).not.toHaveProperty("cost");
       expect(g).not.toHaveProperty("opIncome");
