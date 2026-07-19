@@ -52,8 +52,16 @@ const COUNTRY_CODES = ["AZ", "GE", "AM", "TR"] as const;
 const cleanCountries = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.map((c) => String(c).toUpperCase()).filter((c) => (COUNTRY_CODES as readonly string[]).includes(c)))] : [];
 
+/** S3 / LEG-010: Finance is READ-ONLY for quotation authoring (incl. pax tiers & markup).
+ *  The office SCOPE of quotation writes stays with the RLS parent policy (F1 can_manage:
+ *  Admin global · Master tree · Supervisor tree · Regular exact office). */
+const assertQuotationAuthor = (role: string) => {
+  if (role === "finance") throw new Error("Finance is read-only for quotation authoring.");
+};
+
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId } = await actionContext();
+  const { supabase, userId, tenantId, officeId, role } = await actionContext();
+  assertQuotationAuthor(role);
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
@@ -99,7 +107,8 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
  *  Office & tenant are INHERITED from the source quotation (not the actor) so co-work
  *  attribution is preserved. */
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId, role } = await actionContext();
+  assertQuotationAuthor(role);
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
   if (e0) throw new Error(e0.message);

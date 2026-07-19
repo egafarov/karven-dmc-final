@@ -363,5 +363,62 @@ begin
   raise notice 'F1 deletion + malformed-data guards passed';
 end $$;
 
+-- ─── EXECUTE-privilege hardening matrix (0066 + S3 security-hardening follow-up) ───
+-- The NEW 0066 functions are internal-only; the PRE-EXISTING policy helpers keep their ACLs
+-- because RLS policy expressions run as the CALLING role (the row-level probes above already
+-- prove the full definer chain works for authenticated). Trigger execution needs no client
+-- EXECUTE (checked once at CREATE TRIGGER time) — every guard probe above fired the trigger.
+do $$
+begin
+  -- a PUBLIC grant would surface through any member role, so anon+authenticated=false covers PUBLIC
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.office_subtree_ids(uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'private.office_subtree_ids(uuid)', 'execute'),
+    'office_subtree_ids: no direct EXECUTE for public/anon/authenticated');
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.auth_accessible_office_ids()', 'execute')
+    and not has_function_privilege('authenticated', 'private.auth_accessible_office_ids()', 'execute'),
+    'auth_accessible_office_ids: no direct EXECUTE (no application consumer exists)');
+  perform pg_temp.assert(
+    not has_function_privilege('anon', 'private.office_parent_guard()', 'execute')
+    and not has_function_privilege('authenticated', 'private.office_parent_guard()', 'execute'),
+    'office_parent_guard: trigger-only');
+  perform pg_temp.assert(
+    has_function_privilege('authenticated', 'private.auth_can_see_office(uuid)', 'execute')
+    and has_function_privilege('authenticated', 'private.auth_can_manage_office(uuid)', 'execute'),
+    'pre-existing policy helpers REMAIN executable by authenticated (RLS evaluates as calling role)');
+  raise notice 'F1 privilege flags: internal-only functions locked, policy helpers preserved';
+end $$;
+
+-- direct execution attempts as authenticated fail with 42501 for EVERY root (own tree /
+-- same-tenant other tree / cross-tenant): the ACL check precedes execution, so direct helper
+-- calls can never disclose office metadata of any tenant.
+do $$
+declare r text;
+begin
+  perform pg_temp.impersonate('f1000000-0000-4000-8000-000000000003');  -- master@ChildA1
+  execute 'set local role authenticated';
+  foreach r in array array[
+    'f10f0000-0000-4000-8000-0000000000a1',  -- own subtree root
+    'f10f0000-0000-4000-8000-0000000000bb',  -- same-tenant OTHER root
+    'f10f0000-0000-4000-8000-0000000000cc'   -- CROSS-TENANT root
+  ] loop
+    begin
+      execute format('select count(*) from private.office_subtree_ids(%L)', r);
+      execute 'reset role';
+      raise exception 'F1 ASSERT FAILED: direct office_subtree_ids(%) unexpectedly SUCCEEDED', r;
+    exception when insufficient_privilege then null;  -- 42501 — expected
+    end;
+  end loop;
+  begin
+    execute 'select count(*) from private.auth_accessible_office_ids()';
+    execute 'reset role';
+    raise exception 'F1 ASSERT FAILED: direct auth_accessible_office_ids unexpectedly SUCCEEDED';
+  exception when insufficient_privilege then null;  -- 42501 — expected
+  end;
+  execute 'reset role';
+  raise notice 'F1 direct-execution denial: 4 probes passed (3 roots + accessible-set fn)';
+end $$;
+
 rollback;
 \echo F1 OFFICE-TREE MATRIX: ALL ASSERTIONS PASSED (transaction rolled back; database unchanged)

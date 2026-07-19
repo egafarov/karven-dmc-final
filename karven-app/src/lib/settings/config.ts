@@ -8,7 +8,11 @@
 // Rule (D12): EMPTY config = today's behavior — every consumer falls back to its
 // current hardcoded default when a config section is absent.
 
-import { VEH_CAP, type Tier, type Leader } from "../pricing/engine";
+import { type Tier, type Leader } from "../pricing/engine";
+import {
+  GLOBAL_PAX_TIER_LADDER, coercePaxTierRow,
+  PAX_TIERS_MAX, PAX_TIER_NOTE_MAX, PAX_TIER_PAX_MAX, PAX_TIER_PCT_MAX, PAX_TIER_PP_MAX,
+} from "../pricing/paxTiers";
 import { coerceNumbering, DEFAULT_NUMBERING, type NumberingConfig } from "./numbering";
 
 export interface TenantConfig {
@@ -36,23 +40,19 @@ export const DEFAULT_PACKAGE_EXCLUDES: readonly string[] = [
   "Optional tours and anything not listed under inclusions",
 ];
 
-/* ---- A2-S2 fallbacks = current hardcoded DEMO_INPUT behavior (owner Q2/Q3) ----
- * config.test.ts asserts deep-equality with DEMO_INPUT.tiers/leaders so these can
- * never silently drift from the engine fixture. */
-export const DEFAULT_LEADERS = 1; // owner Q3
+/* ---- A2-S2 fallbacks (owner Q2/Q3) — S3/LEG-008: the built-in ladder is now the canonical
+ * EIGHT-row global default, owned by lib/pricing/paxTiers.ts (single source; bounds re-exported
+ * for the existing Settings consumers). config.test.ts asserts deep-equality with
+ * DEMO_INPUT.tiers/leaders so these can never silently drift from the engine fixture. */
+export const DEFAULT_LEADERS = 1; // owner Q3 — the ladder's uniform "+1 FOC"
 export const LEADERS_MIN = 0;
 export const LEADERS_MAX = 10;
-export const TIERS_MAX = 10;
-export const TIER_NOTE_MAX = 60;
-export const TIER_PAX_MAX = 500;
-export const TIER_PCT_MAX = 100;
-export const TIER_PP_MAX = 10000;
-export const DEFAULT_TIERS: readonly Tier[] = [
-  { pax: 40, veh: "bus", pct: 11, pp: 0 },
-  { pax: 30, veh: "bus", pct: 12, pp: 0 },
-  { pax: 10, veh: "sprinter", pct: 17, pp: 0, note: "Sprinter" },
-  { pax: 10, veh: "midi", pct: 16, pp: 0, note: "Midi-bus" },
-];
+export const TIERS_MAX = PAX_TIERS_MAX;
+export const TIER_NOTE_MAX = PAX_TIER_NOTE_MAX;
+export const TIER_PAX_MAX = PAX_TIER_PAX_MAX;
+export const TIER_PCT_MAX = PAX_TIER_PCT_MAX;
+export const TIER_PP_MAX = PAX_TIER_PP_MAX;
+export const DEFAULT_TIERS: readonly Tier[] = GLOBAL_PAX_TIER_LADDER;
 
 /** Config leaders count → engine Leader[] rows (each {cost:null}, as today). */
 export const leadersToRows = (n: number): Leader[] => Array.from({ length: n }, () => ({ cost: null }));
@@ -77,21 +77,9 @@ const coerceLeaders = (v: unknown): number => {
   return Number.isInteger(n) && n >= LEADERS_MIN && n <= LEADERS_MAX ? n : DEFAULT_LEADERS;
 };
 
-/** A2-S2: coerce one config tier row; null = row dropped (any invalid field drops the row). */
-function coerceConfigTier(raw: unknown): Tier | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
-  const pax = Number(o.pax);
-  const veh = String(o.veh ?? "");
-  const pct = Number(o.pct);
-  const pp = Number(o.pp);
-  if (!Number.isInteger(pax) || pax < 1 || pax > TIER_PAX_MAX) return null;
-  if (!(veh in VEH_CAP)) return null;
-  if (!Number.isFinite(pct) || pct < 0 || pct > TIER_PCT_MAX) return null;
-  if (!Number.isFinite(pp) || pp < 0 || pp > TIER_PP_MAX) return null;
-  const note = typeof o.note === "string" ? o.note.trim().slice(0, TIER_NOTE_MAX) : "";
-  return { pax, veh: veh as Tier["veh"], pct, pp, ...(note ? { note } : {}) };
-}
+/** A2-S2: coerce one config tier row; null = row dropped (any invalid field drops the row).
+ *  S3: delegates to the shared pax-tier row rule (identical bounds — single source). */
+const coerceConfigTier = (raw: unknown): Tier | null => coercePaxTierRow(raw);
 
 /** Tier ladder: valid rows kept in order (max 10); empty/invalid set → built-in DEMO ladder. */
 export function coerceConfigTiers(raw: unknown): Tier[] {
