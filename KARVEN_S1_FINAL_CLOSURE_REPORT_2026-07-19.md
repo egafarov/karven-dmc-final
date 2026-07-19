@@ -113,11 +113,12 @@ Untouched throughout: `.playwright-mcp/`, `m375-hero.png` (SHA-256 `CFF48BCEDF1D
 ## 26. LEG-005 final status
 **LEG-005 — DEFERRED_V2** (unchanged). No release-deadline / hotel-release logic was introduced; nothing faked via `option_release_date` or a hold `release_date`.
 
-## 27. Remaining non-S1 follow-up items (explicitly outside S1)
-- Reservation document-action-row 375px overflow — non-S1 responsive cleanup (§17).
-- Optional: enable the PITR add-on on staging for minute-granular recovery on future applies.
-- `private.audit_capture` (0036-era) staging-body vs local-chain byte drift — documented non-S1 item; staging bit-stable; awaits a separate owner-approved reconciliation.
-- Open roadmap slices remain: S2 (LEG-006/007/018/019/026), S3 tier consumers, S4–S13, S-N1 — each under its own future conflict-reviewed LOCKED prompt. None started here.
+## 27. Remaining follow-up items outside S1
+
+- Reservation document-action-row 375px overflow — separate non-S1 responsive cleanup.
+- Optional: enable PITR on staging for minute-granular recovery on future applies.
+- `private.audit_capture` local↔staging historical divergence — separate owner-approved reconciliation.
+- Statuses of other roadmap slices were not reviewed or changed in this S1 closure task; use their dedicated closure records and the current canonical ledger as the source of truth. No other slice was started here.
 
 ## 28. Exact final verdict
 ```
