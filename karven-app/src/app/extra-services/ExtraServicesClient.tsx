@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { saveExtra, setExtraActive, deleteExtra, type ExtraInput } from "./actions";
@@ -39,14 +39,12 @@ export default function ExtraServicesClient({ services, offices, canEdit }: { se
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Suppliers · Extra &amp; Custom Services</h1>
-            <p className="text-sm text-slate-500">One-off / MICE-like services (masterclasses, gala, AV, special transport, photographers, permits). Picked at quotation time as an editable extra-service line.</p>
-          </div>
-          {canEdit && edit === null && <button onClick={openNew} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ Extra service</button>}
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Extra services" }]}
+          title="Suppliers · Extra & Custom Services"
+          description="One-off / MICE-like services (masterclasses, gala, AV, special transport, photographers, permits). Picked at quotation time as an editable extra-service line."
+          actions={canEdit && edit === null && <button onClick={openNew} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ Extra service</button>}
+        />
         <div className="rounded-xl border border-purple-200 bg-purple-50 px-4 py-2.5 text-xs text-purple-800">✨ Services that don&apos;t fit the standard hotel/restaurant/transport/guide/landmark catalogues. Each carries a unit (PP / PG / item / day), cost &amp; currency, optional min pax, owning office (co-work cost attribution) and a commission flag. <b>Price is flexible: any staff can change it on a reservation before the tour starts; once started, only Master &amp; above</b> (enforced on the reservation, not here).</div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
         {!canEdit && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Read-only — only Admin / Master / Supervisor can edit the catalogue.</div>}

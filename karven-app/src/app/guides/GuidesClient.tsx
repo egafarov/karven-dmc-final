@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { LANGS, LICENSES, fullDayRate } from "@/lib/guide/rates";
@@ -34,14 +34,12 @@ export default function GuidesClient({ guides, rates, canEdit, isAdmin }: { guid
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Suppliers · Guides</h1>
-            <p className="text-sm text-slate-500">Guides, languages, rates by service type, expenses. Guiding is a <b>group cost</b> in pricing (one guide for the whole group, divided across paying pax — never charged to tour leaders). Rating is Admin-only.</p>
-          </div>
-          {canEdit && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New guide</button>}
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Guides" }]}
+          title="Suppliers · Guides"
+          description={<>Guides, languages, rates by service type, expenses. Guiding is a <b>group cost</b> in pricing (one guide for the whole group, divided across paying pax — never charged to tour leaders). Rating is Admin-only.</>}
+          actions={canEdit && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New guide</button>}
+        />
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
         {!canEdit && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Read-only — only Admin / Master / Supervisor can edit the catalogue.</div>}
 

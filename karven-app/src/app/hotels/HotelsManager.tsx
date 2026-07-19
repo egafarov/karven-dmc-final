@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { rateStatus, contractStatus, derivePreview } from "@/lib/hotel/status";
@@ -50,14 +50,12 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Suppliers · Hotels</h1>
-            <p className="text-sm text-slate-500">Hotel catalogue feeding the pricing engine. Rates store as Single + Double-supplement + Extra bed (per night).</p>
-          </div>
-          {props.canEdit && top === "manage" && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New hotel</button>}
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Hotels" }]}
+          title="Suppliers · Hotels"
+          description="Hotel catalogue feeding the pricing engine. Rates store as Single + Double-supplement + Extra bed (per night)."
+          actions={props.canEdit && top === "manage" && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New hotel</button>}
+        />
 
         <div className="flex gap-1 border-b border-slate-200">
           {([["manage", "Manage"], ["resolver", "Rate resolver (test)"]] as const).map(([k, l]) => (

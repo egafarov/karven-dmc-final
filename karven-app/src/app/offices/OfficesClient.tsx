@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { createOffice, updateOffice, setOfficeActive, deleteOffice, type OfficeInput } from "./actions";
@@ -23,14 +23,12 @@ export default function OfficesClient({ offices, isAdmin }: { offices: O[]; isAd
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-            <h1 className="text-xl font-bold text-[#1b2c46]">Offices</h1>
-            <p className="text-sm text-slate-500">Each office is a profit centre with its own currency &amp; suppliers — the basis for joint-office (co-work) operations &amp; settlement.</p>
-          </div>
-          {isAdmin && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New office</button>}
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Offices" }]}
+          title="Offices"
+          description="Each office is a profit centre with its own currency & suppliers — the basis for joint-office (co-work) operations & settlement."
+          actions={isAdmin && !current && !creating && <button onClick={() => { setCreating(true); setSel(null); }} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New office</button>}
+        />
         <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900"><b>Co-work model.</b> A multi-country tour is split into segments, one per office. The lead office (reservation owner) invoices the partner and settles each other office at its segment price. A <b>Virtual</b> office (e.g. Armenia) has no staff but runs almost like a full office — its own suppliers and supplier AP/segment P&amp;L — operated by a parent office; it cannot be reservation lead or issue invoices. Books are kept per office in local currency; consolidation is in USD.</div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
         {!isAdmin && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Offices are managed by <b>Admin</b> only. You can view but not edit.</div>}

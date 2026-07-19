@@ -19,6 +19,7 @@ import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActi
 import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
 import { setReservationBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
+import PageHeader from "@/components/nav/PageHeader";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
@@ -150,20 +151,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">{r.title} <span className="font-mono text-sm text-slate-500">{r.code}</span></h1>
-            <p className="text-sm text-slate-600">{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · <span className="capitalize">{r.status}</span></p>
-          </div>
-          <div className="flex gap-2">
-            <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
-            <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
-            <Link href={`/reservations/${r.id}/guide-sheet`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Guide sheet</Link>
-            <Link href={`/reservations/${r.id}/final-itinerary`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Final itinerary</Link>
-            <Link href="/reservations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Reservations</Link>
-          </div>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reservations", href: "/reservations" }, { label: r.code }]}
+          title={<>{r.title} <span className="font-mono text-sm text-slate-500">{r.code}</span></>}
+          description={<>{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · <span className="capitalize">{r.status}</span></>}
+          actions={
+            <>
+              <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
+              <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
+              <Link href={`/reservations/${r.id}/guide-sheet`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Guide sheet</Link>
+              <Link href={`/reservations/${r.id}/final-itinerary`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Final itinerary</Link>
+            </>
+          }
+        />
 
         {/* P0-2 — operational summary header (additive; nothing below moved or removed) */}
         {props.header && <ReservationHeader h={props.header} />}

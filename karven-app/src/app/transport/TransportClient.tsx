@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import PageHeader from "@/components/nav/PageHeader";
+import { Button, Badge } from "@/components/ui/primitives";
 import { VEHICLE_CATEGORIES, suggestVehicle } from "@/lib/transport/vehicles";
 import {
   saveVehicle, setVehicleActive, saveCompany, setCompanyActive, saveCompanyContact, deleteCompanyContact, saveRoute, deleteRoute,
@@ -24,11 +25,11 @@ export default function TransportClient({ vehicles, companies, contacts, routes,
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-4">
-        <div>
-          <Link href="/dashboard" className="text-xs text-slate-500 hover:underline">← Dashboard</Link>
-          <h1 className="text-xl font-bold text-[#1b2c46]">Suppliers · Transport</h1>
-          <p className="text-sm text-slate-500">Vehicle types &amp; transport companies — cost is entered manually per quotation.</p>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transport" }]}
+          title="Suppliers · Transport"
+          description="Vehicle types & transport companies — cost is entered manually per quotation."
+        />
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">⚙ <b>This version:</b> transport cost is typed manually in each quotation. This catalogue defines vehicle types (auto-suggest by group size + over-capacity warning) and companies (who supplied the vehicle / who we owe). Auto km×rate pricing is a future version.</div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
         {!canEdit && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Read-only — only Admin / Master / Supervisor can edit.</div>}
@@ -57,23 +58,25 @@ function VehiclesTab({ vehicles, canEdit, busy, wrap }: { vehicles: V[]; canEdit
   return (
     <div className="space-y-3">
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full text-sm">
-          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Vehicle type</th><th>Category</th><th className="text-right">Max cap.</th><th>Suggested pax</th><th>Notes</th><th>Status</th><th></th></tr></thead>
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm [&_th]:px-3 [&_td]:px-3">
+          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-2">Vehicle type</th><th>Category</th><th className="text-right">Max cap.</th><th>Suggested pax</th><th>Notes</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {vehicles.map((v) => (
               <tr key={v.id} className={`border-t border-slate-100 ${v.active ? "" : "opacity-50"}`}>
                 <td className="px-3 py-2 font-semibold text-[#1b2c46]">{v.name}</td>
                 <td><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{v.category}</span></td>
-                <td className="text-right tabular-nums">{v.max_capacity}</td>
-                <td>{v.suggested_min || 1}–{v.max_capacity} pax</td>
+                <td className="text-right tabular-nums">{v.max_capacity > 0 ? v.max_capacity : "—"}</td>
+                <td className="whitespace-nowrap">{v.max_capacity > 0 ? `${v.suggested_min || 1}–${v.max_capacity} pax` : "—"}</td>
                 <td className="text-xs text-slate-500">{v.note ?? "—"}</td>
-                <td>{v.active ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">Active</span> : <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">Passive</span>}</td>
-                <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => openEdit(v)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><button onClick={() => wrap(() => setVehicleActive(v.id, !v.active))} className="text-slate-500 hover:underline">{v.active ? "off" : "on"}</button></span>}</td>
+                <td>{v.active ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Inactive</Badge>}</td>
+                <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => openEdit(v)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><Button variant="ghost" size="sm" onClick={() => wrap(() => setVehicleActive(v.id, !v.active))}>{v.active ? "Deactivate" : "Activate"}</Button></span>}</td>
               </tr>
             ))}
             {vehicles.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">No vehicle types yet.</td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">

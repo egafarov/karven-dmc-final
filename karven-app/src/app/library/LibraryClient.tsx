@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
+import PageHeader from "@/components/nav/PageHeader";
 import { filterTours, type TourRow, type TourFilters } from "@/lib/library/tours";
 
 const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
@@ -104,18 +105,18 @@ export default function LibraryClient({ rows, routeMap }: { rows: TourRow[]; rou
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
-        <ItinerariesNav />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Tour Library</h1>
-            <p className="text-sm text-slate-600">Every tour you&rsquo;ve ever calculated — filter, reuse, recalculate, send to a new partner.</p>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/quote" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New tour</Link>
-            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-          </div>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Itineraries" }, { label: "Library" }]}
+          title="Tour Library"
+          description={<>Every tour you&rsquo;ve ever calculated — filter, reuse, recalculate, send to a new partner.</>}
+          actions={
+            <>
+              <Link href="/quote" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New tour</Link>
+              <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+            </>
+          }
+          sectionNav={<ItinerariesNav />}
+        />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-2">

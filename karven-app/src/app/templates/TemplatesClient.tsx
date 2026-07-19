@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
+import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { deleteTemplate } from "../quote/actions";
 
@@ -23,18 +24,18 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-5xl space-y-5">
-        <ItinerariesNav />
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Program templates</h1>
-            <p className="text-sm text-slate-600">Reusable itineraries. &ldquo;Use&rdquo; loads a template into the builder and recalculates at current rates for a new partner.</p>
-          </div>
-          <div className="flex gap-2">
-            <Link href="/quote" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New quotation</Link>
-            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
-          </div>
-        </div>
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Itineraries" }, { label: "Templates" }]}
+          title="Program templates"
+          description={<>Reusable itineraries. &ldquo;Use&rdquo; loads a template into the builder and recalculates at current rates for a new partner.</>}
+          actions={
+            <>
+              <Link href="/quote" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New quotation</Link>
+              <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Dashboard</Link>
+            </>
+          }
+          sectionNav={<ItinerariesNav />}
+        />
 
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 

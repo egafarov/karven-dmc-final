@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
 import {
   type PricingInput, type VehKey, type Hotel, type Line,
   hotelAgg, ssCost, perPersonCost, groupTotalUSD, transportUSD,
@@ -100,29 +100,19 @@ export default function PricingPage() {
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-5">
         {/* header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-8 object-contain" />
-            <h1 className="text-2xl font-bold text-[#1b2c46]">Pricing Engine</h1>
-            <p className="text-sm text-slate-600">
-              Live group pricing — verified rules brain. Edit anything; results recompute instantly.
-            </p>
-          </div>
-          <div className="flex gap-2">
+        <PageHeader
+          breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Pricing" }]}
+          title="Pricing Engine"
+          description="Live group pricing — verified rules brain. Edit anything; results recompute instantly."
+          actions={
             <button
               onClick={() => setInput(structuredClone(DEMO_INPUT))}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]"
             >
               Reset to demo
             </button>
-            <Link
-              href="/dashboard"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]"
-            >
-              ← Dashboard
-            </Link>
-          </div>
-        </div>
+          }
+        />
 
         {/* warnings */}
         {warns.length > 0 ? (

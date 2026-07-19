@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import PageHeader from "@/components/nav/PageHeader";
+import { Button, Badge } from "@/components/ui/primitives";
 import { ITINERARIES_LABEL, ITINERARIES_NAV_ITEMS } from "@/lib/nav/itinerariesNav";
 import { createClient } from "@/lib/supabase/server";
 import { signout } from "../login/actions";
@@ -84,17 +86,20 @@ export default async function Dashboard() {
   return (
     <main className="min-h-screen bg-slate-50 p-8">
       <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <img src="/karven-logo.png" alt="KARVEN" className="mb-1 h-9 object-contain" />
-            <p className="text-sm text-slate-600">
-              Signed in as <b>{profile?.full_name ?? user.email}</b> · role{" "}
-              <span className="rounded bg-[#e7f6f9] px-2 py-0.5 text-xs font-bold text-[#0c6f84]">{profile?.role ?? "—"}</span>
-            </p>
-          </div>
-          <form action={signout}>
-            <button className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Sign out</button>
-          </form>
+        <div>
+          <img src="/karven-logo.png" alt="KARVEN" className="mb-2 h-9 object-contain" />
+          <PageHeader
+            title="Dashboard"
+            description={
+              <>Signed in as <b>{profile?.full_name ?? user.email}</b> · role{" "}
+                <Badge tone="info">{profile?.role ?? "—"}</Badge></>
+            }
+            actions={
+              <form action={signout}>
+                <Button variant="secondary" type="submit">Sign out</Button>
+              </form>
+            }
+          />
         </div>
 
         {/* KPI tiles */}
