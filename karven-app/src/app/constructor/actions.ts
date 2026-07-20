@@ -55,10 +55,12 @@ export async function savePlanItems(planId: string, items: PlanItemInput[]): Pro
   // verify the plan is writable by this user (RLS will also enforce on the delete/insert)
   const { data: plan } = await supabase.from("itinerary_plan").select("id").eq("id", planId).single();
   if (!plan) throw new Error("Plan not found or not permitted.");
-  await supabase.from("itinerary_plan_item").delete().eq("plan_id", planId);
   // CORE-2C B2 — normalize each item through the pure persistence layer: existing service/catalogue rows
   // keep their mapping; typical meals (custom+meal) and programme notes (custom+note) enforce the locked
   // supplier-less representation; incompatible new-semantic combinations fail before the insert.
+  // HARDENING (data-loss safety): build and fully validate EVERY row BEFORE deleting anything, so an
+  // invalid payload throws while the plan's existing items are still intact. The delete stays a pre-insert
+  // "replace all" step — it just no longer runs until validation/normalization has fully passed.
   const rows: Record<string, unknown>[] = [];
   for (const i of items ?? []) {
     if (!i.title?.trim()) continue; // preserve legacy: silently drop empty-title items
@@ -66,6 +68,8 @@ export async function savePlanItems(planId: string, items: PlanItemInput[]): Pro
     if (!res.ok) throw new Error(`Invalid programme item (${res.reason}).`);
     rows.push({ tenant_id: tenantId, plan_id: planId, ...res.row });
   }
+  // Validation passed — only now replace: delete existing rows, then insert the new set (same order as before).
+  await supabase.from("itinerary_plan_item").delete().eq("plan_id", planId);
   if (rows.length) {
     const { error } = await supabase.from("itinerary_plan_item").insert(rows);
     if (error) throw new Error(error.message);
