@@ -1,8 +1,31 @@
 # Karven — Production Deployment
 
 The app is a standard Next.js 16 app (`npm run build` → `npm run start`). The database is already
-the live Supabase project (ref `urlwatjtibfloefdbizd`) with migrations `0001`–`0035` applied, so
+the live Supabase project (ref `urlwatjtibfloefdbizd`) with migrations `0001`–`0068` applied, so
 deploying only means hosting the web app and pointing it at Supabase.
+
+## Current integration state (snapshot — 2026-07-20)
+Living release status of the `p0-implementation` stack. **Update this block whenever a PR merges or a
+migration is applied.** (Detailed per-step history lives in the project-memory log `integration-2026-07-19.md`.)
+
+- **Current production commit:** `72bce9749fa009fc96b4e76fe55748b6c22b780d` (merge of PR #36 into
+  `p0-implementation`). Vercel Production branch = `p0-implementation`, so a merge auto-deploys to
+  `www.karvensoft.com`.
+- **Production migrations applied:** `0001`–`0068` (latest three: `0066` office-tree scope [F1],
+  `0067`/`0068` partner pax-tiers + finance-tier guard [S3]). All additive.
+- **App rollback target (previous production):** `e34a106a66c5b91ec59ad6dbef4ff52c3ab84def` (PR #35).
+- **Merged, no-migration, live in prod:** PR #32 (S4a final menus), #34 (S4c coverage summary),
+  #35 (Word-export `.no-print` fix), #36 (savePlanItems validate-before-delete).
+- **Open / NOT merged (gated on a fresh backup):**
+  - **PR #33 / S4b** — itinerary provenance; carries **additive** migration `0072` (NOT applied to
+    prod); open, needs "Update branch".
+  - **PR #30 / S1** — partner geography/payment; carries **destructive** migrations `0069`/`0070`/`0071`
+    (NOT applied to prod); open, needs "Update branch".
+- **Backup gate (blocks the S1/S4b migrations):** latest production restore point is
+  `19 Jul 2026 18:53:49 UTC` (daily physical; PITR off). It predates current prod `72bce97` **and**
+  migrations `0067`/`0068`, so there is **no post-prod restore point → any destructive-migration merge is
+  BLOCKED** until a backup taken after `72bce97` exists (next daily ≈ 20 Jul ~18:53 UTC) or PITR is
+  enabled. No-migration PRs are unaffected (pure app-deploy, per §5).
 
 ## 0. Repo note
 The git repo root is `C:\DMC SOFT\DMC SOFTWARE` and the app lives in the **`karven-app`** subfolder.
@@ -108,7 +131,7 @@ order by r.start_time desc limit 14;
 - Optional: schedule a tiny daily check that alerts if the latest run is missing/failed (future).
 
 ## 7. Notes
-- Migrations live in `supabase/migrations/`. The live prod DB already has `0001`–`0037`; for any NEW
+- Migrations live in `supabase/migrations/`. The live prod DB already has `0001`–`0068`; for any NEW
   environment run them in order.
 - Sensitive changes (costs, prices, invoice lines, payments, penalties, commissions, status, role/office)
   are recorded append-only in `audit_log` (migration 0036). Archived reservations are financially
