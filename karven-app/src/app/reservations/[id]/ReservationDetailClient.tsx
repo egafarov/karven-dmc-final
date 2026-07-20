@@ -498,7 +498,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           <button onClick={() => wrap(() => addDay(r.id, {}))} disabled={busy} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add day</button>
         </section>
 
-        {/* COMMISSIONS */}
+        {/* COMMISSIONS — income surface (commission + partner charges): Admin/Master/Finance
+            only. Supervisor/Regular must never see commercial income (ROLE-009 / INF-002 / D-A). */}
+        {showProfit && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Commissions &amp; partner charges (income)</h2>
@@ -531,6 +533,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <button onClick={addCm} disabled={busy || lock || !(parseFloat(cm.amount) > 0)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add commission</button>
           </div>
         </section>
+        )}
 
         {/* OPTIONAL TOURS */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -627,7 +630,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {/* CO-WORK SEGMENTS (inter-office settlement) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Co-work segments &amp; inter-office settlement</h2>
-          <p className="mb-3 text-xs text-slate-500">Split a multi-office tour into segments. The <b>lead</b> office invoices the partner (revenue {usd(props.revenueUSD)}) and owes each other office its segment selling price. Each office&apos;s own costs/margins stay private.</p>
+          <p className="mb-3 text-xs text-slate-500">Split a multi-office tour into segments. The <b>lead</b> office invoices the partner{showProfit ? ` (revenue ${usd(props.revenueUSD)})` : ""} and owes each other office its segment selling price. Each office&apos;s own costs/margins stay private.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">

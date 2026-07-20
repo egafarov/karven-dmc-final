@@ -246,10 +246,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       supplierPayments={supplierPayments ?? []}
       supplierNames={supplierNames}
       travelers={travelers ?? []}
-      commissions={commissions ?? []}
+      commissions={showProfit ? (commissions ?? []) : []}
       days={days ?? []}
       fx={fx}
-      revenueUSD={revenueUSD}
+      revenueUSD={showProfit ? revenueUSD : 0}
       revenueSource={revenueSource}
       moneyEditable={moneyEditable}
       amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
