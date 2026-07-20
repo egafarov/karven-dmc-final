@@ -141,10 +141,38 @@ describe("programmeItemPersistence — full payload preservation", () => {
     expect(r.type).toBe("note");
     expect(r.note).toBe("meet at lobby");
   });
-  it("introduces no date / hotel / quotation / tenant fields (exact row key set)", () => {
+  it("introduces no date / hotel / quotation / tenant fields (exact row key set incl. 0072 provenance)", () => {
     expect(Object.keys(ok(meal())).sort()).toEqual(
-      ["city", "closed_days", "currency", "day_no", "duration_min", "fee", "note", "source_id", "source_kind", "start_min", "title", "type"],
+      ["auto_hash", "city", "closed_days", "currency", "day_no", "duration_min", "fee", "note", "origin", "source_id", "source_kind", "start_min", "title", "type"],
     );
+  });
+});
+
+describe("programmeItemPersistence — provenance origin/auto_hash (migration 0072)", () => {
+  it("defaults to origin='manual' with no auto_hash when unspecified (notes and service rows)", () => {
+    expect(ok(note())).toMatchObject({ origin: "manual", auto_hash: null });
+    expect(ok({ dayNo: 1, sourceKind: "landmark", sourceId: "lm", title: "Maiden Tower", type: "museum", fee: 5 }))
+      .toMatchObject({ origin: "manual", auto_hash: null });
+  });
+  it("carries origin='auto' + auto_hash through for a system-derived note", () => {
+    const r = ok(note({ origin: "auto", autoHash: "abc123" }));
+    expect(r.origin).toBe("auto");
+    expect(r.auto_hash).toBe("abc123");
+  });
+  it("an unknown origin falls back to 'manual' (allowlist)", () => {
+    expect(ok(note({ origin: "weird", autoHash: "x" })).origin).toBe("manual");
+  });
+  it("origin='auto' is only honored on a custom note — a service row is coerced back to 'manual'", () => {
+    const r = ok({ dayNo: 1, sourceKind: "landmark", sourceId: "lm", title: "Maiden Tower", type: "museum", fee: 5, origin: "auto", autoHash: "deadbeef" });
+    expect(r.origin).toBe("manual");
+    expect(r.auto_hash).toBeNull();
+  });
+  it("a 'manual' row never keeps an auto_hash even if one is supplied", () => {
+    expect(ok(note({ origin: "manual", autoHash: "should-drop" })).auto_hash).toBeNull();
+  });
+  it("auto_hash is trimmed→null when blank and capped at 64 chars", () => {
+    expect(ok(note({ origin: "auto", autoHash: "   " })).auto_hash).toBeNull();
+    expect(ok(note({ origin: "auto", autoHash: "a".repeat(80) })).auto_hash?.length).toBe(64);
   });
 });
 

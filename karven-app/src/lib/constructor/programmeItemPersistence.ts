@@ -15,20 +15,22 @@ import { CUSTOM_SOURCE_KIND, MEAL_TYPE, NOTE_TYPE, NEUTRAL_CURRENCY, normalizePr
 /** Server allowlists. PLAN_ITEM_TYPES adds 'note' (storable since migration 0063); source_kind unchanged. */
 export const PLAN_ITEM_KINDS = ["landmark", "restaurant", "custom"] as const;
 export const PLAN_ITEM_TYPES = ["museum", "activity", "meal", "transfer", "note"] as const;
+/** Provenance allowlist (migration 0072). 'manual' = operator-authored (default); 'auto' = system-derived. */
+export const PLAN_ITEM_ORIGINS = ["manual", "auto"] as const;
 
 /** Loose structural view of the action's PlanItemInput (kept independent so this pure module never imports
  *  the "use server" action). The action's PlanItemInput is structurally assignable to this. */
 export interface PlanItemInputLike {
   dayNo?: number; sourceKind?: string; sourceId?: string | null; title?: string; type?: string;
   startMin?: number; durationMin?: number; fee?: number; currency?: string; city?: string;
-  closedDays?: number[]; note?: string;
+  closedDays?: number[]; note?: string; origin?: string; autoHash?: string | null;
 }
 
 /** Item-derived columns of an itinerary_plan_item row (tenant_id / plan_id are added by the action). */
 export interface PlanItemRow {
   day_no: number; source_kind: string; source_id: string | null; title: string; type: string;
   start_min: number; duration_min: number; fee: number; currency: string; city: string | null;
-  closed_days: number[]; note: string | null;
+  closed_days: number[]; note: string | null; origin: string; auto_hash: string | null;
 }
 
 export type NormalizeResult = { ok: true; row: PlanItemRow } | { ok: false; reason: string };
@@ -48,6 +50,12 @@ export function normalizePlanItemForPersistence(input: PlanItemInputLike): Norma
   const type = oneOf(input.type, PLAN_ITEM_TYPES, "activity");
   const source_id: string | null = (input.sourceId || null) as string | null;
   const fee = nonNeg(input.fee);
+  // Provenance (0072): default 'manual'; a 'manual' row never keeps an auto_hash. 'auto' is valid ONLY on
+  // a supplier-less custom note (the derivation target) — every other row kind is coerced back to 'manual'
+  // so the "only notes are auto" invariant is enforced at the write, not merely by convention.
+  const isCustomNote = source_kind === CUSTOM_SOURCE_KIND && type === NOTE_TYPE;
+  const origin = isCustomNote ? oneOf(input.origin, PLAN_ITEM_ORIGINS, "manual") : "manual";
+  const auto_hash: string | null = origin === "auto" ? (cap(input.autoHash, 64) || null) : null;
 
   // The two NEW supplier-less content items. A real restaurant is source_kind="restaurant" (NOT custom),
   // so it never matches here and keeps its existing behavior in the service path below.
@@ -66,6 +74,7 @@ export function normalizePlanItemForPersistence(input: PlanItemInputLike): Norma
       start_min: intNN(input.startMin), duration_min: intNN(input.durationMin),
       fee: 0, currency: NEUTRAL_CURRENCY,
       city: cap(input.city, 80) || null, closed_days: cleanDays(input.closedDays), note: cap(input.note, 300) || null,
+      origin, auto_hash,
     } };
   }
 
@@ -79,5 +88,6 @@ export function normalizePlanItemForPersistence(input: PlanItemInputLike): Norma
     start_min: intNN(input.startMin), duration_min: intNN(input.durationMin),
     fee, currency: cap(input.currency, 8) || "USD",
     city: cap(input.city, 80) || null, closed_days: cleanDays(input.closedDays), note: cap(input.note, 300) || null,
+    origin, auto_hash,
   } };
 }
