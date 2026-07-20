@@ -5,6 +5,7 @@ import { loadBrandForReservation } from "@/lib/settings/brand";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 import { museumChecks, type ClosedMap, type ProgramDayLite } from "@/lib/reservation/museumcheck";
 import { cleanProgram } from "@/lib/quote/program";
+import { finalMenus, MENU_TBA } from "@/lib/reservation/finalMenus";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 
@@ -35,6 +36,24 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   const closedByName: ClosedMap = {};
   for (const l of landmarkRows ?? []) closedByName[String(l.name).trim().toLowerCase()] = (l.closed_days as number[]) ?? [];
   const museumWarnings = museumChecks(program, closedByName, r.start_date as string | null);
+
+  // S4 (LEG-013) — MENUS section: client-safe dish content for CONFIRMED restaurant assignments only.
+  // Loads NO cost/currency and never the internal menu name (AQA-030/031 + LEG-013).
+  const { data: rsaRows } = await supabase
+    .from("reservation_supplier_assignment")
+    .select("category, status, restaurant_id, restaurant_menu_id")
+    .eq("reservation_id", id).eq("category", "restaurant");
+  const confRest = (rsaRows ?? []).filter((a) => a.status === "confirmed" && a.restaurant_id);
+  const restIds = [...new Set(confRest.map((a) => a.restaurant_id))] as string[];
+  const menuIds = [...new Set(confRest.map((a) => a.restaurant_menu_id).filter(Boolean))] as string[];
+  const { data: restRows } = restIds.length
+    ? await supabase.from("restaurant").select("id, name").in("id", restIds)
+    : { data: [] as { id: string; name: string | null }[] };
+  const { data: menuRows } = menuIds.length
+    ? await supabase.from("restaurant_menu").select("id, content").in("id", menuIds)
+    : { data: [] as { id: string; content: string | null }[] };
+  const menus = finalMenus(rsaRows ?? [], restRows ?? [], menuRows ?? []);
+
   const confirmed = !isDraft;
   const tbc = (v: string | null | undefined) => (v && v.trim() ? v : confirmed ? "[TBC]" : "");
 
@@ -117,6 +136,23 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
           ))}
           {(days ?? []).length === 0 && <p className="py-6 text-center text-slate-400">No day plan entered yet. Build it on the reservation page.</p>}
         </section>
+
+        {/* S4 (LEG-013) — MENUS: client-safe dish content for confirmed restaurants; internal menu name never shown. */}
+        {menus.length > 0 && (
+          <section className="mt-6">
+            <h2 className="mb-2 border-b border-slate-200 pb-1 text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Menus</h2>
+            <div className="space-y-2">
+              {menus.map((m, i) => (
+                <div key={i} className="rounded-lg border border-slate-200 p-3">
+                  <div className="text-sm font-bold text-[#1b2c46]">{m.restaurantName}</div>
+                  {m.content
+                    ? <p className="mt-0.5 whitespace-pre-wrap text-sm text-slate-700">{m.content}</p>
+                    : <p className="mt-0.5 text-sm italic text-slate-500">{MENU_TBA}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm">
           <span className="font-bold text-red-800">Emergency / 24-7:</span> {BRAND.emergency}
