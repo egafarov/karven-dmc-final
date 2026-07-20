@@ -44,6 +44,10 @@ export async function deletePlan(id: string): Promise<void> {
 export interface PlanItemInput {
   dayNo: number; sourceKind?: string; sourceId?: string | null; title: string; type?: string;
   startMin?: number; durationMin?: number; fee?: number; currency?: string; city?: string; closedDays?: number[]; note?: string;
+  // Provenance (0072): system-derived auto notes round-trip origin='auto' + a content fingerprint so a
+  // later save preserves them; omitted => normalizer defaults to origin='manual'. savePlanItems persists
+  // both via `...normalizePlanItemForPersistence(item).row`.
+  origin?: string; autoHash?: string | null;
 }
 /** Replace ALL items for a plan with the provided set (the builder saves the whole plan at once). */
 export async function savePlanItems(planId: string, items: PlanItemInput[]): Promise<void> {
