@@ -95,6 +95,16 @@ Scope shorthand: **G** global · **T** own office tree · **O** exact office · 
 
 ## 5. Partner & payment terms  · LEG-001…005 (historical OD-001/002/003)
 
+### S1 implementation status — closed 2026-07-19
+
+- **LEG-001 — VERIFIED_DONE.**
+- **LEG-002 — VERIFIED_DONE.**
+- **LEG-003 — VERIFIED_DONE.**
+- **LEG-004 — VERIFIED_DONE.**
+- **LEG-005 — DEFERRED_V2** (unchanged; real hotel release-date logic remains V2).
+
+Closure basis: committed source through `18bdc82750f3d24652be748adeab6ee31390f650`; clean local migration chain `0001→0071`; four SQL matrices (F1 / S3 / S1-geo / S1-payment) PASS; 1683/1683 Vitest across 107 files; ESLint 0 errors + `next build` TypeScript 0 errors; staging migrations `0069/0070/0071` (0071 applied 2026-07-19 12:51:26 UTC, ledger version `20260719125126`); authenticated desktop staging runtime; real staging-connected 375px visual pass; owner-accepted advisor waivers/deferments; targeted `0071` advisor closure (three findings removed, two expected new `unused_index` accepted); unchanged business fingerprints. Evidence: `KARVEN_S1_FINAL_CLOSURE_REPORT_2026-07-19.md`.
+
 - **LEG-001:** Country = required normalized searchable single-select (names/variants/codes searchable; no uncontrolled variants). City = normalized, country-filtered single-select; changing Country clears City after confirmation; missing city → employee request, approved by Admin (global) / Master (tree); pending request visible but never silently canonical. Languages = controlled searchable multi-select (no `ENG`/`English`/`English language` duplicates). **Source market is REMOVED — not renamed, no region replacement.** Segment focus: no approved taxonomy — keep free text, do not invent (open, non-blocking).
 - **LEG-002:** Payment terms are hard controlled choices: `Full prepayment` · `Upon arrival` · `50% after departure` · `Credit`. Payment timing and payment METHOD are separate fields.
 - **LEG-003:** Full prepayment = 100% before arrival, optional `X calendar days before arrival` (blank = any time before arrival). Upon arrival = 100% on arrival before services; default method Cash — editable, never hard-locked. 50/50 = first 50% before arrival (optional X days; blank = any date before arrival); remaining 50% within **7 calendar days after the group returns to its home country**. Credit = mandatory `Credit days: X`, counted **from the return-home date** — never from invoice creation/sending, arrival, or local tour start.
@@ -295,7 +305,7 @@ The canonical business vocabulary and the current code use different status name
 
 ## 21. Implementation roadmap (updated; each slice lists its Decision IDs, updates this ledger before commit, and passes the §22 omission scan)
 
-- **S1 — Partner geography & payment model:** LEG-001/002/003/004 (+LEG-005 stays deferred). Now UNBLOCKED (return-home date decided). RED (financial dates).
+- **S1 — Partner geography & payment model: VERIFIED_DONE.** LEG-001/002/003/004 closed with source + local tests + staging schema/runtime + real 375px visual evidence + advisor closure. LEG-005 remains DEFERRED_V2. Final closure: 2026-07-19; evidence: `KARVEN_S1_FINAL_CLOSURE_REPORT_2026-07-19.md`.
 - **S2 — Header/nav + restrained polish + small UX:** LEG-006/007/018/019/026. GREEN/AMBER.
 - **S3 — Pax tiers:** LEG-008/009/010 (final markup rule) — ladder, partner level, reorder, roles. AMBER.
 - **S4 — Programme content & auto-notes + Sales/Final separation:** LEG-011/012/013/014 (readiness selector first, see S7). AMBER.
@@ -315,7 +325,7 @@ The canonical business vocabulary and the current code use different status name
 
 (1) Read this ledger fully. (2) Git preflight: `origin/p0-implementation` must equal `32dbecbf…` or STOP and reconcile. (3) One slice at a time; list Decision IDs; update this ledger BEFORE commit. (4) Omission scan before every PR: AQA-001…031, NEW-01/NEW-02, LEG/CON/OWN/CH/FIN/ROLE/INF/OPEN — every ID accounted; owner wording preserved; every deferment explicit; supersessions (§16) not resurrected. (5) Blind reviewer compares implementation against the ENTIRE ledger. (6) VERIFIED_DONE only with source + tests + runtime evidence.
 
-**Exact allowed next action:** owner approves this merged ledger → implementation review (slice order + per-slice conflict review) → first slice order. No product code changes before that.
+**Exact allowed next action:** S1 is closed. The owner selects the next still-open roadmap slice under a separate conflict-reviewed LOCKED prompt. No further S1 schema/product work is authorized unless required by a newly discovered regression or a new explicit owner decision. Do not begin another slice in this documentation-closure task.
 
 ---
 

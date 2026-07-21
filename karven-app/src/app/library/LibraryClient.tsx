@@ -32,20 +32,18 @@ export default function LibraryClient({ rows, routeMap }: { rows: TourRow[]; rou
   const [partner, setPartner] = useState("");
   const [status, setStatus] = useState("");
   const [opt, setOpt] = useState<"" | "1" | "0">("");
-  const [market, setMarket] = useState("");
   const [meal, setMeal] = useState("");
 
-  const marketOpts = useMemo(() => [...new Set(rows.flatMap((r) => r.sourceMarkets))].sort(), [rows]);
-
+  // S1 / LEG-001: source market removed from active behavior — no market filter/display.
   const filters: TourFilters = {
     q, countries, exact,
     nightsMin: nMin === "" ? null : Number(nMin), nightsMax: nMax === "" ? null : Number(nMax),
-    halal, freshness, partner, status, opt, market, meal,
+    halal, freshness, partner, status, opt, meal,
   };
-  const filtered = useMemo(() => filterTours(rows, filters), [rows, q, countries, exact, nMin, nMax, halal, freshness, partner, status, opt, market, meal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filtered = useMemo(() => filterTours(rows, filters), [rows, q, countries, exact, nMin, nMax, halal, freshness, partner, status, opt, meal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleCountry = (c: string) => setCountries((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
-  const reset = () => { setQ(""); setCountries([]); setExact(false); setNMin(""); setNMax(""); setHalal(false); setFreshness(""); setPartner(""); setStatus(""); setOpt(""); setMarket(""); setMeal(""); };
+  const reset = () => { setQ(""); setCountries([]); setExact(false); setNMin(""); setNMax(""); setHalal(false); setFreshness(""); setPartner(""); setStatus(""); setOpt(""); setMeal(""); };
 
   if (open) {
     const r = routeMap[open.key];
@@ -70,7 +68,6 @@ export default function LibraryClient({ rows, routeMap }: { rows: TourRow[]; rou
             <Field label="Meal plan" value={open.meal || "—"} />
             <Field label="From (pp)" value={money(open.fromPp)} />
             <Field label="Prices" value={open.freshness === "cur" ? <span className="font-semibold text-emerald-700">current</span> : <span className="font-semibold text-amber-700">needs recalc</span>} />
-            <Field label="Source markets" value={open.sourceMarkets.length ? open.sourceMarkets.join(", ") : "—"} />
             <Field label="Versions" value={String(open.versionCount)} />
             <Field label="Tags" value={open.tags.length ? open.tags.map((t) => <span key={t} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{t}</span>) : "—"} />
           </section>
@@ -136,7 +133,6 @@ export default function LibraryClient({ rows, routeMap }: { rows: TourRow[]; rou
             <input value={partner} onChange={(e) => setPartner(e.target.value)} placeholder="Partner…" className="w-36 rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:border-[#16a9c7] focus:outline-none" />
             <Drop value={status} onChange={setStatus} opts={[["", "Status: any"], ["Won", "Won"], ["Sent", "Sent"], ["Lost", "Lost"], ["Draft", "Template/Draft"]]} />
             <Drop value={opt} onChange={(v) => setOpt(v as "" | "1" | "0")} opts={[["", "Optionals: any"], ["1", "With optionals"], ["0", "Without"]]} />
-            <Drop value={market} onChange={setMarket} opts={[["", "Market: any"], ...marketOpts.map((m) => [m, m] as [string, string])]} />
             <Drop value={meal} onChange={setMeal} opts={[["", "Meal: any"], ...MEALS.map((m) => [m, m] as [string, string])]} />
             <button onClick={reset} className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-500 hover:border-[#16a9c7]">Reset</button>
           </div>
