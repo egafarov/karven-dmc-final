@@ -8,8 +8,23 @@
 \set ON_ERROR_STOP on
 begin;
 
--- local supabase/postgres:17 image quirk (same as F1 suite): grant client CRUD transactionally
-grant select, insert, update, delete on all tables in schema public to authenticated;
+-- 0. ENVIRONMENT BASELINE GATE (replaces the former transactional self-grant; same
+-- contract as the F1 suite - see that file's gate comment and the S1 review package).
+do $$
+begin
+  if not (has_table_privilege('authenticated','public.partner','select')
+      and has_table_privilege('authenticated','public.partner','update')
+      and has_table_privilege('authenticated','public.quotation','update')
+      and has_table_privilege('authenticated','public.reservation','update')
+      and has_table_privilege('anon','public.partner','select')
+      and has_table_privilege('service_role','public.partner','delete')
+      and not has_table_privilege('authenticated','public.profile','update')                        -- 0011 narrowing intact
+      and not has_table_privilege('authenticated','public.reservation_supplier_assignment','delete') -- 0065 narrowing intact
+  ) then
+    raise exception 'S3 0. ENVIRONMENT BASELINE MISMATCH: local stack does not reproduce the deploy-target ACL model (or a chain narrowing regressed)';
+  end if;
+  raise notice 'S3 0. environment baseline: deploy-target ACL model + chain narrowings verified';
+end $$;
 
 create function pg_temp.assert(p_ok boolean, p_msg text) returns void language plpgsql as $$
 begin
@@ -65,10 +80,11 @@ update public.profile set tenant_id='51a00000-0000-4000-8000-0000000000f1', role
 update public.profile set tenant_id='51a00000-0000-4000-8000-0000000000f1', role='regular',    office_id='510f0000-0000-4000-8000-0000000000a1' where id='51000000-0000-4000-8000-000000000006';
 update public.profile set tenant_id='51a00000-0000-4000-8000-0000000000f2', role='master',     office_id='510f0000-0000-4000-8000-0000000000cc' where id='51000000-0000-4000-8000-000000000009';
 
-insert into public.partner (id, tenant_id, office_id, code, name) values
-  ('51aa0000-0000-4000-8000-0000000000a1','51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PA1','Partner A1'),
-  ('51aa0000-0000-4000-8000-00000000a1a0','51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-00000000a1a0','S3PAA','Partner A1a'),
-  ('51aa0000-0000-4000-8000-0000000000cc','51a00000-0000-4000-8000-0000000000f2','510f0000-0000-4000-8000-0000000000cc','S3PRC','Partner RC');
+-- country_code required since 0069 (S1 geography guard)
+insert into public.partner (id, tenant_id, office_id, code, name, country_code) values
+  ('51aa0000-0000-4000-8000-0000000000a1','51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PA1','Partner A1','AZ'),
+  ('51aa0000-0000-4000-8000-00000000a1a0','51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-00000000a1a0','S3PAA','Partner A1a','AZ'),
+  ('51aa0000-0000-4000-8000-0000000000cc','51a00000-0000-4000-8000-0000000000f2','510f0000-0000-4000-8000-0000000000cc','S3PRC','Partner RC','GE');
 
 insert into public.quotation (id, tenant_id, office_id, title, snapshot) values
   ('51cc0000-0000-4000-8000-0000000000a1','51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3 Q A1','{"stays":[],"tiers":[{"pax":10,"veh":"midi","pct":0,"pp":0}]}'),
@@ -181,8 +197,8 @@ begin
   perform pg_temp.impersonate('51000000-0000-4000-8000-000000000006'); -- regular@A1
   execute 'set local role authenticated';
   begin
-    insert into public.partner (tenant_id, office_id, code, name, default_pax_tiers) values
-      ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX1','Sneaky',
+    insert into public.partner (tenant_id, office_id, code, name, country_code, default_pax_tiers) values
+      ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX1','Sneaky','AZ',
        '[{"pax":10,"veh":"midi","pct":0,"pp":0}]'::jsonb);
     execute 'reset role';
     raise exception 'S3 ASSERT FAILED: INSERT-with-setup was not blocked for regular';
@@ -191,8 +207,8 @@ begin
   end;
   perform pg_temp.impersonate('51000000-0000-4000-8000-000000000006');
   execute 'set local role authenticated';
-  insert into public.partner (tenant_id, office_id, code, name) values
-    ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX2','Plain partner');
+  insert into public.partner (tenant_id, office_id, code, name, country_code) values
+    ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX2','Plain partner','AZ');
   get diagnostics n = row_count;
   execute 'reset role';
   perform pg_temp.assert(n = 1, 'plain partner creation (no setup) still works for regular');
@@ -364,15 +380,20 @@ begin
                      and (r.after_json ->> 'pax_tiers_changed')::boolean = true,
     'custom→inherit transition recorded');
 
-  -- INSERT payload: exactly the 4 allowlist keys (no changed flag; name/contacts never stored)
-  insert into public.partner (tenant_id, office_id, code, name)
-    values ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX3','Audit insert probe');
+  -- INSERT now yields exactly ONE S1 lifecycle row (0069 supersedes the S3 INSERT row;
+  -- tier origin/count keys preserved + audit_event discriminator; name/contacts never stored)
+  select count(*) into n0 from public.audit_log where table_name = 'partner';
+  insert into public.partner (tenant_id, office_id, code, name, country_code)
+    values ('51a00000-0000-4000-8000-0000000000f1','510f0000-0000-4000-8000-0000000000a1','S3PX3','Audit insert probe','AZ');
+  select count(*) into n1 from public.audit_log where table_name = 'partner';
+  perform pg_temp.assert(n1 = n0 + 1, 'partner INSERT creates exactly ONE lifecycle audit row (0069, no S3 duplicate)');
   select * into r from public.audit_log where table_name = 'partner' order by id desc limit 1;
   perform pg_temp.assert(r.action = 'INSERT' and r.before_json is null
-                     and pg_temp.audit_keys(r.after_json) = 'office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+                     and pg_temp.audit_keys(r.after_json) = 'audit_event,office_id,pax_tiers_origin,pax_tiers_rows,tenant_id'
+                     and r.after_json ->> 'audit_event' = 'partner_created'
                      and position('Audit insert probe' in r.after_json::text) = 0,
-    'INSERT after_json keys EXACT allowlist');
-  raise notice 'S3 audit ALLOWLIST exact-key contract (0068): passed';
+    'INSERT lifecycle keys EXACT allowlist + partner_created event');
+  raise notice 'S3 audit ALLOWLIST exact-key contract (0068 tiers + 0069 lifecycle): passed';
 end $$;
 
 -- ─── 6. EXECUTE-privilege hardening (0067/0068 functions are trigger-/internal-only).

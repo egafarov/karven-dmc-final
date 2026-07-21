@@ -27,6 +27,7 @@ import { roomingList } from "@/lib/reservation/rooming";
 import NotesActivity, { type NoteRow, type AuditRow } from "./NotesActivity";
 import ReservationHeader, { type HeaderData } from "./ReservationHeader";
 import TruthPanel, { type TruthData } from "./TruthPanel";
+import PaymentScheduleCard from "./PaymentScheduleCard";
 import SupplierAssignmentPanelConnected from "./SupplierAssignmentPanel.connected";
 import type { SupplierPanelData } from "./supplierAssignmentPanelModel";
 import type { TierOption } from "@/lib/reservation/truth";
@@ -34,7 +35,9 @@ import type { TierOption } from "@/lib/reservation/truth";
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
 
-type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string };
+type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
+  // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
+  payment_term_code: string | null; payment_method: string | null; prepayment_days_before_arrival: number | null; credit_days: number | null; return_home_date: string | null };
 type BrandOpt = { id: string; name: string };
 type Cost = { id: string; supplier_id: string | null; office_id: string; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
 type SupPay = { id: string; supplier_id: string | null; office_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
@@ -170,6 +173,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
         {/* P2-CORE-1 — group lifecycle truth panel (selected/expected/actual pax, held rooms,
             rooming status, room mix, sales stage). Never shows an unselected quote tier. */}
+        {/* S1 / LEG-003/004 — return home date + derived payment schedule (read-only summary;
+            derives from THIS reservation's snapshot; duration/status/invoices untouched) */}
+        <PaymentScheduleCard
+          reservationId={r.id}
+          status={r.status}
+          startDate={r.start_date}
+          returnHomeDate={r.return_home_date}
+          termCode={r.payment_term_code}
+          method={r.payment_method}
+          prepaymentDays={r.prepayment_days_before_arrival}
+          creditDays={r.credit_days}
+        />
+
         {props.truth && (
           <TruthPanel reservationId={r.id} t={props.truth} tierOptions={props.tierOptions ?? []}
             editable={props.header?.editable ?? (r.status !== "cancelled" && r.status !== "archived")} />
