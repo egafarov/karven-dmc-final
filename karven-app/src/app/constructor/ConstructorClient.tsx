@@ -11,10 +11,13 @@ import { DRAFT_COUNTRY_CODES, NIGHTS_MIN, NIGHTS_MAX, daysFromNights, nightsFrom
 import { createPlan, updatePlan, deletePlan, savePlanItems, type PlanItemInput } from "./actions";
 import { constructorQuoteHref } from "@/lib/quote/constructorOriginUi";
 import { CUSTOM_CHOICE, mealPickerOptions, notePickerOptions, notePresetNeedsCity, buildTypicalMeal, buildProgrammeNote, itemDisplayKind, isSemanticContent } from "@/lib/constructor/programmeItemView";
+import AutoNotesPanel from "./AutoNotesPanel";
+import { isUneditedAuto, type AutoNotePlanItemInput } from "@/lib/constructor/itineraryAutoNotes";
+import type { UiAutoNoteItem } from "@/lib/constructor/autoNotesUi";
 
 export type LibItem = { sourceKind: "landmark" | "restaurant" | "custom"; sourceId: string | null; title: string; type: "museum" | "activity" | "meal" | "transfer"; durationMin: number; fee: number; currency: string; city: string; closedDays: number[] };
 type Plan = { id: string; name: string; nights: number | null; countries: string[] | null; halal: boolean; start_date: string | null; end_date: string | null; updated_at?: string };
-type SrvItem = { id: string; day_no: number; source_kind: string; source_id: string | null; title: string; type: string; start_min: number; duration_min: number; fee: number; currency: string; city: string | null; closed_days: number[]; note: string | null };
+type SrvItem = { id: string; day_no: number; source_kind: string; source_id: string | null; title: string; type: string; start_min: number; duration_min: number; fee: number; currency: string; city: string | null; closed_days: number[]; note: string | null; origin: string; auto_hash: string | null };
 type Local = { lid: string } & PlanItemInput;
 
 const H0 = 6, H1 = 20, PXH = 44; // 06:00–20:00 timeline
@@ -102,7 +105,7 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
   const [nights, setNights] = useState<number>(initialNights);
   const [countries, setCountries] = useState<string[]>(plan.countries ?? []);
   const [halal, setHalal] = useState<boolean>(!!plan.halal);
-  const [list, setList] = useState<Local[]>(items.map((i) => ({ lid: i.id, dayNo: i.day_no, sourceKind: i.source_kind, sourceId: i.source_id, title: i.title, type: i.type, startMin: i.start_min, durationMin: i.duration_min, fee: Number(i.fee), currency: i.currency, city: i.city ?? "", closedDays: i.closed_days ?? [], note: i.note ?? "" })));
+  const [list, setList] = useState<Local[]>(items.map((i) => ({ lid: i.id, dayNo: i.day_no, sourceKind: i.source_kind, sourceId: i.source_id, title: i.title, type: i.type, startMin: i.start_min, durationMin: i.duration_min, fee: Number(i.fee), currency: i.currency, city: i.city ?? "", closedDays: i.closed_days ?? [], note: i.note ?? "", origin: i.origin ?? "manual", autoHash: i.auto_hash ?? null })));
   const [dirty, setDirty] = useState(false);
   const [curDay, setCurDay] = useState(0);
   const tl = useRef<HTMLDivElement>(null);
@@ -111,6 +114,8 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
   const safeCur = Math.min(Math.max(0, curDay), days.length - 1);
   const dayNo = safeCur + 1;
   const dayItems = list.filter((i) => i.dayNo === dayNo);
+  const dayTimeline = dayItems.filter((i) => i.origin !== "auto"); // auto notes render in the strip, not the 06:00–20:00 grid
+  const dayAutoNotes = dayItems.filter((i) => i.origin === "auto");
   // CORE-2C B3 — manual authoring of the two supplier-less content items (typical meals + programme notes).
   const [mealSel, setMealSel] = useState(""); const [mealCustom, setMealCustom] = useState("");
   const [noteSel, setNoteSel] = useState(""); const [noteCustom, setNoteCustom] = useState(""); const [noteCity, setNoteCity] = useState("");
@@ -122,8 +127,8 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
   const addMeal = () => { const r = buildTypicalMeal(mealSel, mealCustom); if (!r.ok) { setAddMsg(r.error); return; } addDraftToDay(r.draft); setMealSel(""); setMealCustom(""); };
   const addNote = () => { const r = buildProgrammeNote(noteSel, { customText: noteCustom, city: noteCity }); if (!r.ok) { setAddMsg(r.error); return; } addDraftToDay(r.draft); setNoteSel(""); setNoteCustom(""); setNoteCity(""); };
   const asPI = (i: Local): PlanItem => ({ title: i.title!, type: i.type as PlanItem["type"], start_min: i.startMin || 0, duration_min: i.durationMin || 0, fee: i.fee || 0, closed_days: i.closedDays ?? [] });
-  const bad = overlaps(dayItems.map(asPI));
-  const warns = dayWarnings(dayItems.map(asPI), days[safeCur]?.wd ?? -1);
+  const bad = overlaps(dayTimeline.map(asPI));
+  const warns = dayWarnings(dayTimeline.map(asPI), days[safeCur]?.wd ?? -1);
 
   // filters for library
   const [q, setQ] = useState(""); const [fType, setFType] = useState(""); const [fCity, setFCity] = useState("");
@@ -144,6 +149,9 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
     setDirty(true);
   };
   const del = (lid: string) => { setList((xs) => xs.filter((x) => x.lid !== lid)); setDirty(true); };
+  // S4b — auto itinerary notes: build a full Constructor row for an inserted note; apply engine plans in place (stays dirty until Save).
+  const makeAutoInserted = (pi: AutoNotePlanItemInput): Local => ({ lid: crypto.randomUUID(), durationMin: 0, closedDays: [], note: "", city: "", ...pi });
+  const applyAutoNotes = (next: UiAutoNoteItem[]) => { setList(next as Local[]); setDirty(true); };
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -175,6 +183,9 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
           </div>
         </div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+
+        {/* S4b — auto itinerary notes (Overnight/Return) derived from the day cities; operator confirms. */}
+        <AutoNotesPanel list={list} onList={applyAutoNotes} makeInserted={makeAutoInserted} />
 
         {/* day tabs (date-free — Day 1…N by nights) */}
         <div className="flex flex-wrap gap-1">
@@ -253,9 +264,9 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
                 {Array.from({ length: H1 - H0 + 1 }, (_, k) => H0 + k).map((h) => (
                   <div key={h} className="absolute left-0 w-12 pr-1 text-right text-[10px] tabular-nums text-slate-400" style={{ top: (h - H0) * PXH - 6 }}>{String(h).padStart(2, "0")}:00</div>
                 ))}
-                {dayItems.map((p) => {
+                {dayTimeline.map((p) => {
                   const it = asPI(p); const top = (p.startMin! - H0 * 60) / 60 * PXH; const ht = Math.max(40, (p.durationMin! / 60) * PXH - 3);
-                  const closed = (p.closedDays ?? []).includes(days[safeCur]?.wd ?? -1); const isBad = bad.has(dayItems.indexOf(p)) || closed;
+                  const closed = (p.closedDays ?? []).includes(days[safeCur]?.wd ?? -1); const isBad = bad.has(dayTimeline.indexOf(p)) || closed;
                   const kindLabel = isSemanticContent(p) ? itemDisplayKind(p).label : null; // AQA-025 — semantic text label (never colour-only)
                   return (
                     <div key={p.lid} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", "move:" + p.lid)}
@@ -271,6 +282,23 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
                   );
                 })}
               </div>
+              {dayAutoNotes.length > 0 && (
+                <div className="mt-2 rounded-lg border border-teal-200 bg-teal-50/50 p-2">
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-teal-700">Auto notes · Day {dayNo}</div>
+                  <ul className="space-y-1">
+                    {dayAutoNotes.map((p) => {
+                      const edited = !isUneditedAuto(p);
+                      return (
+                        <li key={p.lid} className="flex items-center gap-1.5 text-xs">
+                          <span className={`rounded px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white ${edited ? "bg-amber-500" : "bg-teal-600"}`}>{edited ? "auto·edited" : "auto"}</span>
+                          <span className="flex-1 truncate text-slate-700">{p.title}</span>
+                          <span onClick={() => del(p.lid)} className="cursor-pointer font-bold text-slate-400 hover:text-red-600" role="button" aria-label="Remove auto note">✕</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </div>
             <div className="sm:w-56 sm:flex-none">
               <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
