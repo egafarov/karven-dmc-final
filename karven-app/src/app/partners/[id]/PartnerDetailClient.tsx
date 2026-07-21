@@ -10,6 +10,8 @@ import {
 } from "@/lib/partner/terms";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import { updatePartner, addContact, setContactActive, savePartnerPaxTiers } from "../actions";
+import GeographyCard, { type CityOpt, type PendingCityReq, type ReviewNote } from "../GeographyCard";
+import PaymentCard from "../PaymentCard";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
 import type { Tier as PaxTier, VehKey } from "@/lib/pricing/engine";
@@ -23,17 +25,17 @@ type Contact = Record<string, unknown> & { id: string; name: string; role: Conta
 type Quote = { id: string; title: string; market: string; start_date: string | null; end_date: string | null; status: QuotationStatus; created_at: string };
 type Res = { id: string; code: string; title: string; status: ReservationStatus; start_date: string | null; end_date: string | null; created_at: string };
 
-export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[]; role: string; canManagePaxTiers: boolean; globalTiers: PaxTier[] }) {
+export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[]; role: string; canManagePaxTiers: boolean; globalTiers: PaxTier[]; languageCodes: string[]; cities: CityOpt[]; pendingCityRequests: PendingCityReq[]; reviewNotes: ReviewNote[] }) {
   const router = useRouter();
   const p = props.partner;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [form, setForm] = useState({
-    name: String(p.name ?? ""), country: String(p.country ?? ""), tier: (p.tier as Tier) ?? "regular",
+    name: String(p.name ?? ""), tier: (p.tier as Tier) ?? "regular",
     status: (p.status as PartnerStatus) ?? "active", currency: String(p.currency ?? "USD"),
-    source_markets: String(p.source_markets ?? ""), languages: String(p.languages ?? ""), segment_focus: String(p.segment_focus ?? ""),
-    credit_limit: p.credit_limit == null ? "" : String(p.credit_limit), credit_days: Number(p.credit_days ?? 0),
-    default_commission_pct: Number(p.default_commission_pct ?? 0), payment_terms: String(p.payment_terms ?? ""), notes: String(p.notes ?? ""),
+    segment_focus: String(p.segment_focus ?? ""),
+    credit_limit: p.credit_limit == null ? "" : String(p.credit_limit),
+    default_commission_pct: Number(p.default_commission_pct ?? 0), notes: String(p.notes ?? ""),
   });
   const [contact, setContact] = useState({ name: "", role: "reservations" as ContactRole, email: "", phone: "", channel: "" as "" | Channel, language: "", isDecisionMaker: false, isEmergency: false });
 
@@ -68,17 +70,12 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Profile &amp; commercial terms</h2>
           <div className="grid gap-3 sm:grid-cols-3">
             <F label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inp + " w-full"} /></F>
-            <F label="Country"><input value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Tier"><select value={form.tier} onChange={(e) => setForm({ ...form, tier: e.target.value as Tier })} className={inp + " w-full"}>{TIERS.map((t) => <option key={t}>{t}</option>)}</select></F>
             <F label="Status"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as PartnerStatus })} className={inp + " w-full"}>{PARTNER_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></F>
             <F label="Billing currency"><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Default commission %"><input type="number" step="any" value={form.default_commission_pct} onChange={(e) => setForm({ ...form, default_commission_pct: parseFloat(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
-            <F label="Source markets"><input value={form.source_markets} onChange={(e) => setForm({ ...form, source_markets: e.target.value })} className={inp + " w-full"} /></F>
-            <F label="Languages"><input value={form.languages} onChange={(e) => setForm({ ...form, languages: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Segment focus"><input value={form.segment_focus} onChange={(e) => setForm({ ...form, segment_focus: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /></F>
-            <F label="Credit days"><input type="number" value={form.credit_days} onChange={(e) => setForm({ ...form, credit_days: parseInt(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
-            <F label="Payment terms"><input value={form.payment_terms} onChange={(e) => setForm({ ...form, payment_terms: e.target.value })} className={inp + " w-full"} /></F>
           </div>
           <F label="Notes" className="mt-3"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inp + " w-full"} rows={2} /></F>
           <button onClick={save} disabled={busy} className="mt-3 rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>
@@ -95,6 +92,27 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
             </div>
           )}
         </section>
+
+        {/* GEOGRAPHY & LANGUAGES (S1 — LEG-001) */}
+        <GeographyCard
+          partnerId={p.id}
+          countryCode={(p.country_code as string | null) ?? null}
+          cityId={(p.city_id as string | null) ?? null}
+          cities={props.cities}
+          languageCodes={props.languageCodes}
+          pendingRequests={props.pendingCityRequests}
+          reviewNotes={props.reviewNotes.filter((n) => n.field !== "payment_terms")}
+        />
+
+        {/* PAYMENT POLICY (S1 — LEG-002/003) */}
+        <PaymentCard
+          partnerId={p.id}
+          termCode={(p.payment_term_code as string | null) ?? null}
+          method={(p.payment_method as string | null) ?? null}
+          prepaymentDays={(p.prepayment_days_before_arrival as number | null) ?? null}
+          creditDays={(p.credit_days as number | null) ?? null}
+          reviewNotes={props.reviewNotes.filter((n) => n.field === "payment_terms")}
+        />
 
         {/* PAX TIERS (S3 — LEG-008/009/010) */}
         <PaxTiersCard

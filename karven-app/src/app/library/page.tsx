@@ -36,11 +36,11 @@ export default async function LibraryPage() {
     supabase.from("quotation")
       .select("id, parent_quotation_id, version, title, status, partner_id, partner_name, countries, halal_friendly, template_id, snapshot, created_at, created_by")
       .order("created_at", { ascending: false }),
-    supabase.from("partner").select("id, name, source_markets"),
+    supabase.from("partner").select("id, name"), // S1/LEG-001: source market removed
     supabase.from("program_template").select("id, name, market, countries, halal_friendly, version, snapshot, updated_at"),
   ]);
 
-  const partnerMap = new Map((partners ?? []).map((p) => [p.id as string, { name: p.name as string, market: (p.source_markets as string | null) ?? null }]));
+  const partnerMap = new Map((partners ?? []).map((p) => [p.id as string, p.name as string]));
   const tplMap = new Map((templates ?? []).map((t) => [t.id as string, t]));
 
   const norm: NormQuote[] = (quotes ?? []).map((q) => {
@@ -56,8 +56,7 @@ export default async function LibraryPage() {
       tourName: (tpl?.name as string | undefined) ?? (q.title as string) ?? "Untitled tour",
       title: (q.title as string) ?? "Untitled",
       status: (q.status as string) ?? "draft",
-      partner: pInfo?.name ?? (q.partner_name as string | null) ?? null,
-      sourceMarket: pInfo?.market ?? null,
+      partner: pInfo ?? (q.partner_name as string | null) ?? null,
       version: Number(q.version) || 1,
       countries,
       halal: Boolean(q.halal_friendly) || Boolean(tpl?.halal_friendly),
@@ -94,7 +93,7 @@ export default async function LibraryPage() {
       key, name: t.name as string, countries, halal, nights, meal: mealOf(snap),
       fromPp: fromPpOf(snap), status: "Draft",
       freshness: now.getTime() - Date.parse(savedAt) > 30 * 86400000 ? "old" : "cur",
-      sourceMarkets: [], sendCount: 0, partnerCount: 0, versionCount: Number(t.version) || 1,
+      sendCount: 0, partnerCount: 0, versionCount: Number(t.version) || 1,
       hasOpt, updatedAt: t.updated_at as string, tags, sends: [],
     });
   }
