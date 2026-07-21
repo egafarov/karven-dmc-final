@@ -86,3 +86,20 @@ Every owner-confirmed rule lives here as a **checkable** statement. Audits must 
 - ⛏️ **Office derivation from countries is deferred** — the draft is authored under the creator's office; `countries[]` is captured so offices can be derived later in the consumption/operations flow (not built in CORE-2A).
 - ✅ **Closed-day checks remain advisory** — date-free days carry weekday −1, so closed-day/overlap warnings are advisory only and never block saving.
 - Built by migration `0062_constructor_reusable_drafts` (additive) + `lib/constructor/drafts.ts`; merged PR #19 (`f1c0bf8`), applied to staging + production. Verdict `CORE-2A_COMPLETE_WITH_TECH_DEBT`; non-blocking debt and full closeout in `../P2_CORE_2A_CLOSEOUT_REPORT.md` (§5 "Outstanding Technical Debt").
+
+
+## Role visibility — supplier-side operational finance (owner decision 2026-07-21)
+- ✅ **Supervisor and Regular MAY see supplier-side operational finance within their own office scope** — individual supplier **cost lines** (buy price), the **cost-sheet reconciliation** (expected/actual/variance per supplier), and **supplier payments / AP / balances**. They need this to run mutual settlements with suppliers; it is **intentional business behaviour, not a leak**. Matches current code: on the reservation detail these sections sit **outside** the `showProfit` gate in `ReservationDetailClient.tsx` (the gate wraps only the "Reservation P&L (USD)" summary card).
+- ✅ **Still forbidden for Supervisor/Regular:** profit, margin, revenue, commissions / income, optionals net profit, aggregated / by-office **P&L**, and any **cross-office** data outside their scope. Revenue and commissions are not even sent to their client layer (neutralised to `0` / `[]`); enforced by the `showProfit` render gate + RLS `auth_can_see_office` (own office only), and locked by `reservationProfitVisibility.test.ts`.
+- Reconciliation note: this does **not** contradict the earlier "Profit/margin privacy by role" bullet. That bullet governs the **P&L / Reports** surfaces (hidden from Supervisor/Regular); this decision governs the **supplier-side operational** surfaces on the reservation detail (visible to them). Two different kinds of "finance" — supplier-side operational vs profit/revenue.
+
+## Itinerary Constructor — Auto-Notes confirmation UI (owner decisions 2026-07-21, S4b / LEG-011)
+- ✅ **Location:** the confirmation surface lives in the **Itinerary Constructor** (next to the day-by-day editor) — auto-notes derive from the reusable, date-free plan, not from a specific reservation.
+- ✅ **Presentation:** inline **non-blocking banner + expandable review panel** (never a blocking modal), matching the constructor's "advisory, never blocks saving" model.
+- ✅ **No silent auto-apply:** nothing changes without an explicit operator action; the operator clicks **"Apply N safe changes"**.
+- ✅ **Bulk-apply the safe buckets** (insert / refresh / remove) in one action — non-destructive to human edits by construction.
+- ✅ **Per-conflict resolution** for a human-edited auto note: **Keep mine / Use auto / Dismiss** (one explicit choice each). Human-edited auto notes are surfaced as **conflicts** and are **NEVER** included in the bulk safe apply — human edits are never overwritten.
+- ✅ **Auto chip:** auto-authored notes render with a small **"auto"** chip; a human-edited auto note is visually distinct (**"auto·edited"**).
+- ✅ **No fabricated return note:** if the plan's last day has no derivable city, the engine emits **no** "Return to …" note (never invents a place); the UI shows an advisory **hint** to add a city instead.
+- ✅ **No new migration** — provenance columns `origin` / `auto_hash` already live (migration `0072`).
+- Status: engine `lib/constructor/itineraryAutoNotes.ts` built + test-locked; confirmation UI implemented in **PR #39** (`feat/s4b-autonotes-confirm-ui`), **open, not merged** (awaiting owner merge, sequenced after S1).
