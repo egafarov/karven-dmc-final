@@ -8,7 +8,7 @@ import { validatePartnerPaxTiersInput } from "@/lib/pricing/paxTiers";
 import type { Tier as PaxTier } from "@/lib/pricing/engine";
 import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
-import { validatePaymentPolicy } from "@/lib/partner/payment";
+import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 
 // S1 / LEG-001 — Partner geography is CONTROLLED: country is a required ISO 3166-1 code,
 // city is an approved tenant catalogue row (tenant-bound composite FK in 0069 makes a
@@ -57,7 +57,7 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
 }
 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
-  const { supabase } = await context();
+  const { supabase, role } = await context();
   const allowed = ["name", "country_code", "city_id", "tier", "status", "currency",
     "segment_focus", "credit_limit", "default_commission_pct", "notes", "active",
     "payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"];
@@ -69,6 +69,10 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
   // 0070 CHECKs + transition guard; contradictions are rejected with clear messages).
   const PAY_KEYS = ["payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"] as const;
   if (PAY_KEYS.some((k) => k in clean)) {
+    // Owner decision (2026-07-22): only Admin/Master/Finance may view or edit partner payment
+    // terms. Supervisor/Regular are rejected server-side (the card is also hidden for them).
+    if (!canSeePartnerPaymentTerms(role))
+      throw new Error("You may not view or edit partner payment terms.");
     if (!PAY_KEYS.every((k) => k in clean))
       throw new Error("Payment policy is saved as one unit — send term, method and day fields together.");
     const policy = validatePaymentPolicy({

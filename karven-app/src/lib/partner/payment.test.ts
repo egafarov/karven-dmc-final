@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PAYMENT_TERM_CODES, PAYMENT_TERM_LABEL, isValidPaymentTermCode, validatePaymentPolicy, PAYMENT_METHOD_MAX_LEN, normalizePaymentSnapshot } from "./payment";
+import { PAYMENT_TERM_CODES, PAYMENT_TERM_LABEL, isValidPaymentTermCode, validatePaymentPolicy, PAYMENT_METHOD_MAX_LEN, normalizePaymentSnapshot, canSeePartnerPaymentTerms, PARTNER_PAYMENT_VISIBILITY_ROLES } from "./payment";
 
 const base = { termCode: null as string | null, method: null as string | null, prepaymentDays: null as number | string | null, creditDays: null as number | string | null };
 
@@ -96,5 +96,24 @@ describe("normalizePaymentSnapshot — canonical conversion copy (owner correcti
       payment_term_code: "upon_arrival", payment_method: "Cash",
       prepayment_days_before_arrival: null, credit_days: null,
     });
+  });
+});
+
+describe("partner payment-term visibility (owner decision 2026-07-22)", () => {
+  it("Admin, Master and Finance MAY see partner payment terms", () => {
+    expect(canSeePartnerPaymentTerms("admin")).toBe(true);
+    expect(canSeePartnerPaymentTerms("master")).toBe(true);
+    expect(canSeePartnerPaymentTerms("finance")).toBe(true);
+    expect([...PARTNER_PAYMENT_VISIBILITY_ROLES]).toEqual(["admin", "master", "finance"]);
+  });
+  it("Supervisor and Regular must NOT see partner payment terms", () => {
+    expect(canSeePartnerPaymentTerms("supervisor")).toBe(false);
+    expect(canSeePartnerPaymentTerms("regular")).toBe(false);
+  });
+  it("unknown / empty / null role is denied (default-closed)", () => {
+    expect(canSeePartnerPaymentTerms(null)).toBe(false);
+    expect(canSeePartnerPaymentTerms(undefined)).toBe(false);
+    expect(canSeePartnerPaymentTerms("")).toBe(false);
+    expect(canSeePartnerPaymentTerms("owner")).toBe(false);
   });
 });

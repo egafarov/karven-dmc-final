@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseTenantConfig } from "@/lib/settings/config";
 import { canAccessOffice, type OfficeNode } from "@/lib/auth/officeScope";
 import PartnerDetailClient from "./PartnerDetailClient";
+import { canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 
 export const dynamic = "force-dynamic";
 
@@ -49,9 +50,21 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
       : r.field === "payment_terms" ? partner.payment_term_code == null : true))
     .map((r) => ({ field: r.field as string, legacyValue: r.legacy_value as string }));
 
+  // Owner decision (2026-07-22): partner-side payment terms are visible ONLY to Admin/Master/Finance.
+  // For Supervisor/Regular, strip the four payment fields server-side (never sent to the client) and
+  // filter their migration-review notes; the Payment card is also gated below. Supplier-side operational
+  // finance is unaffected — this is a partner-side gate only.
+  const canSeePayment = canSeePartnerPaymentTerms(role);
+  const partnerForClient = canSeePayment ? partner : {
+    ...partner, payment_term_code: null, payment_method: null,
+    prepayment_days_before_arrival: null, credit_days: null,
+  };
+  const reviewNotesForClient = canSeePayment ? reviewNotes : reviewNotes.filter((n) => n.field !== "payment_terms");
+
   return (
     <PartnerDetailClient
-      partner={partner}
+      partner={partnerForClient}
+      canSeePayment={canSeePayment}
       contacts={contacts ?? []}
       quotations={quotations ?? []}
       reservations={reservations ?? []}
@@ -62,7 +75,7 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
       languageCodes={(langRows ?? []).map((r) => r.language_code as string)}
       cities={(cities ?? []).map((c) => ({ id: c.id as string, countryCode: c.country_code as string, name: c.name as string }))}
       pendingCityRequests={(pendingReqs ?? []).map((r) => ({ id: r.id as string, countryCode: r.country_code as string, requestedName: r.requested_name as string }))}
-      reviewNotes={reviewNotes}
+      reviewNotes={reviewNotesForClient}
     />
   );
 }
