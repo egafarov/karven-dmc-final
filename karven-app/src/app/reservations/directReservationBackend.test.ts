@@ -1,0 +1,203 @@
+// Direct Reservations PR-1 — backend contract (static source pins).
+// Runtime execution needs Next/Supabase context, so we pin the source, mirroring the
+// assignmentActions.test.ts / reservationDetailQueryParallelism.test.ts style:
+//   * revenue priority is cancelled → invoice → DIRECT service lines → quoted snapshot,
+//     on BOTH consumers (reservation detail + reports) — the quote path stays the final
+//     fallback, byte-identical (regression pin);
+//   * raw `quotation_id === null` checks never leak outside lib/reservation/direct.ts;
+//   * service-line MUTATIONS go only through the atomic RPCs (no raw table writes);
+//   * the 0073 migration keeps the safety rails (invoker RPCs, no delete policy, restrict FK).
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const read = (rel: string) => readFileSync(resolve(HERE, rel), "utf8");
+
+const directActions = read("./directActions.ts");
+const serviceActions = read("./serviceLineActions.ts");
+const costActions = read("./costActions.ts");
+const detailPage = read("./[id]/page.tsx");
+const reportsPage = read("../reports/page.tsx");
+const helperSrc = read("../../lib/reservation/direct.ts");
+const migration = read("../../../supabase/migrations/0073_direct_reservation_service_lines.sql");
+
+describe("revenue priority — cancelled → invoice → direct service lines → quoted snapshot", () => {
+  it("reservation detail keeps the exact priority order (quote path = final fallback, unchanged)", () => {
+    const iCancelled = detailPage.indexOf("const revenueUSD = cancelled ? 0");
+    const iInvoice = detailPage.indexOf(": inv ? costLineUSD(", iCancelled);
+    const iDirect = detailPage.indexOf(": direct ? serviceLinesRevenueUSD(", iCancelled);
+    const iQuoted = detailPage.indexOf(": quotedRevenueUSD(snap);", iCancelled);
+    expect(iCancelled).toBeGreaterThan(-1);
+    expect(iInvoice).toBeGreaterThan(iCancelled);
+    expect(iDirect).toBeGreaterThan(iInvoice);   // invoice override WINS over service lines
+    expect(iQuoted).toBeGreaterThan(iDirect);    // quote path is still the final fallback
+  });
+  it("reports keep the same priority (invoice override wins for direct too)", () => {
+    const iCancelled = reportsPage.indexOf('r.status === "cancelled" ? 0');
+    const iInvoice = reportsPage.indexOf(": inv ? costLineUSD(", iCancelled);
+    const iDirect = reportsPage.indexOf("isDirectReservation(r)", iCancelled);
+    const iQuoted = reportsPage.indexOf(": quotedRevenueUSD(r.snapshot);", iCancelled);
+    expect(iCancelled).toBeGreaterThan(-1);
+    expect(iInvoice).toBeGreaterThan(iCancelled);
+    expect(iDirect).toBeGreaterThan(iInvoice);
+    expect(iQuoted).toBeGreaterThan(iDirect);
+  });
+  it("detail page fetches service lines ONLY behind the direct guard (zero extra quote-path queries)", () => {
+    expect(detailPage).toContain("const direct = isDirectReservation(r);");
+    expect(detailPage).toMatch(/const \{ data: serviceLines \} = direct\s*\n?\s*\? await supabase\.from\("reservation_service_line"\)/);
+  });
+  it("reports fetch service lines only for direct ids (guarded by directIds.length)", () => {
+    expect(reportsPage).toContain("const directIds = res.filter((r) => isDirectReservation(r)).map((r) => r.id);");
+    expect(reportsPage).toMatch(/directIds\.length\s*\n?\s*\? await supabase\.from\("reservation_service_line"\)/);
+    expect(reportsPage).toContain("quotation_id, snapshot");   // quotation_id added to the select
+  });
+  it("profit gating is untouched: revenue/commissions still withheld when showProfit=false", () => {
+    expect(detailPage).toContain("revenueUSD={showProfit ? revenueUSD : 0}");
+    expect(detailPage).toContain("commissions={showProfit ? (commissions ?? []) : []}");
+  });
+});
+
+describe("source discriminator — one helper, no scattered raw checks", () => {
+  it("the helper is the only place with a raw quotation_id null comparison", () => {
+    expect(helperSrc).toContain("r.quotation_id === null");
+    for (const [name, src] of [
+      ["directActions", directActions], ["serviceLineActions", serviceActions],
+      ["costActions", costActions], ["detailPage", detailPage], ["reportsPage", reportsPage],
+    ] as const) {
+      expect(src, `${name} must use isDirectReservation()`).not.toMatch(/quotation_id\s*[!=]==?\s*null/);
+    }
+  });
+  it("consumers import the helper", () => {
+    expect(detailPage).toContain('from "@/lib/reservation/direct"');
+    expect(reportsPage).toContain('from "@/lib/reservation/direct"');
+    expect(serviceActions).toContain('from "@/lib/reservation/direct"');
+  });
+});
+
+describe("createDirectReservation — contract", () => {
+  it("is a 'use server' module exporting the action", () => {
+    expect(directActions.trimStart()).toMatch(/^"use server";/);
+    expect(directActions).toMatch(/export async function createDirectReservation\b/);
+  });
+  it("partner is REQUIRED and office-scoped (mirror of saveQuotation)", () => {
+    expect(directActions).toContain("Partner is required for a direct reservation.");
+    expect(directActions).toContain("That partner belongs to another office.");
+  });
+  it("writes quotation_id: null explicitly and pax into the truth fields", () => {
+    expect(directActions).toContain("quotation_id: null");
+    expect(directActions).toContain("expected_pax: pax");
+    expect(directActions).toContain("expected_foc: foc");
+  });
+  it("freezes the minimal snapshot { direct, saleCurrency, fx, startDate } with tenant FX", () => {
+    expect(directActions).toContain("const snapshot = { direct: true, saleCurrency: sale, fx, startDate: input.startDate }");
+    expect(directActions).toContain("fxForNewQuote(cfg, DEMO_INPUT.fx)");
+    expect(directActions).toContain("saleCcy(input.saleCurrency)");
+  });
+  it("snapshots the partner payment policy exactly like the convert flow", () => {
+    expect(directActions).toContain("normalizePaymentSnapshot(");
+    expect(directActions).toContain("...paymentSnapshot");
+  });
+  it("uses the tenant numbering pattern for the R-code and blocks finance authoring", () => {
+    expect(directActions).toContain("renderNumber(cfg.numbering.reservation)");
+    expect(directActions).toContain("Finance is read-only for reservation authoring.");
+  });
+  it("dates and pax are validated (required, ordered, pax >= 1)", () => {
+    expect(directActions).toContain("Start and end dates are required");
+    expect(directActions).toContain("End date must not be before the start date.");
+    expect(directActions).toContain("Pax must be at least 1.");
+  });
+  it("never uses the service-role/admin client and ships no UI", () => {
+    expect(directActions).not.toMatch(/supabase\/admin|service_role/);
+    expect(directActions).not.toMatch(/redirect\(|<[A-Z]/);
+  });
+});
+
+describe("service-line actions — atomic RPCs only", () => {
+  it("mutations call ONLY the 0073 RPCs (no raw insert/update/delete on the table)", () => {
+    expect(serviceActions).toContain('supabase.rpc("upsert_reservation_service_line"');
+    expect(serviceActions).toContain('supabase.rpc("cancel_reservation_service_line"');
+    expect(serviceActions).not.toMatch(/from\("reservation_service_line"\)\s*\.\s*(insert|update|delete|upsert)\(/);
+    expect(serviceActions).not.toMatch(/from\("reservation_cost"\)/);  // cost sync is the RPC's job
+  });
+  it("reads are a plain RLS-scoped select (list action)", () => {
+    expect(serviceActions).toMatch(/from\("reservation_service_line"\)\s*\n?\s*\.select\(/);
+  });
+  it("no hard-delete path exists (cancel-only)", () => {
+    expect(serviceActions).not.toMatch(/\.delete\(/);
+    expect(serviceActions).toContain("cancelServiceLine");
+  });
+  it("guards direct-only + money phase before calling the RPC (friendly errors)", () => {
+    expect(serviceActions).toContain("Service lines are only for direct reservations");
+    expect(serviceActions).toContain("canEditMoney(");
+  });
+  it("uses actionContext (signed-in user), never the admin client", () => {
+    expect(serviceActions).toContain('from "@/lib/supabase/actionContext"');
+    expect(serviceActions).not.toMatch(/supabase\/admin|service_role/);
+  });
+});
+
+describe("cost-line protection — a linked cost row cannot be hard-deleted", () => {
+  it("deleteCostLine refuses when a service line owns the row", () => {
+    expect(costActions).toContain('.from("reservation_service_line").select("id").eq("cost_line_id", id)');
+    expect(costActions).toContain("cancel the service line instead");
+  });
+  it("the guard runs ONLY for direct reservations — quote deletions issue zero extra queries", () => {
+    expect(costActions).toContain("const { direct } = await assertCanEditMoney(");
+    expect(costActions).toMatch(/if \(direct\) \{\s*\n\s*const \{ data: linked/);
+    expect(costActions).toContain('select("start_date, status, quotation_id")');
+  });
+});
+
+describe("0073 migration — safety rails pinned", () => {
+  it("RPCs are SECURITY INVOKER (no definer anywhere in the migration)", () => {
+    expect(migration).not.toMatch(/security\s+definer/i);
+  });
+  it("no DELETE policy on the table — cancel-only by RLS default-deny", () => {
+    expect(migration).not.toMatch(/create policy reservation_service_line_delete/i);
+    expect(migration).toMatch(/create policy reservation_service_line_insert/i);
+    expect(migration).toMatch(/create policy reservation_service_line_update/i);
+  });
+  it("quote-based reservations are rejected; supplier required when cost > 0", () => {
+    expect(migration).toContain("if v_r.quotation_id is not null then");
+    expect(migration).toContain("Supplier is required when the service has a supplier cost.");
+  });
+  it("linked cost row is protected by ON DELETE RESTRICT + unique link", () => {
+    expect(migration).toMatch(/cost_line_id uuid references public\.reservation_cost\(id\) on delete restrict/);
+    expect(migration).toMatch(/reservation_service_line_cost_link_uq/);
+  });
+  it("audit + archived-lock triggers attach (0036/0037 rails)", () => {
+    expect(migration).toContain("execute function private.audit_capture()");
+    expect(migration).toContain("execute function private.block_archived_edit()");
+  });
+  it("phase money-gate mirrors 0055 (auth_can_edit_money in insert/update policies)", () => {
+    expect(migration).toMatch(/auth_can_edit_money\(reservation_id\)/);
+  });
+  it("expected_amount: written on create; frozen on update except a currency re-base", () => {
+    expect(migration).toContain("amount, expected_amount, currency, status, created_by");
+    expect(migration).toContain("expected_amount = case when v_ccy_changed then v_cost_total else expected_amount end");
+  });
+  it("two-writer contract: money fields move ONLY on a cost-input change (no clobber, no revive)", () => {
+    expect(migration).toContain("v_cost_changed := (v_line.cost_basis is distinct from p_cost_basis)");
+    expect(migration).toContain("amount   = case when v_cost_changed then v_cost_total else amount end");
+    expect(migration).toContain("status   = case when v_cost_changed and status = 'cancelled' then 'pending' else status end");
+  });
+  it("concurrency is serialized: advisory xact lock per reservation + FOR UPDATE row locks", () => {
+    expect(migration).toContain("pg_advisory_xact_lock(hashtextextended('reservation_service_line:'");
+    expect(migration).toMatch(/where id = p_id and reservation_id = p_reservation_id\s*\n\s*for update;/);
+    expect(migration).toMatch(/where id = p_id for update;/);
+  });
+  it("basis 'total' forces qty = 1 server-side; unit prices rounded to cents before totals", () => {
+    expect(migration).toContain("case when p_sell_basis = 'total' then 1 else round(p_sell_qty, 2) end");
+    expect(migration).toContain("case when p_cost_basis = 'total' then 1 else round(p_cost_qty, 2) end");
+    expect(migration).toContain("v_cost_total := round(v_cost_qty * v_cost_unit, 2)");
+  });
+  it("function ACLs: revoked from public/anon, granted to authenticated only", () => {
+    expect(migration).toMatch(/revoke all on function public\.upsert_reservation_service_line[\s\S]{0,200}from public, anon/);
+    expect(migration).toMatch(/revoke all on function public\.cancel_reservation_service_line\(uuid\) from public, anon/);
+  });
+  it("no ALTER of existing tables", () => {
+    expect(migration).not.toMatch(/alter table (?!public\.reservation_service_line)/i);
+  });
+});

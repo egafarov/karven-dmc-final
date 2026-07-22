@@ -13,6 +13,7 @@ import {
   paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
 } from "@/lib/reservation/header";
 import { paxDisplay, durationLabel, tierOptionsFromSnapshot } from "@/lib/reservation/truth";
+import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
 import type { HeaderData } from "./ReservationHeader";
@@ -62,6 +63,16 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
 
+  // Direct reservations (0073): revenue comes from service lines. Fetched ONLY when the
+  // reservation is direct (quotation_id IS NULL) — quote-based pages issue ZERO extra queries,
+  // so quote→reservation behavior stays byte-identical (regression-pinned).
+  const direct = isDirectReservation(r);
+  const { data: serviceLines } = direct
+    ? await supabase.from("reservation_service_line")
+        .select("id, name, category, supplier_id, service_date, sell_basis, sell_qty, sell_unit_price, sell_currency, cost_basis, cost_qty, cost_unit_price, cost_currency, cost_line_id, status, note, sort_order")
+        .eq("reservation_id", id).order("sort_order").order("created_at")
+    : { data: [] as { sell_qty: number | null; sell_unit_price: number | null; status: string }[] };
+
   // names for any supplier referenced by a cost line or a supplier payment (depends on the batch above)
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
   const { data: sups } = supIds.length ? await supabase.from("supplier").select("id, name").in("id", supIds) : { data: [] as { id: string; name: string }[] };
@@ -105,8 +116,9 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const cancelled = r.status === "cancelled";
   const revenueUSD = cancelled ? 0
     : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
+    : direct ? serviceLinesRevenueUSD(serviceLines ?? [], String((snap?.saleCurrency as string | undefined) ?? "USD"), fx)
     : quotedRevenueUSD(snap);
-  const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : "quotation";
+  const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : direct ? "service lines" : "quotation";
 
   // ---- P0-2 operational summary header (server-computed payload) ----------
   // Operational + AR-side data only. NO profit / supplier-cost-total / margin /

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
 import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
+import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
 import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
@@ -59,7 +60,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     : [];
 
   let resQuery = supabase
-    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, snapshot")
+    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, quotation_id, snapshot")
     .gte("start_date", from).lte("start_date", to);
   if (officeIds) resQuery = resQuery.in("office_id", officeIds);
   const { data: reservations } = await resQuery.order("start_date");
@@ -76,6 +77,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       ])
     : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
+  // Direct reservations (0073): their revenue comes from service lines. Fetched ONLY for the
+  // direct ids in range — reports over quote-based reservations issue zero extra queries.
+  const directIds = res.filter((r) => isDirectReservation(r)).map((r) => r.id);
+  const { data: serviceLines } = directIds.length
+    ? await supabase.from("reservation_service_line")
+        .select("reservation_id, sell_basis, sell_qty, sell_unit_price, status")
+        .in("reservation_id", directIds)
+    : { data: [] as { reservation_id: string; sell_qty: number | null; sell_unit_price: number | null; status: string }[] };
+  const slBy = group((serviceLines ?? []) as { reservation_id: string; sell_qty: number | null; sell_unit_price: number | null; status: string }[], "reservation_id");
+
   const costsBy = group(costs ?? [], "reservation_id");
   const invBy = new Map((invoices ?? []).map((i) => [i.reservation_id as string, i]));
   const paysBy = group(payments ?? [], "reservation_id");
@@ -90,6 +101,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const myPays = paysBy.get(r.id) ?? [];
     const revenue = r.status === "cancelled" ? 0
       : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
+      : isDirectReservation(r)
+        ? serviceLinesRevenueUSD(slBy.get(r.id) ?? [], String((r.snapshot as { saleCurrency?: string } | null)?.saleCurrency ?? "USD"), fx)
       : quotedRevenueUSD(r.snapshot);
     const clientPaidUSD = myPays.filter((p) => p.kind === "client" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
     const ar = inv ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
