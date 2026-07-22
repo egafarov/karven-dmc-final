@@ -26,7 +26,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
   const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase
-    .from("reservation").select("code,title,partner_name,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label").eq("id", id).single();
+    .from("reservation").select("code,title,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label").eq("id", id).single();
   if (!r) notFound();
 
   const s = (r.snapshot ?? {}) as Snap;
@@ -74,7 +74,11 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
         </header>
 
         <section className="mb-5 grid grid-cols-2 gap-y-1 text-sm">
-          <div><span className="text-slate-500">Agent / partner:</span> <b>{r.partner_name ?? "—"}</b></div>
+          {/* ALPHA-001 (owner decision 2026-07-22): the Service Voucher is supplier/service-provider-facing,
+              so it must NOT expose the upstream partner/agent/agency name (prevents disintermediation).
+              Show the group/booking ref instead — mirrors the hotel-facing Rooming List. The partner name
+              is not even fetched in the query above. */}
+          <div><span className="text-slate-500">Group ref:</span> <span className="font-mono">{r.code}</span></div>
           <div className="text-right"><span className="text-slate-500">Travel dates:</span> {fmtDate(r.start_date)} → {fmtDate(r.end_date)}</div>
           <div><span className="text-slate-500">Programme:</span> <b>{r.title}</b></div>
           <div className="text-right"><span className="text-slate-500">Group size:</span> {paxInfo.source === "none" ? "—" : paxInfo.label}</div>
