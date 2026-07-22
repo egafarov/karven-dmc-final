@@ -24,7 +24,12 @@ export interface CostLine {
 }
 
 export type FxTable = Record<string, number>; // units per USD
-const toUSD = (amt: number, cur: string, fx: FxTable) => (Number(amt) || 0) / (fx[cur] ?? 1);
+// ALPHA-003: round EACH line to USD cents (identical basis to lib/reservation/pl.ts costLineUSD),
+// so reconcileBySupplier / reconTotals become round-then-sum and reconcile to the penny with the
+// P&L supplier cost and the supplier AP — instead of drifting ~1 cent on a sum-then-round basis.
+// The reconciliation is a display / data-quality view; no invoice/payment/sell figure changes.
+const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
+const toUSD = (amt: number, cur: string, fx: FxTable) => round2((Number(amt) || 0) / (fx[cur] ?? 1));
 
 export interface LineRecon { expectedUSD: number; actualUSD: number; varianceUSD: number }
 export function lineRecon(l: CostLine, fx: FxTable): LineRecon {
