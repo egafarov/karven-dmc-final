@@ -30,6 +30,16 @@ export function isValidPaymentTermCode(code: string | null | undefined): code is
   return code != null && (PAYMENT_TERM_CODES as readonly string[]).includes(code);
 }
 
+// Owner decision (2026-07-22) — partner-side payment terms (term code, method, prepayment
+// days, credit days) are commercial and may be seen ONLY by Admin, Master and Finance.
+// Supervisor and Regular work operationally and must NOT see or edit them. This is DISTINCT
+// from supplier-side operational finance (cost lines, cost-sheet reconciliation, supplier
+// payments/AP), which Supervisor/Regular DO see within their office scope, and from
+// profit/margin (finance/visibility.ts). Pure role gate; no DB.
+export const PARTNER_PAYMENT_VISIBILITY_ROLES = ["admin", "master", "finance"] as const;
+export const canSeePartnerPaymentTerms = (role: string | null | undefined): boolean =>
+  (PARTNER_PAYMENT_VISIBILITY_ROLES as readonly string[]).includes(role ?? "");
+
 export interface PaymentPolicyInput {
   termCode: string | null;
   method: string | null;

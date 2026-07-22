@@ -25,7 +25,7 @@ type Contact = Record<string, unknown> & { id: string; name: string; role: Conta
 type Quote = { id: string; title: string; market: string; start_date: string | null; end_date: string | null; status: QuotationStatus; created_at: string };
 type Res = { id: string; code: string; title: string; status: ReservationStatus; start_date: string | null; end_date: string | null; created_at: string };
 
-export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[]; role: string; canManagePaxTiers: boolean; globalTiers: PaxTier[]; languageCodes: string[]; cities: CityOpt[]; pendingCityRequests: PendingCityReq[]; reviewNotes: ReviewNote[] }) {
+export default function PartnerDetailClient(props: { partner: Partner; contacts: Contact[]; quotations: Quote[]; reservations: Res[]; brands: { id: string; name: string }[]; role: string; canSeePayment: boolean; canManagePaxTiers: boolean; globalTiers: PaxTier[]; languageCodes: string[]; cities: CityOpt[]; pendingCityRequests: PendingCityReq[]; reviewNotes: ReviewNote[] }) {
   const router = useRouter();
   const p = props.partner;
   const [busy, setBusy] = useState(false);
@@ -104,15 +104,18 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           reviewNotes={props.reviewNotes.filter((n) => n.field !== "payment_terms")}
         />
 
-        {/* PAYMENT POLICY (S1 — LEG-002/003) */}
-        <PaymentCard
-          partnerId={p.id}
-          termCode={(p.payment_term_code as string | null) ?? null}
-          method={(p.payment_method as string | null) ?? null}
-          prepaymentDays={(p.prepayment_days_before_arrival as number | null) ?? null}
-          creditDays={(p.credit_days as number | null) ?? null}
-          reviewNotes={props.reviewNotes.filter((n) => n.field === "payment_terms")}
-        />
+        {/* PAYMENT POLICY (S1 — LEG-002/003) — Admin/Master/Finance only (owner decision 2026-07-22).
+            Supervisor/Regular: card hidden AND the four fields are stripped server-side (page.tsx). */}
+        {props.canSeePayment && (
+          <PaymentCard
+            partnerId={p.id}
+            termCode={(p.payment_term_code as string | null) ?? null}
+            method={(p.payment_method as string | null) ?? null}
+            prepaymentDays={(p.prepayment_days_before_arrival as number | null) ?? null}
+            creditDays={(p.credit_days as number | null) ?? null}
+            reviewNotes={props.reviewNotes.filter((n) => n.field === "payment_terms")}
+          />
+        )}
 
         {/* PAX TIERS (S3 — LEG-008/009/010) */}
         <PaxTiersCard
