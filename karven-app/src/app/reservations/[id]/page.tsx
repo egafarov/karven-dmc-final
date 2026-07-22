@@ -29,40 +29,43 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const { data: r } = await supabase
     .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days, return_home_date").eq("id", id).single();
   if (!r) notFound();
-  const { data: brands } = await supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name");
-  const { data: offices } = await supabase.from("office").select("id, code, name").order("code");
-  const { data: segments } = await supabase.from("reservation_segment").select("*").eq("reservation_id", id).order("created_at");
-
-  const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
-  const role = (prof?.role as string) ?? "regular";
+  // PERF (no behavior change): every read that depends only on `id`/`user` is fetched in ONE parallel
+  // batch instead of ~14 sequential round-trips. Identical queries, identical results; only the wire
+  // pattern changes. Order-sensitive derivations (role/showProfit/blackouts) and the reads that depend
+  // on this batch (supplier names, audit, people) still run AFTER it, exactly as before.
   const today = new Date().toISOString().slice(0, 10);
-  const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
-  const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
-
-  const [{ data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments }] = await Promise.all([
+  const [
+    { data: brands }, { data: offices }, { data: segments }, { data: prof },
+    { data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments },
+    { data: commissions }, { data: days }, { data: holds }, { data: optionals }, { data: guideCash },
+    { data: allBlackouts }, { data: noteRows },
+  ] = await Promise.all([
+    supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name"),
+    supabase.from("office").select("id, code, name").order("code"),
+    supabase.from("reservation_segment").select("*").eq("reservation_id", id).order("created_at"),
+    supabase.from("profile").select("role").eq("id", user.id).single(),
     supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
     supabase.from("reservation_cost").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("payment").select("id, supplier_id, office_id, amount, currency, paid_on, method, reference, voided").eq("reservation_id", id).eq("kind", "supplier").order("paid_on"),
     supabase.from("traveler").select("id, full_name, kind, room_no, room_type, nationality").eq("reservation_id", id).order("room_no").order("created_at"),
     supabase.from("payment").select("amount, currency, voided").eq("reservation_id", id).eq("kind", "client"), // P0-2 header: AR side only
+    supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at"),
+    supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no"),
+    supabase.from("reservation_hold").select("*").eq("reservation_id", id).order("release_date"),
+    supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at"),
+    supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at"),
+    supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note"),
+    supabase.from("reservation_note").select("id, body, visibility, created_at, created_by, office_id").eq("reservation_id", id).order("created_at", { ascending: false }),
   ]);
-  const { data: commissions } = await supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at");
-  const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
-  const { data: holds } = await supabase.from("reservation_hold").select("*").eq("reservation_id", id).order("release_date");
-  const { data: optionals } = await supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at");
-  const { data: guideCash } = await supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at");
-  const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
+  const role = (prof?.role as string) ?? "regular";
+  const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
+  const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
 
-  // names for any supplier referenced by a cost line or a supplier payment
+  // names for any supplier referenced by a cost line or a supplier payment (depends on the batch above)
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
   const { data: sups } = supIds.length ? await supabase.from("supplier").select("id, name").in("id", supIds) : { data: [] as { id: string; name: string }[] };
   const supplierNames = Object.fromEntries((sups ?? []).map((s) => [s.id, s.name]));
-
-  // ---- Notes + Activity (visibility-scoped notes; audit trail for managers) ----
-  const { data: noteRows } = await supabase
-    .from("reservation_note").select("id, body, visibility, created_at, created_by, office_id")
-    .eq("reservation_id", id).order("created_at", { ascending: false });
 
   const canSeeAudit = ["admin", "master", "finance"].includes(role);
   const relatedIds = [
