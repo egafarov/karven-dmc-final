@@ -38,6 +38,11 @@ export default function PartnersClient({ rows, cityRequests, canReviewCities }: 
     try {
       const id = await createPartner({ ...f, countryCode: f.countryCode });
       setOpen(false); setF({ name: "", countryCode: null, tier: "regular", status: "active", currency: "USD", defaultCommissionPct: 0, code: "" });
+      // ALPHA-002: refresh the client Router Cache so the newly-created partner appears in the
+      // directory immediately on return. The server action already revalidatePath("/partners")
+      // and the list page is force-dynamic; router.refresh() is the client-side complement that
+      // drops the stale cached /partners RSC (otherwise the new row shows only after a manual reload).
+      router.refresh();
       router.push(`/partners/${id}`);
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
