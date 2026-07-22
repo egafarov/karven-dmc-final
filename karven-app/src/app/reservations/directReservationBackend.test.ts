@@ -48,6 +48,9 @@ describe("revenue priority — cancelled → invoice → direct service lines �
     expect(detailPage).toContain("const direct = isDirectReservation(r);");
     expect(detailPage).toMatch(/const \{ data: serviceLines \} = direct\s*\n?\s*\? await supabase\.from\("reservation_service_line"\)/);
   });
+  it("detail page reservation select includes quotation_id (the direct guard's input column)", () => {
+    expect(detailPage).toMatch(/from\("reservation"\)\.select\("[^"]*quotation_id[^"]*"\)/);
+  });
   it("reports fetch service lines only for direct ids (guarded by directIds.length)", () => {
     expect(reportsPage).toContain("const directIds = res.filter((r) => isDirectReservation(r)).map((r) => r.id);");
     expect(reportsPage).toMatch(/directIds\.length\s*\n?\s*\? await supabase\.from\("reservation_service_line"\)/);
@@ -136,6 +139,15 @@ describe("service-line actions — atomic RPCs only", () => {
     expect(serviceActions).toContain('from "@/lib/supabase/actionContext"');
     expect(serviceActions).not.toMatch(/supabase\/admin|service_role/);
   });
+  it("unknown categories throw (never silently downgraded to 'other')", () => {
+    expect(serviceActions).toContain('throw new Error("Unknown service category.")');
+  });
+  it("updates require a full echo of the line (partial payloads must not move money)", () => {
+    expect(serviceActions).toContain("Service line updates must send the complete line (full echo).");
+  });
+  it("cancel passes the reservation binding to the RPC", () => {
+    expect(serviceActions).toContain('supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId })');
+  });
 });
 
 describe("cost-line protection — a linked cost row cannot be hard-deleted", () => {
@@ -174,11 +186,14 @@ describe("0073 migration — safety rails pinned", () => {
   it("phase money-gate mirrors 0055 (auth_can_edit_money in insert/update policies)", () => {
     expect(migration).toMatch(/auth_can_edit_money\(reservation_id\)/);
   });
-  it("expected_amount: written on create; frozen on update except a currency re-base", () => {
+  it("expected_amount: written on create; frozen on update except a ROW-anchored currency re-base", () => {
     expect(migration).toContain("amount, expected_amount, currency, status, created_by");
-    expect(migration).toContain("expected_amount = case when v_ccy_changed then v_cost_total else expected_amount end");
+    // the re-base condition reads the COST ROW's own stored currency (OLD value), NOT the
+    // line's last-saved currency — the line-anchored check missed the zero-cost→new-ccy path
+    expect(migration).toMatch(/expected_amount = case when v_cost_changed and currency is distinct from v_cost_ccy\s*\n\s*then v_cost_total else expected_amount end/);
+    expect(migration).not.toContain("v_ccy_changed");
   });
-  it("two-writer contract: money fields move ONLY on a cost-input change (no clobber, no revive)", () => {
+  it("two-writer contract: money fields move ONLY on a cost-input change (no clobber; no revive on non-cost edits)", () => {
     expect(migration).toContain("v_cost_changed := (v_line.cost_basis is distinct from p_cost_basis)");
     expect(migration).toContain("amount   = case when v_cost_changed then v_cost_total else amount end");
     expect(migration).toContain("status   = case when v_cost_changed and status = 'cancelled' then 'pending' else status end");
@@ -186,7 +201,21 @@ describe("0073 migration — safety rails pinned", () => {
   it("concurrency is serialized: advisory xact lock per reservation + FOR UPDATE row locks", () => {
     expect(migration).toContain("pg_advisory_xact_lock(hashtextextended('reservation_service_line:'");
     expect(migration).toMatch(/where id = p_id and reservation_id = p_reservation_id\s*\n\s*for update;/);
-    expect(migration).toMatch(/where id = p_id for update;/);
+  });
+  it("cancel RPC binds line to reservation (p_id + p_reservation_id pair)", () => {
+    expect(migration).toContain("cancel_reservation_service_line(p_id uuid, p_reservation_id uuid)");
+    expect(migration).toMatch(/where id = p_id and reservation_id = p_reservation_id\s*\n\s*for update;[\s\S]{0,400}v_line\.status = 'cancelled' then return/);
+  });
+  it("tamper guard trigger: no cancelled→active revival, no cost-link rewrite (raw-DML hardening)", () => {
+    expect(migration).toContain("create or replace function private.reservation_service_line_guard()");
+    expect(migration).toContain("A cancelled service line cannot be reactivated");
+    expect(migration).toContain("The cost-row link of a service line cannot be changed.");
+    expect(migration).toMatch(/create trigger guard_reservation_service_line\s*\n\s*before update on public\.reservation_service_line/);
+  });
+  it("RPC input hygiene: 3-letter currency whitelist, post-rounding qty re-check, capped note", () => {
+    expect(migration).toContain("Invalid cost currency (expected a 3-letter code).");
+    expect(migration).toMatch(/if v_sell_qty <= 0 or v_cost_qty <= 0 then/);
+    expect(migration).toContain("left(btrim(coalesce(p_note,'')), 1000)");
   });
   it("basis 'total' forces qty = 1 server-side; unit prices rounded to cents before totals", () => {
     expect(migration).toContain("case when p_sell_basis = 'total' then 1 else round(p_sell_qty, 2) end");
@@ -195,7 +224,7 @@ describe("0073 migration — safety rails pinned", () => {
   });
   it("function ACLs: revoked from public/anon, granted to authenticated only", () => {
     expect(migration).toMatch(/revoke all on function public\.upsert_reservation_service_line[\s\S]{0,200}from public, anon/);
-    expect(migration).toMatch(/revoke all on function public\.cancel_reservation_service_line\(uuid\) from public, anon/);
+    expect(migration).toMatch(/revoke all on function public\.cancel_reservation_service_line\(uuid, uuid\) from public, anon/);
   });
   it("no ALTER of existing tables", () => {
     expect(migration).not.toMatch(/alter table (?!public\.reservation_service_line)/i);

@@ -47,6 +47,8 @@ export interface ServiceLineInput {
   note?: string;
 }
 
+const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+
 function rpcParams(reservationId: string, id: string | null, input: ServiceLineInput) {
   // Basis rules (owner D2, enforced again in the RPC): 'total' = the price, qty forced to 1;
   // 'pp' multiplies by qty which must be > 0 — a zero/invalid pp-qty is an ERROR, never a
@@ -56,11 +58,24 @@ function rpcParams(reservationId: string, id: string | null, input: ServiceLineI
   const sellQty = sellBasis === "total" ? 1 : nonNeg(input.sellQty);
   const costQty = costBasis === "total" ? 1 : nonNeg(input.costQty);
   if (sellQty <= 0 || costQty <= 0) throw new Error("Per-person quantity must be greater than zero.");
+  // Unknown categories are an ERROR, not a silent 'other' — a category-list mismatch must
+  // surface loudly, or hotel costs would silently file under 'other' in AP reporting.
+  const category = input.category == null || input.category === ""
+    ? "other"
+    : oneOf(input.category, SERVICE_LINE_CATEGORIES, "__invalid__" as never);
+  if ((category as string) === "__invalid__") throw new Error("Unknown service category.");
+  if (input.supplierId && !isUuid(input.supplierId)) throw new Error("Supplier not found or not visible.");
+  // UPDATE = full echo of the line (money model contract): a partial payload would silently
+  // re-default basis/qty/prices and MOVE MONEY. Creates may omit cost fields (zero-cost line).
+  if (id !== null && (input.sellBasis === undefined || input.costBasis === undefined
+      || input.sellUnitPrice === undefined || input.costUnitPrice === undefined)) {
+    throw new Error("Service line updates must send the complete line (full echo).");
+  }
   return {
     p_id: id,
     p_reservation_id: reservationId,
     p_name: cap(input.name, 160),
-    p_category: oneOf(input.category, SERVICE_LINE_CATEGORIES, "other"),
+    p_category: category as string,
     p_supplier_id: input.supplierId || null,
     p_service_date: input.serviceDate || null,
     p_sell_basis: sellBasis,
@@ -85,11 +100,12 @@ export async function upsertServiceLine(reservationId: string, id: string | null
   return data as string;
 }
 
-/** Cancel a service line (no hard delete) — cascades to the linked cost row. */
+/** Cancel a service line (no hard delete) — cascades to the linked cost row.
+ *  The RPC binds the line id to the reservation id: a mismatched pair cancels nothing. */
 export async function cancelServiceLine(reservationId: string, id: string): Promise<void> {
   const { supabase, role } = await actionContext();
   await assertDirectAndMoneyEditable(supabase, role, reservationId);
-  const { error } = await supabase.rpc("cancel_reservation_service_line", { p_id: id });
+  const { error } = await supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId });
   if (error) throw new Error(error.message);
   revalidatePath(`/reservations/${reservationId}`);
 }

@@ -64,6 +64,10 @@ describe("serviceLinesRevenueUSD — Σ active sale lines at the frozen FX (roun
   it("unknown sale currency tolerated as-USD (same tolerance as pl.ts costLineUSD)", () => {
     expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "GBP", fx)).toBe(100);
   });
+  it("a zero/negative/NaN configured rate never divides (no Infinity revenue) — falls back as-USD", () => {
+    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "EUR", { USD: 1, EUR: 0 })).toBe(100);
+    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "EUR", { USD: 1, EUR: Number.NaN })).toBe(100);
+  });
   it("round-then-sum: each line rounded to cents before summing (ALPHA-003 basis)", () => {
     // 3 lines of 10 EUR at 0.87 → each 11.49 (11.4942… rounded), sum 34.47 (not 34.48)
     const lines = Array.from({ length: 3 }, () => ({ sell_qty: 1, sell_unit_price: 10, status: "active" }));

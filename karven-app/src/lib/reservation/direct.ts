@@ -52,7 +52,8 @@ export function serviceLinesRevenueUSD(
   saleCurrency: string,
   fx: Record<string, number>,
 ): number {
-  const rate = fx?.[saleCurrency] ?? 1;
+  const raw = fx?.[saleCurrency];
+  const rate = Number.isFinite(raw) && (raw as number) > 0 ? (raw as number) : 1; // 0/NaN never divides (no Infinity revenue)
   const sum = (lines ?? [])
     .filter((l) => l.status !== "cancelled")
     .reduce((s, l) => s + round2(lineSellTotal(l) / rate), 0);

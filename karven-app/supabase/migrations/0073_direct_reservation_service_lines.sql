@@ -28,10 +28,12 @@
 --     structural fields (supplier/category/description) and NEVER clobbers a
 --     finance-adjusted actual and NEVER revives a manually-cancelled cost row.
 --   * expected_amount (frozen plan, 0029) is written on CREATE; on a cost-input edit
---     the ACTUAL moves and expected stays frozen — EXCEPT a cost-CURRENCY change,
---     which re-bases expected to the new total (amount and expected_amount share ONE
---     currency column; a frozen number in an abandoned denomination would corrupt
---     the Expected-vs-Actual reconciliation).
+--     the ACTUAL moves and expected stays frozen — EXCEPT when the COST ROW's own
+--     stored currency changes at that write (row-anchored check, finance review R2:
+--     amount and expected_amount share ONE currency column; a frozen number in an
+--     abandoned denomination would corrupt the Expected-vs-Actual reconciliation,
+--     and anchoring the check to the LINE's currency missed the zero-cost→new-ccy
+--     transition path).
 --   * NO hard delete path: there is deliberately NO delete policy on the table
 --     (RLS default-deny) — lines are cancelled, never deleted. The linked cost row is
 --     protected by ON DELETE RESTRICT (a referenced cost row cannot be hard-deleted).
@@ -44,11 +46,13 @@
 -- ============================== ROLLBACK BLOCK ==============================
 -- NOTE: roll back the dependent APP code in the same window — deployed code expects
 -- this table for DIRECT reservations (quote-based flows do not touch it).
--- drop function if exists public.cancel_reservation_service_line(uuid);
+-- drop function if exists public.cancel_reservation_service_line(uuid, uuid);
 -- drop function if exists public.upsert_reservation_service_line(uuid, uuid, text, text,
 --   uuid, date, text, numeric, numeric, text, numeric, numeric, text, text);
 -- drop trigger if exists block_archived_reservation_service_line on public.reservation_service_line;
 -- drop trigger if exists audit_reservation_service_line on public.reservation_service_line;
+-- drop trigger if exists guard_reservation_service_line on public.reservation_service_line;
+-- drop function if exists private.reservation_service_line_guard();
 -- drop table if exists public.reservation_service_line cascade;
 -- (No existing object is modified by this migration, so rollback is a pure drop.)
 -- ============================================================================
@@ -130,6 +134,28 @@ create trigger block_archived_reservation_service_line
   before update or delete on public.reservation_service_line
   for each row execute function private.block_archived_edit();
 
+-- Tamper guard (DB-enforced, closes the raw-PostgREST bypass of the RPC choreography):
+-- a cancelled line can never be reactivated, and an established cost-row link can never
+-- be changed — the RPCs themselves never perform either transition.
+create or replace function private.reservation_service_line_guard()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if old.status = 'cancelled' and new.status = 'active' then
+    raise exception 'A cancelled service line cannot be reactivated — add a new line instead.'
+      using errcode = 'check_violation';
+  end if;
+  if old.cost_line_id is not null and new.cost_line_id is distinct from old.cost_line_id then
+    raise exception 'The cost-row link of a service line cannot be changed.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists guard_reservation_service_line on public.reservation_service_line;
+create trigger guard_reservation_service_line
+  before update on public.reservation_service_line
+  for each row execute function private.reservation_service_line_guard();
+
 -- ───────────────────────── 4. RPC: upsert (create/update) — ONE transaction ─────────────────────────
 -- SECURITY INVOKER (default): every statement runs under the caller's RLS — office scope,
 -- money-phase gate and the archived lock all still apply; nothing here bypasses a policy.
@@ -160,7 +186,6 @@ declare
   v_cost_total numeric(14,2);
   v_cost_category text;
   v_cost_changed boolean;
-  v_ccy_changed boolean;
   v_cost_id uuid;
   v_id uuid;
 begin
@@ -201,6 +226,9 @@ begin
   -- stored unit × qty always equals the mirrored cost amount (no >2dp drift).
   v_sell_qty  := case when p_sell_basis = 'total' then 1 else round(p_sell_qty, 2) end;
   v_cost_qty  := case when p_cost_basis = 'total' then 1 else round(p_cost_qty, 2) end;
+  if v_sell_qty <= 0 or v_cost_qty <= 0 then  -- e.g. pp qty 0.004 rounds to 0.00
+    raise exception 'Quantity must be greater than zero.';
+  end if;
   v_sell_unit := round(coalesce(p_sell_unit_price, 0), 2);
   v_cost_unit := round(coalesce(p_cost_unit_price, 0), 2);
   v_cost_total := round(v_cost_qty * v_cost_unit, 2);
@@ -217,6 +245,9 @@ begin
   -- one sale currency per reservation, frozen at creation (snapshot.saleCurrency; USD default)
   v_sell_ccy := case when coalesce(v_r.snapshot->>'saleCurrency','USD') = 'EUR' then 'EUR' else 'USD' end;
   v_cost_ccy := upper(coalesce(nullif(btrim(coalesce(p_cost_currency,'')),''), 'USD'));
+  if v_cost_ccy !~ '^[A-Z]{3}$' then  -- garbage currency would be silently valued as-USD downstream
+    raise exception 'Invalid cost currency (expected a 3-letter code).';
+  end if;
   -- MICE service categories map into the existing reservation_cost category set
   v_cost_category := case when p_category in ('hotel','transport','guide','restaurant','entrance')
                           then p_category else 'other' end;
@@ -232,7 +263,7 @@ begin
       v_r.tenant_id, v_r.office_id, p_reservation_id, btrim(p_name), p_category, p_supplier_id, p_service_date,
       p_sell_basis, v_sell_qty, v_sell_unit, v_sell_ccy,
       p_cost_basis, v_cost_qty, v_cost_unit, v_cost_ccy,
-      'active', nullif(btrim(coalesce(p_note,'')),''), auth.uid())
+      'active', nullif(left(btrim(coalesce(p_note,'')), 1000),''), auth.uid())
     returning id into v_id;
 
     if v_cost_total > 0 then
@@ -266,7 +297,6 @@ begin
                    or (v_line.cost_qty is distinct from v_cost_qty)
                    or (v_line.cost_unit_price is distinct from v_cost_unit)
                    or (v_line.cost_currency is distinct from v_cost_ccy);
-    v_ccy_changed := v_line.cost_currency is distinct from v_cost_ccy;
 
     update public.reservation_service_line set
       name = btrim(p_name), category = p_category, supplier_id = p_supplier_id,
@@ -275,20 +305,24 @@ begin
       sell_currency = v_sell_ccy,
       cost_basis = p_cost_basis, cost_qty = v_cost_qty, cost_unit_price = v_cost_unit,
       cost_currency = v_cost_ccy,
-      note = nullif(btrim(coalesce(p_note,'')),''), updated_at = now()
+      note = nullif(left(btrim(coalesce(p_note,'')), 1000),''), updated_at = now()
     where id = p_id;
     if not found then raise exception 'Not found or not permitted.'; end if;
 
     if v_cost_total > 0 then
       if v_line.cost_line_id is not null then
         -- structural fields always follow the line; money fields ONLY on a cost-input change.
-        -- expected_amount stays FROZEN (first plan) except a currency change, which re-bases
-        -- it to the new total (one shared currency column — see header).
+        -- expected_amount stays FROZEN (first plan) except when the COST ROW's own stored
+        -- currency actually changes at this write (row-anchored — `currency` on the right
+        -- side reads the OLD row value): expected re-bases to the new total so Expected and
+        -- Actual always share one denomination (finance review R2 — the line-anchored check
+        -- missed the zero-cost→new-currency transition and left expected in the old ccy).
         update public.reservation_cost set
           supplier_id = p_supplier_id, category = v_cost_category, description = btrim(p_name),
           amount   = case when v_cost_changed then v_cost_total else amount end,
+          expected_amount = case when v_cost_changed and currency is distinct from v_cost_ccy
+                                 then v_cost_total else expected_amount end,
           currency = case when v_cost_changed then v_cost_ccy else currency end,
-          expected_amount = case when v_ccy_changed then v_cost_total else expected_amount end,
           status   = case when v_cost_changed and status = 'cancelled' then 'pending' else status end
         where id = v_line.cost_line_id;
         if not found then raise exception 'Linked cost row not found or not permitted.'; end if;
@@ -314,14 +348,18 @@ begin
 end $$;
 
 -- ───────────────────────── 5. RPC: cancel (cascades to the linked cost row) ─────────────────────────
-create or replace function public.cancel_reservation_service_line(p_id uuid) returns void
+-- p_reservation_id binds the line to the caller's claimed reservation (business review R2):
+-- a mismatched pair can never cancel a line on a different booking.
+create or replace function public.cancel_reservation_service_line(p_id uuid, p_reservation_id uuid) returns void
 language plpgsql set search_path = public as $$
 declare
   v_line record;
   v_r_status text;
 begin
   -- lock the line row: serializes against a concurrent upsert (no revive race)
-  select * into v_line from public.reservation_service_line where id = p_id for update;
+  select * into v_line from public.reservation_service_line
+   where id = p_id and reservation_id = p_reservation_id
+   for update;
   if not found then raise exception 'Not found or not permitted.'; end if;
 
   select status into v_r_status from public.reservation where id = v_line.reservation_id;
@@ -341,8 +379,8 @@ end $$;
 
 -- function ACLs (0066/0068 doctrine): nothing for public/anon; authenticated only
 revoke all on function public.upsert_reservation_service_line(uuid, uuid, text, text, uuid, date, text, numeric, numeric, text, numeric, numeric, text, text) from public, anon;
-revoke all on function public.cancel_reservation_service_line(uuid) from public, anon;
+revoke all on function public.cancel_reservation_service_line(uuid, uuid) from public, anon;
 grant execute on function public.upsert_reservation_service_line(uuid, uuid, text, text, uuid, date, text, numeric, numeric, text, numeric, numeric, text, text) to authenticated;
-grant execute on function public.cancel_reservation_service_line(uuid) to authenticated;
+grant execute on function public.cancel_reservation_service_line(uuid, uuid) to authenticated;
 
 commit;
