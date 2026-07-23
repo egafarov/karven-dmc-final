@@ -11,16 +11,19 @@
 --      + private.auth_can_edit_money (0055) gets a draft arm: while status='draft' the
 --        start-date money-lock does not apply (backfilled past-dated drafts stay editable
 --        by their author; finalize restores the normal lock). App twin: phase.ts.
---   2) The legacy reservation_write policy (FOR ALL since 0009 — which silently included
---      DELETE with full child CASCADE for any office member) is replaced:
---        * insert / update policies — byte-same semantics as the old policy;
+--   2) The live reservation_write policy (FOR ALL; office scope from 0066_office_tree_scope
+--      via private.auth_can_manage_office — it silently included DELETE with full child
+--      CASCADE for any office member) is replaced:
+--        * insert / update policies reproduce the LIVE 0066 write semantics EXACTLY
+--          (tenant + private.auth_can_manage_office(office_id)) — NOT the older flat 0009
+--          predicate; a prod pre-apply gate caught that 0066 had superseded 0009;
 --        * table-level DELETE privilege is REVOKED from authenticated/anon entirely, so a
 --          raw PostgREST .delete() is impossible (no policy race, no TOCTOU window).
 --   3) The ONLY delete path is the RPC discard_direct_draft_reservation() — SECURITY
 --      DEFINER (deliberate, documented exception like the private.auth_* helpers in 0055:
 --      the caller has no DELETE privilege at all, so the function must act as owner).
 --      It re-checks EVERYTHING inside one serialized transaction:
---        * caller scope mirror of the write policy (tenant + same office or admin/master),
+--        * caller scope EXACT mirror of the write policy (tenant + private.auth_can_manage_office),
 --          finance excluded (authoring stays read-only for finance);
 --        * reservation is DIRECT (quotation_id IS NULL) and still status='draft';
 --        * ZERO child rows across ALL 14 cascade-child tables, checked AS OWNER via
@@ -34,10 +37,10 @@
 --      AFTER INSERT OR DELETE) — a discard leaves an audit_log row (audit_log.row_id is a
 --      plain uuid, no FK — the trail survives the delete).
 --
--- NOTE on finance: the recreated insert/update policies keep 0009's byte-same semantics
--- (finance inside its own office can technically raw-write reservation rows; the app-level
--- authoring block remains app-side). This migration does not change that — it only makes
--- DELETE impossible outside the guarded RPC.
+-- NOTE on finance: the recreated insert/update policies keep the LIVE 0066 write semantics
+-- (private.auth_can_manage_office; finance inside a manageable office can technically raw-write
+-- reservation rows — the app-level authoring block remains app-side). This migration does not
+-- change that — it only makes DELETE impossible outside the guarded RPC.
 --
 -- ROLLBACK BLOCK (reverse-DDL — an aid only; the verified backup/restore path is the gate):
 --   -- restore the 0055 helper body (no draft arm):
@@ -57,10 +60,8 @@
 --   drop policy if exists reservation_update on public.reservation;
 --   drop policy if exists reservation_insert on public.reservation;
 --   create policy reservation_write on public.reservation for all
---     using (tenant_id = private.auth_tenant_id()
---            and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')))
---     with check (tenant_id = private.auth_tenant_id()
---            and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')));
+--     using (tenant_id = private.auth_tenant_id() and private.auth_can_manage_office(office_id))
+--     with check (tenant_id = private.auth_tenant_id() and private.auth_can_manage_office(office_id));
 --   alter table public.reservation drop constraint reservation_status_check;
 --   alter table public.reservation add constraint reservation_status_check
 --     check (status in ('option','confirmed','in_operation','completed','cancelled','archived'));
@@ -127,18 +128,23 @@ returns boolean language sql stable security definer set search_path to 'public'
                    or (r.status <> 'draft' and coalesce(r.start_date <= current_date, false))));
 $$;
 
--- ── 2. replace the legacy FOR ALL write policy; delete becomes RPC-only ─────
+-- ── 2. split the FOR ALL write policy (INSERT/UPDATE); DELETE becomes RPC-only ─────
+-- Office scope is the LIVE predicate from 0066_office_tree_scope —
+-- private.auth_can_manage_office(office_id) — reproduced EXACTLY, so this split changes
+-- NOTHING about WHO may insert/update a reservation (admin: any office; master/supervisor:
+-- own office + managed subtree; regular/finance: own office). A prod pre-apply gate caught
+-- that 0066 had already superseded the older flat 0009 predicate this migration first used.
 drop policy if exists reservation_write on public.reservation;
 
 create policy reservation_insert on public.reservation for insert
   with check (tenant_id = private.auth_tenant_id()
-         and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')));
+         and private.auth_can_manage_office(office_id));
 
 create policy reservation_update on public.reservation for update
   using (tenant_id = private.auth_tenant_id()
-         and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')))
+         and private.auth_can_manage_office(office_id))
   with check (tenant_id = private.auth_tenant_id()
-         and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')));
+         and private.auth_can_manage_office(office_id));
 
 -- raw DELETE is now impossible for API USER roles (anon/authenticated/public) — the guarded
 -- RPC below is the only path. service_role, as always, bypasses RLS and keeps table rights.
@@ -181,15 +187,18 @@ begin
   select * into v_r from public.reservation where id = p_reservation_id for update;
   if not found then raise exception 'Not found or not permitted.'; end if;
 
-  -- caller scope: mirror of the write policy + finance excluded (authoring parity).
-  -- NULL-SAFE DENY-BY-DEFAULT: plpgsql IF treats NULL as FALSE, so the naive
-  -- `if not (...)` form would FAIL OPEN when auth_office_id()/auth_role() is NULL
-  -- (office-less or unresolvable session). `is not true` refuses on FALSE and NULL
-  -- alike — RLS denied NULL implicitly; the definer mirror must too (delta-review fix).
+  -- caller scope: EXACT mirror of the LIVE write policy (0066) — tenant match +
+  -- private.auth_can_manage_office(office_id) — with finance excluded (authoring parity).
+  -- Mirroring the same helper the policy uses keeps discard authorization identical to who
+  -- may write the reservation (own office + managed subtree), instead of a flat office check.
+  -- NULL-SAFE DENY-BY-DEFAULT: plpgsql IF treats NULL as FALSE, and auth_can_manage_office()
+  -- returns NULL for a profile-less session, so a bare `if not (...)` would FAIL OPEN.
+  -- `is not true` refuses on FALSE and NULL alike — RLS denied NULL implicitly; the definer
+  -- mirror must too (delta-review fix).
   if v_r.tenant_id is distinct from private.auth_tenant_id() then
     raise exception 'Not found or not permitted.';
   end if;
-  if (v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')) is not true then
+  if private.auth_can_manage_office(v_r.office_id) is not true then
     raise exception 'Not found or not permitted.';
   end if;
   if (private.auth_role() <> 'finance') is not true then

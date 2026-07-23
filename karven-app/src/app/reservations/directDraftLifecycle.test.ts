@@ -146,10 +146,19 @@ describe("0074 migration — the guard rails are IN the database", () => {
     expect(migration).toContain("0074 assert: expected exactly 1 status-enum CHECK");
     expect(migration).toContain("set local lock_timeout = '5s';");
   });
-  it("legacy FOR ALL write policy replaced; raw DELETE privilege revoked (no policy race exists)", () => {
+  it("write policy split reproduces the LIVE 0066 office-tree semantics EXACTLY (not the flat 0009 predicate)", () => {
     expect(migration).toContain("drop policy if exists reservation_write on public.reservation;");
     expect(migration).toContain("create policy reservation_insert on public.reservation for insert");
     expect(migration).toContain("create policy reservation_update on public.reservation for update");
+    // office scope = the LIVE 0066 helper on INSERT with-check AND UPDATE using+with-check (3×),
+    // asserted on the policy STATEMENTS only (slice excludes the rollback comment and the RPC).
+    const pol = migration.slice(
+      migration.indexOf("drop policy if exists reservation_write"),
+      migration.indexOf("revoke delete on public.reservation"),
+    );
+    expect((pol.match(/and private\.auth_can_manage_office\(office_id\)/g) ?? []).length).toBe(3);
+    // the superseded flat 0009 predicate must be GONE everywhere (prod pre-apply gate finding)
+    expect(migration).not.toContain("auth_office_id() or private.auth_role() in ('admin','master')");
     expect(migration).toContain("revoke delete on public.reservation from public, authenticated, anon;");
     expect(migration).not.toContain("create policy reservation_delete"); // delete is RPC-only by privilege
   });
@@ -180,11 +189,13 @@ describe("0074 migration — the guard rails are IN the database", () => {
     expect(migration).toContain("security definer set search_path = public");
     expect(migration).toContain("if auth.uid() is null then raise exception");
     expect(migration).toContain("v_r.tenant_id is distinct from private.auth_tenant_id()");
+    // office check MIRRORS the live 0066 write policy exactly (auth_can_manage_office), NOT a flat check
     // NULL-SAFE deny-by-default: `is not true` refuses on FALSE and NULL alike — the naive
     // `if not (...)` / `= 'finance'` forms would FAIL OPEN for NULL office/role sessions
-    expect(migration).toContain("(v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')) is not true");
+    expect(migration).toContain("if private.auth_can_manage_office(v_r.office_id) is not true then");
     expect(migration).toContain("(private.auth_role() <> 'finance') is not true");
     expect(migration).not.toContain("if not (v_r.office_id");
+    expect(migration).not.toContain("v_r.office_id = private.auth_office_id()");
     expect(migration).toContain("pg_advisory_xact_lock(hashtextextended('reservation_service_line:' || p_reservation_id::text, 0))");
     expect(migration).toContain("Quote-based reservations cannot be discarded — cancel them instead.");
     expect(migration).toContain("This reservation is already cancelled."); // stale-tab friendliness
