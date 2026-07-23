@@ -32,8 +32,18 @@ export function balanceDue(r: CockpitRes): number {
 
 export type Flag = { level: "red" | "amber"; text: string };
 
-/** Attention flags for one reservation, most urgent first. */
+/** Attention flags for one reservation, most urgent first.
+ *  DRAFT (0074) is a setup state — no payment/release/invoice urgency ever applies to it.
+ *  ONE draft-specific signal exists: the departure is imminent (or passed) while the draft is
+ *  still unfinalized — forgotten drafts must not rot silently in the one screen whose job is
+ *  "what needs attention". Finalizing (or discarding/cancelling) clears it. */
 export function attentionFlags(r: CockpitRes, today: string): Flag[] {
+  if (r.status === "draft") {
+    const d = countdown(r.startDate, today);
+    if (d != null && d < 0) return [{ level: "red", text: "unfinalized draft — dates passed" }];
+    if (d != null && d < 7) return [{ level: d < 3 ? "red" : "amber", text: "draft — finalize before departure" }];
+    return [];
+  }
   const out: Flag[] = [];
   const d = countdown(r.startDate, today);
   const live = LIVE.includes(r.status);

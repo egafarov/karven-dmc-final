@@ -54,6 +54,10 @@ export const PHASE_PARITY_FIXTURES: PhaseFixture[] = [
   { status: "completed", startDate: null, today: "2026-07-02", started: true },
   { status: "archived", startDate: null, today: "2026-07-02", started: true },
   { status: "option", startDate: null, today: "2026-07-02", started: false },
+  // 0074 — direct-reservation DRAFT is a setup state: past/boundary dates never lock it
+  // (backfill rule; SQL twin = the draft arm in private.auth_can_edit_money, 0074).
+  { status: "draft", startDate: "2026-06-30", today: "2026-07-02", started: false },
+  { status: "draft", startDate: "2026-07-02", today: "2026-07-02", started: false },
 ];
 
 export type Verb = "SELECT" | "INSERT" | "UPDATE" | "DELETE";

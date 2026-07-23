@@ -14,6 +14,13 @@ describe("reservation phase rules", () => {
     expect(tourStarted("completed", null, "2026-06-29")).toBe(true);
     expect(tourStarted("archived", "2099-01-01", "2026-06-29")).toBe(true);
   });
+  it("tourStarted: DRAFT never counts as started — even with past dates (0074 backfill rule)", () => {
+    expect(tourStarted("draft", "2020-01-01", "2026-06-29")).toBe(false);
+    expect(tourStarted("draft", "2026-06-29", "2026-06-29")).toBe(false); // boundary: start today
+    // → canEditMoney stays true for every role while drafting a backfilled booking
+    for (const role of ["regular", "supervisor", "finance", "master", "admin"])
+      expect(canEditMoney(role, "draft", "2020-01-01", "2026-06-29")).toBe(true);
+  });
 
   it("canEditMoney: before start any role may edit", () => {
     for (const role of ["regular", "supervisor", "finance", "master", "admin"])

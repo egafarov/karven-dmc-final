@@ -31,6 +31,20 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
     .from("reservation").select("code,title,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label,quotation_id").eq("id", id).single();
   if (!r) notFound();
 
+  // Direct DRAFT gate (0074): an unfinalized draft is not a fully created reservation —
+  // it must never produce a client/partner-facing document (server twin of the hidden links).
+  if (isDirectReservation(r) && r.status === "draft") {
+    return (
+      <main className="min-h-screen bg-slate-100 p-6">
+        <div className="mx-auto mt-10 max-w-xl rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-6 text-center">
+          <div className="text-sm font-bold uppercase tracking-wide text-amber-800">Draft setup — not finalized</div>
+          <p className="mt-2 text-sm text-amber-800">Reservation <span className="font-mono font-semibold">{r.code}</span> is still a draft. Finalize it before generating documents.</p>
+          <Link href={`/reservations/${id}`} className="mt-4 inline-block rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Back to reservation</Link>
+        </div>
+      </main>
+    );
+  }
+
   const s = (r.snapshot ?? {}) as Snap;
   const stays = Array.isArray(s.stays) ? s.stays : [];
   const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];

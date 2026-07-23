@@ -38,7 +38,7 @@ const SELL_SELECT = '.select("name, service_date, status, sell_basis, sell_qty, 
 
 describe("direct invoice — ACTIVE sell lines only, quote path untouched", () => {
   it("reservation select carries quotation_id (the direct guard's input)", () => {
-    expect(invoiceActions).toContain('"id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id"');
+    expect(invoiceActions).toContain('"id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id, status"');
   });
   it("sell-line query is gated by direct, ACTIVE-only, chronological, and selects the SALE side only", () => {
     expect(invoiceActions).toMatch(/const \{ data: sellLines, error: esl \} = direct\s*\n?\s*\? await supabase\.from\("reservation_service_line"\)/);

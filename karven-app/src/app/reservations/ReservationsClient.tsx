@@ -20,6 +20,8 @@ export type CockpitRow = {
 };
 
 const badge = (s: ReservationStatus) => ({
+  // draft = direct-reservation setup state — dashed outline so it never reads as a working booking
+  draft: "border border-dashed border-amber-500 bg-amber-50 text-amber-800",
   option: "bg-amber-100 text-amber-800", confirmed: "bg-sky-100 text-sky-700",
   in_operation: "bg-violet-100 text-violet-700", completed: "bg-emerald-100 text-emerald-700",
   cancelled: "bg-red-100 text-red-700", archived: "bg-zinc-200 text-zinc-600",
@@ -107,7 +109,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
             <div className="flex-1" />
             <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none">
               <option value="">Status: all</option>
-              {(["option", "confirmed", "in_operation", "completed", "cancelled", "archived"] as ReservationStatus[]).map((s) => <option key={s} value={s}>{RESERVATION_LABEL[s]}</option>)}
+              {(["draft", "option", "confirmed", "in_operation", "completed", "cancelled", "archived"] as ReservationStatus[]).map((s) => <option key={s} value={s}>{RESERVATION_LABEL[s]}</option>)}
             </select>
             <select value={fCountry} onChange={(e) => setFCountry(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 focus:border-[#16a9c7] focus:outline-none">
               <option value="">Country: all</option>
@@ -128,7 +130,10 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                 {filtered.map((r) => {
                   const c = asCockpit(r);
                   const d = countdown(r.start_date, today);
-                  const nexts = nextReservationStatuses(r.status);
+                  // Drafts (0074) get NO one-click status buttons in the list — every exit from
+                  // draft (finalize / discard / cancel) lives on the detail page behind a confirm.
+                  const isDraft = r.status === "draft";
+                  const nexts = isDraft ? [] : nextReservationStatuses(r.status);
                   const dueArchive = r.end_date ? shouldArchive(r.status, r.end_date, today) : false;
                   const flags = attentionFlags(c, today);
                   const bal = balanceDue(c);
@@ -144,8 +149,8 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                       <td>{r.countries.length ? r.countries.map((x) => <span key={x} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>) : <span className="text-slate-300">—</span>}</td>
                       <td className="whitespace-nowrap text-xs">
                         {r.start_date ?? "—"}
-                        <div className={ended ? "text-slate-400" : d == null ? "text-slate-400" : d < 0 ? "text-slate-400" : d < 7 ? "font-bold text-red-600" : d < 30 ? "font-semibold text-amber-700" : "text-slate-400"}>
-                          {ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
+                        <div className={ended || isDraft ? "text-slate-400" : d == null ? "text-slate-400" : d < 0 ? "text-slate-400" : d < 7 ? "font-bold text-red-600" : d < 30 ? "font-semibold text-amber-700" : "text-slate-400"}>
+                          {isDraft ? "in setup" : ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
                         </div>
                       </td>
                       <td className={r.paxKnown ? "text-right tabular-nums" : "text-right text-slate-300"}>{r.paxLabel}</td>
@@ -174,12 +179,26 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                         </td>
                       )}
                       <td className="whitespace-nowrap text-[11px]">
-                        {/* B2.3.4.2 (D2) — issuing a NEW invoice is AMF-only; opening an existing one stays available */}
-                        <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
-                        <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
-                        <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
-                        <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
-                        <Link href={`/reservations/${r.id}/guide-sheet`} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
+                        {isDraft ? (
+                          /* Drafts (0074): no invoice, no documents until finalized — the server
+                             blocks them too; this only says so before the click. */
+                          <>
+                            <span className="mr-1 font-bold text-slate-300" title="Invoice — unlocks after finalize">I</span>
+                            <span className="mr-1 font-bold text-slate-300" title="Final Itinerary — unlocks after finalize">F</span>
+                            <span className="mr-1 font-bold text-slate-300" title="Voucher — unlocks after finalize">V</span>
+                            <span className="mr-1 font-bold text-slate-300" title="Rooming List — unlocks after finalize">R</span>
+                            <span className="font-bold text-slate-300" title="Guide Sheet — unlocks after finalize">G</span>
+                          </>
+                        ) : (
+                          <>
+                            {/* B2.3.4.2 (D2) — issuing a NEW invoice is AMF-only; opening an existing one stays available */}
+                            <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
+                            <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
+                            <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
+                            <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
+                            <Link href={`/reservations/${r.id}/guide-sheet`} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
+                          </>
+                        )}
                       </td>
                       <td>
                         {flags.length ? flags.map((f, i) => (

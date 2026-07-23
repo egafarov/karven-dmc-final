@@ -24,6 +24,10 @@ export default function NewDirectReservationForm(props: { partners: { id: string
     if (busy) return; // double-submit guard
     const problem = validateDirectCreate(d);
     if (problem) { setErr(problem); return; }
+    // Past dates stay LEGAL (historical / backfilled bookings) but are almost always a typo —
+    // confirm once instead of hard-blocking. end >= start is enforced by validateDirectCreate.
+    const today = new Date().toISOString().slice(0, 10);
+    if (d.startDate < today && !window.confirm("These dates are in the past. Create anyway?")) return;
     setBusy(true); setErr(null);
     try {
       const id = await createDirectReservation({
@@ -45,7 +49,7 @@ export default function NewDirectReservationForm(props: { partners: { id: string
         <PageHeader
           breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reservations", href: "/reservations" }, { label: "New reservation" }]}
           title="New reservation"
-          description="Direct / manual reservation — built from services, without a quotation. Prices are added as service lines on the reservation."
+          description="Direct / manual reservation — built from services, without a quotation. It starts as a draft: add services on the next screen, then finalize it. An empty draft can still be discarded."
         />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

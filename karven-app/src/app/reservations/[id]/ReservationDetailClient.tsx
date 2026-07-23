@@ -57,7 +57,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   directServices?: ReactNode;
   // cost rows OWNED by service lines (two-writer contract): tagged in the cost sheet; the
   // hard delete is blocked in the UI because the FK (ON DELETE RESTRICT) refuses it anyway.
-  linkedCostLineIds?: string[] }) {
+  linkedCostLineIds?: string[];
+  // Direct DRAFT lifecycle bar (finalize / discard) — provided ONLY for direct drafts;
+  // quote-based reservations pass nothing and render exactly as before.
+  directDraftBar?: ReactNode }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -164,19 +167,31 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <PageHeader
           breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reservations", href: "/reservations" }, { label: r.code }]}
           title={<>{r.title} <span className="font-mono text-sm text-slate-500">{r.code}</span></>}
-          description={<>{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · <span className="capitalize">{r.status}</span></>}
+          description={<>{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · {r.status === "draft" ? <span>Draft setup</span> : <span className="capitalize">{r.status}</span>}</>}
           actions={
-            <>
-              <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
-              <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
-              <Link href={`/reservations/${r.id}/guide-sheet`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Guide sheet</Link>
-              <Link href={`/reservations/${r.id}/final-itinerary`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Final itinerary</Link>
-            </>
+            r.status === "draft" ? (
+              /* Drafts (0074): documents unlock after finalize — the doc routes refuse drafts
+                 server-side too; this just keeps the dead links out of the header. Plain text
+                 (no button grammar) so it does not read as clickable. */
+              <span className="px-1 py-1.5 text-sm font-semibold text-amber-700" title="Finalize in the draft bar below">
+                Documents unlock after finalize
+              </span>
+            ) : (
+              <>
+                <Link href={`/reservations/${r.id}/voucher`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Voucher</Link>
+                <Link href={`/reservations/${r.id}/rooming-list`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Rooming</Link>
+                <Link href={`/reservations/${r.id}/guide-sheet`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Guide sheet</Link>
+                <Link href={`/reservations/${r.id}/final-itinerary`} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Final itinerary</Link>
+              </>
+            )
           }
         />
 
         {/* P0-2 — operational summary header (additive; nothing below moved or removed) */}
         {props.header && <ReservationHeader h={props.header} />}
+
+        {/* Direct DRAFT lifecycle (finalize / discard) — undefined for everything except direct drafts */}
+        {props.directDraftBar}
 
         {/* P2-CORE-1 — group lifecycle truth panel (selected/expected/actual pax, held rooms,
             rooming status, room mix, sales stage). Never shows an unselected quote tier. */}

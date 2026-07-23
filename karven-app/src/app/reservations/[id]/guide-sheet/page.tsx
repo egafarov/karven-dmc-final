@@ -28,8 +28,22 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot,actual_pax,expected_pax,selected_tier_pax,quotation_id").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot,actual_pax,expected_pax,selected_tier_pax,quotation_id,status").eq("id", id).single();
   if (!r) notFound();
+
+  // Direct DRAFT gate (0074): an unfinalized draft is not a fully created reservation —
+  // it must never produce a client/partner-facing document (server twin of the hidden links).
+  if (isDirectReservation(r) && r.status === "draft") {
+    return (
+      <main className="min-h-screen bg-slate-100 p-6">
+        <div className="mx-auto mt-10 max-w-xl rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-6 text-center">
+          <div className="text-sm font-bold uppercase tracking-wide text-amber-800">Draft setup — not finalized</div>
+          <p className="mt-2 text-sm text-amber-800">Reservation <span className="font-mono font-semibold">{r.code}</span> is still a draft. Finalize it before generating documents.</p>
+          <Link href={`/reservations/${id}`} className="mt-4 inline-block rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Back to reservation</Link>
+        </div>
+      </main>
+    );
+  }
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
   const { data: dayRows } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: cashRows } = await supabase.from("guide_cash").select("guide_name, kind, amount, currency, note").eq("reservation_id", id).order("created_at");
