@@ -1,0 +1,345 @@
+"use client";
+
+// Direct Reservations PR-2 — the Services panel. Rendered ONLY for direct reservations
+// (quotation_id NULL); quote-based reservations never see this surface.
+// MUTATIONS go through the PR-1 server actions only (atomic 0073 RPCs underneath):
+// upsertServiceLine / cancelServiceLine — no raw table writes, no hard delete (cancel-only).
+// Role rule (owner-approved): every working role sees and enters the RAW line sale and net
+// values; no computed per-line difference columns exist here; the reservation-level P&L
+// card stays behind its existing canSeeProfit gate elsewhere.
+// Review-round fixes: cancel confirmation; quick-pick maps catalog type→category, clamps
+// off-list currencies and warns on per-item/day units; editor honours the lock live; the
+// save-to-catalog convenience is offered only to catalog-editor roles.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { inp } from "@/components/ui";
+import { upsertServiceLine, cancelServiceLine, type ServiceLineRow } from "../serviceLineActions";
+import { saveExtra } from "../../extra-services/actions";
+import {
+  SERVICE_CATEGORY_OPTIONS, categoryLabel, categoryFromLabel, supplierFilterCategory,
+  lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
+  COST_CURRENCIES, type ServiceLineDraft,
+} from "@/lib/reservation/directUi";
+
+export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
+export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
+
+export default function DirectServicesPanel(props: {
+  reservationId: string;
+  saleCurrency: string;
+  expectedPax: number | null;
+  lines: ServiceLineRow[];
+  suppliers: DirectSupplierOpt[];
+  catalog: ExtraCatalogOpt[];
+  canSaveCatalog: boolean;      // admin/master/supervisor — the roles that edit the extra-services catalog
+  locked: boolean;              // money gate: canEditMoney phase rule + cancelled/archived status
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null); // null = closed, "" = new line
+  const [d, setD] = useState<ServiceLineDraft>(emptyServiceLineDraft(props.expectedPax));
+  const [showAllSuppliers, setShowAllSuppliers] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState("");
+  const [pickId, setPickId] = useState("");
+  const [saveToCatalog, setSaveToCatalog] = useState(false);
+  const set = <K extends keyof ServiceLineDraft>(k: K, v: ServiceLineDraft[K]) => setD((p) => ({ ...p, [k]: v }));
+
+  // the editor renders below the table — bring it into view so "edit" visibly reacts
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (editingId !== null) editorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [editingId]);
+
+  const supplierName = useMemo(() => {
+    const m = new Map(props.suppliers.map((s) => [s.id, s.name]));
+    return (id: string | null) => (id ? m.get(id) ?? "(unknown supplier)" : "—");
+  }, [props.suppliers]);
+
+  const filteredSuppliers = useMemo(() => {
+    const cat = supplierFilterCategory(d.category);
+    const q = supplierSearch.trim().toLowerCase();
+    return props.suppliers
+      .filter((s) => s.active || s.id === d.supplierId)
+      .filter((s) => showAllSuppliers || s.category === cat || s.id === d.supplierId)
+      .filter((s) => !q || s.name.toLowerCase().includes(q) || (s.city ?? "").toLowerCase().includes(q));
+  }, [props.suppliers, d.category, d.supplierId, showAllSuppliers, supplierSearch]);
+
+  const active = props.lines.filter((l) => l.status !== "cancelled");
+  const cancelled = props.lines.filter((l) => l.status === "cancelled");
+  const totalSale = active.reduce((s, l) => s + lineTotal(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price)), 0);
+  const money = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function openNew() {
+    setEditingId(""); setD(emptyServiceLineDraft(props.expectedPax));
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null);
+  }
+  function openEdit(l: ServiceLineRow) {
+    setEditingId(l.id);
+    setD({
+      name: l.name, category: l.category, supplierId: l.supplier_id ?? "", serviceDate: l.service_date ?? "",
+      sellBasis: (l.sell_basis as "pp" | "total") ?? "total", sellQty: Number(l.sell_qty) || 1, sellUnitPrice: Number(l.sell_unit_price) || 0,
+      costBasis: (l.cost_basis as "pp" | "total") ?? "total", costQty: Number(l.cost_qty) || 1, costUnitPrice: Number(l.cost_unit_price) || 0,
+      costCurrency: l.cost_currency || "USD", note: l.note ?? "",
+    });
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null);
+  }
+
+  /** Quick-pick from the extra-services catalog: prefills name, category (when the catalog's
+   *  free-text type matches) and the cost side. The catalog's supplier is TEXT, so a real
+   *  supplier must still be chosen from the directory. Off-list currencies clamp to USD. */
+  function applyPick(id: string) {
+    setPickId(id);
+    const c = props.catalog.find((x) => x.id === id);
+    if (!c) return;
+    const cat = categoryFromLabel(c.type);
+    const rawCcy = (c.currency || "USD").toUpperCase();
+    const ccyOk = (COST_CURRENCIES as readonly string[]).includes(rawCcy);
+    setD((p) => ({
+      ...p,
+      name: c.name,
+      category: cat ?? p.category,
+      costBasis: c.unit === "PP" ? "pp" : "total",
+      costQty: c.unit === "PP" ? (props.expectedPax && props.expectedPax > 0 ? props.expectedPax : 1) : 1,
+      costUnitPrice: Number(c.cost) || 0,
+      costCurrency: ccyOk ? rawCcy : "USD",
+    }));
+    const hints: string[] = [];
+    if (c.supplier) hints.push(`Catalog says the supplier is “${c.supplier}” — pick the matching supplier from the directory below.`);
+    if (c.unit !== "PP" && c.unit !== "PG") hints.push(`Catalog price is per ${c.unit} — the prefill is a one-off total, adjust it for your count.`);
+    if (!ccyOk) hints.push(`Catalog currency ${rawCcy} is not in the picker — set to USD, correct it if needed.`);
+    setMsg(hints.length ? hints.join(" ") : null);
+  }
+
+  async function save() {
+    if (busy) return; // double-submit guard
+    const problem = validateServiceLineDraft(d);
+    if (problem) { setMsg(problem); return; }
+    setBusy(true); setMsg(null);
+    try {
+      await upsertServiceLine(props.reservationId, editingId === "" ? null : editingId, {
+        name: d.name, category: d.category, supplierId: d.supplierId || null,
+        serviceDate: d.serviceDate || null,
+        sellBasis: d.sellBasis, sellQty: d.sellQty, sellUnitPrice: d.sellUnitPrice,
+        costBasis: d.costBasis, costQty: d.costQty, costUnitPrice: d.costUnitPrice,
+        costCurrency: d.costCurrency, note: d.note || undefined,
+      });
+      if (editingId === "" && saveToCatalog && props.canSaveCatalog) {
+        // optional convenience — reuses the existing extra-services action; failure here
+        // must not fail the already-saved line, so it only reports.
+        try {
+          await saveExtra(null, {
+            name: d.name, supplier: d.supplierId ? supplierName(d.supplierId) : undefined,
+            type: categoryLabel(d.category), unit: d.costBasis === "pp" ? "PP" : "PG",
+            cost: d.costUnitPrice, currency: d.costCurrency,
+          });
+        } catch (e) {
+          setMsg(`Service saved. Catalog save failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      setEditingId(null);
+      router.refresh();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelLine(id: string) {
+    if (busy) return;
+    if (!window.confirm("Cancel this service line? It cannot be reactivated — its supplier cost row is cancelled with it.")) return;
+    setBusy(true); setMsg(null);
+    try { await cancelServiceLine(props.reservationId, id); router.refresh(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  const qtyCell = (basis: string, qty: number, unit: number, ccy: string) =>
+    basis === "pp" ? `${effectiveQty(basis, qty)} × ${money(unit)} = ${ccy} ${money(lineTotal(basis, qty, unit))}` : `${ccy} ${money(lineTotal(basis, qty, unit))}`;
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Services (direct reservation)</h2>
+        <span className="rounded-md bg-cyan-50 px-2 py-0.5 text-[11px] font-bold text-[#16a9c7]">no quotation — priced by service lines</span>
+        <div className="flex-1" />
+        {!props.locked && editingId === null && (
+          <button onClick={openNew} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">+ Add service</button>
+        )}
+      </div>
+
+      {active.length === 0 && cancelled.length === 0 && (
+        <p className="text-sm text-slate-400">
+          {props.locked ? "No services on this reservation." : "No services yet — add the first service line (transfer, hotel, tickets, gala…)."}
+        </p>
+      )}
+
+      {active.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                <th className="py-1.5 pr-2">Service</th>
+                <th className="py-1.5 pr-2">Date</th>
+                <th className="py-1.5 pr-2">Supplier</th>
+                <th className="py-1.5 pr-2">Sale ({props.saleCurrency})</th>
+                <th className="py-1.5 pr-2">Net cost</th>
+                <th className="py-1.5 pr-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {active.map((l) => (
+                <tr key={l.id} className="border-b border-slate-100 align-top">
+                  <td className="py-2 pr-2">
+                    <div className="font-semibold text-slate-800">{l.name}</div>
+                    <div className="text-[11px] text-slate-400">{categoryLabel(l.category)}{l.note ? ` · ${l.note}` : ""}</div>
+                  </td>
+                  <td className="py-2 pr-2 text-slate-600">{l.service_date ?? "—"}</td>
+                  <td className="py-2 pr-2 text-slate-600">{supplierName(l.supplier_id)}</td>
+                  <td className="py-2 pr-2 tabular-nums text-slate-800">{qtyCell(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price), l.sell_currency)}</td>
+                  <td className="py-2 pr-2 tabular-nums text-slate-600">{Number(l.cost_unit_price) > 0 ? qtyCell(l.cost_basis, Number(l.cost_qty), Number(l.cost_unit_price), l.cost_currency) : "—"}</td>
+                  <td className="py-2 text-right">
+                    {!props.locked && editingId === null && (
+                      <span className="inline-flex gap-2">
+                        <button onClick={() => openEdit(l)} disabled={busy} className="text-xs font-semibold text-[#16a9c7] hover:underline disabled:opacity-50">edit</button>
+                        <button onClick={() => cancelLine(l.id)} disabled={busy} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">cancel</button>
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={3} className="py-2 pr-2 text-right text-xs font-bold uppercase tracking-wide text-slate-500">Total sale</td>
+                <td className="py-2 pr-2 font-bold tabular-nums text-slate-800">{props.saleCurrency} {money(totalSale)}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {cancelled.length > 0 && (
+        <div className="mt-3 text-[12px] text-slate-400">
+          Cancelled: {cancelled.map((l) => `${l.name} (${l.sell_currency} ${money(lineTotal(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price)))})`).join(" · ")}
+        </div>
+      )}
+
+      {props.locked && <p className="mt-3 text-xs text-slate-400">Editing is locked — the tour has started, or the reservation is cancelled/archived. After start only Finance, Master or Admin may edit prices/costs.</p>}
+
+      {!props.locked && editingId !== null && (
+        <div ref={editorRef} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{editingId === "" ? "New service" : "Edit service"}</div>
+
+          {editingId === "" && props.catalog.length > 0 && (
+            <label className="mb-3 block">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Quick-pick from catalog (optional)</span>
+              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-full"}>
+                <option value="">— type manually or pick a catalog service —</option>
+                {props.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}{c.city ? ` · ${c.city}` : ""} ({c.currency} {money(Number(c.cost) || 0)}/{c.unit})</option>)}
+              </select>
+            </label>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Service name *</span>
+              <input value={d.name} onChange={(e) => set("name", e.target.value)} className={inp + " w-full"} placeholder="e.g. Airport transfer, F1 tickets, Gala dinner" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Category</span>
+              <select value={d.category} onChange={(e) => set("category", e.target.value)} className={inp + " w-full"}>
+                {SERVICE_CATEGORY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Service date</span>
+              <input type="date" value={d.serviceDate} onChange={(e) => set("serviceDate", e.target.value)} className={inp + " w-full"} />
+            </label>
+
+            <div className="sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={d.supplierId} onChange={(e) => set("supplierId", e.target.value)} className={inp + " min-w-[220px] flex-1"} aria-label="Supplier">
+                  <option value="">— no supplier —</option>
+                  {filteredSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>)}
+                </select>
+                <input value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} placeholder="search…" aria-label="Search suppliers" className={inp + " w-32"} />
+                <label className="flex items-center gap-1 text-xs text-slate-600">
+                  <input type="checkbox" checked={showAllSuppliers} onChange={(e) => setShowAllSuppliers(e.target.checked)} />
+                  show all
+                </label>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis">
+                  <option value="pp">per person</option>
+                  <option value="total">total</option>
+                </select>
+                {d.sellBasis === "pp" && (
+                  <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" />
+                )}
+                <span className="text-slate-400">×</span>
+                <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" />
+                <span className="text-sm font-semibold tabular-nums text-slate-700">= {props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis">
+                  <option value="pp">per person</option>
+                  <option value="total">total</option>
+                </select>
+                {d.costBasis === "pp" && (
+                  <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" />
+                )}
+                <span className="text-slate-400">×</span>
+                <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" />
+                <select value={d.costCurrency} onChange={(e) => set("costCurrency", e.target.value)} className={inp} aria-label="Net cost currency">
+                  {!(COST_CURRENCIES as readonly string[]).includes(d.costCurrency) && <option value={d.costCurrency}>{d.costCurrency}</option>}
+                  {COST_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <span className="text-sm font-semibold tabular-nums text-slate-700">= {d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
+              </div>
+            </div>
+
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Note</span>
+              <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} placeholder="optional" />
+            </label>
+
+            {editingId === "" && props.canSaveCatalog && (
+              <label className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-2">
+                <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} />
+                also save to the Extra services catalog for reuse
+              </label>
+            )}
+          </div>
+
+          {msg && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg}</div>}
+
+          <div className="mt-4 flex items-center gap-2">
+            <button onClick={save} disabled={busy}
+              className="rounded-lg bg-[#16a9c7] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
+              {busy ? "Saving…" : editingId === "" ? "Add service" : "Save changes"}
+            </button>
+            <button onClick={() => { setEditingId(null); setMsg(null); }} disabled={busy}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {msg && editingId === null && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg}</div>}
+    </section>
+  );
+}

@@ -1,0 +1,117 @@
+// Direct Reservations PR-2 — PURE UI model (no DB, no React). Tested in directUi.test.ts.
+// The backend contract lives in 0073 + serviceLineActions; this module only mirrors it for
+// form validation / display math so the UI never invents money rules of its own.
+
+import { SERVICE_LINE_CATEGORIES, type ServiceLineCategory } from "./direct";
+
+/* ---- category options (order = display order; values = EXACTLY the 0073 CHECK set) ---- */
+export const SERVICE_CATEGORY_OPTIONS: { value: ServiceLineCategory; label: string }[] = [
+  { value: "hotel", label: "Hotel" },
+  { value: "transport", label: "Transport" },
+  { value: "guide", label: "Guide" },
+  { value: "restaurant", label: "Restaurant / Catering" },
+  { value: "entrance", label: "Entrance / Tickets" },
+  { value: "gala", label: "Gala / Event dinner" },
+  { value: "entertainment", label: "Entertainment" },
+  { value: "av_equipment", label: "AV / Equipment" },
+  { value: "decor", label: "Decor / Staging" },
+  { value: "photography", label: "Photo / Video" },
+  { value: "permit", label: "Permits / Fees" },
+  { value: "other", label: "Other" },
+];
+
+export const categoryLabel = (v: string): string =>
+  SERVICE_CATEGORY_OPTIONS.find((o) => o.value === v)?.label ?? v;
+
+/** Reverse lookup for the catalog quick-pick: match a free-text catalog `type` against our
+ *  option labels or values (case-insensitive). Null when nothing matches — the caller keeps
+ *  the current selection then (never guess a category for AP filing). */
+export function categoryFromLabel(text: string | null | undefined): ServiceLineCategory | null {
+  const t = (text ?? "").trim().toLowerCase();
+  if (!t) return null;
+  const hit = SERVICE_CATEGORY_OPTIONS.find((o) => o.value === t || o.label.toLowerCase() === t);
+  return hit ? hit.value : null;
+}
+
+/** Supplier-PICKER filter (UX only — distinct from the cost-accounting mapping):
+ *  gala dinners are supplied by restaurants; MICE specials live under 'other'. */
+export function supplierFilterCategory(serviceCategory: string): string {
+  if (["hotel", "transport", "guide", "entrance"].includes(serviceCategory)) return serviceCategory;
+  if (serviceCategory === "restaurant" || serviceCategory === "gala") return "restaurant";
+  return "other";
+}
+
+/* ---- money display math (mirrors the RPC: 'total' forces qty 1; cents first) ---- */
+const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
+
+export const effectiveQty = (basis: string, qty: number): number =>
+  basis === "total" ? 1 : round2(Number(qty) || 0);
+
+export const lineTotal = (basis: string, qty: number, unitPrice: number): number =>
+  round2(effectiveQty(basis, qty) * round2(Number(unitPrice) || 0));
+
+/* ---- service-line draft + validation (mirror of the RPC checks, friendly-first) ---- */
+export interface ServiceLineDraft {
+  name: string;
+  category: string;
+  supplierId: string;      // "" = none
+  serviceDate: string;     // "" = none
+  sellBasis: "pp" | "total";
+  sellQty: number;
+  sellUnitPrice: number;
+  costBasis: "pp" | "total";
+  costQty: number;
+  costUnitPrice: number;
+  costCurrency: string;
+  note: string;
+}
+
+export const emptyServiceLineDraft = (expectedPax: number | null): ServiceLineDraft => ({
+  name: "", category: "other", supplierId: "", serviceDate: "",
+  sellBasis: "pp", sellQty: expectedPax && expectedPax > 0 ? expectedPax : 1, sellUnitPrice: 0,
+  costBasis: "total", costQty: expectedPax && expectedPax > 0 ? expectedPax : 1, costUnitPrice: 0,
+  costCurrency: "USD", note: "",
+});
+
+export const COST_CURRENCIES = ["USD", "EUR", "AZN", "GEL"] as const;
+
+/** First blocking problem of a draft, or null when it is submittable.
+ *  Same rules the backend enforces — the user just hears them earlier and nicer. */
+export function validateServiceLineDraft(d: ServiceLineDraft): string | null {
+  if (!d.name.trim()) return "Service name is required.";
+  if (!(SERVICE_LINE_CATEGORIES as readonly string[]).includes(d.category)) return "Unknown service category.";
+  if (d.sellBasis === "pp" && !(Number(d.sellQty) > 0)) return "Sale: per-person quantity must be greater than zero.";
+  if (d.costBasis === "pp" && !(Number(d.costQty) > 0)) return "Net cost: per-person quantity must be greater than zero.";
+  if (Number(d.sellUnitPrice) < 0 || Number(d.costUnitPrice) < 0) return "Amounts must be zero or positive.";
+  if (!/^[A-Za-z]{3}$/.test(d.costCurrency.trim())) return "Invalid cost currency (expected a 3-letter code).";
+  if (lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 && !d.supplierId)
+    return "Supplier is required when the service has a supplier cost.";
+  return null;
+}
+
+/* ---- direct-reservation create draft + validation (mirror of createDirectReservation) ---- */
+export interface DirectCreateDraft {
+  partnerId: string;
+  title: string;
+  market: "group" | "individual";
+  startDate: string;
+  endDate: string;
+  pax: number;
+  foc: number;
+  saleCurrency: "USD" | "EUR";
+  paxNote: string;
+}
+
+export const emptyDirectCreateDraft = (): DirectCreateDraft => ({
+  partnerId: "", title: "", market: "group", startDate: "", endDate: "",
+  pax: 1, foc: 0, saleCurrency: "USD", paxNote: "",
+});
+
+export function validateDirectCreate(d: DirectCreateDraft): string | null {
+  if (!d.partnerId) return "Partner is required for a direct reservation.";
+  if (!d.startDate || !d.endDate) return "Start and end dates are required.";
+  if (d.endDate < d.startDate) return "End date must not be before the start date.";
+  if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return "Pax must be at least 1.";
+  if (d.saleCurrency !== "USD" && d.saleCurrency !== "EUR") return "Sale currency must be USD or EUR.";
+  return null;
+}
