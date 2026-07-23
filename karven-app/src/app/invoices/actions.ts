@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
-import { type InvoiceLine, buildDefaultInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
+import { type InvoiceLine, type DirectSellLine, buildDefaultInvoiceLines, buildDirectInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
+import { isDirectReservation } from "@/lib/reservation/direct";
 import { isValidPartnerCode, assertSendableInvoiceNumber, bakuTodayISO } from "@/lib/invoice/partnerNumber";
 import { sumPayments } from "@/lib/payment/balance";
 import { saleCcy, cap } from "@/lib/validate";
@@ -16,7 +17,7 @@ import { saleCcy, cap } from "@/lib/validate";
 export async function createInvoiceForReservation(reservationId: string): Promise<string> {
   const { supabase, userId, role } = await actionContext();
   const { data: r, error: er } = await supabase
-    .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot").eq("id", reservationId).single();
+    .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id").eq("id", reservationId).single();
   if (er) throw new Error(er.message);
 
   // a live (non-cancelled) invoice already exists → return it (idempotent)
@@ -40,8 +41,23 @@ export async function createInvoiceForReservation(reservationId: string): Promis
       );
   }
 
-  const lines = buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
-  const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR)
+  // Direct reservations (PR-3): the draft comes from the ACTIVE service SELL lines — the query
+  // selects the sale side ONLY (no cost/net/supplier columns), so internal AP values can never
+  // reach an invoice. Quote-based reservations keep the snapshot builder byte-identically and
+  // issue ZERO extra queries.
+  const direct = isDirectReservation(r);
+  const { data: sellLines, error: esl } = direct
+    ? await supabase.from("reservation_service_line")
+        .select("name, service_date, status, sell_basis, sell_qty, sell_unit_price")
+        .eq("reservation_id", reservationId).eq("status", "active")
+        .order("service_date", { nullsFirst: false }).order("created_at")
+    : { data: null, error: null };
+  // a swallowed error here would mint a silent 0.00 invoice — fail LOUDLY instead
+  if (esl) throw new Error(esl.message);
+  const lines = direct
+    ? buildDirectInvoiceLines((sellLines ?? []) as DirectSellLine[], r.title ?? "Reserved services")
+    : buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
+  const currency = invoiceCurrencyFromSnapshot(r.snapshot); // sale currency frozen in the snapshot (USD/EUR; direct snapshots carry it too)
   const { data, error } = await supabase.from("invoice").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: r.id,
     partner_name: r.partner_name, lines, currency, created_by: userId,

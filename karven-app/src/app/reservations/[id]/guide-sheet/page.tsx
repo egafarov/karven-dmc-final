@@ -8,6 +8,8 @@ import { restaurantsInProgramme, guideSheetPax, type RestaurantInfo, type Progra
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
+import { isDirectReservation } from "@/lib/reservation/direct";
+import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -26,7 +28,7 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot,actual_pax,expected_pax,selected_tier_pax").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,start_date,end_date,snapshot,actual_pax,expected_pax,selected_tier_pax,quotation_id").eq("id", id).single();
   if (!r) notFound();
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality").eq("reservation_id", id);
   const { data: dayRows } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
@@ -54,6 +56,16 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
     };
   }
   const callAheadRestaurants = restaurantsInProgramme(program, byName);
+
+  // Direct reservations (PR-3): booked service lines for the guide — names, category labels
+  // and dates ONLY (no sale/cost/supplier columns in the query; this internal sheet still
+  // carries no commercial values). Quote-based sheets issue ZERO extra queries.
+  const direct = isDirectReservation(r);
+  const { data: svcRows } = direct
+    ? await supabase.from("reservation_service_line").select("name, category, service_date, status")
+        .eq("reservation_id", id).order("service_date").order("created_at")
+    : { data: null };
+  const directServices = docServiceList((svcRows ?? []) as DocServiceLine[]);
 
   const s = (r.snapshot ?? {}) as Snap;
   const stays = s.stays ?? [];
@@ -108,6 +120,8 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
           <span className="font-bold text-red-800">EMERGENCY / OPS:</span> {BRAND.emergency}
         </section>
 
+        {/* direct reservations have no snapshot stays/lines — the Booked-services table below carries them */}
+        {!direct && (
         <section className="mb-4">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Accommodation schedule</h2>
           <table className="w-full border-collapse text-sm">
@@ -130,7 +144,9 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
             </tbody>
           </table>
         </section>
+        )}
 
+        {!direct && (
         <section className="mb-4">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Included services</h2>
           {byCat.size === 0 ? <p className="text-sm text-slate-400">As per programme.</p> : (
@@ -139,6 +155,29 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
             </ul>
           )}
         </section>
+        )}
+
+        {/* Direct reservations (PR-3): booked services — name/date/category only, no commercial data. */}
+        {direct && (
+          <section className="mb-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Booked services</h2>
+            {directServices.length === 0 ? <p className="text-sm text-slate-400">No services entered yet.</p> : (
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+                <th className="py-1.5">Service</th><th>Date</th><th>Category</th></tr></thead>
+              <tbody>
+                {directServices.map((sv, i) => (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{sv.name}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(sv.date)}</td>
+                    <td className="text-slate-600">{sv.category}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+          </section>
+        )}
 
         {(dayRows ?? []).length > 0 && (
           <section className="mb-4">
