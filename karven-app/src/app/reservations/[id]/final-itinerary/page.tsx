@@ -9,6 +9,8 @@ import { finalMenus, MENU_TBA } from "@/lib/reservation/finalMenus";
 import { coverageSummary } from "@/lib/reservation/finalCoverage";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
+import { isDirectReservation } from "@/lib/reservation/direct";
+import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +24,7 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,status,start_date,end_date,snapshot").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,status,start_date,end_date,snapshot,quotation_id").eq("id", id).single();
   if (!r) notFound();
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
@@ -63,6 +65,16 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
   const { data: covStates } = await supabase
     .from("reservation_supplier_category").select("category, status").eq("reservation_id", id);
   const coverage = coverageSummary(covStates ?? [], covRows ?? []);
+
+  // Direct reservations (PR-3): booked service lines for the client copy — names, category
+  // labels and dates ONLY (no sale/cost/supplier columns in the query). Quote-based pages
+  // issue ZERO extra queries and render exactly as before.
+  const direct = isDirectReservation(r);
+  const { data: svcRows } = direct
+    ? await supabase.from("reservation_service_line").select("name, category, service_date, status")
+        .eq("reservation_id", id).order("service_date").order("created_at")
+    : { data: null };
+  const directServices = docServiceList((svcRows ?? []) as DocServiceLine[]);
 
   const confirmed = !isDraft;
   const tbc = (v: string | null | undefined) => (v && v.trim() ? v : confirmed ? "[TBC]" : "");
@@ -167,8 +179,30 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
               {d.notes && <p className="mt-1 text-xs italic text-slate-500">{d.notes}</p>}
             </div>
           ))}
-          {(days ?? []).length === 0 && <p className="py-6 text-center text-slate-400">No day plan entered yet. Build it on the reservation page.</p>}
+          {(days ?? []).length === 0 && <p className="py-6 text-center text-slate-400">{direct ? "Programme as per the booked services below." : "No day plan entered yet. Build it on the reservation page."}</p>}
         </section>
+
+        {/* Direct reservations (PR-3): booked services — client-safe (name/date/category only). */}
+        {direct && (
+          <section className="mt-6">
+            <h2 className="mb-2 border-b border-slate-200 pb-1 text-sm font-bold uppercase tracking-widest text-[#0c6f84]">Booked services</h2>
+            {directServices.length === 0 ? <p className="text-sm text-slate-400">No services entered yet.</p> : (
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+                <th className="py-1.5">Service</th><th>Date</th><th>Category</th></tr></thead>
+              <tbody>
+                {directServices.map((sv, i) => (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{sv.name}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(sv.date)}</td>
+                    <td className="text-slate-600">{sv.category}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+          </section>
+        )}
 
         {/* S4 (LEG-013) — MENUS: client-safe dish content for confirmed restaurants; internal menu name never shown. */}
         {menus.length > 0 && (

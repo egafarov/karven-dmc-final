@@ -6,6 +6,8 @@ import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation, shouldRenderStamp } from "@/lib/settings/brand";
 import { paxDisplay } from "@/lib/reservation/truth";
+import { isDirectReservation } from "@/lib/reservation/direct";
+import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -26,7 +28,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
   const BRAND = await loadBrandForReservation(supabase, id);
 
   const { data: r } = await supabase
-    .from("reservation").select("code,title,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label").eq("id", id).single();
+    .from("reservation").select("code,title,market,start_date,end_date,status,snapshot,actual_pax,actual_foc,expected_pax,expected_foc,selected_tier_label,quotation_id").eq("id", id).single();
   if (!r) notFound();
 
   const s = (r.snapshot ?? {}) as Snap;
@@ -41,6 +43,16 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
     selectedTierLabel: r.selected_tier_label as string | null,
   });
   const voucherNo = `VCH-${String(r.code).replace(/^R-/, "")}`;
+
+  // Direct reservations (PR-3): show WHAT is booked from the service lines — names, category
+  // labels and dates ONLY (the query has no sale/cost/supplier columns, so nothing commercial
+  // can leak). Quote-based vouchers issue ZERO extra queries and render exactly as before.
+  const direct = isDirectReservation(r);
+  const { data: svcRows } = direct
+    ? await supabase.from("reservation_service_line").select("name, category, service_date, status")
+        .eq("reservation_id", id).order("service_date").order("created_at")
+    : { data: null };
+  const directServices = docServiceList((svcRows ?? []) as DocServiceLine[]);
 
   const byCat = new Map<string, Set<string>>();
   for (const l of lines) {
@@ -89,6 +101,8 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
           Please provide the services listed below to the above group. All services are confirmed and payable by <b>{BRAND.name}</b> as per our contract. Kindly contact our operations desk for any discrepancy before providing the service.
         </p>
 
+        {/* direct reservations have no snapshot stays — hotel services live in the table below */}
+        {!direct && (
         <section className="mb-5">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Accommodation</h2>
           <table className="w-full border-collapse text-sm">
@@ -112,10 +126,26 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
             </tbody>
           </table>
         </section>
+        )}
 
         <section className="mb-5">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Included services</h2>
-          {byCat.size === 0 ? <p className="text-sm text-slate-400">As per programme.</p> : (
+          {/* Direct reservations: the booked service lines (client-safe: name/date/category only). */}
+          {directServices.length > 0 ? (
+            <table className="w-full border-collapse text-sm">
+              <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+                <th className="py-1.5">Service</th><th>Date</th><th>Category</th></tr></thead>
+              <tbody>
+                {directServices.map((sv, i) => (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{sv.name}</td>
+                    <td className="pr-2 text-slate-600">{fmtDate(sv.date)}</td>
+                    <td className="text-slate-600">{sv.category}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : direct ? <p className="text-sm text-slate-400">No services entered yet.</p> : byCat.size === 0 ? <p className="text-sm text-slate-400">As per programme.</p> : (
             <ul className="list-disc space-y-0.5 pl-5 text-sm">
               {[...byCat.entries()].map(([cat, names]) => <li key={cat}>{cat}: {[...names].join(", ")}</li>)}
             </ul>
