@@ -26,6 +26,20 @@ export default async function FinalItineraryPage({ params }: { params: Promise<{
 
   const { data: r } = await supabase.from("reservation").select("code,title,partner_name,market,status,start_date,end_date,snapshot,quotation_id").eq("id", id).single();
   if (!r) notFound();
+
+  // Direct DRAFT gate (0074): an unfinalized draft is not a fully created reservation —
+  // it must never produce a client/partner-facing document (server twin of the hidden links).
+  if (isDirectReservation(r) && r.status === "draft") {
+    return (
+      <main className="min-h-screen bg-slate-100 p-6">
+        <div className="mx-auto mt-10 max-w-xl rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-6 text-center">
+          <div className="text-sm font-bold uppercase tracking-wide text-amber-800">Draft setup — not finalized</div>
+          <p className="mt-2 text-sm text-amber-800">Reservation <span className="font-mono font-semibold">{r.code}</span> is still a draft. Finalize it before generating documents.</p>
+          <Link href={`/reservations/${id}`} className="mt-4 inline-block rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Back to reservation</Link>
+        </div>
+      </main>
+    );
+  }
   const { data: days } = await supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no");
   const { data: allBlackouts } = await supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);

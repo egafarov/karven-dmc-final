@@ -5,6 +5,7 @@ import { roomingList } from "@/lib/reservation/rooming";
 import PrintButton from "@/components/PrintButton";
 import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
+import { isDirectReservation } from "@/lib/reservation/direct";
 
 export const dynamic = "force-dynamic";
 const fmtDate = (s?: string | null) =>
@@ -17,8 +18,22 @@ export default async function RoomingListPage({ params }: { params: Promise<{ id
   if (!user) redirect("/login");
   const BRAND = await loadBrandForReservation(supabase, id);
 
-  const { data: r } = await supabase.from("reservation").select("code,title,start_date,end_date").eq("id", id).single();
+  const { data: r } = await supabase.from("reservation").select("code,title,start_date,end_date,status,quotation_id").eq("id", id).single();
   if (!r) notFound();
+
+  // Direct DRAFT gate (0074): an unfinalized draft is not a fully created reservation —
+  // it must never produce a client/partner-facing document (server twin of the hidden links).
+  if (isDirectReservation(r) && r.status === "draft") {
+    return (
+      <main className="min-h-screen bg-slate-100 p-6">
+        <div className="mx-auto mt-10 max-w-xl rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-6 text-center">
+          <div className="text-sm font-bold uppercase tracking-wide text-amber-800">Draft setup — not finalized</div>
+          <p className="mt-2 text-sm text-amber-800">Reservation <span className="font-mono font-semibold">{r.code}</span> is still a draft. Finalize it before generating documents.</p>
+          <Link href={`/reservations/${id}`} className="mt-4 inline-block rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Back to reservation</Link>
+        </div>
+      </main>
+    );
+  }
   const { data: travelers } = await supabase.from("traveler").select("full_name, kind, room_no, room_type, nationality, passport").eq("reservation_id", id);
 
   const rooming = roomingList(travelers ?? []);

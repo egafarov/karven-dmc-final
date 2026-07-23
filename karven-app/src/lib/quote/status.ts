@@ -11,7 +11,7 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
 
 export const RESERVATION_STATUSES = [
-  "option", "confirmed", "in_operation", "completed", "cancelled", "archived",
+  "draft", "option", "confirmed", "in_operation", "completed", "cancelled", "archived",
 ] as const;
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
@@ -20,8 +20,8 @@ export const QUOTATION_LABEL: Record<QuotationStatus, string> = {
   won: "Won", lost: "Lost", expired: "Expired",
 };
 export const RESERVATION_LABEL: Record<ReservationStatus, string> = {
-  option: "Option / Waiting Confirmation", confirmed: "Confirmed", in_operation: "In Operation",
-  completed: "Completed", cancelled: "Cancelled", archived: "Archived",
+  draft: "Draft setup", option: "Option / Waiting Confirmation", confirmed: "Confirmed",
+  in_operation: "In Operation", completed: "Completed", cancelled: "Cancelled", archived: "Archived",
 };
 
 // allowed manual transitions (won is reached only via convert, not manual)
@@ -35,6 +35,10 @@ const Q_NEXT: Record<QuotationStatus, QuotationStatus[]> = {
   lost: [],  // terminal
 };
 const R_NEXT: Record<ReservationStatus, ReservationStatus[]> = {
+  // 'draft' = DIRECT reservation setup state (quote conversion never produces it).
+  // The ONLY machine transition out is cancel; finalizing draft → option goes through the
+  // dedicated validated action (finalizeDirectReservation), never a bare status button.
+  draft: ["cancelled"],
   option: ["confirmed", "cancelled"],
   confirmed: ["in_operation", "cancelled"],
   in_operation: ["completed", "cancelled"],

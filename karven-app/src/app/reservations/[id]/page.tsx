@@ -19,6 +19,7 @@ import ReservationDetailClient from "./ReservationDetailClient";
 import type { HeaderData } from "./ReservationHeader";
 import { isRoomingReceived } from "./supplierAssignmentPanelModel";
 import DirectServicesPanel from "./DirectServicesPanel";
+import DirectDraftBar from "./DirectDraftBar";
 import type { ServiceLineRow } from "../serviceLineActions";
 
 export const dynamic = "force-dynamic";
@@ -270,6 +271,18 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     ? (((serviceLines ?? []) as ServiceLineRow[]).map((l) => l.cost_line_id).filter(Boolean) as string[])
     : [];
 
+  // Draft bar UX hint: does this draft already hold ANY child data? Computed from the loads
+  // this page already makes (all 14 cascade-child tables are represented above — payment via
+  // its two kind-filtered reads). Decides only WHICH button shows (Discard vs Cancel); the
+  // 0074 server guard re-checks emptiness as owner and stays authoritative either way.
+  const draftHasData = direct && r.status === "draft" ? Boolean(
+    (serviceLines ?? []).length || (costs ?? []).length || inv || (supplierPayments ?? []).length ||
+    (clientPayments ?? []).length || (travelers ?? []).length || (days ?? []).length ||
+    (holds ?? []).length || (optionals ?? []).length || (guideCash ?? []).length ||
+    (commissions ?? []).length || (segments ?? []).length || (noteRows ?? []).length ||
+    (rscRows ?? []).length || (rsaRows ?? []).length
+  ) : false;
+
   return (
     <ReservationDetailClient
       reservation={r}
@@ -302,6 +315,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       role={role}
       supplierAssignment={supplierAssignment}
       linkedCostLineIds={direct ? directCostLineIds : undefined}
+      directDraftBar={direct && r.status === "draft" ? (
+        <DirectDraftBar reservationId={r.id as string} code={r.code as string} hasData={draftHasData}
+          startDate={(r.start_date as string | null) ?? null} readOnly={role === "finance"} />
+      ) : undefined}
       directServices={direct ? (
         <DirectServicesPanel
           reservationId={r.id as string}

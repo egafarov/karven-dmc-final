@@ -43,8 +43,8 @@ describe("CORE-1 — enums", () => {
     expect(isSalesStage("adjusting")).toBe(true);
     expect(isSalesStage("won")).toBe(false);
   });
-  it("existing reservation status machine is untouched by CORE-1", () => {
-    expect([...RESERVATION_STATUSES]).toEqual(["option", "confirmed", "in_operation", "completed", "cancelled", "archived"]);
+  it("existing reservation status machine is untouched by CORE-1 (0074 later added 'draft' additively)", () => {
+    expect([...RESERVATION_STATUSES]).toEqual(["draft", "option", "confirmed", "in_operation", "completed", "cancelled", "archived"]);
   });
 });
 

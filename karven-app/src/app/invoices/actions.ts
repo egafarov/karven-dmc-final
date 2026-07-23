@@ -17,7 +17,7 @@ import { saleCcy, cap } from "@/lib/validate";
 export async function createInvoiceForReservation(reservationId: string): Promise<string> {
   const { supabase, userId, role } = await actionContext();
   const { data: r, error: er } = await supabase
-    .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id").eq("id", reservationId).single();
+    .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id, status").eq("id", reservationId).single();
   if (er) throw new Error(er.message);
 
   // a live (non-cancelled) invoice already exists → return it (idempotent)
@@ -46,6 +46,9 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   // reach an invoice. Quote-based reservations keep the snapshot builder byte-identically and
   // issue ZERO extra queries.
   const direct = isDirectReservation(r);
+  // DRAFT lifecycle (0074): a direct draft is not a working booking yet — finalize first.
+  // Quote-based reservations are never 'draft', so the quote invoice path is unaffected.
+  if (direct && r.status === "draft") throw new Error("Finalize the reservation before issuing an invoice.");
   const { data: sellLines, error: esl } = direct
     ? await supabase.from("reservation_service_line")
         .select("name, service_date, status, sell_basis, sell_qty, sell_unit_price")
