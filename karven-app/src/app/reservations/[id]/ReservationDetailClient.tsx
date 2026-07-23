@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
@@ -51,12 +51,19 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData }) {
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
+  // PR-2 (direct reservations): server-rendered Services panel slot. Provided ONLY for direct
+  // reservations (quotation_id NULL); quote-based pages pass nothing and render exactly as before.
+  directServices?: ReactNode;
+  // cost rows OWNED by service lines (two-writer contract): tagged in the cost sheet; the
+  // hard delete is blocked in the UI because the FK (ON DELETE RESTRICT) refuses it anyway.
+  linkedCostLineIds?: string[] }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
   const amf = props.amf === true; // B2.3.4.2 — Admin/Master/Finance: payment void + guide-cash delete (D4/D5)
   const showProfit = props.showProfit !== false; // profit/margin visible to Admin/Master/Finance only
+  const linkedCost = new Set(props.linkedCostLineIds ?? []); // service-line-owned cost rows (direct reservations)
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
   // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
   const started = tourStarted(r.status, r.start_date, new Date().toISOString().slice(0, 10));
@@ -308,11 +315,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </div>
         )}
 
+        {/* Direct reservations (PR-2): Services panel — undefined for quote-based reservations,
+            so the quote layout is byte-identical. Sits right above the cost sheet it mirrors into. */}
+        {props.directServices}
+
         {/* COST LINES */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Supplier cost lines</h2>
-            {lines.length === 0 && <button onClick={generate} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from quotation</button>}
+            {/* direct reservations have no quotation to draft from — the panel above feeds this sheet */}
+            {lines.length === 0 && !props.directServices && <button onClick={generate} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from quotation</button>}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -323,18 +335,21 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
                     {coWork && <td className="pr-2"><select value={l.office_id} disabled={lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { office_id: e.target.value }, correctionReason())); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
-                    <td className="pr-2"><input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} /></td>
+                    <td className="pr-2">
+                      {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
+                      <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
+                    </td>
                     <td><input type="number" step="any" value={l.amount} onChange={(e) => setField(i, { amount: parseFloat(e.target.value) || 0 })} className={inp + " w-24 text-right tabular-nums"} /></td>
                     <td><input value={l.currency} onChange={(e) => setField(i, { currency: e.target.value })} className={inp + " w-16"} /></td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(l.amount) / (props.fx[l.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
                     <td><select value={l.status} onChange={(e) => setField(i, { status: e.target.value })} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="whitespace-nowrap text-right">
                       <button onClick={() => saveLine(l)} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
-                      <button onClick={() => del(l.id)} disabled={busy || lock} className="ml-1 text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button>
+                      <button onClick={() => del(l.id)} disabled={busy || lock || linkedCost.has(l.id)} title={linkedCost.has(l.id) ? "Owned by a service line — cancel the service line in the panel above instead." : undefined} className="ml-1 text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button>
                     </td>
                   </tr>
                 ))}
-                {lines.length === 0 && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-500">No cost lines yet. Draft from the quotation or add manually.</td></tr>}
+                {lines.length === 0 && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-500">{props.directServices ? "No cost lines yet — a line appears automatically when a service above has a supplier cost; add lines manually only for internal expenses." : "No cost lines yet. Draft from the quotation or add manually."}</td></tr>}
               </tbody>
               <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={coWork ? 5 : 4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
             </table>

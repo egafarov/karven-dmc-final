@@ -80,7 +80,11 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
           title="Reservations"
           description="Operational cockpit — every group, status, payments & what needs attention. Cancelled ones keep their history."
           actions={
-            <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
+            <>
+              <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Quotations</Link>
+              {/* Direct reservations (PR-2): manual reservation with NO quotation — transfers, tickets, MICE services */}
+              <Link href="/reservations/new" title="Create a reservation without a quotation — transfer, tickets, hotel on request, MICE services" className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">+ New reservation</Link>
+            </>
           }
         />
 

@@ -18,6 +18,8 @@ import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
 import type { HeaderData } from "./ReservationHeader";
 import { isRoomingReceived } from "./supplierAssignmentPanelModel";
+import DirectServicesPanel from "./DirectServicesPanel";
+import type { ServiceLineRow } from "../serviceLineActions";
 
 export const dynamic = "force-dynamic";
 
@@ -69,9 +71,19 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const direct = isDirectReservation(r);
   const { data: serviceLines } = direct
     ? await supabase.from("reservation_service_line")
-        .select("id, name, category, supplier_id, service_date, sell_basis, sell_qty, sell_unit_price, sell_currency, cost_basis, cost_qty, cost_unit_price, cost_currency, cost_line_id, status, note, sort_order")
+        .select("id, name, category, supplier_id, service_date, sell_basis, sell_qty, sell_unit_price, sell_currency, cost_basis, cost_qty, cost_unit_price, cost_currency, cost_line_id, status, note, sort_order, created_at")
         .eq("reservation_id", id).order("sort_order").order("created_at")
     : { data: [] as { sell_qty: number | null; sell_unit_price: number | null; status: string }[] };
+
+  // PR-2 — the Services panel needs the supplier directory (category-filtered picker with a
+  // show-all fallback) and the extra-services catalog (quick-pick prefill). Fetched ONLY when
+  // direct, so quote-based pages keep issuing ZERO extra queries (same doctrine as above).
+  const [{ data: directSuppliers }, { data: directCatalog }] = direct
+    ? await Promise.all([
+        supabase.from("supplier").select("id, name, category, city, active").order("name"),
+        supabase.from("extra_service").select("id, name, supplier, city, type, unit, cost, currency").eq("active", true).order("type").order("name"),
+      ])
+    : [{ data: null }, { data: null }];
 
   // names for any supplier referenced by a cost line or a supplier payment (depends on the batch above)
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
@@ -251,6 +263,13 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     roomingReceived: isRoomingReceived(r.rooming_status as string | null),
   };
 
+  // PR-2 — cost rows OWNED by service lines (two-writer contract, F13): the cost sheet tags
+  // them and blocks the hard delete that the FK (ON DELETE RESTRICT) would refuse anyway.
+  // Includes cancelled lines' rows — the FK protects those too.
+  const directCostLineIds = direct
+    ? (((serviceLines ?? []) as ServiceLineRow[]).map((l) => l.cost_line_id).filter(Boolean) as string[])
+    : [];
+
   return (
     <ReservationDetailClient
       reservation={r}
@@ -282,6 +301,32 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       canDeleteAny={canDeleteAny}
       role={role}
       supplierAssignment={supplierAssignment}
+      linkedCostLineIds={direct ? directCostLineIds : undefined}
+      directServices={direct ? (
+        <DirectServicesPanel
+          reservationId={r.id as string}
+          saleCurrency={String((snap?.saleCurrency as string | undefined) ?? "USD")}
+          expectedPax={(r.expected_pax as number | null) ?? (r.selected_tier_pax as number | null)}
+          lines={(serviceLines ?? []) as ServiceLineRow[]}
+          suppliers={(directSuppliers ?? []).map((s) => ({
+            id: s.id as string, name: s.name as string,
+            category: (s.category as string | null) ?? "other",
+            city: (s.city as string | null) ?? null,
+            active: s.active !== false,
+          }))}
+          catalog={(directCatalog ?? []).map((c) => ({
+            id: c.id as string, name: c.name as string,
+            supplier: (c.supplier as string | null) ?? null,
+            city: (c.city as string | null) ?? null,
+            type: (c.type as string | null) ?? null,
+            unit: String((c.unit as string | null) ?? "PG").toUpperCase(),
+            cost: Number(c.cost) || 0,
+            currency: String((c.currency as string | null) ?? "USD").toUpperCase(),
+          }))}
+          canSaveCatalog={["admin", "master", "supervisor"].includes(role)}
+          locked={!moneyEditable || cancelled || r.status === "archived"}
+        />
+      ) : undefined}
     />
   );
 }
