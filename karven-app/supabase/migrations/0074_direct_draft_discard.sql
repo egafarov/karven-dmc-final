@@ -53,7 +53,7 @@
 --   alter table public.reservation drop constraint reservation_draft_direct_only;
 --   drop function if exists public.discard_direct_draft_reservation(uuid);
 --   drop function if exists private.reservation_has_children(uuid);
---   grant delete on public.reservation to authenticated, anon;  -- restores BOTH revoked grants
+--   grant delete on public.reservation to authenticated, anon;  -- faithful restore (PUBLIC held no grant)
 --   drop policy if exists reservation_update on public.reservation;
 --   drop policy if exists reservation_insert on public.reservation;
 --   create policy reservation_write on public.reservation for all
@@ -80,7 +80,7 @@ alter table public.reservation add constraint reservation_status_check
 -- Deliberately name-exact: a substring match on "status" would false-positive on the table's
 -- OTHER checks (0061: reservation_rooming_status_chk) and abort the whole apply.
 do $$
-declare v_n int; v_def text;
+declare v_n int; v_def text; v_enum_checks int;
 begin
   select count(*), min(pg_get_constraintdef(oid)) into v_n, v_def
     from pg_constraint
@@ -91,6 +91,16 @@ begin
   end if;
   if v_def not ilike '%''draft''%' then
     raise exception '0074 assert: reservation_status_check does not permit draft: %', v_def;
+  end if;
+  -- and no stale, DIFFERENTLY-NAMED status-enum CHECK may linger (it would silently keep
+  -- rejecting 'draft' after merge). pg_get_constraintdef renders IN-lists as "(status = ANY";
+  -- the leading '(' cannot match "(rooming_status = ANY" or "(status <> 'draft'".
+  select count(*) into v_enum_checks
+    from pg_constraint
+   where conrelid = 'public.reservation'::regclass and contype = 'c'
+     and pg_get_constraintdef(oid) like '%(status = ANY%';
+  if v_enum_checks <> 1 then
+    raise exception '0074 assert: expected exactly 1 status-enum CHECK, found %', v_enum_checks;
   end if;
 end $$;
 
@@ -130,8 +140,9 @@ create policy reservation_update on public.reservation for update
   with check (tenant_id = private.auth_tenant_id()
          and (office_id = private.auth_office_id() or private.auth_role() in ('admin','master')));
 
--- raw DELETE is now impossible for API roles — the guarded RPC below is the only path
-revoke delete on public.reservation from authenticated, anon;
+-- raw DELETE is now impossible for API USER roles (anon/authenticated/public) — the guarded
+-- RPC below is the only path. service_role, as always, bypasses RLS and keeps table rights.
+revoke delete on public.reservation from public, authenticated, anon;
 
 -- ── 3. owner-eyes emptiness check (caller RLS must NOT blind the guard) ─────
 create or replace function private.reservation_has_children(p_reservation_id uuid)
@@ -170,14 +181,18 @@ begin
   select * into v_r from public.reservation where id = p_reservation_id for update;
   if not found then raise exception 'Not found or not permitted.'; end if;
 
-  -- caller scope: mirror of the write policy + finance excluded (authoring parity)
+  -- caller scope: mirror of the write policy + finance excluded (authoring parity).
+  -- NULL-SAFE DENY-BY-DEFAULT: plpgsql IF treats NULL as FALSE, so the naive
+  -- `if not (...)` form would FAIL OPEN when auth_office_id()/auth_role() is NULL
+  -- (office-less or unresolvable session). `is not true` refuses on FALSE and NULL
+  -- alike — RLS denied NULL implicitly; the definer mirror must too (delta-review fix).
   if v_r.tenant_id is distinct from private.auth_tenant_id() then
     raise exception 'Not found or not permitted.';
   end if;
-  if not (v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')) then
+  if (v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')) is not true then
     raise exception 'Not found or not permitted.';
   end if;
-  if private.auth_role() = 'finance' then
+  if (private.auth_role() <> 'finance') is not true then
     raise exception 'Finance is read-only for reservation authoring.';
   end if;
 

@@ -80,6 +80,8 @@ describe("create + finalize — draft first, validated finalize second", () => {
     expect(directActions).toContain('if (!upd?.length) throw new Error("Not found or not permitted.");'); // zero-rows race → loud
     expect(directActions).toContain("if (!isDirectReservation(r))"); // single-source discriminator
     expect(directActions).toContain('if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");');
+    // stale-tab parity with the discard RPC: cancelled says so instead of silently no-opping
+    expect(directActions).toContain('if (r.status === "cancelled") throw new Error("This reservation is already cancelled.");');
   });
 });
 
@@ -138,13 +140,17 @@ describe("0074 migration — the guard rails are IN the database", () => {
     // table's other checks (0061 reservation_rooming_status_chk) and abort the apply
     expect(migration).toContain("conname = 'reservation_status_check'");
     expect(migration).toContain("0074 assert: expected exactly 1 reservation_status_check");
+    // …and a second, pattern-based count catches a stale DIFFERENTLY-NAMED status-enum CHECK
+    // (leading '(' keeps rooming_status and the draft_direct_only CHECK out of the match)
+    expect(migration).toContain("like '%(status = ANY%'");
+    expect(migration).toContain("0074 assert: expected exactly 1 status-enum CHECK");
     expect(migration).toContain("set local lock_timeout = '5s';");
   });
   it("legacy FOR ALL write policy replaced; raw DELETE privilege revoked (no policy race exists)", () => {
     expect(migration).toContain("drop policy if exists reservation_write on public.reservation;");
     expect(migration).toContain("create policy reservation_insert on public.reservation for insert");
     expect(migration).toContain("create policy reservation_update on public.reservation for update");
-    expect(migration).toContain("revoke delete on public.reservation from authenticated, anon;");
+    expect(migration).toContain("revoke delete on public.reservation from public, authenticated, anon;");
     expect(migration).not.toContain("create policy reservation_delete"); // delete is RPC-only by privilege
   });
   it("emptiness runs with OWNER eyes across ALL 14 child tables (caller RLS cannot blind it)", () => {
@@ -174,8 +180,11 @@ describe("0074 migration — the guard rails are IN the database", () => {
     expect(migration).toContain("security definer set search_path = public");
     expect(migration).toContain("if auth.uid() is null then raise exception");
     expect(migration).toContain("v_r.tenant_id is distinct from private.auth_tenant_id()");
-    expect(migration).toContain("v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')");
-    expect(migration).toContain("if private.auth_role() = 'finance' then");
+    // NULL-SAFE deny-by-default: `is not true` refuses on FALSE and NULL alike — the naive
+    // `if not (...)` / `= 'finance'` forms would FAIL OPEN for NULL office/role sessions
+    expect(migration).toContain("(v_r.office_id = private.auth_office_id() or private.auth_role() in ('admin','master')) is not true");
+    expect(migration).toContain("(private.auth_role() <> 'finance') is not true");
+    expect(migration).not.toContain("if not (v_r.office_id");
     expect(migration).toContain("pg_advisory_xact_lock(hashtextextended('reservation_service_line:' || p_reservation_id::text, 0))");
     expect(migration).toContain("Quote-based reservations cannot be discarded — cancel them instead.");
     expect(migration).toContain("This reservation is already cancelled."); // stale-tab friendliness

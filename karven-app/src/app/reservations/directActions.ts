@@ -116,6 +116,8 @@ export async function finalizeDirectReservation(reservationId: string): Promise<
     .eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   if (!isDirectReservation(r)) throw new Error("Only direct reservations use draft finalization.");
+  // stale-tab parity with the discard RPC: a cancelled draft says so instead of no-opping
+  if (r.status === "cancelled") throw new Error("This reservation is already cancelled.");
   if (r.status !== "draft") return; // already finalized — idempotent
 
   if (!r.partner_id) throw new Error("Partner is required — set it before finalizing.");
