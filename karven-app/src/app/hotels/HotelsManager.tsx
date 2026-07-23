@@ -11,6 +11,8 @@ import {
   saveStopSale, deleteStopSale, saveHotelContact, deleteHotelContact,
   type HotelInput, type RateInput, type StopInput, type HotelContactInput,
 } from "./hotelActions";
+import NumberField from "@/components/ui/NumberField";
+import { currencyOptions } from "@/lib/money/currencies";
 
 type H = { id: string; name: string; city: string | null; country: string | null; stars: number | null; currency: string; website: string | null; phone: string | null; address: string | null; contract_until: string | null; room_types: string[]; occupancy: string[]; child_policy: string | null; notes: string | null; active: boolean };
 type Rate = { id: string; supplier_id: string; market: string; board: string; currency: string; sgl: number; dbl_twin: number; trpl: number | null; exb: number; chd_no_bed: number | null; chd_bed: number | null; valid_from: string; valid_to: string; contract_ref: string | null; active: boolean };
@@ -119,7 +121,7 @@ function HotelForm({ initial, title, busy, onSave, onCancel }: { initial: HotelI
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label className="text-xs text-slate-600">Hotel name<input value={f.name} onChange={(e) => set({ name: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Category (★)<select value={f.stars ?? 4} onChange={(e) => set({ stars: parseInt(e.target.value) })} className={inp + " w-full"}>{STARS.map((s) => <option key={s} value={s}>{s}★</option>)}</select></label>
-        <label className="text-xs text-slate-600">Default currency<input value={f.currency ?? ""} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Default currency<select value={(f.currency || "USD").toUpperCase()} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(f.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
         <label className="text-xs text-slate-600">Country<input value={f.country ?? ""} onChange={(e) => set({ country: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => set({ city: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Contract until<input type="date" value={f.contractUntil ?? ""} onChange={(e) => set({ contractUntil: e.target.value })} className={inp + " w-full"} /></label>
@@ -229,10 +231,10 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }:
                   <label className="text-xs text-slate-600">Board<select value={rf.board} onChange={(e) => setRf({ ...rf, board: e.target.value })} className={inp + " w-full"}>{["RO", "BB", "HB", "FB"].map((b) => <option key={b}>{b}</option>)}</select></label>
                   <label className="text-xs text-slate-600">Valid from<input type="date" value={rf.validFrom} onChange={(e) => setRf({ ...rf, validFrom: e.target.value })} className={inp + " w-full"} /></label>
                   <label className="text-xs text-slate-600">Valid to<input type="date" value={rf.validTo} onChange={(e) => setRf({ ...rf, validTo: e.target.value })} className={inp + " w-full"} /></label>
-                  <label className="text-xs text-slate-600">Single / night<input type="number" step="any" value={rf.single ?? 0} onChange={(e) => setRf({ ...rf, single: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
-                  <label className="text-xs text-slate-600">Double supplement<input type="number" step="any" value={rf.doubleSuppl ?? 0} onChange={(e) => setRf({ ...rf, doubleSuppl: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
-                  <label className="text-xs text-slate-600">Extra bed<input type="number" step="any" value={rf.extraBed ?? 0} onChange={(e) => setRf({ ...rf, extraBed: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
-                  <label className="text-xs text-slate-600">Currency<input value={rf.currency ?? ""} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-600">Single / night<NumberField emptyAsZero min={0} step="any" value={rf.single} onChange={(v) => setRf({ ...rf, single: v ?? 0 })} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-600">Double supplement<NumberField emptyAsZero min={0} step="any" value={rf.doubleSuppl} onChange={(v) => setRf({ ...rf, doubleSuppl: v ?? 0 })} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-600">Extra bed<NumberField emptyAsZero min={0} step="any" value={rf.extraBed} onChange={(v) => setRf({ ...rf, extraBed: v ?? 0 })} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-600">Currency<select value={(rf.currency || "USD").toUpperCase()} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(rf.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                   <label className="text-xs text-slate-600">Contract ref<input value={rf.contractRef ?? ""} onChange={(e) => setRf({ ...rf, contractRef: e.target.value })} className={inp + " w-full"} /></label>
                 </div>
                 <div className="mt-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600">Preview (2 nts): DBL pp <b>{prev.dblPP}</b> · Single suppl <b>{prev.ss}</b> · DBL+EXB pp <b>{prev.exbPP}</b></div>
