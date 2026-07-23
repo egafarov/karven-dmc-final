@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney, tourStarted } from "@/lib/reservation/phase";
+import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
@@ -21,13 +22,13 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
  *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
 async function assertCanEditMoney(
   supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], role: string, reservationId: string,
-): Promise<{ status: string; started: boolean }> {
-  const { data: r } = await supabase.from("reservation").select("start_date, status").eq("id", reservationId).single();
+): Promise<{ status: string; started: boolean; direct: boolean }> {
+  const { data: r } = await supabase.from("reservation").select("start_date, status, quotation_id").eq("id", reservationId).single();
   if (!r) throw new Error("Not found or not permitted.");
   const today = new Date().toISOString().slice(0, 10);
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
     throw new Error("Tour has started — only Finance, Master or Admin can edit prices/costs.");
-  return { status: r.status as string, started: tourStarted(r.status as string, r.start_date as string | null, today) };
+  return { status: r.status as string, started: tourStarted(r.status as string, r.start_date as string | null, today), direct: isDirectReservation(r) };
 }
 
 /** Post-start (and non-archived) financial corrections require a reason, which is recorded in
@@ -133,7 +134,18 @@ export async function updateCostLine(id: string, reservationId: string, patch: R
 
 export async function deleteCostLine(id: string, reservationId: string): Promise<void> {
   const { supabase, role } = await actionContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+  const { direct } = await assertCanEditMoney(supabase, role, reservationId);
+  // Direct-reservation service lines OWN their linked cost row (0073): it must be cancelled
+  // through the service line, never hard-deleted underneath it (sell/cost would desync).
+  // The DB also enforces this via cost_line_id ON DELETE RESTRICT — this check just gives a
+  // clear message instead of a raw FK error. Guarded by isDirectReservation so QUOTE-based
+  // deletions issue ZERO extra queries and never depend on the 0073 table existing.
+  if (direct) {
+    const { data: linked, error: el } = await supabase
+      .from("reservation_service_line").select("id").eq("cost_line_id", id).limit(1);
+    if (el) throw new Error(el.message);
+    if (linked?.length) throw new Error("This cost line belongs to a service line — cancel the service line instead.");
+  }
   const { data, error } = await supabase.from("reservation_cost").delete().eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
