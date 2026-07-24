@@ -19,7 +19,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }, { data: landmarks }, { data: restaurants }, { data: ts }, { data: prof }] = await Promise.all([
+  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }, { data: landmarks }, { data: restaurants }, { data: mealDefaults }, { data: ts }, { data: prof }] = await Promise.all([
     supabase.from("supplier").select("id,name,city,country,currency,stars").eq("category", "hotel").order("name"),
     supabase.from("hotel_rate").select("*"),
     supabase.from("stop_sale").select("*"),
@@ -27,6 +27,8 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     supabase.from("partner").select("id,name,default_commission_pct,default_pax_tiers").eq("status", "active").order("name"),
     supabase.from("landmark").select("id,name,city,description").eq("active", true).order("city"),
     supabase.from("restaurant").select("id,name,city").eq("active", true).order("city"),
+    // Spec Pack S1 (D5=A): typical meal price defaults seed a NEW quote's meal lines (immutability-safe)
+    supabase.from("meal_price_default").select("country,office_id,meal_kind,label,price_pp,currency,valid_from,valid_to,active").eq("active", true),
     supabase.from("tenant_settings").select("config").maybeSingle(), // P1-A1: FX defaults for NEW quotes
     supabase.from("profile").select("role").eq("id", user.id).single(), // S3/LEG-010: Finance read-only + save-as-default gate
   ]);
@@ -82,6 +84,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
       hotels={hotels ?? []} rates={rates ?? []} stops={stops ?? []} partners={partners ?? []} loaded={loaded}
       templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults} validityDaysDefault={validityDaysDefault} commercialDefaults={commercialDefaults}
       role={(prof?.role as string) ?? "regular"}
+      mealDefaults={mealDefaults ?? []}
     />
   );
 }

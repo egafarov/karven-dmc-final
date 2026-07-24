@@ -4,19 +4,28 @@ import { revalidatePath } from "next/cache";
 import { actionContext as context } from "@/lib/supabase/actionContext";
 import { nonNeg, clampPct, cap, oneOf } from "@/lib/validate";
 import { HALAL, MENU_TYPES, APPLIES } from "@/lib/restaurant/menu";
+import { normalizeCuisines, primaryCuisine } from "@/lib/restaurant/cuisines";
 
 export interface RestaurantInput {
-  code?: string; name: string; country?: string; city?: string; cuisine?: string; capacity?: number;
+  code?: string; name: string; country?: string; city?: string; cuisine?: string; cuisines?: string[]; capacity?: number;
   halal?: string; availability?: string; phone?: string; email?: string; website?: string; address?: string;
   commissionable?: boolean; commissionPct?: number; commissionNote?: string; notes?: string;
+}
+
+/** Multi-cuisine (Spec Pack S1): normalise the full set and derive the legacy primary `cuisine`
+ *  (kept for back-compat readers). Falls back to the single `cuisine` when no array is supplied. */
+function cuisineCols(input: RestaurantInput): { cuisines: string[]; cuisine: string | null } {
+  const cuisines = normalizeCuisines(input.cuisines, input.cuisine);
+  return { cuisines, cuisine: primaryCuisine(cuisines) };
 }
 
 export async function createRestaurant(input: RestaurantInput): Promise<string> {
   const { supabase, userId, tenantId } = await context();
   if (!input.name?.trim()) throw new Error("Restaurant name is required.");
+  const cc = cuisineCols(input);
   const { data, error } = await supabase.from("restaurant").insert({
     tenant_id: tenantId, code: cap(input.code, 16) || null, name: cap(input.name, 160),
-    country: cap(input.country, 80) || null, city: cap(input.city, 80) || null, cuisine: cap(input.cuisine, 60) || null,
+    country: cap(input.country, 80) || null, city: cap(input.city, 80) || null, cuisine: cc.cuisine, cuisines: cc.cuisines,
     capacity: Math.max(0, Math.round(Number(input.capacity) || 0)), halal: oneOf(input.halal, HALAL, "Not halal"),
     availability: cap(input.availability, 120) || null, phone: cap(input.phone, 80) || null, email: cap(input.email, 160) || null,
     website: cap(input.website, 160) || null, address: cap(input.address, 300) || null,
@@ -30,9 +39,10 @@ export async function createRestaurant(input: RestaurantInput): Promise<string> 
 
 export async function updateRestaurant(id: string, input: RestaurantInput): Promise<void> {
   const { supabase } = await context();
+  const cc = cuisineCols(input);
   const { data, error } = await supabase.from("restaurant").update({
     code: cap(input.code, 16) || null, name: cap(input.name, 160) || "Restaurant",
-    country: cap(input.country, 80) || null, city: cap(input.city, 80) || null, cuisine: cap(input.cuisine, 60) || null,
+    country: cap(input.country, 80) || null, city: cap(input.city, 80) || null, cuisine: cc.cuisine, cuisines: cc.cuisines,
     capacity: Math.max(0, Math.round(Number(input.capacity) || 0)), halal: oneOf(input.halal, HALAL, "Not halal"),
     availability: cap(input.availability, 120) || null, phone: cap(input.phone, 80) || null, email: cap(input.email, 160) || null,
     website: cap(input.website, 160) || null, address: cap(input.address, 300) || null,
