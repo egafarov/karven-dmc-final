@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import NumberField from "@/components/ui/NumberField";
 import { LANGS, LICENSES, fullDayRate } from "@/lib/guide/rates";
 import { createGuide, updateGuide, setGuideActive, saveGuideRate, deleteGuideRate, type GuideInput, type GuideRateInput } from "./actions";
 
@@ -104,7 +105,7 @@ function GuideForm({ initial, title, isAdmin, busy, onSave, onCancel }: { initia
         <label className="text-xs text-slate-600">Date of birth<input type="date" value={f.dob ?? ""} onChange={(e) => set({ dob: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">License<input list="lic" value={f.license ?? ""} onChange={(e) => set({ license: e.target.value })} className={inp + " w-full"} /><datalist id="lic">{LICENSES.map((l) => <option key={l} value={l} />)}</datalist></label>
         <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!f.guideDriver} onChange={(e) => set({ guideDriver: e.target.checked })} /> Guide-driver (can guide while driving)</label>
-        <label className="text-xs text-slate-600">Rating (1–10){isAdmin ? <input type="number" min={0} max={10} value={f.rating ?? 0} onChange={(e) => set({ rating: parseInt(e.target.value) || 0 })} className={inp + " w-full"} /> : <div className="mt-1 rounded bg-slate-100 px-2 py-1 text-slate-500">{f.rating || "—"} · Admin-only</div>}</label>
+        <label className="text-xs text-slate-600">Rating (1–10){isAdmin ? <NumberField emptyAsZero min={0} max={10} value={f.rating} onChange={(v) => set({ rating: v ?? 0 })} className={inp + " w-full"} /> : <div className="mt-1 rounded bg-slate-100 px-2 py-1 text-slate-500">{f.rating || "—"} · Admin-only</div>}</label>
       </div>
       <div className="mt-3 text-xs font-semibold text-slate-600">Languages</div>
       <div className="mt-1 flex flex-wrap gap-1.5">
@@ -183,7 +184,7 @@ function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rate
           {canEdit && (rEdit !== null
             ? <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-5">
                 <input placeholder="Service type" value={rf.serviceType} onChange={(e) => setRf({ ...rf, serviceType: e.target.value })} className={inp + " sm:col-span-2"} />
-                <input type="number" step="any" placeholder="Amount" value={rf.amount ?? 0} onChange={(e) => setRf({ ...rf, amount: parseFloat(e.target.value) || 0 })} className={inp} />
+                <NumberField emptyAsZero step="any" placeholder="Amount" value={rf.amount} onChange={(v) => setRf({ ...rf, amount: v ?? 0 })} className={inp} />
                 <input placeholder="Cur" value={rf.currency ?? ""} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp} />
                 <input type="date" value={rf.validTo ?? ""} onChange={(e) => setRf({ ...rf, validTo: e.target.value })} className={inp} />
                 <input placeholder="Note" value={rf.note ?? ""} onChange={(e) => setRf({ ...rf, note: e.target.value })} className={inp + " sm:col-span-3"} />

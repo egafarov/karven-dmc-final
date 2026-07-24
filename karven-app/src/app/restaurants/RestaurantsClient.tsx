@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import NumberField from "@/components/ui/NumberField";
 import { HALAL, MENU_TYPES, APPLIES, CUISINES } from "@/lib/restaurant/menu";
 import {
   createRestaurant, updateRestaurant, setRestaurantActive, saveMenu, setMenuActive, saveContact, setContactActive,
@@ -127,7 +128,7 @@ function RestaurantForm({ initial, title, busy, onSave, onCancel }: { initial: R
         <label className="text-xs text-slate-600">Cuisine<input list="cuisines" value={f.cuisine ?? ""} onChange={(e) => set({ cuisine: e.target.value })} className={inp + " w-full"} /><datalist id="cuisines">{CUISINES.map((c) => <option key={c} value={c} />)}</datalist></label>
         <label className="text-xs text-slate-600">Country<input value={f.country ?? ""} onChange={(e) => set({ country: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => set({ city: e.target.value })} className={inp + " w-full"} /></label>
-        <label className="text-xs text-slate-600">Max capacity (pax)<input type="number" value={f.capacity ?? 0} onChange={(e) => set({ capacity: parseInt(e.target.value) || 0 })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Max capacity (pax)<NumberField emptyAsZero value={f.capacity} onChange={(v) => set({ capacity: v ?? 0 })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Halal<select value={f.halal} onChange={(e) => set({ halal: e.target.value })} className={inp + " w-full"}>{HALAL.map((h) => <option key={h}>{h}</option>)}</select></label>
         <label className="text-xs text-slate-600">Availability<input value={f.availability ?? ""} onChange={(e) => set({ availability: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Phone<input value={f.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} className={inp + " w-full"} /></label>
@@ -139,7 +140,7 @@ function RestaurantForm({ initial, title, busy, onSave, onCancel }: { initial: R
         <label className="flex items-center gap-2 text-xs font-semibold text-purple-800"><input type="checkbox" checked={!!f.commissionable} onChange={(e) => set({ commissionable: e.target.checked })} /> Commissionable (no prepaid menu — clients pay, restaurant pays us commission, entered per reservation into P/L)</label>
         {f.commissionable && (
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <label className="text-xs text-slate-600">Typical commission %<input type="number" step="any" value={f.commissionPct ?? 0} onChange={(e) => set({ commissionPct: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Typical commission %<NumberField emptyAsZero step="any" value={f.commissionPct} onChange={(v) => set({ commissionPct: v ?? 0 })} className={inp + " w-full"} /></label>
             <label className="col-span-2 text-xs text-slate-600">Commission note<input value={f.commissionNote ?? ""} onChange={(e) => set({ commissionNote: e.target.value })} className={inp + " w-full"} /></label>
           </div>
         )}
@@ -281,12 +282,12 @@ function MenusTab({ r, menus, canEdit, busy, wrap }: { r: R; menus: Menu[]; canE
             <label className="col-span-2 text-xs text-slate-600">Name<input value={f.name} onChange={(e) => set({ name: e.target.value })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Type<select value={f.menuType} onChange={(e) => set({ menuType: e.target.value })} className={inp + " w-full"}>{MENU_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
             <label className="text-xs text-slate-600">Applies<select value={f.applies} onChange={(e) => set({ applies: e.target.value })} className={inp + " w-full"}>{APPLIES.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label className="text-xs text-slate-600">Cost / person<input type="number" step="any" value={f.costPp ?? 0} onChange={(e) => set({ costPp: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Cost / person<NumberField emptyAsZero step="any" value={f.costPp} onChange={(v) => set({ costPp: v ?? 0 })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Currency<input value={f.currency ?? ""} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Valid to<input type="date" value={f.validTo ?? ""} onChange={(e) => set({ validTo: e.target.value })} className={inp + " w-full"} /></label>
-            <label className="text-xs text-slate-600">Group min (pax)<input type="number" value={f.minPax ?? 0} onChange={(e) => set({ minPax: parseInt(e.target.value) || 0 })} className={inp + " w-full"} /></label>
-            <label className="text-xs text-slate-600">Under-min price<input type="number" step="any" value={f.underMinPrice ?? 0} onChange={(e) => set({ underMinPrice: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
-            <label className="text-xs text-slate-600">Free guide if ≥ (pax)<input type="number" value={f.guideFreeMin ?? 0} onChange={(e) => set({ guideFreeMin: parseInt(e.target.value) || 0 })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Group min (pax)<NumberField emptyAsZero value={f.minPax} onChange={(v) => set({ minPax: v ?? 0 })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Under-min price<NumberField emptyAsZero step="any" value={f.underMinPrice} onChange={(v) => set({ underMinPrice: v ?? 0 })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Free guide if ≥ (pax)<NumberField emptyAsZero value={f.guideFreeMin} onChange={(v) => set({ guideFreeMin: v ?? 0 })} className={inp + " w-full"} /></label>
           </div>
           <label className="mt-3 block text-xs text-slate-600">Menu content<textarea value={f.content ?? ""} onChange={(e) => set({ content: e.target.value })} rows={2} className={inp + " w-full"} /></label>
           <div className="mt-3 flex gap-2">

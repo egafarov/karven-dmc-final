@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import NumberField from "@/components/ui/NumberField";
 import { saveExtra, setExtraActive, deleteExtra, type ExtraInput } from "./actions";
 
 type E = { id: string; name: string; supplier: string | null; office_id: string | null; city: string | null; type: string; unit: string; cost: number; currency: string; min_pax: number; lead_time: string | null; commissionable: boolean; note: string | null; active: boolean };
@@ -65,7 +66,7 @@ export default function ExtraServicesClient({ services, offices, canEdit }: { se
               <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => setF({ ...f, city: e.target.value })} className={inp + " w-full"} /></label>
               <label className="text-xs text-slate-600">Type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} className={inp + " w-full"}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
               <label className="text-xs text-slate-600">Unit<select value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} className={inp + " w-full"}>{UNITS.map((u) => <option key={u} value={u}>{u} — {UNIT_LABEL[u]}</option>)}</select></label>
-              <label className="text-xs text-slate-600">Cost<input type="number" step="any" value={f.cost ?? 0} onChange={(e) => setF({ ...f, cost: parseFloat(e.target.value) || 0 })} className={inp + " w-full"} /></label>
+              <label className="text-xs text-slate-600">Cost<NumberField emptyAsZero step="any" value={f.cost} onChange={(v) => setF({ ...f, cost: v ?? 0 })} className={inp + " w-full"} /></label>
               <label className="text-xs text-slate-600">Currency<input value={f.currency ?? ""} onChange={(e) => setF({ ...f, currency: e.target.value })} className={inp + " w-full"} /></label>
               <label className="text-xs text-slate-600">Min pax<input type="number" value={f.minPax ?? 1} onChange={(e) => setF({ ...f, minPax: parseInt(e.target.value) || 1 })} className={inp + " w-full"} /></label>
               <label className="text-xs text-slate-600">Lead time<input value={f.leadTime ?? ""} onChange={(e) => setF({ ...f, leadTime: e.target.value })} className={inp + " w-full"} /></label>

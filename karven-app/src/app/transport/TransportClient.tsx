@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import NumberField from "@/components/ui/NumberField";
 import PageHeader from "@/components/nav/PageHeader";
 import { Button, Badge } from "@/components/ui/primitives";
 import { VEHICLE_CATEGORIES, suggestVehicle } from "@/lib/transport/vehicles";
@@ -81,7 +82,7 @@ function VehiclesTab({ vehicles, canEdit, busy, wrap }: { vehicles: V[]; canEdit
 
       <div className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
         <span className="text-xs font-semibold text-slate-600">Suggestion test:</span> for
-        <input type="number" value={testPax} onChange={(e) => setTestPax(parseInt(e.target.value) || 0)} className={inp + " mx-2 w-16"} />pax →
+        <NumberField emptyAsZero value={testPax} onChange={(v) => setTestPax(v ?? 0)} className={inp + " mx-2 w-16"} />pax →
         {sug.vehicle ? <b className="ml-1 text-[#0c6f84]"> {sug.vehicle.name} (≤{sug.vehicle.max_capacity})</b> : <span className="ml-1 text-slate-400"> no vehicle</span>}
         {sug.overCapacity && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">⚠ over capacity — allowed but flagged</span>}
       </div>
@@ -92,8 +93,8 @@ function VehiclesTab({ vehicles, canEdit, busy, wrap }: { vehicles: V[]; canEdit
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <input placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp + " sm:col-span-2"} />
               <select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} className={inp}>{VEHICLE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
-              <input type="number" placeholder="Max cap." value={f.maxCapacity ?? 0} onChange={(e) => setF({ ...f, maxCapacity: parseInt(e.target.value) || 0 })} className={inp} />
-              <input type="number" placeholder="Suggested from" value={f.suggestedMin ?? 0} onChange={(e) => setF({ ...f, suggestedMin: parseInt(e.target.value) || 0 })} className={inp} />
+              <NumberField emptyAsZero placeholder="Max cap." value={f.maxCapacity} onChange={(v) => setF({ ...f, maxCapacity: v ?? 0 })} className={inp} />
+              <NumberField emptyAsZero placeholder="Suggested from" value={f.suggestedMin} onChange={(v) => setF({ ...f, suggestedMin: v ?? 0 })} className={inp} />
               <input placeholder="Note" value={f.note ?? ""} onChange={(e) => setF({ ...f, note: e.target.value })} className={inp + " sm:col-span-3"} />
               <div className="flex gap-2 sm:col-span-2"><button onClick={() => { if (!f.name.trim()) return; wrap(async () => { await saveVehicle(edit || null, f); setEdit(null); }); }} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save</button><button onClick={() => setEdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
             </div>
@@ -230,7 +231,7 @@ function RoutesTab({ routes, canEdit, busy, wrap }: { routes: Rt[]; canEdit: boo
               <input placeholder="Country" value={f.country ?? ""} onChange={(e) => setF({ ...f, country: e.target.value })} className={inp} />
               <input placeholder="From" value={f.fromPlace ?? ""} onChange={(e) => setF({ ...f, fromPlace: e.target.value })} className={inp} />
               <input placeholder="To" value={f.toPlace ?? ""} onChange={(e) => setF({ ...f, toPlace: e.target.value })} className={inp} />
-              <input type="number" placeholder="km" value={f.km ?? 0} onChange={(e) => setF({ ...f, km: parseInt(e.target.value) || 0 })} className={inp} />
+              <NumberField emptyAsZero placeholder="km" value={f.km} onChange={(v) => setF({ ...f, km: v ?? 0 })} className={inp} />
               <input placeholder="~ Drive" value={f.driveTime ?? ""} onChange={(e) => setF({ ...f, driveTime: e.target.value })} className={inp} />
               <input placeholder="Note" value={f.note ?? ""} onChange={(e) => setF({ ...f, note: e.target.value })} className={inp} />
             </div>
