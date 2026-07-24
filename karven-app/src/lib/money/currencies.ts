@@ -20,3 +20,12 @@ export function currencyOptions(current: string | null | undefined): string[] {
   const base = [...SUPPLIER_CURRENCIES] as string[];
   return cur && !base.includes(cur) ? [cur, ...base] : base;
 }
+
+/** Canonical <select> value for a (possibly legacy) stored currency: trim + uppercase, blank
+ *  falls back to USD. Guaranteed to equal one of currencyOptions(current)'s entries, so a
+ *  free-text-to-dropdown conversion never leaves the control on a non-matching value (whitespace
+ *  like " USD" / " eur ", or a lowercase code) — which would misrepresent the saved currency and
+ *  risk a one-click overwrite. */
+export function currencyValue(current: string | null | undefined): string {
+  return (current ?? "").trim().toUpperCase() || "USD";
+}

@@ -19,7 +19,7 @@ describe("alpha Repair Pack 1 — HotelsManager data-entry", () => {
 
   it("imports the shared NumberField and the centralized currency list", () => {
     expect(src).toContain('import NumberField from "@/components/ui/NumberField"');
-    expect(src).toContain('import { currencyOptions } from "@/lib/money/currencies"');
+    expect(src).toContain('import { currencyOptions, currencyValue } from "@/lib/money/currencies"');
   });
 
   it("rate money inputs use NumberField — the buggy free-typed money pattern is gone", () => {
@@ -32,12 +32,18 @@ describe("alpha Repair Pack 1 — HotelsManager data-entry", () => {
   it("currency is a constrained select from the shared list, not a free-text input", () => {
     expect(src).toContain("currencyOptions(f.currency).map");
     expect(src).toContain("currencyOptions(rf.currency).map");
-    // the select value is case-normalized so a lowercase legacy code (e.g. "eur") still
-    // matches its option and is never misrepresented as USD or silently overwritten.
-    expect(src).toContain('(f.currency || "USD").toUpperCase()');
-    expect(src).toContain('(rf.currency || "USD").toUpperCase()');
+    // the select value is trim + case-normalized (via currencyValue) so a whitespace/lowercase
+    // legacy code still matches its option and is never misrepresented as USD or overwritten.
+    expect(src).toContain("value={currencyValue(f.currency)}");
+    expect(src).toContain("value={currencyValue(rf.currency)}");
     expect(src).not.toContain("Default currency<input");
     expect(src).not.toContain("Currency<input value={rf.currency");
+  });
+
+  it("clamps negative hotel rate money values to >= 0 at save time", () => {
+    expect(src).toContain("Math.max(0, rf.single ?? 0)");
+    expect(src).toContain("Math.max(0, rf.doubleSuppl ?? 0)");
+    expect(src).toContain("Math.max(0, rf.extraBed ?? 0)");
   });
 });
 

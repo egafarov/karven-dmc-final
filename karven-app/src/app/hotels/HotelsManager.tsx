@@ -12,7 +12,7 @@ import {
   type HotelInput, type RateInput, type StopInput, type HotelContactInput,
 } from "./hotelActions";
 import NumberField from "@/components/ui/NumberField";
-import { currencyOptions } from "@/lib/money/currencies";
+import { currencyOptions, currencyValue } from "@/lib/money/currencies";
 
 type H = { id: string; name: string; city: string | null; country: string | null; stars: number | null; currency: string; website: string | null; phone: string | null; address: string | null; contract_until: string | null; room_types: string[]; occupancy: string[]; child_policy: string | null; notes: string | null; active: boolean };
 type Rate = { id: string; supplier_id: string; market: string; board: string; currency: string; sgl: number; dbl_twin: number; trpl: number | null; exb: number; chd_no_bed: number | null; chd_bed: number | null; valid_from: string; valid_to: string; contract_ref: string | null; active: boolean };
@@ -121,7 +121,7 @@ function HotelForm({ initial, title, busy, onSave, onCancel }: { initial: HotelI
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label className="text-xs text-slate-600">Hotel name<input value={f.name} onChange={(e) => set({ name: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Category (★)<select value={f.stars ?? 4} onChange={(e) => set({ stars: parseInt(e.target.value) })} className={inp + " w-full"}>{STARS.map((s) => <option key={s} value={s}>{s}★</option>)}</select></label>
-        <label className="text-xs text-slate-600">Default currency<select value={(f.currency || "USD").toUpperCase()} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(f.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+        <label className="text-xs text-slate-600">Default currency<select value={currencyValue(f.currency)} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(f.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
         <label className="text-xs text-slate-600">Country<input value={f.country ?? ""} onChange={(e) => set({ country: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => set({ city: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Contract until<input type="date" value={f.contractUntil ?? ""} onChange={(e) => set({ contractUntil: e.target.value })} className={inp + " w-full"} /></label>
@@ -234,11 +234,11 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }:
                   <label className="text-xs text-slate-600">Single / night<NumberField emptyAsZero min={0} step="any" value={rf.single} onChange={(v) => setRf({ ...rf, single: v ?? 0 })} className={inp + " w-full"} /></label>
                   <label className="text-xs text-slate-600">Double supplement<NumberField emptyAsZero min={0} step="any" value={rf.doubleSuppl} onChange={(v) => setRf({ ...rf, doubleSuppl: v ?? 0 })} className={inp + " w-full"} /></label>
                   <label className="text-xs text-slate-600">Extra bed<NumberField emptyAsZero min={0} step="any" value={rf.extraBed} onChange={(v) => setRf({ ...rf, extraBed: v ?? 0 })} className={inp + " w-full"} /></label>
-                  <label className="text-xs text-slate-600">Currency<select value={(rf.currency || "USD").toUpperCase()} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(rf.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+                  <label className="text-xs text-slate-600">Currency<select value={currencyValue(rf.currency)} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(rf.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                   <label className="text-xs text-slate-600">Contract ref<input value={rf.contractRef ?? ""} onChange={(e) => setRf({ ...rf, contractRef: e.target.value })} className={inp + " w-full"} /></label>
                 </div>
                 <div className="mt-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600">Preview (2 nts): DBL pp <b>{prev.dblPP}</b> · Single suppl <b>{prev.ss}</b> · DBL+EXB pp <b>{prev.exbPP}</b></div>
-                <div className="mt-2 flex gap-2"><button onClick={() => wrap(async () => { await saveHotelRate(rEdit || null, rf); setREdit(null); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save rate</button><button onClick={() => setREdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
+                <div className="mt-2 flex gap-2"><button onClick={() => wrap(async () => { await saveHotelRate(rEdit || null, { ...rf, single: Math.max(0, rf.single ?? 0), doubleSuppl: Math.max(0, rf.doubleSuppl ?? 0), extraBed: Math.max(0, rf.extraBed ?? 0) }); setREdit(null); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save rate</button><button onClick={() => setREdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
               </div>
             : <button onClick={rNew} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add rate</button>)}
           <p className="mt-2 text-xs text-slate-400">Stored as Single + Double-supplement + Extra bed. The engine prices each night by the rate valid that night (newest wins on overlap). Group rate auto-applies from 10 rooms.</p>
