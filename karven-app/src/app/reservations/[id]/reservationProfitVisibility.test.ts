@@ -40,7 +40,10 @@ describe("reservation detail — commission + co-work revenue are finance-only s
 
   it("finance profit surfaces are gated (not removed) — Admin/Master/Finance behavior unchanged", () => {
     expect(clientSrc).toContain("Reservation P&amp;L (USD)"); // P&L section still present
-    expect(clientSrc).toContain("{props.showProfit !== false && ("); // …still behind the same gate
+    // hardened: gated by the fail-closed showProfit local (=== true) — a missing prop hides profit.
+    expect(clientSrc).toContain("const showProfit = props.showProfit === true");
+    expect(clientSrc).toContain("{showProfit && ("); // P&L still behind the profit gate
+    expect(clientSrc).not.toContain("{props.showProfit !== false && ("); // old fail-open form gone
     // optionals net-profit + settlement remain keyed on showProfit
     expect(clientSrc).toMatch(/rsegs\.length > 0 && showProfit/);
   });
