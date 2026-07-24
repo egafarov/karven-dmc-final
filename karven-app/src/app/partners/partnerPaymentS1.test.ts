@@ -166,9 +166,14 @@ describe("UI — payment card + schedule card (LEG-003/004)", () => {
     expect(scheduleCard).toContain("not the local tour end");
     expect(scheduleCard).toContain("unresolved — needs return home date");
     expect(scheduleCard).toContain("derivePaymentSchedule({");
-    // the derivation anchors to start_date (arrival) + return home ONLY — no end-date input exists
+    // the payment-schedule DERIVATION anchors to start_date (arrival) + return home ONLY (never end_date)
     expect(scheduleCard).toContain("arrivalDate: props.startDate");
-    expect(scheduleCard).not.toContain("endDate");
+    // RP3 — the card now offers an EXPLICIT one-click "Use tour end date" prefill (user-chosen),
+    // so endDate is referenced; the LEG-004 invariant is that it is NEVER auto-derived on load.
+    expect(scheduleCard).toContain("Use tour end date");
+    expect(scheduleCard).toContain('useState(props.returnHomeDate ?? "")'); // initial = persisted value only
+    expect(scheduleCard).not.toMatch(/useEffect\([^)]*setHomeDate/); // never auto-fills via an effect
+    expect(scheduleCard).not.toContain("useState(props.returnHomeDate ?? props.endDate"); // not seeded from tour end
     expect(resDetail).toContain("<PaymentScheduleCard");
     expect(resDetailPage).toContain("return_home_date");
   });

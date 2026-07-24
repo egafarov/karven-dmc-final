@@ -202,6 +202,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           reservationId={r.id}
           status={r.status}
           startDate={r.start_date}
+          endDate={r.end_date}
           returnHomeDate={r.return_home_date}
           termCode={r.payment_term_code}
           method={r.payment_method}
@@ -209,10 +210,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           creditDays={r.credit_days}
         />
 
-        {props.truth && (
+        {props.truth && (r.market === "individual" ? (
+          // RP3 — Individual / FIT bookings: the group-lifecycle truth panel (held rooms, rooming
+          // status & mix, expected/actual group pax & FOC, quoted tier, released rooms) is group-only
+          // and irrelevant here. De-emphasize to a short note; pax & rooming live in Travelers & rooming
+          // below. Conservative: service lines, documents, supplier readiness, finance and invoice/payment
+          // are untouched (they stay relevant to individual bookings).
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Group lifecycle</h2>
+            <p className="text-xs text-slate-500">This is an <b>Individual / FIT</b> booking — group-only tracking (sales stage, held rooms, rooming status &amp; mix, expected/actual group pax &amp; FOC, quoted tier, released rooms) doesn&apos;t apply. Pax and rooming are managed in <b>Travelers &amp; rooming</b> below.</p>
+          </section>
+        ) : (
           <TruthPanel reservationId={r.id} t={props.truth} tierOptions={props.tierOptions ?? []}
             editable={props.header?.editable ?? (r.status !== "cancelled" && r.status !== "archived")} />
-        )}
+        ))}
 
         {/* CORE-3A B3 — operational supplier assignment & readiness (additive section; no financial data,
             per-reservation scope). Write-path is the B2 RPC-backed actions; RLS/0065 remain the boundary. */}
@@ -265,7 +276,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {holdSum.belowThreshold && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
+                  {/* RP3 addendum — the 10-room GROUP threshold is a group concept; suppress this warning for
+                      individual/FIT bookings (the hold-management controls themselves stay: they are valid for an
+                      individual hotel booking on option). */}
+                  {holdSum.belowThreshold && r.market !== "individual" && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
                   {holdSum.isGroup && <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Group · {holdSum.confirmedRooms} rooms</span>}
                   {holds.length === 0 && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
                 </div>
