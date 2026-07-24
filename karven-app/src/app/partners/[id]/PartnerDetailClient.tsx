@@ -42,7 +42,12 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
   async function save() {
     setBusy(true); setMsg(null);
     try {
-      await updatePartner(p.id, { ...form, credit_limit: form.credit_limit === "" ? null : Number(form.credit_limit) });
+      const patch: Record<string, unknown> = { ...form };
+      // credit_limit is gated to Admin/Master/Finance: include it ONLY when the field is shown, so a
+      // non-privileged save never sends it (the server also drops it + the loader strips it — defense in depth).
+      if (props.canSeePayment) patch.credit_limit = form.credit_limit === "" ? null : Number(form.credit_limit);
+      else delete patch.credit_limit;
+      await updatePartner(p.id, patch);
       setMsg("Saved ✓"); router.refresh();
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
@@ -75,7 +80,9 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
             <F label="Billing currency"><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Default commission %"><input type="number" step="any" value={form.default_commission_pct} onChange={(e) => setForm({ ...form, default_commission_pct: parseFloat(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
             <F label="Segment focus"><input value={form.segment_focus} onChange={(e) => setForm({ ...form, segment_focus: e.target.value })} className={inp + " w-full"} /></F>
-            <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /><span className="mt-1 block text-[11px] leading-snug text-slate-500">Max outstanding balance for this partner.{props.canSeePayment ? " Payment term & credit days are set under Payment policy." : ""}</span></F>
+            {/* Owner decision (2026-07-24): credit_limit is gated to Admin/Master/Finance — shown ONLY
+                when canSeePayment (like the Payment policy card). Non-privileged roles never see it. */}
+            {props.canSeePayment && <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /><span className="mt-1 block text-[11px] leading-snug text-slate-500">Max outstanding balance for this partner. Payment term &amp; credit days are set under Payment policy.</span></F>}
           </div>
           <F label="Notes" className="mt-3"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inp + " w-full"} rows={2} /></F>
           <button onClick={save} disabled={busy} className="mt-3 rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>

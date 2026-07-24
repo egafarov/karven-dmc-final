@@ -58,3 +58,27 @@ describe("supplier-side operational finance is untouched (Supervisor/Regular kee
     expect(reservationClient).not.toContain("canSeePartnerPaymentTerms");
   });
 });
+
+// Owner decision (2026-07-24) — credit_limit is a commercial figure gated EXACTLY like partner
+// payment terms (Admin/Master/Finance only), via the SAME canSeePartnerPaymentTerms helper.
+describe("partner credit_limit is gated exactly like payment terms (owner 2026-07-24)", () => {
+  it("loader strips credit_limit from the row sent to unauthorized roles (never reaches the client)", () => {
+    expect(detailPage).toContain("credit_days: null, credit_limit: null");
+  });
+  it("client renders the Credit limit field ONLY when canSeePayment", () => {
+    expect(detailClient).toContain('props.canSeePayment && <F label="Credit limit"');
+    // and the non-privileged save omits credit_limit (never clobbers it)
+    expect(detailClient).toContain("else delete patch.credit_limit;");
+  });
+  it("updatePartner drops a non-privileged credit_limit write (clobber-safe; other edits still save)", () => {
+    expect(actions).toContain('if ("credit_limit" in clean && !canSeePartnerPaymentTerms(role)) delete clean.credit_limit;');
+  });
+  it("createPartner ignores credit_limit from a non-privileged creator (defense in depth)", () => {
+    expect(actions).toContain("credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null");
+  });
+  it("does NOT remove unrelated partner fields — the allowed patch list still carries them all", () => {
+    for (const f of ["name", "tier", "status", "currency", "segment_focus", "default_commission_pct", "notes"])
+      expect(actions).toContain(`"${f}"`);
+    expect(actions).toContain('"credit_limit"'); // still allowed — privileged roles keep full edit/save
+  });
+});

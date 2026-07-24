@@ -54,10 +54,12 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
   // For Supervisor/Regular, strip the four payment fields server-side (never sent to the client) and
   // filter their migration-review notes; the Payment card is also gated below. Supplier-side operational
   // finance is unaffected — this is a partner-side gate only.
+  // Owner decision (2026-07-24): credit_limit is a commercial figure gated EXACTLY like payment terms —
+  // strip it too for Supervisor/Regular so it is never sent to their client (Admin/Master/Finance keep it).
   const canSeePayment = canSeePartnerPaymentTerms(role);
   const partnerForClient = canSeePayment ? partner : {
     ...partner, payment_term_code: null, payment_method: null,
-    prepayment_days_before_arrival: null, credit_days: null,
+    prepayment_days_before_arrival: null, credit_days: null, credit_limit: null,
   };
   const reviewNotesForClient = canSeePayment ? reviewNotes : reviewNotes.filter((n) => n.field !== "payment_terms");
 
