@@ -73,7 +73,7 @@ describe("detail wiring — Services panel is direct-only (quote regression shie
     expect(detailClient).not.toContain("DirectServicesPanel");
   });
   it("reservation-level P&L card keeps its existing profit gate (unchanged by PR-2)", () => {
-    expect(detailClient).toContain("{props.showProfit !== false && (");
+    expect(detailClient).toContain("{showProfit && ("); // hardened: fail-closed showProfit local gate
     expect(detailPage).toContain("revenueUSD={showProfit ? revenueUSD : 0}");
   });
 });

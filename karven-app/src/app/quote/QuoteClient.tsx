@@ -569,7 +569,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         </Card>
 
         {/* RESULTS */}
-        <Card title="Price per pax tier" sub={`Supplier costs convert to the sale currency (${saleCurrency}); markup/fixed profit is added in it; the partner is QUOTED in ${saleCurrency}, rounded up to the cent. The USD column is the management/P&L figure.`}>
+        <Card title="Price per pax tier" sub={`Supplier costs convert to the sale currency (${saleCurrency}); the markup/fixed uplift is added in it; the partner is QUOTED in ${saleCurrency}, rounded up to the cent. The USD column shows the sale price converted to USD for reference.`}>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tiersOrigin === "quotation" ? "border-violet-300 bg-violet-50 text-violet-700" : tiersOrigin === "partner" ? "border-sky-300 bg-sky-50 text-sky-700" : "border-slate-300 bg-slate-100 text-slate-600"}`}>
               {PAX_TIERS_ORIGIN_LABEL[tiersOrigin]}

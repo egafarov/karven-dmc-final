@@ -66,7 +66,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
   const amf = props.amf === true; // B2.3.4.2 — Admin/Master/Finance: payment void + guide-cash delete (D4/D5)
-  const showProfit = props.showProfit !== false; // profit/margin visible to Admin/Master/Finance only
+  const showProfit = props.showProfit === true; // fail-closed — a missing prop hides profit, never shows it (profit/margin: Admin/Master/Finance only)
   const linkedCost = new Set(props.linkedCostLineIds ?? []); // service-line-owned cost rows (direct reservations)
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
   // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
@@ -299,7 +299,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         )}
 
         {/* P&L — finance roles only (Admin/Master/Finance) */}
-        {props.showProfit !== false && (
+        {showProfit && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Reservation P&amp;L (USD)</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
