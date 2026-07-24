@@ -28,7 +28,7 @@ export interface CreatePartnerInput {
 }
 
 export async function createPartner(input: CreatePartnerInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId } = await context();
+  const { supabase, userId, tenantId, officeId, role } = await context();
   if (!input.name?.trim()) throw new Error("Partner name is required.");
   const countryCode = input.countryCode?.trim().toUpperCase();
   if (!countryCode) throw new Error("Country is required.");
@@ -47,7 +47,10 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
     tenant_id: tenantId, office_id: officeId, code, name: input.name.trim(),
     country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
     currency: input.currency || "USD",
-    segment_focus: input.segmentFocus || null, credit_limit: input.creditLimit ?? null,
+    segment_focus: input.segmentFocus || null,
+    // Owner decision (2026-07-24): only Admin/Master/Finance may set credit_limit (gated like payment
+    // terms). A non-privileged creator's value is ignored (stored null); no create UI exposes it today.
+    credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,
     default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
     created_by: userId, // payment policy starts unset (0070 canonical: null term + null days)
   }).select("id").single();
@@ -63,6 +66,13 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
     "payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"];
   const clean: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
+
+  // Owner decision (2026-07-24): credit_limit is a commercial figure gated EXACTLY like partner
+  // payment terms (Admin/Master/Finance only). A non-privileged edit must NEVER change it — drop it
+  // from the patch so their other profile edits still save while credit_limit stays untouched (no
+  // clobber). Privileged roles keep full edit/save. Defense-in-depth: the loader also strips it and
+  // the client hides the field for non-privileged.
+  if ("credit_limit" in clean && !canSeePartnerPaymentTerms(role)) delete clean.credit_limit;
 
   // Controlled payment policy (LEG-002/003): whenever ANY payment field is patched, the
   // FULL four-field tuple is validated/normalized as one unit (shared lib = mirror of the
