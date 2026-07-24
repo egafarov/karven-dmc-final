@@ -89,10 +89,15 @@ describe("loaders wire the new data", () => {
   });
 });
 
-describe("QuoteClient seeds new-quote meals but keeps loaded snapshots immutable", () => {
+describe("QuoteClient — explicit meal insert, no blind auto-seed, immutable loaded snapshots", () => {
   const src = read("../quote/QuoteClient.tsx");
-  it("seeds meal lines from defaults for a NEW quote", () => {
-    expect(src).toMatch(/seedQuoteLines\(DEMO_INPUT\.lines, props\.mealDefaults \?\? \[\]\)/);
+  it("a NEW quote is NOT auto-seeded from defaults — it uses the original base lines", () => {
+    expect(src).toMatch(/init\?\.lines\.length \? structuredClone\(init\.lines\) : structuredClone\(DEMO_INPUT\.lines\)/);
+    expect(src).not.toMatch(/seedQuoteLines/);
+  });
+  it("provides an EXPLICIT 'Add typical meal' picker that inserts exactly one line via mealDefaultToLine", () => {
+    expect(src).toMatch(/Add typical meal/);
+    expect(src).toMatch(/setLines\(\(p\) => \[\.\.\.p, mealDefaultToLine\(md\)\]\)/);
   });
   it("a LOADED quote still uses its frozen snapshot lines verbatim (immutability)", () => {
     expect(src).toMatch(/init\?\.lines\.length \? structuredClone\(init\.lines\)/);
@@ -130,9 +135,10 @@ describe("adversarial-review hardening (S1)", () => {
     expect(src).toMatch(/\(cap\(input\.currency, 8\) \|\| "USD"\)\.toUpperCase\(\)/);
     expect(src).toMatch(/valid-from must be on or before valid-to/i);
   });
-  it("meal-line seed normalises currency case and deep-clones (immutability parity)", () => {
+  it("meal-default helper normalises currency case and the blind seed helper is GONE", () => {
     const src = read("../../lib/restaurant/mealPriceDefault.ts");
     expect(src).toMatch(/\.trim\(\)\.toUpperCase\(\)/);
-    expect(src).toMatch(/structuredClone\(l\)/);
+    expect(src).not.toMatch(/seedQuoteLines/);
+    expect(src).not.toMatch(/resolveMealPriceDefault/);
   });
 });
