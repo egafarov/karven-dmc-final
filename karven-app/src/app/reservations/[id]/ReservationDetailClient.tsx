@@ -276,7 +276,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {holdSum.belowThreshold && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
+                  {/* RP3 addendum — the 10-room GROUP threshold is a group concept; suppress this warning for
+                      individual/FIT bookings (the hold-management controls themselves stay: they are valid for an
+                      individual hotel booking on option). */}
+                  {holdSum.belowThreshold && r.market !== "individual" && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
                   {holdSum.isGroup && <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Group · {holdSum.confirmedRooms} rooms</span>}
                   {holds.length === 0 && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
                 </div>

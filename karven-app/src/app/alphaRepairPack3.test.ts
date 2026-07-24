@@ -30,6 +30,21 @@ describe("RP3 item 2 — Individual/FIT hides the group-lifecycle truth panel", 
   });
 });
 
+describe("RP3 addendum — individual/FIT keep hotel-hold controls but drop the group-threshold noise", () => {
+  const src = stripComments(read("./reservations/[id]/ReservationDetailClient.tsx"));
+  it("keeps Option release deadline + Hotel holds (option-gated, valid for an individual hotel booking)", () => {
+    // the whole block is gated on option STATUS, never on market — it stays for individual bookings on option
+    expect(src).toContain('r.status === "option"');
+    expect(src).toContain("Option release deadline");
+    expect(src).toContain("Hotel holds");
+    expect(src).toContain("+ Add hold"); // hold-management controls remain available to individual bookings
+  });
+  it("suppresses only the 10-room GROUP threshold warning for individual/FIT", () => {
+    expect(src).toContain('holdSum.belowThreshold && r.market !== "individual"');
+    expect(src).toContain("below the 10-room group threshold"); // warning text unchanged (still shown for group)
+  });
+});
+
 describe("RP3 item 5 — return-home reminder + explicit tour-end helper (LEG-004 preserved)", () => {
   const src = stripComments(read("./reservations/[id]/PaymentScheduleCard.tsx"));
   const parent = stripComments(read("./reservations/[id]/ReservationDetailClient.tsx"));
