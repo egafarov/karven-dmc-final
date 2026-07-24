@@ -9,6 +9,7 @@ import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary } from "@/lib/reservation/holds";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
+import { formatDMYRange } from "@/lib/format/date";
 import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REASONS } from "@/lib/reservation/costsheet";
 import { guideBalances } from "@/lib/reservation/guidecash";
 import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
@@ -167,7 +168,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <PageHeader
           breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reservations", href: "/reservations" }, { label: r.code }]}
           title={<>{r.title} <span className="font-mono text-sm text-slate-500">{r.code}</span></>}
-          description={<>{r.partner_name ?? "—"} · {r.market} · {r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""} · {r.status === "draft" ? <span>Draft setup</span> : <span className="capitalize">{r.status}</span>}</>}
+          description={<>{r.partner_name ?? "—"} · {r.market} · {formatDMYRange(r.start_date, r.end_date)} · {r.status === "draft" ? <span>Draft setup</span> : <span className="capitalize">{r.status}</span>}</>}
           actions={
             r.status === "draft" ? (
               /* Drafts (0074): documents unlock after finalize — the doc routes refuse drafts

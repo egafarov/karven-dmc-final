@@ -12,6 +12,7 @@ import {
   effectiveStatus, isOverdue, kpiCounts, winRate, overdueCount, type PipelineQuote,
 } from "@/lib/quote/pipeline";
 import { setQuotationStatus, convertToReservation, setQuotationDates } from "../quote/actions";
+import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
   id: string; title: string; partner_name: string | null; market: string;
@@ -157,9 +158,9 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                         <Link href={`/quotations/${r.id}/sales-itinerary`} className="ml-2 text-xs text-slate-400 hover:text-[#0c6f84] hover:underline">doc ↗</Link>
                       </td>
                       <td>{r.partner_name ?? "—"}</td>
-                      <td className="text-xs">{r.start_date ?? "—"}{r.end_date ? `→${r.end_date}` : ""}</td>
+                      <td className="text-xs">{formatDMYRange(r.start_date, r.end_date)}</td>
                       <td className="text-right tabular-nums">{usd(r.value)}</td>
-                      <td className="text-xs text-slate-500">{r.sent_at ?? "—"}</td>
+                      <td className="text-xs text-slate-500">{formatDMY(r.sent_at)}</td>
                       <td><span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(eff)}`}>{QUOTATION_LABEL[eff]}</span></td>
                       <td>
                         {active ? (
