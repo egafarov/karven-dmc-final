@@ -6,6 +6,7 @@ import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
+import NumberField from "@/components/ui/NumberField";
 import { overlaps, dayWarnings, fmtMin, type PlanItem } from "@/lib/constructor/conflicts";
 import { DRAFT_COUNTRY_CODES, NIGHTS_MIN, NIGHTS_MAX, daysFromNights, nightsFromDateSpan, draftSummary, type DraftCountry } from "@/lib/constructor/drafts";
 import { createPlan, updatePlan, deletePlan, savePlanItems, type PlanItemInput } from "./actions";
@@ -66,7 +67,7 @@ export default function ConstructorClient({ plans, lib, plan, items }: { plans: 
             <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">New draft programme</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="text-xs text-slate-600">Name<input value={nf.name} onChange={(e) => setNf({ ...nf, name: e.target.value })} className={inp + " w-full"} placeholder="e.g. AZ 4N classic" /></label>
-              <label className="text-xs text-slate-600">Nights<input type="number" min={NIGHTS_MIN} max={NIGHTS_MAX} value={nf.nights} onChange={(e) => setNf({ ...nf, nights: Number(e.target.value) })} className={inp + " w-full"} /></label>
+              <label className="text-xs text-slate-600">Nights<NumberField emptyAsZero min={NIGHTS_MIN} max={NIGHTS_MAX} value={nf.nights} onChange={(v) => setNf({ ...nf, nights: v ?? 0 })} className={inp + " w-full"} /><span className="mt-0.5 block text-[11px] text-slate-400">= {daysFromNights(nf.nights) ?? "—"} days (nights + 1)</span></label>
               <div className="text-xs text-slate-600">Halal<label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={nf.halal} onChange={(e) => setNf({ ...nf, halal: e.target.checked })} /> <span className="text-slate-500">halal programme</span></label></div>
             </div>
             <div className="mt-3 text-xs text-slate-600">Countries<div className="mt-1"><CountryPicker value={nf.countries} onChange={(c) => setNf({ ...nf, countries: c })} /></div></div>
@@ -168,7 +169,7 @@ function Builder({ lib, plan, items, busy, setBusy, msg, setMsg, router }: { lib
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/constructor" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700">← Drafts</Link>
           <input value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} className={inp + " w-56 font-semibold"} />
-          <label className="text-xs text-slate-500">nights<input type="number" min={NIGHTS_MIN} max={NIGHTS_MAX} value={nights} onChange={(e) => { setNights(Number(e.target.value)); setDirty(true); }} className={inp + " ml-1 w-16"} /></label>
+          <label className="text-xs text-slate-500">nights<NumberField emptyAsZero min={NIGHTS_MIN} max={NIGHTS_MAX} value={nights} onChange={(v) => { setNights(v ?? 0); setDirty(true); }} className={inp + " ml-1 w-16"} /><span className="ml-1 text-[11px] text-slate-400">= {daysFromNights(nights) ?? "—"} days</span></label>
           <label className="flex items-center gap-1 text-xs text-slate-500"><input type="checkbox" checked={halal} onChange={(e) => { setHalal(e.target.checked); setDirty(true); }} /> halal</label>
           <div className="flex items-center gap-1 text-xs text-slate-500">countries<CountryPicker value={countries} onChange={(c) => { setCountries(c); setDirty(true); }} /></div>
           <div className="ml-auto flex gap-2">
