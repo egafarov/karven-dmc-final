@@ -10,6 +10,7 @@ import {
 import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, type CockpitRes } from "@/lib/reservation/cockpit";
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
+import { formatDMY } from "@/lib/format/date";
 
 // S1 / LEG-001: source market removed from active behavior (no cockpit field/sub-label).
 export type CockpitRow = {
@@ -148,7 +149,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                       <td className="whitespace-nowrap">{r.partner_name ?? "—"}</td>
                       <td>{r.countries.length ? r.countries.map((x) => <span key={x} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>) : <span className="text-slate-300">—</span>}</td>
                       <td className="whitespace-nowrap text-xs">
-                        {r.start_date ?? "—"}
+                        {formatDMY(r.start_date)}
                         <div className={ended || isDraft ? "text-slate-400" : d == null ? "text-slate-400" : d < 0 ? "text-slate-400" : d < 7 ? "font-bold text-red-600" : d < 30 ? "font-semibold text-amber-700" : "text-slate-400"}>
                           {isDraft ? "in setup" : ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
                         </div>
