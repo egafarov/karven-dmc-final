@@ -5,6 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import NumberField from "@/components/ui/NumberField";
+import { currencyOptions, currencyValue } from "@/lib/money/currencies";
 import { WEEKDAYS, closedDaysLabel, comboSaving } from "@/lib/landmark/days";
 import { createLandmark, updateLandmark, setLandmarkActive, createCombo, updateCombo, setComboActive, type LandmarkInput, type ComboInput } from "./actions";
 
@@ -95,7 +96,7 @@ export default function LandmarksClient({ landmarks, combos, members, canEdit }:
                   <label className="text-xs text-slate-600">Visit duration (min)<NumberField emptyAsZero value={form.durationMin} onChange={(v) => set({ durationMin: v ?? 0 })} className={inp + " w-full"} /></label>
                   <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={form.paid !== false} onChange={(e) => set({ paid: e.target.checked })} /> Paid entrance</label>
                   <label className="text-xs text-slate-600">Entrance fee (pp)<NumberField emptyAsZero step="any" disabled={form.paid === false} value={form.fee} onChange={(v) => set({ fee: v ?? 0 })} className={inp + " w-full disabled:opacity-50"} /></label>
-                  <label className="text-xs text-slate-600">Currency<input value={form.currency ?? ""} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"} /></label>
+                  <label className="text-xs text-slate-600">Currency<select value={currencyValue(form.currency)} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(form.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                   <label className="text-xs text-slate-600">Guide entry<select value={form.guide} onChange={(e) => set({ guide: e.target.value })} className={inp + " w-full"}><option>Free</option><option>Paid</option></select></label>
                   <label className="text-xs text-slate-600">Driver entry<select value={form.driver} onChange={(e) => set({ driver: e.target.value })} className={inp + " w-full"}><option>Free</option><option>Paid</option><option>n/a</option></select></label>
                 </div>
@@ -112,7 +113,7 @@ export default function LandmarksClient({ landmarks, combos, members, canEdit }:
                 <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!form.museumGuideRequired} onChange={(e) => set({ museumGuideRequired: e.target.checked })} /> Own museum guide required</label>
                   <label className="text-xs text-slate-600">Museum-guide cost (per group)<NumberField emptyAsZero step="any" disabled={!form.museumGuideRequired} value={form.museumGuideCost} onChange={(v) => set({ museumGuideCost: v ?? 0 })} className={inp + " w-full disabled:opacity-50"} /></label>
-                  <label className="text-xs text-slate-600">Museum-guide currency<input disabled={!form.museumGuideRequired} value={form.museumGuideCurrency ?? ""} onChange={(e) => set({ museumGuideCurrency: e.target.value })} className={inp + " w-full disabled:opacity-50"} /></label>
+                  <label className="text-xs text-slate-600">Museum-guide currency<select disabled={!form.museumGuideRequired} value={currencyValue(form.museumGuideCurrency)} onChange={(e) => set({ museumGuideCurrency: e.target.value })} className={inp + " w-full disabled:opacity-50"}>{currencyOptions(form.museumGuideCurrency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
                 </div>
                 <label className="mt-3 block text-xs text-slate-600">Description <span className="text-slate-400">(auto-inserted into Sales / Final Itinerary text)</span>
                   <textarea value={form.description ?? ""} onChange={(e) => set({ description: e.target.value })} rows={2} className={inp + " w-full"} /></label>

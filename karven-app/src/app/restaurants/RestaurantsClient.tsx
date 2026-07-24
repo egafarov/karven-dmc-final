@@ -5,6 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import NumberField from "@/components/ui/NumberField";
+import { currencyOptions, currencyValue } from "@/lib/money/currencies";
 import { formatDMY } from "@/lib/format/date";
 import { HALAL, MENU_TYPES, APPLIES, CUISINES } from "@/lib/restaurant/menu";
 import {
@@ -284,7 +285,7 @@ function MenusTab({ r, menus, canEdit, busy, wrap }: { r: R; menus: Menu[]; canE
             <label className="text-xs text-slate-600">Type<select value={f.menuType} onChange={(e) => set({ menuType: e.target.value })} className={inp + " w-full"}>{MENU_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
             <label className="text-xs text-slate-600">Applies<select value={f.applies} onChange={(e) => set({ applies: e.target.value })} className={inp + " w-full"}>{APPLIES.map((t) => <option key={t}>{t}</option>)}</select></label>
             <label className="text-xs text-slate-600">Cost / person<NumberField emptyAsZero step="any" value={f.costPp} onChange={(v) => set({ costPp: v ?? 0 })} className={inp + " w-full"} /></label>
-            <label className="text-xs text-slate-600">Currency<input value={f.currency ?? ""} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Currency<select value={currencyValue(f.currency)} onChange={(e) => set({ currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(f.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
             <label className="text-xs text-slate-600">Valid to<input type="date" value={f.validTo ?? ""} onChange={(e) => set({ validTo: e.target.value })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Group min (pax)<NumberField emptyAsZero value={f.minPax} onChange={(v) => set({ minPax: v ?? 0 })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Under-min price<NumberField emptyAsZero step="any" value={f.underMinPrice} onChange={(v) => set({ underMinPrice: v ?? 0 })} className={inp + " w-full"} /></label>
