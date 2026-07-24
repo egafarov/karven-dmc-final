@@ -22,6 +22,7 @@ import {
 } from "@/lib/pricing/paxTiers";
 import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
 import { DEMO_INPUT } from "../pricing/demoInput";
+import { seedQuoteLines, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { savePartnerPaxTiers } from "../partners/actions";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
@@ -110,7 +111,7 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[] }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
@@ -147,7 +148,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }];
     return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0, alts: [] as HotelAlt[], orSimilar: true }));
   });
-  const [lines, setLines] = useState<Line[]>(() => (init?.lines.length ? structuredClone(init.lines) : structuredClone(DEMO_INPUT.lines)));
+  // Spec Pack S1 (D5=A): a NEW quote seeds its meal lines from the tenant's typical-meal defaults
+  // (falls back to DEMO_INPUT byte-identically when none configured). A LOADED quote uses its frozen
+  // snapshot lines verbatim — editing defaults later never rewrites a saved quotation (immutability).
+  const [lines, setLines] = useState<Line[]>(() => (init?.lines.length ? structuredClone(init.lines) : seedQuoteLines(DEMO_INPUT.lines, props.mealDefaults ?? [])));
   const [veh] = useState(() => structuredClone(DEMO_INPUT.veh));
   // P1-A1: NEW quotes seed FX from tenant defaults (Settings) when configured;
   // loaded snapshots ALWAYS keep their frozen FX; empty config = DEMO defaults (D12).

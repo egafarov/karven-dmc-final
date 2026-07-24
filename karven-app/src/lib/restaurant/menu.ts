@@ -5,7 +5,7 @@
 export const HALAL = ["Not halal", "Halal available", "Fully halal"] as const;
 export const MENU_TYPES = ["Set", "Buffet", "A la carte", "Other"] as const;
 export const APPLIES = ["Lunch", "Dinner", "Both"] as const;
-export const CUISINES = ["Azerbaijani", "Asian", "Chinese", "Western", "National", "Turkish", "Indian", "Slavic", "Bar/Pub", "Haute cuisine", "Catering", "Fast-food", "Other"] as const;
+export const CUISINES = ["Azerbaijani", "Georgian", "Asian", "Chinese", "Western", "National", "Turkish", "Persian", "Indian", "Italian", "Japanese", "Slavic", "Seafood", "Vegetarian", "Bar/Pub", "Haute cuisine", "Catering", "Fast-food", "Other"] as const;
 
 export interface MenuRule { cost_pp: number; min_pax: number; under_min_price: number; guide_free_min: number; valid_to?: string | null }
 
