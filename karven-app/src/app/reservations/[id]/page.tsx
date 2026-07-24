@@ -253,7 +253,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     supabase.from("reservation_supplier_category").select("category, status, note").eq("reservation_id", id).order("category"),
     supabase.from("reservation_supplier_assignment").select("id, category, status, hotel_supplier_id, restaurant_id, restaurant_menu_id, guide_id, transport_company_id, note").eq("reservation_id", id).order("created_at"),
     supabase.from("supplier").select("id, name, city, active").eq("category", "hotel").order("name"),
-    supabase.from("restaurant").select("id, name, city, active").order("city").order("name"),
+    supabase.from("restaurant").select("id, name, city, active, halal, capacity").order("city").order("name"),
     supabase.from("restaurant_menu").select("id, restaurant_id, name, menu_type, applies, active").order("name"),
     supabase.from("guide").select("id, first_name, last_name, nickname, active").order("last_name").order("first_name"),
     supabase.from("transport_company").select("id, name, city, active").order("name"),

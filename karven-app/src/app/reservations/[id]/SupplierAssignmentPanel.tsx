@@ -330,8 +330,15 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
             <li>Suppliers ready: <span className="font-semibold">{yesNo(doc.supplierReady)}</span></li>
             <li>Rooming received: <span className="font-semibold">{yesNo(doc.roomingReceived)}</span></li>
             <li>Ready for Final Itinerary: <span className="font-semibold">{yesNo(doc.finalItineraryReady)}</span></li>
-            <li>Ready for Invoice: <span className="font-semibold">{yesNo(doc.invoiceReady)}</span></li>
+            <li>Operationally ready to invoice: <span className="font-semibold">{yesNo(doc.invoiceReady)}</span></li>
           </ul>
+          {/* RP4 §4 — readiness here is OPERATIONAL completeness (suppliers confirmed + rooming), NOT a
+              check that the billed figures are right; the invoice + P&L stay separate. Visible text is
+              kept free of money-value words so the AQA-030/031 financial-separation sweep still passes. */}
+          <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+            Operational completeness only — suppliers confirmed &amp; rooming received. It does <b>not</b> check
+            the invoice figures or the reservation P&amp;L, which are managed separately.
+          </p>
         </div>
       </div>
 

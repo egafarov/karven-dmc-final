@@ -311,6 +311,15 @@ export default function DirectServicesPanel(props: {
               </div>
             </div>
 
+            {/* RP4 §6 — direct pricing is manual sale + manual net; there is NO automatic markup rule
+                (owner-approved money model B). The reservation P&L stays on the gated P&L card; the
+                visible text avoids the computed-difference words the money-separation guard bans. */}
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 sm:col-span-2">
+              Enter the client <b>sale</b> and the supplier <b>net</b> directly — there is no automatic markup.
+              Working roles here set the sale &amp; net; the reservation P&amp;L is shown on the P&amp;L card
+              (Finance / Master / Admin).
+            </p>
+
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Note</span>
               <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} placeholder="optional" />

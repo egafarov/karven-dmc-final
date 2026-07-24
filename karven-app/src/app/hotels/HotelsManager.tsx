@@ -199,7 +199,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }:
               {stops.length === 0 && <tr><td colSpan={5} className="py-2 text-amber-700">None entered — the engine warns &quot;availability unknown&quot; (does not block).</td></tr>}
             </tbody>
           </table>
-          {canEdit && <StopForm hotelId={h.id} busy={busy} wrap={wrap} />}
+          {canEdit && <StopForm hotelId={h.id} roomTypes={h.room_types ?? []} busy={busy} wrap={wrap} />}
         </div>
       )}
 
@@ -248,14 +248,18 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }:
   );
 }
 
-function StopForm({ hotelId, busy, wrap }: { hotelId: string; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void> }) {
+// RP4 §2 — the stop-sale form now exposes ROOM TYPE (was display-only before): blank = "all room
+// types" (stored NULL, unchanged legacy behaviour); a specific type scopes the stop-sale to that
+// room type only. Options come from this hotel's own room_types so no free-text typos creep in.
+function StopForm({ hotelId, roomTypes, busy, wrap }: { hotelId: string; roomTypes: string[]; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void> }) {
   const [open, setOpen] = useState(false); const [f, setF] = useState<StopInput>({ hotelId, dateFrom: "", dateTo: "" });
   return open ? (
-    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
-      <input type="date" value={f.dateFrom} onChange={(e) => setF({ ...f, dateFrom: e.target.value })} className={inp} />
-      <input type="date" value={f.dateTo} onChange={(e) => setF({ ...f, dateTo: e.target.value })} className={inp} />
-      <select value={f.market ?? ""} onChange={(e) => setF({ ...f, market: e.target.value || null })} className={inp}><option value="">all markets</option><option value="group">group</option><option value="individual">individual</option></select>
-      <input placeholder="Reason" onChange={(e) => setF({ ...f, reason: e.target.value })} className={inp} />
+    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <input type="date" aria-label="Stop-sale from" value={f.dateFrom} onChange={(e) => setF({ ...f, dateFrom: e.target.value })} className={inp} />
+      <input type="date" aria-label="Stop-sale to" value={f.dateTo} onChange={(e) => setF({ ...f, dateTo: e.target.value })} className={inp} />
+      <select value={f.roomType ?? ""} onChange={(e) => setF({ ...f, roomType: e.target.value || null })} className={inp} aria-label="Room type"><option value="">all room types</option>{roomTypes.map((rt) => <option key={rt} value={rt}>{rt}</option>)}</select>
+      <select value={f.market ?? ""} onChange={(e) => setF({ ...f, market: e.target.value || null })} className={inp} aria-label="Market"><option value="">all markets</option><option value="group">group</option><option value="individual">individual</option></select>
+      <input placeholder="Reason" aria-label="Reason" onChange={(e) => setF({ ...f, reason: e.target.value })} className={inp} />
       <div className="flex gap-2"><button onClick={() => { if (!f.dateFrom || !f.dateTo) return; wrap(async () => { await saveStopSale(f); setOpen(false); setF({ hotelId, dateFrom: "", dateTo: "" }); }); }} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add</button><button onClick={() => setOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
     </div>
   ) : <button onClick={() => setOpen(true)} className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stop-sale</button>;
