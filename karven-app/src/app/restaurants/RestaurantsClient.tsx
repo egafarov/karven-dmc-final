@@ -5,6 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import NumberField from "@/components/ui/NumberField";
+import { formatDMY } from "@/lib/format/date";
 import { HALAL, MENU_TYPES, APPLIES, CUISINES } from "@/lib/restaurant/menu";
 import {
   createRestaurant, updateRestaurant, setRestaurantActive, saveMenu, setMenuActive, saveContact, setContactActive,
@@ -265,7 +266,7 @@ function MenusTab({ r, menus, canEdit, busy, wrap }: { r: R; menus: Menu[]; canE
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
             <div><div className="text-slate-400">Cost / person</div><b>{m.cost_pp} {m.currency}</b></div>
-            <div><div className="text-slate-400">Validity</div>{m.valid_to ?? "—"}</div>
+            <div><div className="text-slate-400">Validity</div>{formatDMY(m.valid_to)}</div>
             <div><div className="text-slate-400">Group min</div>{m.min_pax} pax</div>
             <div><div className="text-slate-400">Under-min price</div>{m.under_min_price ? `${m.under_min_price} ${m.currency}` : <span className="text-amber-700">ask manual</span>}</div>
             <div><div className="text-slate-400">Free guide if ≥</div>{m.guide_free_min} pax</div>

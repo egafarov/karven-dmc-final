@@ -5,6 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import NumberField from "@/components/ui/NumberField";
+import { formatDMY } from "@/lib/format/date";
 import { LANGS, LICENSES, fullDayRate } from "@/lib/guide/rates";
 import { createGuide, updateGuide, setGuideActive, saveGuideRate, deleteGuideRate, type GuideInput, type GuideRateInput } from "./actions";
 
@@ -174,7 +175,7 @@ function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rate
             <tbody>
               {rates.map((r) => (
                 <tr key={r.id} className="border-t border-slate-100">
-                  <td className="py-1.5">{r.service_type}</td><td className="text-right tabular-nums">{r.amount}</td><td>{r.currency}</td><td>{r.valid_to ?? "—"}</td><td className="text-xs">{r.note ?? "—"}</td>
+                  <td className="py-1.5">{r.service_type}</td><td className="text-right tabular-nums">{r.amount}</td><td>{r.currency}</td><td>{formatDMY(r.valid_to)}</td><td className="text-xs">{r.note ?? "—"}</td>
                   <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => rOpenEdit(r)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><button onClick={() => { if (confirm("Delete this rate?")) wrap(() => deleteGuideRate(r.id)); }} className="text-slate-400 hover:text-red-600">✕</button></span>}</td>
                 </tr>
               ))}

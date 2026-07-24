@@ -13,6 +13,7 @@ import {
   paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
 } from "@/lib/reservation/header";
 import { paxDisplay, durationLabel, tierOptionsFromSnapshot } from "@/lib/reservation/truth";
+import { formatDMYRange } from "@/lib/format/date";
 import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
@@ -177,7 +178,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     partner: (r.partner_name as string | null) ?? "—",
     market: r.market as string,
     title: r.title as string,
-    dates: r.start_date ? `${r.start_date} → ${r.end_date ?? "—"}` : "—",
+    dates: formatDMYRange(r.start_date as string | null, r.end_date as string | null),
     durationLabel: durationLabel(r.start_date as string | null, r.end_date as string | null),
     phase: tourPhaseLabel(r.start_date as string | null, r.end_date as string | null, today),
     routeDerived,
