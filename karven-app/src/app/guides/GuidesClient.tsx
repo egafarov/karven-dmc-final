@@ -5,6 +5,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import NumberField from "@/components/ui/NumberField";
+import { currencyOptions, currencyValue } from "@/lib/money/currencies";
 import { formatDMY } from "@/lib/format/date";
 import { LANGS, LICENSES, fullDayRate } from "@/lib/guide/rates";
 import { createGuide, updateGuide, setGuideActive, saveGuideRate, deleteGuideRate, type GuideInput, type GuideRateInput } from "./actions";
@@ -186,7 +187,7 @@ function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rate
             ? <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-5">
                 <input placeholder="Service type" value={rf.serviceType} onChange={(e) => setRf({ ...rf, serviceType: e.target.value })} className={inp + " sm:col-span-2"} />
                 <NumberField emptyAsZero step="any" placeholder="Amount" value={rf.amount} onChange={(v) => setRf({ ...rf, amount: v ?? 0 })} className={inp} />
-                <input placeholder="Cur" value={rf.currency ?? ""} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp} />
+                <select value={currencyValue(rf.currency)} onChange={(e) => setRf({ ...rf, currency: e.target.value })} className={inp}>{currencyOptions(rf.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select>
                 <input type="date" value={rf.validTo ?? ""} onChange={(e) => setRf({ ...rf, validTo: e.target.value })} className={inp} />
                 <input placeholder="Note" value={rf.note ?? ""} onChange={(e) => setRf({ ...rf, note: e.target.value })} className={inp + " sm:col-span-3"} />
                 <div className="flex gap-2 sm:col-span-2"><button onClick={() => { if (!rf.serviceType.trim()) return; wrap(async () => { await saveGuideRate(rEdit || null, rf); setREdit(null); }); }} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save</button><button onClick={() => setREdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
