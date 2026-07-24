@@ -198,7 +198,7 @@ function CombosTab({ combos, members, landmarks, canEdit, busy, wrap, setMsg }: 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label className="text-xs text-slate-600">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp + " w-full"} /></label>
             <label className="text-xs text-slate-600">Combo price<NumberField emptyAsZero step="any" value={f.price} onChange={(v) => setF({ ...f, price: v ?? 0 })} className={inp + " w-full"} /></label>
-            <label className="text-xs text-slate-600">Currency<input value={f.currency ?? ""} onChange={(e) => setF({ ...f, currency: e.target.value })} className={inp + " w-full"} /></label>
+            <label className="text-xs text-slate-600">Currency<select value={currencyValue(f.currency)} onChange={(e) => setF({ ...f, currency: e.target.value })} className={inp + " w-full"}>{currencyOptions(f.currency).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
           </div>
           <div className="mt-3 text-xs font-semibold text-slate-600">Members (2+)</div>
           <div className="mt-1 grid grid-cols-2 gap-1 sm:grid-cols-3">

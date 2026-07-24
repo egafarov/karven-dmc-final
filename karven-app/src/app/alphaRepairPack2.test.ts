@@ -1,10 +1,10 @@
 // alpha Repair Pack 2 — source-pin (same style as alphaRepairPack1c.test.ts). Completes the P1.2
 // currency-dropdown rollout that RP1 shipped on hotels: the remaining free-text supplier/catalog
 // currency <input>s (restaurant menu, landmark entrance-fee + museum-guide, extra-service cost,
-// guide rate) are now controlled <select>s built from the shared currencyOptions(current) /
-// currencyValue(current) helpers + SUPPLIER_CURRENCIES. Stored values stay plain text and a legacy
-// code stays selectable (currencyOptions surfaces it first) — no schema, no pricing/sales-currency
-// logic. The landmark COMBO currency is intentionally NOT converted here (out of this pack's scope).
+// guide rate + landmark combo) are now controlled <select>s built from the shared
+// currencyOptions(current) / currencyValue(current) helpers + SUPPLIER_CURRENCIES. Stored values
+// stay plain text and a legacy code stays selectable (currencyOptions surfaces it first) — no schema,
+// no pricing/sales-currency logic. The landmark COMBO currency was folded in by a pre-merge addendum.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -46,8 +46,10 @@ describe("alpha Repair Pack 2 — landmark entrance-fee + museum-guide currency 
     expect(src).toContain("disabled={!form.museumGuideRequired}");
   });
 
-  it("the combo currency is intentionally left free-text (out of this pack's scope)", () => {
-    expect(src).toContain('value={f.currency ?? ""}');
+  it("the combo currency is also a shared-list select (folded in by the pre-merge addendum)", () => {
+    expect(src).toContain("value={currencyValue(f.currency)}");
+    expect(src).toContain("currencyOptions(f.currency).map");
+    expect(src).not.toContain('value={f.currency ?? ""}');
   });
 });
 
