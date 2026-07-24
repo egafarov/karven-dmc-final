@@ -75,7 +75,7 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
             <F label="Billing currency"><input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inp + " w-full"} /></F>
             <F label="Default commission %"><input type="number" step="any" value={form.default_commission_pct} onChange={(e) => setForm({ ...form, default_commission_pct: parseFloat(e.target.value) || 0 })} className={inp + " w-full text-right"} /></F>
             <F label="Segment focus"><input value={form.segment_focus} onChange={(e) => setForm({ ...form, segment_focus: e.target.value })} className={inp + " w-full"} /></F>
-            <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /></F>
+            <F label="Credit limit"><input type="number" step="any" placeholder="no limit" value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} className={inp + " w-full text-right"} /><span className="mt-1 block text-[11px] leading-snug text-slate-500">Max outstanding balance for this partner.{props.canSeePayment ? " Payment term & credit days are set under Payment policy." : ""}</span></F>
           </div>
           <F label="Notes" className="mt-3"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={inp + " w-full"} rows={2} /></F>
           <button onClick={save} disabled={busy} className="mt-3 rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save changes"}</button>

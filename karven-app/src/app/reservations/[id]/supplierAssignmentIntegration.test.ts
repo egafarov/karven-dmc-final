@@ -29,7 +29,7 @@ describe("B3 — read-only loader integration (page.tsx)", () => {
   });
   it("loads all five catalogues with deterministic ordering and safe (no-money) columns", () => {
     expect(PAGE).toContain('.from("supplier").select("id, name, city, active").eq("category", "hotel").order("name")');
-    expect(PAGE).toContain('.from("restaurant").select("id, name, city, active").order("city").order("name")');
+    expect(PAGE).toContain('.from("restaurant").select("id, name, city, active, halal, capacity").order("city").order("name")');
     expect(PAGE).toContain('.from("restaurant_menu").select("id, restaurant_id, name, menu_type, applies, active").order("name")');
     expect(PAGE).toContain('.from("guide").select("id, first_name, last_name, nickname, active")');
     expect(PAGE).toContain('.from("transport_company").select("id, name, city, active").order("name")');

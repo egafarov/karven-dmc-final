@@ -57,7 +57,9 @@ export interface AssignmentRow {
   guide_id: string | null; transport_company_id: string | null; note: string | null;
 }
 export interface HotelRow { id: string; name: string; city: string | null; active: boolean }
-export interface RestaurantRow { id: string; name: string; city: string | null; active: boolean }
+// RP4: halal + capacity are OPTIONAL so existing callers/fixtures that omit them still type-check;
+// the reservation loader supplies them so the picker can show suitability at selection time.
+export interface RestaurantRow { id: string; name: string; city: string | null; active: boolean; halal?: string | null; capacity?: number | null }
 export interface MenuRow { id: string; restaurant_id: string; name: string; menu_type: string; applies: string; active: boolean }
 export interface GuideRow { id: string; first_name: string; last_name: string; nickname: string | null; active: boolean }
 export interface TransportRow { id: string; name: string; city: string | null; active: boolean }
@@ -205,12 +207,25 @@ function targetInfo(row: AssignmentRow, cat: SupplierAssignmentCategory, names: 
   };
 }
 
+/** RP4 — operator-facing restaurant picker sublabel: "city · ≤N pax · <halal>". These are the
+ *  suitability signals a group operator needs while CHOOSING a restaurant (capacity fit + halal),
+ *  surfaced at selection time, not only in the catalogue list. Purely presentational — never any
+ *  cost / commission / financial data (AQA-030/031). Missing parts drop out; null when nothing. */
+export function restaurantPickerSublabel(r: { city: string | null; halal?: string | null; capacity?: number | null }): string | null {
+  const parts = [
+    (r.city ?? "").trim() || null,
+    typeof r.capacity === "number" && r.capacity > 0 ? `≤${r.capacity} pax` : null,
+    (r.halal ?? "").trim() || null,
+  ].filter(Boolean) as string[];
+  return parts.length ? parts.join(" · ") : null;
+}
+
 /** Active catalogue rows for a category, excluding ids already assigned as an active target (§9). */
 function catalogueOptions(cat: SupplierAssignmentCategory, data: SupplierCatalogues, exclude: ReadonlySet<string>): CatalogueOption[] {
   if (cat === "hotel") return data.hotels.filter((h) => h.active && !exclude.has(h.id)).map((h) => ({ id: h.id, label: h.name, sublabel: h.city }));
   if (cat === "transport") return data.transports.filter((t) => t.active && !exclude.has(t.id)).map((t) => ({ id: t.id, label: t.name, sublabel: t.city }));
   if (cat === "guide") return data.guides.filter((g) => g.active && !exclude.has(g.id)).map((g) => ({ id: g.id, label: guideDisplayName(g), sublabel: null }));
-  return data.restaurants.filter((r) => r.active && !exclude.has(r.id)).map((r) => ({ id: r.id, label: r.name, sublabel: r.city }));
+  return data.restaurants.filter((r) => r.active && !exclude.has(r.id)).map((r) => ({ id: r.id, label: r.name, sublabel: restaurantPickerSublabel(r) }));
 }
 
 /* ─── the builder: raw rows + catalogues + role + status → presentational model ────────────────── */

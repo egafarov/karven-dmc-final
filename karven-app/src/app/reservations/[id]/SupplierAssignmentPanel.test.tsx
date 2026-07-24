@@ -235,12 +235,13 @@ describe("B3 view — rendered structure + readiness", () => {
     expect(html).toContain("Not started");
     expect(html).toContain("○ Not ready");            // glyph + word, not colour alone
     expect(html).toContain("Ready for Final Itinerary");
-    expect(html).toContain("Ready for Invoice");
+    expect(html).toContain("Operationally ready to invoice");   // RP4 §4 — reworded to disambiguate from pricing
   });
   it("document-readiness badges reflect supplierReady && rooming", () => {
     const ready = renderPanel({ role: "master", data: mkData({ categoryRows: [cat("hotel", "na"), cat("transport", "na"), cat("guide", "na"), cat("restaurant", "na")], roomingReceived: true }) });
     expect(ready).toContain("4 of 4 categories ready");
-    expect(ready).toMatch(/Ready for Invoice:\s*<span[^>]*>✓ Yes/);
+    expect(ready).toMatch(/Operationally ready to invoice:\s*<span[^>]*>✓ Yes/);
+    expect(ready).toContain("the invoice figures");             // RP4 §4 — operational≠billing caption present (money-word-free)
   });
 });
 
