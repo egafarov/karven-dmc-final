@@ -7,17 +7,19 @@ import NumberField from "@/components/ui/NumberField";
 import PageHeader from "@/components/nav/PageHeader";
 import { Button, Badge } from "@/components/ui/primitives";
 import { VEHICLE_CATEGORIES, suggestVehicle } from "@/lib/transport/vehicles";
+import CountrySelect from "@/components/ui/CountrySelect";
+import { resolveCatalogCountryCode, catalogCountryLabel } from "@/lib/catalog/countryScope";
 import {
   saveVehicle, setVehicleActive, saveCompany, setCompanyActive, saveCompanyContact, deleteCompanyContact, saveRoute, deleteRoute,
   type VehicleInput, type CompanyInput, type TCContactInput, type RouteInput,
 } from "./actions";
 
 type V = { id: string; name: string; category: string; max_capacity: number; suggested_min: number; note: string | null; active: boolean };
-type Co = { id: string; code: string | null; name: string; country: string | null; city: string | null; phone: string | null; email: string | null; address: string | null; legal_details: string | null; fleet: string | null; notes: string | null; active: boolean };
+type Co = { id: string; code: string | null; name: string; country: string | null; country_code: string | null; home_office_id: string | null; city: string | null; phone: string | null; email: string | null; address: string | null; legal_details: string | null; fleet: string | null; notes: string | null; active: boolean };
 type Ct = { id: string; company_id: string; first_name: string | null; last_name: string | null; mobile: string | null; note: string | null; active: boolean };
 type Rt = { id: string; country: string | null; from_place: string | null; to_place: string | null; km: number; drive_time: string | null; note: string | null; active: boolean };
 
-export default function TransportClient({ vehicles, companies, contacts, routes, canEdit }: { vehicles: V[]; companies: Co[]; contacts: Ct[]; routes: Rt[]; canEdit: boolean }) {
+export default function TransportClient({ vehicles, companies, contacts, routes, offices, canEdit }: { vehicles: V[]; companies: Co[]; contacts: Ct[]; routes: Rt[]; offices: { id: string; name: string }[]; canEdit: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<"vehicles" | "companies" | "routes">("vehicles");
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
@@ -42,7 +44,7 @@ export default function TransportClient({ vehicles, companies, contacts, routes,
         </div>
 
         {tab === "vehicles" && <VehiclesTab vehicles={vehicles} canEdit={canEdit} busy={busy} wrap={wrap} />}
-        {tab === "companies" && <CompaniesTab companies={companies} contacts={contacts} canEdit={canEdit} busy={busy} wrap={wrap} />}
+        {tab === "companies" && <CompaniesTab companies={companies} contacts={contacts} offices={offices} canEdit={canEdit} busy={busy} wrap={wrap} />}
         {tab === "routes" && <RoutesTab routes={routes} canEdit={canEdit} busy={busy} wrap={wrap} />}
       </div>
     </main>
@@ -104,12 +106,12 @@ function VehiclesTab({ vehicles, canEdit, busy, wrap }: { vehicles: V[]; canEdit
   );
 }
 
-function CompaniesTab({ companies, contacts, canEdit, busy, wrap }: { companies: Co[]; contacts: Ct[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void> }) {
+function CompaniesTab({ companies, contacts, offices, canEdit, busy, wrap }: { companies: Co[]; contacts: Ct[]; offices: { id: string; name: string }[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void> }) {
   const [sel, setSel] = useState<string | null>(null); const [edit, setEdit] = useState<string | null>(null); // ""=new co, id=edit co
   const [f, setF] = useState<CompanyInput>({ name: "" });
   const current = companies.find((c) => c.id === sel) ?? null;
-  const openNew = () => { setF({ name: "", country: "Azerbaijan" }); setEdit(""); setSel(null); };
-  const openEdit = (c: Co) => { setF({ code: c.code ?? "", name: c.name, country: c.country ?? "", city: c.city ?? "", phone: c.phone ?? "", email: c.email ?? "", address: c.address ?? "", legalDetails: c.legal_details ?? "", fleet: c.fleet ?? "", notes: c.notes ?? "" }); setEdit(c.id); };
+  const openNew = () => { setF({ name: "", country: "Azerbaijan", countryCode: "AZ", homeOfficeId: null }); setEdit(""); setSel(null); };
+  const openEdit = (c: Co) => { setF({ code: c.code ?? "", name: c.name, country: c.country ?? "", countryCode: c.country_code ?? resolveCatalogCountryCode(c.country) ?? "", homeOfficeId: c.home_office_id ?? null, city: c.city ?? "", phone: c.phone ?? "", email: c.email ?? "", address: c.address ?? "", legalDetails: c.legal_details ?? "", fleet: c.fleet ?? "", notes: c.notes ?? "" }); setEdit(c.id); };
 
   if (edit !== null) return (
     <div className="rounded-2xl border border-[#16a9c7] bg-white p-5 shadow-sm">
@@ -117,7 +119,8 @@ function CompaniesTab({ companies, contacts, canEdit, busy, wrap }: { companies:
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <label className="text-xs text-slate-600">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Code<input value={f.code ?? ""} onChange={(e) => setF({ ...f, code: e.target.value })} className={inp + " w-full"} /></label>
-        <label className="text-xs text-slate-600">Country<input value={f.country ?? ""} onChange={(e) => setF({ ...f, country: e.target.value })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Country<CountrySelect value={f.countryCode} onChange={(code) => setF({ ...f, countryCode: code ?? "", country: code ? catalogCountryLabel(code) : "" })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Home office <span className="text-slate-400">(sort hint — never hides)</span><select value={f.homeOfficeId ?? ""} onChange={(e) => setF({ ...f, homeOfficeId: e.target.value || null })} className={inp + " w-full"}><option value="">— (all offices)</option>{offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
         <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => setF({ ...f, city: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Phone<input value={f.phone ?? ""} onChange={(e) => setF({ ...f, phone: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Email<input value={f.email ?? ""} onChange={(e) => setF({ ...f, email: e.target.value })} className={inp + " w-full"} /></label>
@@ -132,7 +135,7 @@ function CompaniesTab({ companies, contacts, canEdit, busy, wrap }: { companies:
 
   if (current) {
     const cts = contacts.filter((c) => c.company_id === current.id);
-    return <CompanyDetail c={current} contacts={cts} canEdit={canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} onEdit={() => openEdit(current)} />;
+    return <CompanyDetail c={current} contacts={cts} offices={offices} canEdit={canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} onEdit={() => openEdit(current)} />;
   }
 
   return (
@@ -158,7 +161,7 @@ function CompaniesTab({ companies, contacts, canEdit, busy, wrap }: { companies:
   );
 }
 
-function CompanyDetail({ c, contacts, canEdit, busy, wrap, onBack, onEdit }: { c: Co; contacts: Ct[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void; onEdit: () => void }) {
+function CompanyDetail({ c, contacts, offices, canEdit, busy, wrap, onBack, onEdit }: { c: Co; contacts: Ct[]; offices: { id: string; name: string }[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void; onEdit: () => void }) {
   const [add, setAdd] = useState(false); const [f, setF] = useState<TCContactInput>({ companyId: c.id });
   return (
     <div className="space-y-3">
@@ -170,8 +173,8 @@ function CompanyDetail({ c, contacts, canEdit, busy, wrap, onBack, onEdit }: { c
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
         <div className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
-          <F k="Country / City" v={`${c.country ?? "—"} / ${c.city ?? "—"}`} /><F k="Phone" v={c.phone ?? "—"} /><F k="Email" v={c.email ?? "—"} />
-          <F k="Address" v={c.address ?? "—"} /><F k="Legal details" v={c.legal_details ?? "—"} />
+          <F k="Country / City" v={`${catalogCountryLabel(c.country_code) || c.country || "—"} / ${c.city ?? "—"}`} /><F k="Phone" v={c.phone ?? "—"} /><F k="Email" v={c.email ?? "—"} />
+          <F k="Address" v={c.address ?? "—"} /><F k="Legal details" v={c.legal_details ?? "—"} /><F k="Home office" v={offices.find((o) => o.id === c.home_office_id)?.name ?? "—"} />
         </div>
         {c.notes && <p className="mt-2 text-xs text-slate-500">{c.notes}</p>}
         {c.fleet && <div className="mt-3"><div className="text-xs font-semibold text-slate-600">Fleet seen on tours (reference)</div><div className="mt-1 flex flex-wrap gap-1">{c.fleet.split(/\r?\n/).filter(Boolean).map((x, i) => <span key={i} className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{x}</span>)}</div></div>}

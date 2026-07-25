@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext as context } from "@/lib/supabase/actionContext";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
+import { catalogCountryCode, catalogHomeOfficeId } from "@/lib/catalog/geoWrite";
 
 const ARR = ["Allowance", "Stays with group"] as const;
 const cleanLangs = (v: unknown): string[] =>
@@ -12,14 +13,19 @@ const clampRating = (x: unknown): number => { const n = Math.round(Number(x) || 
 export interface GuideInput {
   code?: string; firstName: string; lastName: string; nickname?: string; languages?: string[]; dob?: string | null;
   license?: string; guideDriver?: boolean; hometown?: string; rating?: number; expenseArrangement?: string; privateNotes?: string;
+  // S2: controlled country + soft home office (guide had no geography column before).
+  countryCode?: string; homeOfficeId?: string | null;
 }
 
 export async function createGuide(input: GuideInput): Promise<string> {
   const { supabase, userId, tenantId, role } = await context();
   if (!input.firstName?.trim() || !input.lastName?.trim()) throw new Error("First and last name are required.");
   if (!input.hometown?.trim()) throw new Error("Hometown is required.");
+  const country_code = catalogCountryCode(input.countryCode);
+  const home_office_id = await catalogHomeOfficeId(supabase, tenantId, input.homeOfficeId);
   const { data, error } = await supabase.from("guide").insert({
     tenant_id: tenantId, code: cap(input.code, 16) || null, first_name: cap(input.firstName, 80), last_name: cap(input.lastName, 80),
+    country_code, home_office_id,
     nickname: cap(input.nickname, 60) || null, languages: cleanLangs(input.languages), dob: input.dob || null,
     license: cap(input.license, 80) || null, guide_driver: !!input.guideDriver, hometown: cap(input.hometown, 80),
     rating: role === "admin" ? clampRating(input.rating) : 0,                       // rating is Admin-only
@@ -32,9 +38,10 @@ export async function createGuide(input: GuideInput): Promise<string> {
 }
 
 export async function updateGuide(id: string, input: GuideInput): Promise<void> {
-  const { supabase, role } = await context();
+  const { supabase, role, tenantId } = await context();
   const clean: Record<string, unknown> = {
     code: cap(input.code, 16) || null, first_name: cap(input.firstName, 80) || "Guide", last_name: cap(input.lastName, 80) || "",
+    country_code: catalogCountryCode(input.countryCode), home_office_id: await catalogHomeOfficeId(supabase, tenantId, input.homeOfficeId),
     nickname: cap(input.nickname, 60) || null, languages: cleanLangs(input.languages), dob: input.dob || null,
     license: cap(input.license, 80) || null, guide_driver: !!input.guideDriver, hometown: cap(input.hometown, 80) || null,
     expense_arrangement: oneOf(input.expenseArrangement, ARR, "Allowance"), private_notes: cap(input.privateNotes, 1000) || null,
