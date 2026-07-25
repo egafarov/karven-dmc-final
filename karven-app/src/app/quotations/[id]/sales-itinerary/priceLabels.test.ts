@@ -51,3 +51,18 @@ describe("RP-UX-1 — Reservations Balance-due KPI label (f4)", () => {
     expect(reservations).toContain("balanceDue(asCockpit(r))");
   });
 });
+
+describe("RP-UX-2 — Sales Itinerary partner-facing wording", () => {
+  it("uses 'Price per person' (the sell / package rate), NOT the internal 'Net per person'", () => {
+    expect(sales).toContain("Price per person in ");
+    // internally "net" = supplier cost; it must never appear on the partner-facing document
+    expect(sales).not.toContain("Net per person");
+    expect(sales).not.toContain("net per person");
+  });
+  it("the partner price is still rendered ONLY from the frozen sell + no internal finance terms", () => {
+    expect(sales).toContain("money(priceOf(r), saleCcy)");
+    for (const forbidden of ["netCost", "supplierCost", "markup", "profit", "marginPct"]) {
+      expect(sales).not.toContain(forbidden);
+    }
+  });
+});

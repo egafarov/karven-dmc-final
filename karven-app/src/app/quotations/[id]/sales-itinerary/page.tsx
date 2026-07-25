@@ -189,7 +189,10 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
               {results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
             </tbody>
           </table>
-          <p className="mt-1 text-xs text-slate-500">Net per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
+          {/* RP-UX-2: partner-facing wording — "Price" (the sell / package rate the partner pays), NOT
+              "Net" (internally "net" = supplier cost; must never sound like it on an external document).
+              The figures are the same frozen SELL prices — unchanged. */}
+          <p className="mt-1 text-xs text-slate-500">Price per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
         </section>
 
         {/* inclusions / exclusions */}
