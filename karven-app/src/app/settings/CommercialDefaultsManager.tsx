@@ -52,6 +52,7 @@ export default function CommercialDefaultsManager({ leaders, tiers, canEdit }: {
           <input type="number" min={0} max={10} value={ldr} onChange={(e) => setLdr(e.target.value)} className={inp + " w-24"} aria-label="Leaders default" /></label>
         <div>
           <div className="mb-1 text-xs font-semibold uppercase text-slate-500">Default pricing tiers (markup ladder)</div>
+          <p className="mb-2 text-xs text-slate-500">The same group size can appear more than once as different <b>transport options</b> — e.g. <b>10+1 Midi</b> and <b>10+1 Sprinter</b> are one 10+1 group, not two separate tiers. The label names the transport option; the vehicle changes the price.</p>
           <div className="space-y-2">
             {rows.map((r, i) => (
               <div key={i} className="flex flex-wrap items-center gap-2">
