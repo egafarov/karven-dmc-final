@@ -201,6 +201,7 @@ export default function PricingPage() {
             onClick={() => tierOp((s) => addTierRow(s, { pax: 10, veh: "sprinter", pct: 15, pp: 0 }))}
             className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]"
           >+ Add tier</button>
+          <p className="mt-2 text-xs text-slate-500">Rows with the same pax are one <b>group size</b> shown with different <b>transport options</b> (e.g. <b>10+1 Midi</b> vs <b>10+1 Sprinter</b>), not separate pax tiers; the vehicle changes the price.</p>
 
           {/* aggregate stat strip */}
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
