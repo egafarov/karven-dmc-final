@@ -95,7 +95,9 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
         <div className="flex flex-wrap gap-2">
           <Kpi label="Departures < 30d" value={String(kpis.dep)} />
           <Kpi label="Awaiting confirmation" value={String(kpis.awaiting)} />
-          {canSeeFinance && <Kpi label="Balance due" value={usd(kpis.due)} accent />}
+          {/* RP-UX-1: KPI sums balanceDue for CONFIRMED / IN-OPERATION reservations only (see `due`
+              above) — label + tooltip so it never reads as inconsistent with an un-confirmed row's own balance. */}
+          {canSeeFinance && <Kpi label="Balance due (confirmed)" title="Confirmed & in-operation reservations only" value={usd(kpis.due)} accent />}
           <button onClick={() => setFAtt((v) => !v)} className={`min-w-[120px] rounded-xl border bg-white px-3 py-2 text-left shadow-sm ${fAtt ? "border-amber-400 ring-1 ring-amber-300" : "border-amber-200 hover:border-amber-400"}`}>
             <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Need attention</div>
             <div className="text-lg font-extrabold tabular-nums text-amber-700">{kpis.att}</div>
@@ -220,9 +222,9 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
   );
 }
 
-function Kpi({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+function Kpi({ label, value, accent, title }: { label: string; value: string; accent?: boolean; title?: string }) {
   return (
-    <div className={`min-w-[120px] rounded-xl border px-3 py-2 shadow-sm ${accent ? "border-[#16a9c7]/40 bg-[#f3fbfc]" : "border-slate-200 bg-white"}`}>
+    <div title={title} className={`min-w-[120px] rounded-xl border px-3 py-2 shadow-sm ${accent ? "border-[#16a9c7]/40 bg-[#f3fbfc]" : "border-slate-200 bg-white"}`}>
       <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</div>
       <div className="text-lg font-extrabold tabular-nums text-[#1b2c46]">{value}</div>
     </div>
