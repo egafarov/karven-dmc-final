@@ -28,6 +28,9 @@ import { savePartnerPaxTiers } from "../partners/actions";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
+import DateRangePreviewPanel from "@/components/pricing-range/DateRangePreviewPanel";
+import { buildItineraryHotelRates, defaultValidityWindow } from "@/lib/pricing-range/buildDerivationInput";
+import { rangeHotelCosts } from "@/lib/pricing-range/rangeHotelCost";
 
 /* ---------- helpers ---------- */
 const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -225,6 +228,29 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     for (const s of stays) { out.push(addDaysStr(startDate, acc)); acc += Math.max(0, Math.floor(s.nights)); }
     return out;
   }, [stays, startDate]);
+
+  // S3b (spec-pack-s3b) — PREVIEW-ONLY hotel-derived date ranges. Pure derivation over the offer's
+  // validity window; NO persistence, NO snapshot write, NO pricing-engine change (the per-range
+  // hotel-cost basis reuses the EXISTING engine outputs). See lib/pricing-range/*.
+  const s3bStays = useMemo(
+    () => stays.filter((s) => !s.useManual && s.hotelId && s.hotelId !== MANUAL)
+      .map((s) => ({ hotelId: s.hotelId, hotelName: s.hotelName, nights: Math.max(0, Math.floor(s.nights)), board: s.board })),
+    [stays],
+  );
+  const s3bHotels = useMemo(
+    () => buildItineraryHotelRates(
+      s3bStays,
+      props.rates.map((r) => ({ supplierId: r.supplier_id, market: String(r.market), board: String(r.board), active: Boolean(r.active), validFrom: String(r.valid_from), validTo: String(r.valid_to) })),
+      market,
+    ),
+    [s3bStays, props.rates, market],
+  );
+  const s3bWindow = useMemo(
+    () => (startDate && validUntil && startDate <= validUntil ? { start: startDate, end: validUntil } : defaultValidityWindow(startDate, props.validityDaysDefault ?? 30)),
+    [startDate, validUntil, props.validityDaysDefault],
+  );
+  const s3bCostFor = (ranges: { start: string; end: string }[]) => rangeHotelCosts(ranges, s3bStays, ratesByHotel, fx, market);
+  const s3bCanApprove = props.role === "admin" || props.role === "master";
   // CORE-2B B1.4 — the builder mirrors B1.3's authoritative duration decision (programme-derived,
   // or preserved-legacy) via the pure adapter. Hotel nights never move the tour departure.
   const durationDecision = builderDurationDecision({
@@ -661,6 +687,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <Stat label="Stays" value={String(stays.length)} hint={`${tourEnd} end`} />
           </div>
         </Card>
+
+        {/* S3b — HOTEL-derived date ranges (preview only; no save / no snapshot write) */}
+        <DateRangePreviewPanel hotels={s3bHotels} defaultWindow={s3bWindow} costFor={s3bCostFor} blackouts={[]} canApprove={s3bCanApprove} />
 
         {/* SERVICES (compact) + FX */}
         <Card title="Services & rates" sub="Group/per-pax services carried from the standard programme; edit prices or FX as needed.">
