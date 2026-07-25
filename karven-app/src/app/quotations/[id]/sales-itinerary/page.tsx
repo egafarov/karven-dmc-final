@@ -168,16 +168,31 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
             <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
               <th className="py-1.5">Group size</th><th className="text-right">Per person (double/twin)</th></tr></thead>
             <tbody>
-              {results.map((r, i) => (
-                <tr key={i} className="border-b border-slate-100">
-                  <td className="py-1.5">{r.note?.trim() ? r.note : `From ${r.pax} paying pax`}</td>
-                  <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
-                </tr>
-              ))}
+              {results.map((r, i) => {
+                const note = r.note?.trim() ?? "";
+                // RP-UX-1: the group size (paying pax) is ALWAYS the primary label; an optional operator
+                // label / vehicle (e.g. "Sprinter" / "Midi-bus") is a SECONDARY qualifier — never a bare
+                // vehicle row without pax. A note that already leads with a digit is the operator's own
+                // group-size label (e.g. "10+1 FOC Sprinter") → shown alone to avoid "From 10 … · 10+1 …".
+                const groupLabel = r.pax <= 0
+                  ? (note || "On request")
+                  : /^\d/.test(note)
+                    ? note
+                    : <>From {r.pax} paying pax{note ? <span className="text-slate-500"> · {note}</span> : null}</>;
+                return (
+                  <tr key={i} className="border-b border-slate-100">
+                    <td className="py-1.5">{groupLabel}</td>
+                    <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
+                  </tr>
+                );
+              })}
               {results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
             </tbody>
           </table>
-          <p className="mt-1 text-xs text-slate-500">Net per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
+          {/* RP-UX-2: partner-facing wording — "Price" (the sell / package rate the partner pays), NOT
+              "Net" (internally "net" = supplier cost; must never sound like it on an external document).
+              The figures are the same frozen SELL prices — unchanged. */}
+          <p className="mt-1 text-xs text-slate-500">Price per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
         </section>
 
         {/* inclusions / exclusions */}
