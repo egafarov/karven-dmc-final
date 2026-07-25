@@ -8,14 +8,16 @@ import NumberField from "@/components/ui/NumberField";
 import { currencyOptions, currencyValue } from "@/lib/money/currencies";
 import { formatDMY } from "@/lib/format/date";
 import { LANGS, LICENSES, fullDayRate } from "@/lib/guide/rates";
+import CountrySelect from "@/components/ui/CountrySelect";
+import { catalogCountryLabel } from "@/lib/catalog/countryScope";
 import { createGuide, updateGuide, setGuideActive, saveGuideRate, deleteGuideRate, type GuideInput, type GuideRateInput } from "./actions";
 
-type G = { id: string; code: string | null; first_name: string; last_name: string; nickname: string | null; languages: string[]; dob: string | null; license: string | null; guide_driver: boolean; hometown: string | null; rating: number; expense_arrangement: string; private_notes: string | null; active: boolean };
+type G = { id: string; code: string | null; first_name: string; last_name: string; nickname: string | null; languages: string[]; dob: string | null; license: string | null; guide_driver: boolean; hometown: string | null; country_code: string | null; home_office_id: string | null; rating: number; expense_arrangement: string; private_notes: string | null; active: boolean };
 type Rate = { id: string; guide_id: string; service_type: string; amount: number; currency: string; valid_to: string | null; note: string | null; active: boolean };
 
-const blank = (): GuideInput => ({ firstName: "", lastName: "", nickname: "", languages: ["EN"], license: "Licensed", guideDriver: false, hometown: "Baku", rating: 0, expenseArrangement: "Allowance", privateNotes: "" });
+const blank = (): GuideInput => ({ firstName: "", lastName: "", nickname: "", languages: ["EN"], license: "Licensed", guideDriver: false, hometown: "Baku", countryCode: "AZ", homeOfficeId: null, rating: 0, expenseArrangement: "Allowance", privateNotes: "" });
 
-export default function GuidesClient({ guides, rates, canEdit, isAdmin }: { guides: G[]; rates: Rate[]; canEdit: boolean; isAdmin: boolean }) {
+export default function GuidesClient({ guides, rates, offices, canEdit, isAdmin }: { guides: G[]; rates: Rate[]; offices: { id: string; name: string }[]; canEdit: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null); const [creating, setCreating] = useState(false);
@@ -46,9 +48,9 @@ export default function GuidesClient({ guides, rates, canEdit, isAdmin }: { guid
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
         {!canEdit && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Read-only — only Admin / Master / Supervisor can edit the catalogue.</div>}
 
-        {creating && <GuideForm initial={blank()} title="New guide" isAdmin={isAdmin} busy={busy} onCancel={() => setCreating(false)} onSave={(f) => wrap(async () => { const id = await createGuide(f); setCreating(false); setSel(id); })} />}
+        {creating && <GuideForm initial={blank()} title="New guide" isAdmin={isAdmin} offices={offices} busy={busy} onCancel={() => setCreating(false)} onSave={(f) => wrap(async () => { const id = await createGuide(f); setCreating(false); setSel(id); })} />}
 
-        {current && !creating && <Detail g={current} rates={rates.filter((r) => r.guide_id === current.id)} canEdit={canEdit} isAdmin={isAdmin} busy={busy} wrap={wrap} onBack={() => setSel(null)} />}
+        {current && !creating && <Detail g={current} rates={rates.filter((r) => r.guide_id === current.id)} canEdit={canEdit} isAdmin={isAdmin} offices={offices} busy={busy} wrap={wrap} onBack={() => setSel(null)} />}
 
         {!current && !creating && (
           <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -92,7 +94,7 @@ export default function GuidesClient({ guides, rates, canEdit, isAdmin }: { guid
   );
 }
 
-function GuideForm({ initial, title, isAdmin, busy, onSave, onCancel }: { initial: GuideInput; title: string; isAdmin: boolean; busy: boolean; onSave: (f: GuideInput) => void; onCancel: () => void }) {
+function GuideForm({ initial, title, isAdmin, offices, busy, onSave, onCancel }: { initial: GuideInput; title: string; isAdmin: boolean; offices: { id: string; name: string }[]; busy: boolean; onSave: (f: GuideInput) => void; onCancel: () => void }) {
   const [f, setF] = useState<GuideInput>(initial);
   const set = (p: Partial<GuideInput>) => setF((x) => ({ ...x, ...p }));
   const toggleLang = (l: string) => set({ languages: (f.languages ?? []).includes(l) ? (f.languages ?? []).filter((x) => x !== l) : [...(f.languages ?? []), l] });
@@ -104,6 +106,8 @@ function GuideForm({ initial, title, isAdmin, busy, onSave, onCancel }: { initia
         <label className="text-xs text-slate-600">Last name<input value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Nickname<input value={f.nickname ?? ""} onChange={(e) => set({ nickname: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Hometown<input value={f.hometown ?? ""} onChange={(e) => set({ hometown: e.target.value })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Country <span className="text-slate-400">(for country-aware sort)</span><CountrySelect value={f.countryCode} onChange={(code) => set({ countryCode: code ?? "" })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Home office <span className="text-slate-400">(sort hint — never hides)</span><select value={f.homeOfficeId ?? ""} onChange={(e) => set({ homeOfficeId: e.target.value || null })} className={inp + " w-full"}><option value="">— (all offices)</option>{offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
         <label className="text-xs text-slate-600">Date of birth<input type="date" value={f.dob ?? ""} onChange={(e) => set({ dob: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">License<input list="lic" value={f.license ?? ""} onChange={(e) => set({ license: e.target.value })} className={inp + " w-full"} /><datalist id="lic">{LICENSES.map((l) => <option key={l} value={l} />)}</datalist></label>
         <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!f.guideDriver} onChange={(e) => set({ guideDriver: e.target.checked })} /> Guide-driver (can guide while driving)</label>
@@ -126,10 +130,10 @@ function GuideForm({ initial, title, isAdmin, busy, onSave, onCancel }: { initia
   );
 }
 
-function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rates: Rate[]; canEdit: boolean; isAdmin: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void }) {
+function Detail({ g, rates, canEdit, isAdmin, offices, busy, wrap, onBack }: { g: G; rates: Rate[]; canEdit: boolean; isAdmin: boolean; offices: { id: string; name: string }[]; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void }) {
   const [tab, setTab] = useState<"profile" | "rates" | "exp">("profile");
   const [editP, setEditP] = useState(false);
-  const toInput = (x: G): GuideInput => ({ code: x.code ?? "", firstName: x.first_name, lastName: x.last_name, nickname: x.nickname ?? "", languages: x.languages ?? [], dob: x.dob ?? "", license: x.license ?? "", guideDriver: x.guide_driver, hometown: x.hometown ?? "", rating: x.rating, expenseArrangement: x.expense_arrangement, privateNotes: x.private_notes ?? "" });
+  const toInput = (x: G): GuideInput => ({ code: x.code ?? "", firstName: x.first_name, lastName: x.last_name, nickname: x.nickname ?? "", languages: x.languages ?? [], dob: x.dob ?? "", license: x.license ?? "", guideDriver: x.guide_driver, hometown: x.hometown ?? "", countryCode: x.country_code ?? "", homeOfficeId: x.home_office_id ?? null, rating: x.rating, expenseArrangement: x.expense_arrangement, privateNotes: x.private_notes ?? "" });
 
   const [rEdit, setREdit] = useState<string | null>(null);
   const [rf, setRf] = useState<GuideRateInput>({ guideId: g.id, serviceType: "", amount: 0, currency: "AZN" });
@@ -152,7 +156,7 @@ function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rate
       </div>
 
       {tab === "profile" && (editP
-        ? <GuideForm initial={toInput(g)} title="Edit guide" isAdmin={isAdmin} busy={busy} onCancel={() => setEditP(false)} onSave={(f) => wrap(async () => { await updateGuide(g.id, f); setEditP(false); })} />
+        ? <GuideForm initial={toInput(g)} title="Edit guide" isAdmin={isAdmin} offices={offices} busy={busy} onCancel={() => setEditP(false)} onSave={(f) => wrap(async () => { await updateGuide(g.id, f); setEditP(false); })} />
         : (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
             <div className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
@@ -162,6 +166,8 @@ function Detail({ g, rates, canEdit, isAdmin, busy, wrap, onBack }: { g: G; rate
               <F k="License / certificate" v={g.license ?? "—"} />
               <F k="Guide-driver" v={g.guide_driver ? "Yes" : "No"} />
               <F k="Hometown" v={g.hometown ?? "—"} />
+              <F k="Country" v={catalogCountryLabel(g.country_code) || "—"} />
+              <F k="Home office" v={offices.find((o) => o.id === g.home_office_id)?.name ?? "—"} />
               <F k="Rating (Admin)" v={g.rating ? `★ ${g.rating}/10` : "—"} />
             </div>
             {g.private_notes && <p className="mt-2 text-xs text-slate-500">📝 {g.private_notes}</p>}

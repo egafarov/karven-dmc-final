@@ -10,17 +10,19 @@ import { formatDMY } from "@/lib/format/date";
 import { HALAL, MENU_TYPES, APPLIES, CUISINES } from "@/lib/restaurant/menu";
 import { normalizeCuisines, cuisinesLabel } from "@/lib/restaurant/cuisines";
 import MealDefaultsSection, { type MealDefaultRow } from "./MealDefaultsSection";
+import CountrySelect from "@/components/ui/CountrySelect";
+import { resolveCatalogCountryCode, catalogCountryLabel } from "@/lib/catalog/countryScope";
 import {
   createRestaurant, updateRestaurant, setRestaurantActive, saveMenu, setMenuActive, saveContact, setContactActive,
   type RestaurantInput, type MenuInput, type RContactInput,
 } from "./actions";
 
-type R = { id: string; code: string | null; name: string; country: string | null; city: string | null; cuisine: string | null; cuisines: string[] | null; capacity: number; halal: string; availability: string | null; phone: string | null; email: string | null; website: string | null; address: string | null; commissionable: boolean; commission_pct: number; commission_note: string | null; notes: string | null; active: boolean };
+type R = { id: string; code: string | null; name: string; country: string | null; country_code: string | null; home_office_id: string | null; city: string | null; cuisine: string | null; cuisines: string[] | null; capacity: number; halal: string; availability: string | null; phone: string | null; email: string | null; website: string | null; address: string | null; commissionable: boolean; commission_pct: number; commission_note: string | null; notes: string | null; active: boolean };
 type Menu = { id: string; restaurant_id: string; name: string; menu_type: string; applies: string; cost_pp: number; currency: string; valid_to: string | null; min_pax: number; under_min_price: number; guide_free_min: number; content: string | null; active: boolean };
 type Contact = { id: string; restaurant_id: string; first_name: string | null; last_name: string | null; position: string | null; mobile: string | null; email: string | null; note: string | null; is_call_ahead: boolean; active: boolean };
 
 const halalColor: Record<string, string> = { "Fully halal": "bg-emerald-100 text-emerald-700", "Halal available": "bg-amber-100 text-amber-800", "Not halal": "bg-slate-100 text-slate-600" };
-const blankR = (): RestaurantInput => ({ name: "", country: "Azerbaijan", city: "", cuisine: "Azerbaijani", cuisines: ["Azerbaijani"], capacity: 0, halal: "Not halal", availability: "On request", commissionable: false, commissionPct: 0 });
+const blankR = (): RestaurantInput => ({ name: "", country: "Azerbaijan", countryCode: "AZ", homeOfficeId: null, city: "", cuisine: "Azerbaijani", cuisines: ["Azerbaijani"], capacity: 0, halal: "Not halal", availability: "On request", commissionable: false, commissionPct: 0 });
 
 export default function RestaurantsClient({ restaurants, menus, contacts, canEdit, mealDefaults, offices }: { restaurants: R[]; menus: Menu[]; contacts: Contact[]; canEdit: boolean; mealDefaults: MealDefaultRow[]; offices: { id: string; name: string }[] }) {
   const router = useRouter();
@@ -66,13 +68,13 @@ export default function RestaurantsClient({ restaurants, menus, contacts, canEdi
         {!canEdit && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Read-only — only Admin / Master / Supervisor can edit the catalogue.</div>}
 
         {/* CREATE */}
-        {creating && <RestaurantForm initial={blankR()} title="New restaurant" busy={busy} onCancel={() => setCreating(false)}
+        {creating && <RestaurantForm initial={blankR()} title="New restaurant" offices={offices} busy={busy} onCancel={() => setCreating(false)}
           onSave={(f) => wrap(async () => { const id = await createRestaurant(f); setCreating(false); setSel(id); })} />}
 
         {/* DETAIL */}
         {current && !creating && (
           <Detail r={current} menus={menus.filter((m) => m.restaurant_id === current.id)} contacts={contacts.filter((c) => c.restaurant_id === current.id)}
-            canEdit={canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} />
+            canEdit={canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} offices={offices} />
         )}
 
         {/* LIST */}
@@ -124,7 +126,7 @@ export default function RestaurantsClient({ restaurants, menus, contacts, canEdi
 }
 
 /* ---------- restaurant main/commission form ---------- */
-function RestaurantForm({ initial, title, busy, onSave, onCancel }: { initial: RestaurantInput; title: string; busy: boolean; onSave: (f: RestaurantInput) => void; onCancel: () => void }) {
+function RestaurantForm({ initial, title, busy, onSave, onCancel, offices }: { initial: RestaurantInput; title: string; busy: boolean; onSave: (f: RestaurantInput) => void; onCancel: () => void; offices: { id: string; name: string }[] }) {
   const [f, setF] = useState<RestaurantInput>(initial);
   const set = (p: Partial<RestaurantInput>) => setF((x) => ({ ...x, ...p }));
   const curCuisines = normalizeCuisines(f.cuisines, f.cuisine);          // selected, in order (first = primary)
@@ -153,7 +155,8 @@ function RestaurantForm({ initial, title, busy, onSave, onCancel }: { initial: R
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const v = e.currentTarget.value.trim(); if (v && !curCuisines.includes(v)) set({ cuisines: [...curCuisines, v] }); e.currentTarget.value = ""; } }} />
           </div>
         </div>
-        <label className="text-xs text-slate-600">Country<input value={f.country ?? ""} onChange={(e) => set({ country: e.target.value })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Country<CountrySelect value={f.countryCode} onChange={(code) => set({ countryCode: code ?? "", country: code ? catalogCountryLabel(code) : "" })} className={inp + " w-full"} /></label>
+        <label className="text-xs text-slate-600">Home office <span className="text-slate-400">(sort hint — never hides suppliers)</span><select value={f.homeOfficeId ?? ""} onChange={(e) => set({ homeOfficeId: e.target.value || null })} className={inp + " w-full"}><option value="">— (all offices)</option>{offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
         <label className="text-xs text-slate-600">City<input value={f.city ?? ""} onChange={(e) => set({ city: e.target.value })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Max capacity (pax)<NumberField emptyAsZero value={f.capacity} onChange={(v) => set({ capacity: v ?? 0 })} className={inp + " w-full"} /></label>
         <label className="text-xs text-slate-600">Halal<select value={f.halal} onChange={(e) => set({ halal: e.target.value })} className={inp + " w-full"}>{HALAL.map((h) => <option key={h}>{h}</option>)}</select></label>
@@ -182,10 +185,10 @@ function RestaurantForm({ initial, title, busy, onSave, onCancel }: { initial: R
 }
 
 /* ---------- detail with tabs ---------- */
-function Detail({ r, menus, contacts, canEdit, busy, wrap, onBack }: { r: R; menus: Menu[]; contacts: Contact[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void }) {
+function Detail({ r, menus, contacts, canEdit, busy, wrap, onBack, offices }: { r: R; menus: Menu[]; contacts: Contact[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void; offices: { id: string; name: string }[] }) {
   const [tab, setTab] = useState<"main" | "contacts" | "menus">("main");
   const [editMain, setEditMain] = useState(false);
-  const toInput = (x: R): RestaurantInput => ({ code: x.code ?? "", name: x.name, country: x.country ?? "", city: x.city ?? "", cuisine: x.cuisine ?? "", cuisines: x.cuisines ?? (x.cuisine ? [x.cuisine] : []), capacity: x.capacity, halal: x.halal, availability: x.availability ?? "", phone: x.phone ?? "", email: x.email ?? "", website: x.website ?? "", address: x.address ?? "", commissionable: x.commissionable, commissionPct: x.commission_pct, commissionNote: x.commission_note ?? "", notes: x.notes ?? "" });
+  const toInput = (x: R): RestaurantInput => ({ code: x.code ?? "", name: x.name, country: x.country ?? "", countryCode: x.country_code ?? resolveCatalogCountryCode(x.country) ?? "", homeOfficeId: x.home_office_id ?? null, city: x.city ?? "", cuisine: x.cuisine ?? "", cuisines: x.cuisines ?? (x.cuisine ? [x.cuisine] : []), capacity: x.capacity, halal: x.halal, availability: x.availability ?? "", phone: x.phone ?? "", email: x.email ?? "", website: x.website ?? "", address: x.address ?? "", commissionable: x.commissionable, commissionPct: x.commission_pct, commissionNote: x.commission_note ?? "", notes: x.notes ?? "" });
 
   return (
     <div className="space-y-3">
@@ -204,11 +207,12 @@ function Detail({ r, menus, contacts, canEdit, busy, wrap, onBack }: { r: R; men
       </div>
 
       {tab === "main" && (editMain
-        ? <RestaurantForm initial={toInput(r)} title="Edit restaurant" busy={busy} onCancel={() => setEditMain(false)} onSave={(f) => wrap(async () => { await updateRestaurant(r.id, f); setEditMain(false); })} />
+        ? <RestaurantForm initial={toInput(r)} title="Edit restaurant" offices={offices} busy={busy} onCancel={() => setEditMain(false)} onSave={(f) => wrap(async () => { await updateRestaurant(r.id, f); setEditMain(false); })} />
         : (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
             <div className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
-              <Field k="Country / City" v={`${r.country ?? "—"} / ${r.city ?? "—"}`} />
+              <Field k="Country / City" v={`${catalogCountryLabel(r.country_code) || r.country || "—"} / ${r.city ?? "—"}`} />
+              <Field k="Home office (sort hint)" v={offices.find((o) => o.id === r.home_office_id)?.name ?? "—"} />
               <Field k="Max capacity" v={r.capacity ? `${r.capacity} pax` : "—"} />
               <Field k="Halal" v={r.halal} />
               <Field k="Availability" v={r.availability ?? "—"} />
