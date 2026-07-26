@@ -1,11 +1,13 @@
 "use client";
 
-// S3b - Sales-itinerary DATE-RANGE preview panel (derive -> simplify -> hard-block / blackout).
-// PRESENTATIONAL + LOCAL STATE ONLY. Persists NOTHING: no snapshot write, no DB, no save action.
-// Merging / labelling / approving here is a PREVIEW; saving approved ranges + per-range prices is
-// the NEXT step (S3c-1). The date interval is PRIMARY; the system never imposes High/Low; blackout
-// is shown but never splits ranges (F5); a missing hotel rate HARD-BLOCKS the partner price (F4);
-// the booking's OWNER OFFICE approves the final commercial split (F6).
+// S3b/S3c-1 — Sales-itinerary DATE-RANGE panel (derive -> simplify -> approve).
+// PRESENTATIONAL + LOCAL STATE ONLY. It persists NOTHING itself: it never imports a save action, a
+// database client, or the snapshot module. On APPROVE it lifts the operator-approved commercial
+// ranges to the parent via `onApprovedChange`; the PARENT (quote builder) freezes the per-range
+// prices and stores them with the quotation (S3c-1). The validity window is CONTROLLED by the parent.
+// The date interval is PRIMARY; the system never imposes High/Low; blackout is shown but never
+// splits ranges (F5); a missing hotel rate HARD-BLOCKS the partner price (F4); the booking's OWNER
+// OFFICE (Admin/Master) approves the final commercial split (F6).
 
 import { useMemo, useState } from "react";
 import { deriveHotelDateRanges, type ItineraryHotelRates } from "@/lib/pricing-range/deriveHotelDateRanges";
@@ -19,78 +21,92 @@ export interface RangeCost { hotelDblPpUSD: number; deltaVsFirstUSD: number; mis
 
 export interface DateRangePreviewPanelProps {
   hotels: ItineraryHotelRates[];
-  defaultWindow: DateRange | null;
+  /** CONTROLLED validity window (the parent owns it, seeded from the offer validity). */
+  validityWindow: DateRange | null;
+  onWindowChange?: (w: DateRange) => void;
   /** OPTIONAL: per-range hotel-cost basis, computed by the caller from EXISTING engine outputs. */
   costFor?: (ranges: DateRange[]) => RangeCost[];
   blackouts?: Blackout[];
-  /** Owner-office (or Admin/Master) privilege — else the approval control is read-only (F6). */
+  /** Owner-office (Admin/Master) privilege — else the approval control is read-only (F6). */
   canApprove?: boolean;
+  /** S3c-1: lift the operator-APPROVED commercial ranges to the parent for persistence (null = cleared). */
+  onApprovedChange?: (ranges: CommercialRange[] | null) => void;
+  /** S3c-1: CONTROLLED approval state — the parent owns it (approvedRanges != null) and clears it on
+   *  any change that would move the frozen per-range prices, so the banner never outlives the figures. */
+  approved?: boolean;
+  /** S3c-1: seed the panel's merged ranges from a loaded quote's saved saleRanges. */
+  initialCommercial?: CommercialRange[];
 }
 
 const usd = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const signed = (x: number) => (x > 0 ? `+${usd(x)}` : x < 0 ? usd(x) : "same");
 
 export default function DateRangePreviewPanel({
-  hotels, defaultWindow, costFor, blackouts = [], canApprove = false,
+  hotels, validityWindow, onWindowChange, costFor, blackouts = [], canApprove = false,
+  onApprovedChange, approved = false, initialCommercial,
 }: DateRangePreviewPanelProps) {
-  const [start, setStart] = useState(defaultWindow?.start ?? "");
-  const [end, setEnd] = useState(defaultWindow?.end ?? "");
-  const win: DateRange | null = start && end ? { start, end } : null;
+  const win = validityWindow;
 
   // pure + cheap → compute each render (no memo, no hook-dependency subtleties over the derived `win`)
   const derived = win ? deriveHotelDateRanges(hotels, win) : null;
 
   const techKey = derived ? derived.ranges.map((r) => `${r.start}/${r.end}`).join("|") : "";
   const [seedKey, setSeedKey] = useState(techKey);
-  const [commercial, setCommercial] = useState<CommercialRange[]>(() => (derived ? toCommercialRanges(derived.ranges) : []));
+  const [commercial, setCommercial] = useState<CommercialRange[]>(() => initialCommercial ?? (derived ? toCommercialRanges(derived.ranges) : []));
   const [sel, setSel] = useState<{ from: number | null; to: number | null }>({ from: null, to: null });
-  const [approved, setApproved] = useState(false);
   const [err, setErr] = useState("");
 
   // Reset the preview when the DERIVED split changes — adjust-state-on-input-change DURING RENDER
-  // (React-endorsed, not an effect). Any structural change voids a prior preview approval.
+  // (React-endorsed, not an effect). Any structural change voids a prior approval; the PARENT clears
+  // its stored approval independently via its own input-change effect, so the two stay consistent.
   if (techKey !== seedKey) {
     setSeedKey(techKey);
     setCommercial(derived ? toCommercialRanges(derived.ranges) : []);
     setSel({ from: null, to: null });
-    setApproved(false);
     setErr("");
+    // `approved` is parent-controlled; the parent clears it via its own price/derivation stamp.
   }
 
   const costs = useMemo(() => (costFor ? costFor(commercial) : null), [costFor, commercial]);
   const windowBlackouts = win ? blackoutsForRange(blackouts, win.start, win.end) : [];
   const blocked = !!derived && !derived.fullyCovered;
 
+  // Any structural edit of the ranges voids the current approval → the operator must re-approve.
+  const clearApproval = () => { onApprovedChange?.(null); };
   const doMerge = () => {
     if (sel.from == null || sel.to == null) return;
     const a = Math.min(sel.from, sel.to), b = Math.max(sel.from, sel.to);
-    try { setCommercial(mergeAdjacentSpan(commercial, a, b)); setSel({ from: null, to: null }); setErr(""); }
+    try { setCommercial(mergeAdjacentSpan(commercial, a, b)); setSel({ from: null, to: null }); setErr(""); clearApproval(); }
     catch (e) { setErr(e instanceof MergeError ? e.message : "merge failed"); }
   };
   const resetRanges = () => {
     setCommercial(derived ? toCommercialRanges(derived.ranges) : []);
-    setSel({ from: null, to: null }); setErr("");
+    setSel({ from: null, to: null }); setErr(""); clearApproval();
   };
-  const setLabel = (i: number, v: string) => setCommercial((c) => labelRange(c, i, v));
+  const setLabel = (i: number, v: string) => { setCommercial((c) => labelRange(c, i, v)); clearApproval(); };
+  const toggleApprove = () => {
+    if (approved) onApprovedChange?.(null);
+    else onApprovedChange?.(commercial);
+  };
 
   return (
     <section className="rounded-2xl border border-[#16a9c7]/40 bg-white p-5 shadow-sm">
       <div className="mb-3">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-[#0c6f84]">Date ranges — preview</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-[#0c6f84]">Date ranges</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Commercial date ranges derived from HOTEL rate breaks over the offer&apos;s validity window. Preview only —
-          nothing is saved here (saving approved ranges &amp; per-range prices is the next step). The date interval is
-          primary; add an optional label if you like — the system never labels a range High/Low.
+          Commercial date ranges derived from HOTEL rate breaks over the offer&apos;s validity window. Merge adjacent
+          ranges and add an optional label if you like — the system never labels a range High/Low. Approving (owner
+          office) freezes the per-range prices and stores them with the quotation when you save.
         </p>
       </div>
 
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <label className="text-xs font-semibold text-slate-600">Validity window
           <div className="mt-1 flex items-center gap-2">
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)}
+            <input type="date" value={win?.start ?? ""} onChange={(e) => onWindowChange?.({ start: e.target.value, end: win?.end ?? "" })}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800" />
             <span className="text-slate-400">→</span>
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)}
+            <input type="date" value={win?.end ?? ""} onChange={(e) => onWindowChange?.({ start: win?.start ?? "", end: e.target.value })}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800" />
           </div>
         </label>
@@ -177,14 +193,18 @@ export default function DateRangePreviewPanel({
 
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
             {canApprove ? (
-              <button onClick={() => setApproved((a) => !a)} disabled={blocked}
+              <button onClick={toggleApprove} disabled={blocked}
                 className={`rounded px-3 py-1 text-xs font-semibold ${approved ? "bg-emerald-600 text-white" : "border border-emerald-600 text-emerald-700"} disabled:opacity-40`}>
-                {approved ? "Approved (owner office) — preview" : "Approve commercial ranges (owner office)"}
+                {approved ? "Approved (owner office) ✓" : "Approve commercial ranges (owner office)"}
               </button>
             ) : (
               <span className="rounded bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-500">Owner-office approval required — read-only</span>
             )}
-            <span className="text-[11px] text-slate-400">Not saved — approving &amp; storing per-range prices comes in the next step.</span>
+            <span className="text-[11px] text-slate-400">
+              {approved
+                ? "Approved — the per-range prices are stored with the quotation when you Save."
+                : "Approve to store per-range prices with the quotation on Save."}
+            </span>
           </div>
         </div>
       )}

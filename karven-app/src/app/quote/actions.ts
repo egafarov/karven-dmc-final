@@ -8,6 +8,7 @@ import {
   canConvert, convertQuotation,
 } from "@/lib/quote/status"; // makeReservationCode superseded by the A3 pattern renderer (default = same format)
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
+import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
@@ -63,6 +64,8 @@ const assertQuotationAuthor = (role: string) => {
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
   const { supabase, userId, tenantId, officeId, role } = await actionContext();
   assertQuotationAuthor(role);
+  // S3c-1: approving/saving commercial date ranges is an owner-office (Admin/Master) action.
+  assertCanApproveSaleRanges(role, input.snapshot);
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
@@ -90,7 +93,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     start_date: duration.startDate,
     end_date: duration.endDate,
     status: input.status ?? "draft",
-    snapshot: withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation),
+    snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: origins.templateId,
@@ -108,8 +111,10 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
  *  Office & tenant are INHERITED from the source quotation (not the actor) so co-work
  *  attribution is preserved. */
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
-  const { supabase, userId, role } = await actionContext();
+  const { supabase, userId, role, officeId } = await actionContext();
   assertQuotationAuthor(role);
+  // S3c-1: approving/saving commercial date ranges is an owner-office (Admin/Master) action.
+  assertCanApproveSaleRanges(role, input.snapshot);
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
   if (e0) throw new Error(e0.message);
@@ -135,7 +140,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market, start_date: duration.startDate, end_date: duration.endDate,
-    status: input.status ?? "draft", snapshot: withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation),
+    status: input.status ?? "draft", snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,

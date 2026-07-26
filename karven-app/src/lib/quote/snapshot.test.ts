@@ -146,3 +146,57 @@ describe("parseSnapshot tourDuration compatibility (CORE-2B B1)", () => {
     expect(withDur.tourDuration).toEqual({ nights: 3, source: "manual" });
   });
 });
+
+
+describe("parseSnapshot saleRanges compatibility (S3c-1)", () => {
+  const base = { stays: [] as unknown[], tiers: [{ pax: 10, veh: "bus", pct: 0, pp: 0 }] };
+  const sr = {
+    window: { from: "2026-07-10", to: "2026-08-10" },
+    ranges: [{ from: "2026-07-10", to: "2026-07-20", results: [{ pax: 40, sell: 665 }] }],
+  };
+
+  it("snapshot_new_roundtrip_saleRanges", () => {
+    const s = parseSnapshot({ ...base, saleRanges: sr })!;
+    expect(s.saleRanges?.window).toEqual({ from: "2026-07-10", to: "2026-08-10" });
+    expect(s.saleRanges?.ranges).toHaveLength(1);
+    expect(s.saleRanges?.ranges[0].results[0]).toEqual({ pax: 40, sell: 665 });
+  });
+
+  it("snapshot_absent_saleRanges_undefined", () => {
+    const s = parseSnapshot({ ...base })!;
+    expect(s.saleRanges).toBeUndefined();
+    expect("saleRanges" in s).toBe(false);
+  });
+
+  it("snapshot_malformed_saleRanges_ignored (never throws, parses to undefined)", () => {
+    const cases: unknown[] = [
+      { ranges: sr.ranges },                                   // no window
+      { window: { from: "bad", to: "x" }, ranges: sr.ranges }, // bad window
+      { window: sr.window, ranges: [] },                       // no usable ranges
+      { window: sr.window, ranges: [{ from: "2026-07-10", to: "2026-07-20", results: [] }] }, // empty results
+      "not-an-object", 42, null,
+    ];
+    for (const bad of cases) {
+      const s = parseSnapshot({ ...base, saleRanges: bad });
+      expect(s).not.toBeNull();
+      expect(s!.saleRanges).toBeUndefined();
+    }
+  });
+
+  it("snapshot_existing_fields_unchanged", () => {
+    const baseSnap = {
+      startDate: "2026-08-01", market: "individual",
+      stays: [{ hotelId: "h", hotelName: "H", nights: 3, board: "BB", useManual: false, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }],
+      tiers: [{ pax: 20, veh: "bus", pct: 12, pp: 0 }],
+      overrides: { t0: 500 },
+    };
+    const without = parseSnapshot(baseSnap)!;
+    const withSR = parseSnapshot({ ...baseSnap, saleRanges: sr })!;
+    expect(withSR.startDate).toEqual(without.startDate);
+    expect(withSR.stays).toEqual(without.stays);
+    expect(withSR.tiers).toEqual(without.tiers);
+    expect(withSR.overrides).toEqual(without.overrides);
+    expect(without.saleRanges).toBeUndefined();
+    expect(withSR.saleRanges?.ranges).toHaveLength(1);
+  });
+});
