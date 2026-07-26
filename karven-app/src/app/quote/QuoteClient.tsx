@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import PageHeader from "@/components/nav/PageHeader";
@@ -31,6 +31,10 @@ import { useRouter } from "next/navigation";
 import DateRangePreviewPanel from "@/components/pricing-range/DateRangePreviewPanel";
 import { buildItineraryHotelRates, defaultValidityWindow } from "@/lib/pricing-range/buildDerivationInput";
 import { rangeHotelCosts } from "@/lib/pricing-range/rangeHotelCost";
+import { deriveHotelDateRanges } from "@/lib/pricing-range/deriveHotelDateRanges";
+import { type DateRange } from "@/lib/pricing-range/dateRange";
+import { type CommercialRange } from "@/lib/pricing-range/mergeAdjacent";
+import { makeSaleRanges, type SaleRanges, type SaleRangeResult } from "@/lib/quote/saleRanges";
 
 /* ---------- helpers ---------- */
 const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -251,6 +255,37 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   );
   const s3bCostFor = (ranges: { start: string; end: string }[]) => rangeHotelCosts(ranges, s3bStays, ratesByHotel, fx, market);
   const s3bCanApprove = props.role === "admin" || props.role === "master";
+  // S3c-1 — persist the operator-APPROVED commercial ranges + frozen per-range prices. The panel's
+  // validity window is CONTROLLED here (seeded from the offer validity, or a loaded quote's saved
+  // window). The approval is lifted from the panel and cleared automatically whenever ANY input that
+  // moves the frozen per-range prices changes (see the stamp below), so a stale approval never persists.
+  const initSaleRanges = init?.saleRanges ?? null;
+  const [s3bWin, setS3bWin] = useState<DateRange | null>(
+    initSaleRanges ? { start: initSaleRanges.window.from, end: initSaleRanges.window.to } : s3bWindow,
+  );
+  const [approvedRanges, setApprovedRanges] = useState<CommercialRange[] | null>(
+    initSaleRanges ? initSaleRanges.ranges.map((r) => ({ start: r.from, end: r.to, ...(r.label ? { label: r.label } : {}) })) : null,
+  );
+  const s3bDerivedNow = useMemo(() => (s3bWin ? deriveHotelDateRanges(s3bHotels, s3bWin) : null), [s3bHotels, s3bWin]);
+  // A prior approval is invalidated by ANY change that would move the frozen per-range prices: the
+  // derived hotel-rate date split, the validity window, OR the pricing inputs (fx / tiers / markup
+  // overrides / service lines / leaders / sale currency). The stamp folds them together; the ref seeds
+  // to the CURRENT stamp so a LOADED approved quote survives mount and clears only on a real post-mount
+  // change (also robust to React StrictMode's double-invoked effect).
+  const s3bApprovalStamp = useMemo(
+    () => JSON.stringify({
+      win: s3bWin,
+      ranges: s3bDerivedNow ? s3bDerivedNow.ranges.map((r) => `${r.start}/${r.end}`) : null,
+      fx, tiers, overrides, lines, leaders, saleCurrency,
+    }),
+    [s3bWin, s3bDerivedNow, fx, tiers, overrides, lines, leaders, saleCurrency],
+  );
+  const s3bSeenStamp = useRef(s3bApprovalStamp);
+  useEffect(() => {
+    if (s3bSeenStamp.current === s3bApprovalStamp) return; // unchanged (incl. mount) → keep approval
+    s3bSeenStamp.current = s3bApprovalStamp;
+    setApprovedRanges(null);
+  }, [s3bApprovalStamp]);
   // CORE-2B B1.4 — the builder mirrors B1.3's authoritative duration decision (programme-derived,
   // or preserved-legacy) via the pure adapter. Hotel nights never move the tour departure.
   const durationDecision = builderDurationDecision({
@@ -285,6 +320,38 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
 
   const results = tiers.map((t, i) => ({ pax: t.pax, veh: t.veh, note: t.note ?? "", net: netCost(t, input), sell: sell(i, input), sellLocal: sellLocal(i, input), margin: marginPct(sell(i, input), netCost(t, input)) }));
   const localFmt = (x: number) => `${saleCurrency} ${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  // S3c-1 — per-range FROZEN partner prices: recompute the quote's per-pax sell for a departure in
+  // each range (hotels are the only date-variable cost; everything else is fixed) reusing the
+  // EXISTING engine + rate resolution. The primary range departs on the tour start, so its prices
+  // equal the canonical `results` above — the canonical single set is left untouched.
+  const resultsForDeparture = (departure: string): SaleRangeResult[] => {
+    const cks: string[] = []; let acc = 0;
+    for (const st of stays) { cks.push(addDaysStr(departure, acc) ?? departure); acc += Math.max(0, Math.floor(st.nights)); }
+    const apiStays: Stay[] = stays.map((st, i) => ({
+      hotelId: st.hotelId === MANUAL ? "" : st.hotelId,
+      hotelName: st.hotelName,
+      checkIn: cks[i],
+      nights: st.nights,
+      board: st.board === "any" ? undefined : (st.board as Board),
+      manual: st.useManual || st.hotelId === MANUAL ? { cur: st.mCur, single: st.mSingle, suppl: st.mSuppl, exb: st.mExb } : undefined,
+    }));
+    const b = buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
+    const inp: PricingInput = { ...input, hotels: b.hotels };
+    return tiers.map((t, i) => ({ pax: t.pax, sell: sell(i, inp), sellLocal: sellLocal(i, inp), note: t.note ?? "" }));
+  };
+  // Persist saleRanges ONLY when the owner office has an ACTIVE approval AND every itinerary date is
+  // covered (F4). A stale/blocked approval yields null → nothing is written to the snapshot.
+  const buildSaleRangesForSave = (): SaleRanges | null => {
+    if (!approvedRanges || approvedRanges.length === 0 || !s3bWin) return null;
+    if (!s3bDerivedNow || !s3bDerivedNow.ok || !s3bDerivedNow.fullyCovered) return null;
+    return makeSaleRanges(
+      { from: s3bWin.start, to: s3bWin.end },
+      approvedRanges,
+      (r) => resultsForDeparture(r.start),
+      new Date().toISOString(),
+    );
+  };
 
   // S3 — tier row operations (shared pure ops from lib/pricing/paxTiers; overrides "t<i>" keys
   // are remapped in the SAME operation). Any structural or field edit of inherited rows turns
@@ -347,11 +414,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     if (!durationDecision.ok) { setSavedMsg(`Save failed: ${durationDecision.message}`); return; }
     setSaving(true); setSavedMsg(null);
     try {
+      const saleRanges = buildSaleRangesForSave(); // S3c-1: approved ranges + frozen per-range prices (else null)
       const snapshot = {
         startDate, market, stays, checkIns,
         lines, fx, leaders, tiers, overrides, tiersOrigin, // S3/LEG-009: explicit origin marker
         nights: built.nights, hotelAgg: H, results, warnings: allWarnings, saleCurrency,
         countries, halalFriendly, program,
+        ...(saleRanges ? { saleRanges } : {}), // S3c-1: additive-optional; absent on non-approved saves
         ...headerMetaToSnapshotFields(meta), // P1-C: tourCode/orderType/airports/flights (empty fields omitted)
         savedAt: new Date().toISOString(),
       };
@@ -688,8 +757,18 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
           </div>
         </Card>
 
-        {/* S3b — HOTEL-derived date ranges (preview only; no save / no snapshot write) */}
-        <DateRangePreviewPanel hotels={s3bHotels} defaultWindow={s3bWindow} costFor={s3bCostFor} blackouts={[]} canApprove={s3bCanApprove} />
+        {/* S3b/S3c-1 — HOTEL-derived date ranges; owner-office approval freezes per-range prices into the snapshot on Save */}
+        <DateRangePreviewPanel
+          hotels={s3bHotels}
+          validityWindow={s3bWin}
+          onWindowChange={setS3bWin}
+          costFor={s3bCostFor}
+          blackouts={[]}
+          canApprove={s3bCanApprove}
+          onApprovedChange={setApprovedRanges}
+          approved={approvedRanges != null}
+          initialCommercial={approvedRanges ?? undefined}
+        />
 
         {/* SERVICES (compact) + FX */}
         <Card title="Services & rates" sub="Group/per-pax services carried from the standard programme; edit prices or FX as needed.">

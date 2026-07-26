@@ -11,6 +11,7 @@ import { headerMetaFromSnapshot, metaRowsForDocument } from "@/lib/quote/headerM
 import { parseTenantConfig } from "@/lib/settings/config";
 import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 import { salesTourDurationLabel } from "./tourDuration";
+import { priceBlocksForDocument } from "@/lib/quote/saleRanges";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -43,6 +44,9 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
   const stays = Array.isArray(s.stays) ? s.stays : [];
   const checkIns = Array.isArray(s.checkIns) ? s.checkIns : [];
   const results = (Array.isArray(s.results) ? s.results : []).slice().sort((a, b) => b.pax - a.pax);
+  // S3c-1: when approved commercial date ranges are stored, print one price block per range (date
+  // interval primary, optional label secondary); otherwise the single legacy price table (today).
+  const priceBlocks = priceBlocksForDocument(q.snapshot, results);
   const lines = Array.isArray(s.lines) ? s.lines : [];
   const saleCcy = s.saleCurrency === "EUR" ? "EUR" : "USD"; // partner-facing sale currency (USD or EUR)
   const priceOf = (r: Result) => (saleCcy === "USD" ? r.sell : (r.sellLocal ?? r.sell));
@@ -164,35 +168,49 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
         {/* pricing */}
         <section className="mb-6">
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Price per person</h2>
-          <table className="w-full border-collapse text-sm">
-            <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
-              <th className="py-1.5">Group size</th><th className="text-right">Per person (double/twin)</th></tr></thead>
-            <tbody>
-              {results.map((r, i) => {
-                const note = r.note?.trim() ?? "";
-                // RP-UX-1: the group size (paying pax) is ALWAYS the primary label; an optional operator
-                // label / vehicle (e.g. "Sprinter" / "Midi-bus") is a SECONDARY qualifier — never a bare
-                // vehicle row without pax. A note that already leads with a digit is the operator's own
-                // group-size label (e.g. "10+1 FOC Sprinter") → shown alone to avoid "From 10 … · 10+1 …".
-                const groupLabel = r.pax <= 0
-                  ? (note || "On request")
-                  : /^\d/.test(note)
-                    ? note
-                    : <>From {r.pax} paying pax{note ? <span className="text-slate-500"> · {note}</span> : null}</>;
-                return (
-                  <tr key={i} className="border-b border-slate-100">
-                    <td className="py-1.5">{groupLabel}</td>
-                    <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
-                  </tr>
-                );
-              })}
-              {results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
-            </tbody>
-          </table>
+          {/* S3c-1: one price block PER approved commercial date range (date interval PRIMARY, optional
+              operator label SECONDARY); a legacy quote with no approved ranges renders exactly one
+              block = today's single table (no date heading). Figures are the FROZEN per-range SELL
+              prices — never recomputed from live hotel rates at print time. */}
+          {priceBlocks.map((blk, bi) => (
+            <div key={bi} className={bi ? "mt-5" : ""}>
+              {blk.from && (
+                <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-sm font-bold text-[#0c6f84]">{fmtDate(blk.from)} → {fmtDate(blk.to)}</span>
+                  {blk.label && <span className="text-xs font-medium text-slate-500">{blk.label}</span>}
+                </div>
+              )}
+              <table className="w-full border-collapse text-sm">
+                <thead><tr className="border-b border-slate-300 text-left text-xs uppercase text-slate-500">
+                  <th className="py-1.5">Group size</th><th className="text-right">Per person (double/twin)</th></tr></thead>
+                <tbody>
+                  {blk.results.map((r, i) => {
+                    const note = r.note?.trim() ?? "";
+                    // RP-UX-1: the group size (paying pax) is ALWAYS the primary label; an optional operator
+                    // label / vehicle (e.g. "Sprinter" / "Midi-bus") is a SECONDARY qualifier — never a bare
+                    // vehicle row without pax. A note that already leads with a digit is the operator's own
+                    // group-size label (e.g. "10+1 FOC Sprinter") → shown alone to avoid "From 10 … · 10+1 …".
+                    const groupLabel = r.pax <= 0
+                      ? (note || "On request")
+                      : /^\d/.test(note)
+                        ? note
+                        : <>From {r.pax} paying pax{note ? <span className="text-slate-500"> · {note}</span> : null}</>;
+                    return (
+                      <tr key={i} className="border-b border-slate-100">
+                        <td className="py-1.5">{groupLabel}</td>
+                        <td className="text-right font-bold text-[#1b2c46]">{money(priceOf(r), saleCcy)}</td>
+                      </tr>
+                    );
+                  })}
+                  {blk.results.length === 0 && <tr><td colSpan={2} className="py-3 text-center text-slate-400">Pricing on request.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          ))}
           {/* RP-UX-2: partner-facing wording — "Price" (the sell / package rate the partner pays), NOT
               "Net" (internally "net" = supplier cost; must never sound like it on an external document).
               The figures are the same frozen SELL prices — unchanged. */}
-          <p className="mt-1 text-xs text-slate-500">Price per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.</p>
+          <p className="mt-1 text-xs text-slate-500">Price per person in {saleCcy}, based on double/twin sharing. Single supplement, triple and child rates available on request.{priceBlocks.length > 1 ? " Prices vary by travel dates as shown above." : ""}</p>
         </section>
 
         {/* inclusions / exclusions */}

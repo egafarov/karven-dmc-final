@@ -37,11 +37,11 @@ describe("S3b structural guard — pure, additive, NO persistence / NO snapshot 
     expect(engine).toContain("export function hotelAgg");
   });
 
-  it("the quote SNAPSHOT is untouched by S3b (no pricing-range; NO commercialDateRanges — that is S3c-1)", () => {
+  it("the quote SNAPSHOT stays independent of the pricing-range derivation lib (S3c-1 persists via lib/quote/saleRanges, NOT pricing-range)", () => {
     const snap = read("lib", "quote", "snapshot.ts");
-    expect(snap).not.toContain("pricing-range");
-    expect(snap).not.toContain("commercialDateRanges"); // per-range persistence belongs to S3c-1
-    expect(snap).not.toContain("saleRanges");
+    expect(snap).not.toContain("pricing-range");        // snapshot never imports the derivation lib
+    expect(snap).not.toContain("commercialDateRanges"); // the agreed additive key is `saleRanges`, not this
+    expect(snap).toContain("saleRanges");               // S3c-1: additive-optional persisted approval key
   });
 
   it("the RESERVATION truth layer is untouched by S3b", () => {

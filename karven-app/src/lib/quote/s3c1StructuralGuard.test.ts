@@ -1,0 +1,55 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+// Source-pin the S3c-1 structural guarantees: persistence of approved commercial date ranges is
+// ADDITIVE + APP-ONLY. It adds ONE optional snapshot key (`saleRanges`) through a PURE module,
+// enforces owner-office approval in the save actions, changes NO pricing formula, touches NO
+// reservation-truth logic, and adds NO database migration.
+
+const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
+
+describe("S3c-1 structural guard — additive, app-only, owner-office gated, NO migration", () => {
+  it("the saleRanges module is PURE — no supabase / save-action / DB-write / React", () => {
+    const src = read("lib", "quote", "saleRanges.ts");
+    for (const forbidden of ["supabase", "createClient", "/actions", "use server", "use client", ".insert(", ".upsert(", ".delete("]) {
+      expect(src, `saleRanges.ts must not contain "${forbidden}"`).not.toContain(forbidden);
+    }
+  });
+
+  it("the snapshot persists the additive saleRanges key without importing the derivation lib", () => {
+    const snap = read("lib", "quote", "snapshot.ts");
+    expect(snap).toContain("saleRanges");
+    expect(snap).toContain("coerceSaleRanges"); // tolerant additive coercion, like tourDuration
+    expect(snap).not.toContain("pricing-range");
+  });
+
+  it("the save actions ENFORCE owner-office approval + server-stamped provenance", () => {
+    const actions = read("app", "quote", "actions.ts");
+    expect(actions).toContain("assertCanApproveSaleRanges"); // Admin/Master-only gate
+    expect(actions).toContain("stampSaleRangesApproval");     // server-trusted approvedBy/office/at
+  });
+
+  it("the pricing ENGINE is untouched by S3c-1 (no saleRanges; no pricing-range; formulas intact)", () => {
+    const engine = read("lib", "pricing", "engine.ts");
+    expect(engine).not.toContain("saleRanges");
+    expect(engine).not.toContain("pricing-range");
+    expect(engine).toContain("export function sellLocal");
+    expect(engine).toContain("export function netCost");
+  });
+
+  it("the RESERVATION truth layer is untouched by S3c-1 (inherits saleRanges only via snapshot copy)", () => {
+    const truth = read("lib", "reservation", "truth.ts");
+    expect(truth).not.toContain("saleRanges");
+    expect(truth).not.toContain("pricing-range");
+  });
+
+  it("S3c-1 adds NO database migration (app-only) — latest migration remains 0077", () => {
+    const migs = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
+    for (const f of migs) {
+      expect(f, `unexpected S3c-1 migration ${f}`).not.toMatch(/s3c|sale[_-]?range|commercial[_-]?range/i);
+    }
+    const maxNum = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10)).filter((x) => Number.isFinite(x)));
+    expect(maxNum).toBe(77); // no 0078 added by S3c-1
+  });
+});
