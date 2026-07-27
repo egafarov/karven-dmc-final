@@ -44,12 +44,17 @@ describe("S3c-1 structural guard — additive, app-only, owner-office gated, NO 
     expect(truth).not.toContain("pricing-range");
   });
 
-  it("S3c-1 adds NO database migration (app-only) — latest migration remains 0077", () => {
+  it("S3c-1 adds NO database migration (app-only) — every migration above 0077 is registered", () => {
     const migs = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     for (const f of migs) {
       expect(f, `unexpected S3c-1 migration ${f}`).not.toMatch(/s3c|sale[_-]?range|commercial[_-]?range/i);
     }
-    const maxNum = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10)).filter((x) => Number.isFinite(x)));
-    expect(maxNum).toBe(77); // no 0078 added by S3c-1
+    // S3c-1 itself stopped at 0077. LATER slices may legitimately add higher-numbered migrations,
+    // but each one must be registered here against its owning slice: an UNREGISTERED migration
+    // above 0077 still fails this guard, so it keeps exactly the teeth it had as `toBe(77)`.
+    const above77 = migs.filter((f) => (parseInt(f.slice(0, 4), 10) || 0) > 77).sort();
+    expect(above77, "register the new migration and its owning slice in this guard").toEqual([
+      "0078_reservation_hold_lines.sql", // S3e-1 — hotel hold lines. NOT S3c-1.
+    ]);
   });
 });
