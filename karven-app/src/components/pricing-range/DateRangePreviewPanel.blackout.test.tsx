@@ -28,8 +28,8 @@ describe("S3B-FU1 PHASE 3 — blackout echo wired into the builder (source pins)
 
   it("the panel echoes overlapping blackouts as a WARNING and states it does NOT split ranges", () => {
     expect(PANEL).toContain("blackoutsForRange(blackouts, win.start, win.end)");
-    expect(PANEL).toContain("Blackout in this window");
-    expect(PANEL).toContain("does NOT split price ranges");
+    expect(PANEL).toContain("Availability note —");
+    expect(PANEL).toContain("never splits the date ranges below");
   });
 
   it("the derivation lib stays blackout-agnostic — blackout never creates a price split", () => {

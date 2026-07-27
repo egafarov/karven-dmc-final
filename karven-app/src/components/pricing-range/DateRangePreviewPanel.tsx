@@ -41,6 +41,10 @@ export interface DateRangePreviewPanelProps {
 const usd = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const signed = (x: number) => (x > 0 ? `+${usd(x)}` : x < 0 ? usd(x) : "same");
 
+/** S3c-3 — the blackout echo is an AVAILABILITY note: cap the inline list so a busy window
+ *  (or a long validity window) cannot flood the panel and bury the pricing table. */
+const BLACKOUT_DISPLAY_CAP = 5;
+
 export default function DateRangePreviewPanel({
   hotels, validityWindow, onWindowChange, costFor, blackouts = [], canApprove = false,
   onApprovedChange, approved = false, initialCommercial,
@@ -55,6 +59,9 @@ export default function DateRangePreviewPanel({
   const [commercial, setCommercial] = useState<CommercialRange[]>(() => initialCommercial ?? (derived ? toCommercialRanges(derived.ranges) : []));
   const [sel, setSel] = useState<{ from: number | null; to: number | null }>({ from: null, to: null });
   const [err, setErr] = useState("");
+  // S3c-3 — pure DISPLAY state for the capped availability list. It is deliberately NOT reset by the
+  // derivation-change block below: it carries no commercial meaning and never reaches `commercial`.
+  const [showAllBlackouts, setShowAllBlackouts] = useState(false);
 
   // Reset the preview when the DERIVED split changes — adjust-state-on-input-change DURING RENDER
   // (React-endorsed, not an effect). Any structural change voids a prior approval; the PARENT clears
@@ -68,7 +75,12 @@ export default function DateRangePreviewPanel({
   }
 
   const costs = useMemo(() => (costFor ? costFor(commercial) : null), [costFor, commercial]);
-  const windowBlackouts = win ? blackoutsForRange(blackouts, win.start, win.end) : [];
+  // S3c-3 — availability echo only. Gated on a VALID window (`derived.ok`) so the amber note can never
+  // render next to the rose "Invalid window" message. It never feeds `commercial`, `costs` or approval.
+  const windowBlackouts = win && derived?.ok ? blackoutsForRange(blackouts, win.start, win.end) : [];
+  const cappedBlackouts = windowBlackouts.slice(0, BLACKOUT_DISPLAY_CAP);
+  const shownBlackouts = showAllBlackouts ? windowBlackouts : cappedBlackouts;
+  const moreBlackouts = windowBlackouts.length - cappedBlackouts.length;
   const blocked = !!derived && !derived.fullyCovered;
 
   // Any structural edit of the ranges voids the current approval → the operator must re-approve.
@@ -126,11 +138,35 @@ export default function DateRangePreviewPanel({
       )}
 
       {windowBlackouts.length > 0 && (
-        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <strong>Blackout in this window</strong> (shown in the offer; does NOT split price ranges):{" "}
-          {windowBlackouts.map((b, i) => (
-            <span key={i}>{i ? "; " : ""}{b.name} · {blackoutPlace(b)} ({b.from_date}→{b.to_date}){b.kind === "hard" ? " · hard" : ""}</span>
-          ))}
+        <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p className="font-semibold">
+            Availability note —{" "}
+            {windowBlackouts.length === 1 ? "1 blackout overlaps" : `${windowBlackouts.length} blackouts overlap`}{" "}
+            this validity window
+          </p>
+          <p className="mt-0.5 text-amber-700">
+            A blackout never splits the date ranges below and never changes a price. Blackouts that overlap the tour
+            dates are also shown to the partner in the offer and the final itinerary.
+          </p>
+          <ul role="list" className="mt-1.5 space-y-0.5">
+            {shownBlackouts.map((b, i) => (
+              <li key={`${b.from_date}-${b.name}-${i}`} className="flex flex-wrap items-center gap-x-1.5">
+                <span className="font-medium">{b.name}</span>
+                <span className="text-amber-700">{blackoutPlace(b)}</span>
+                <span className="tabular-nums text-amber-700">{b.from_date} → {b.to_date}</span>
+                {b.kind === "hard" && (
+                  <span title="Hard blackout — rooms are normally closed or heavily restricted on these dates."
+                    className="rounded bg-rose-200 px-1 py-px text-[11px] font-bold uppercase tracking-wide text-rose-900">hard</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {moreBlackouts > 0 && (
+            <button type="button" onClick={() => setShowAllBlackouts((v) => !v)}
+              className="mt-1 font-semibold underline underline-offset-2 hover:text-amber-900">
+              {showAllBlackouts ? "Show fewer" : `+ ${moreBlackouts} more in this window`}
+            </button>
+          )}
         </div>
       )}
 
