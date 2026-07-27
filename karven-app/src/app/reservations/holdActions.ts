@@ -15,11 +15,11 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
-import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
+import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
 import { cap } from "@/lib/validate";
 import {
   assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldPatchAllowed,
-  HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
+  roomsChangeAction, HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
   HOLD_DEFAULT_STATUS, parseHotelName, parseRooms, parseRoomsReleased, parseRoomType,
   parseHoldStatus, parseHoldDate, parseStayDates, resolveCreateReleaseDate, createReleaseAnchor,
 } from "@/lib/reservation/holdGuards";
@@ -253,6 +253,18 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   // {status:'held'} — statusAction('held') classifies as a plain `edit`. The rule itself lives in
   // holdGuards so it is unit-tested behaviourally rather than pinned as a string in this file.
   assertHoldNotClosed(role, row.status);
+
+  // CUTTING the room count on a BINDING hold gives hotel space back — the same real-world act as
+  // Release, reached through a field the matrix calls a plain `edit`. Without this a Regular could
+  // take a 20-room held allotment to 0 (heldRooms → 0) and hand the whole block back while the
+  // status still read "Held". Only the CURRENT row can tell an allotment cut from an increase, so
+  // the rule cannot live in the value-only field matrix.
+  if ("rooms" in requested) {
+    const binds = holdBinds({
+      confirmed: row.confirmed, status: row.status, rooms: row.rooms, release_date: null,
+    });
+    assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds));
+  }
 
   const clean = normalizeHoldPatch(requested, row);
   const { data, error } = await supabase.from("reservation_hold").update(clean).eq("id", id).select("id");

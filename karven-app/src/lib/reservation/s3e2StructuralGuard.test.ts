@@ -349,21 +349,41 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // it can replace a deadline the same role is told it may not move. The RULE is unchanged and
     // owner-decided; what changed is that it is no longer silent. The checkbox must therefore route
     // through tickConfirmed, never straight into wrap().
-    expect(ui).toContain("const tickConfirmed = (h: { id: string; release_date?: string | null }, next: boolean) => {");
+    expect(ui).toContain("const tickConfirmed = (h: Hold, next: boolean) => {");
     expect(ui).toContain("onChange={(e) => tickConfirmed(h, e.target.checked)}");
     expect(ui, "the checkbox must not bypass the confirmation")
       .not.toContain("wrap(() => updateHold(h.id, r.id, { confirmed:");
-    // …and it must ask ONLY when the replacement is real — nothing binds yet, a manual date exists,
-    // and this hold carries a different one. A dialog on every tick trains people to dismiss it.
-    expect(ui).toContain("if (!(next && manualDeadline && standing !== \"\" && rd !== \"\" && rd !== standing)) return wrap(save);");
+    // …and it must ask whenever the deadline REALLY moves — no more, no less. The first version
+    // guessed from three surface facts (nothing binds yet, a date exists, this hold carries another
+    // one), which let the commonest replacement of all through in silence: a SECOND hold confirmed
+    // with an earlier date overrides the deadline the first one set, yet nothing bound "yet" was
+    // false, so no dialog. Un-ticking — which can push the deadline out or strand it — never asked
+    // at all. The predicate must therefore BE the server's own derivation run over the holds as they
+    // will look after the write, never a hand-rolled approximation of it.
+    expect(ui, "the client prediction must reuse the server's derivation, not re-implement it")
+      .toContain('import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";');
+    expect(ui).toContain("const after = deriveOptionRelease(holds.map((x) => (x.id === h.id");
+    // the predicted row must mirror normalizeHoldState branch for branch: confirmed → "held";
+    // un-confirmed → "requested" ONLY from "held", so a legacy row carrying no status keeps none
+    expect(ui, "the predicted row must mirror the server's normalizeHoldState")
+      .toContain('? { ...x, confirmed: next, status: next ? "held" : (x.status === "held" ? "requested" : x.status) }');
+    // nothing binds afterwards → recomputeOptionRelease KEEPS the stored date (it never writes null),
+    // so the prediction must fall back to it. Predicting null instead would raise a phantom
+    // "moves to nothing" dialog on every release of a last binding hold.
+    expect(ui, "no binding hold left means the stored date stays — the prediction must say so")
+      .toContain(": x))) ?? standing;");
+    expect(ui, "a dialog on every tick trains people to dismiss it")
+      .toContain('if (standing === "" || after === standing) return wrap(save);');
     expect(ui, "the prompt must name BOTH dates, not just warn vaguely")
-      .toContain("replacing the deadline already on it (${standing}). Continue?");
+      .toContain("from ${standing} to ${after}. Continue?");
+    expect(ui, "the prompt must say which way the tick went — the two directions read differently")
+      .toContain('${next ? "Confirming" : "Un-confirming"} this hold moves');
     // …and it must state the CONDITION, never an author. `manualDeadline` means only "nothing binds":
     // the standing date may have come from an import, a seed, or a hold since released, so "the date
     // you entered" would be a guess. The file-wide provenance guard above enforces this on captions;
     // this pins the positive form the dialog must actually use.
     expect(ui, "the dialog must describe the date by where it lives, not by who typed it")
-      .toContain("the deadline already on it");
+      .toContain("the option release deadline for this reservation");
     // One source of truth for the deadline. The value box showed the CLIENT-DERIVED date while the
     // overdue/due-soon chips beside it read the STORED one, so a failed recompute put two different
     // deadlines side by side — and the calmer of the two was the lie.
@@ -374,5 +394,79 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // "On option with no deadline at all" rendered none of the three chips, so the riskiest state
     // on the screen looked like the calmest one.
     expect(ui).toContain("No release deadline set for this option");
+  });
+
+  it("a deadline no hold stands behind is never dressed as a healthy one", () => {
+    const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+    // `recomputeOptionRelease` must never write null — the owner's rule, and the right one. Its
+    // shadow: release or cancel the LAST binding hold and the stored date survives with NOTHING
+    // behind it. If that date is still in the future the calm green "N day(s) left" chip was the
+    // only thing on the row, so the state that most needs attention read as the healthiest one.
+    // The divergence chip could not catch it either — that one only renders while something binds.
+    expect(ui, "a stored deadline with holds but none binding must be flagged")
+      .toContain("const unbackedDeadline = manualDeadline && !!r.option_release_date && holds.length > 0;");
+    expect(ui).toContain("No hotel hold backs this deadline any more");
+    // …and the reassuring chip must stand down in BOTH unhealthy states, not just render beside them
+    expect(ui, "the green chip must not sit next to a warning that contradicts it")
+      .toContain('{opt.state === "ok" && !unbackedDeadline && !deadlineDiverged &&');
+    // the divergence chip's own condition must be the record-vs-holds comparison, not a null check
+    expect(ui).toContain('const deadlineDiverged = !manualDeadline && (holdSum.derivedRelease ?? "") !== (r.option_release_date ?? "");');
+    // it renders ONLY while something binds, so `derivedRelease` is non-null there by construction —
+    // the old `?? "no date"` fallback inside its text was unreachable and read as a second state
+    expect(ui, "no dead fallback text in a chip that cannot render without a derived date")
+      .not.toContain('holdSum.derivedRelease ?? "no date"');
+    // CLEARING the deadline is the one edit the screen cannot undo — the previous value is simply
+    // gone. Saving a new one is visible and re-editable, so only the emptying is confirmed.
+    expect(ui, "clearing a stored deadline must be confirmed").toContain("const saveOptDate = () => {");
+    expect(ui).toContain('if (optDate !== "" || !r.option_release_date) return wrap(save);');
+    expect(ui).toContain("Clear the option release deadline (${r.option_release_date})?");
+    expect(ui, "the Save button must route through the guard, not straight into wrap")
+      .toContain("<button onClick={saveOptDate}");
+    // the manual-deadline caption must not offer an edit to a role that cannot make one
+    expect(ui, "the caption must know whether this role may touch the date")
+      .toContain('kept as it is${mayExtendHold ? " — edit or clear it here." : "."}');
+  });
+
+  it("giving hotel space back needs release authority however it is done, and closing a hold is reversible", () => {
+    const guards = read("lib", "reservation", "holdGuards.ts");
+    const actions = read("app", "reservations", "holdActions.ts");
+    const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+    // `rooms` sits in HOLD_FIELD_ACTIONS as a plain `edit`, so a Regular could take a 20-room HELD
+    // allotment to 0: heldRooms() reads 0, the hotel space is handed back, status still says "Held".
+    // That is Release by another name, and Release is Supervisor+. The rule needs the CURRENT row to
+    // tell a cut from an increase, so it cannot live in the value-only field matrix.
+    expect(guards).toContain("export function roomsChangeAction(current: number, next: number, binds: boolean): HoldAction {");
+    expect(guards, "only a CUT on a BINDING hold is a release — raising is an ordinary edit")
+      .toContain('return binds && next < before ? "release" : "edit";');
+    expect(actions, "the rooms guard must run on every patch that carries rooms").toContain('if ("rooms" in requested) {');
+    expect(actions, "binding must be judged by the SAME function the deadline uses")
+      .toContain("const binds = holdBinds({");
+    expect(actions).toContain('assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds));');
+    // …and it must run against the row as it stands BEFORE the patch is normalised, or a patch that
+    // also flips the status would be judged against the value it is about to become
+    expect(actions.indexOf('if ("rooms" in requested) {'), "the rooms guard must precede normalisation")
+      .toBeLessThan(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"));
+    // Release and Cancel were one-way on screen: a mis-click left the line frozen with only ✕
+    // (Admin) beside it, so the practical recovery was "delete the history and retype it". The
+    // server always allowed the way back; only the button was missing.
+    expect(ui, "a closed hold must be re-openable").toContain("Re-open this hold? It goes back to Waiting");
+    expect(ui, "re-opening returns it to Waiting, never straight to Held — the hotel must say yes again")
+      .toContain('updateHold(h.id, r.id, { status: "requested" })');
+    // the gate must mirror assertHoldNotClosed branch for branch: released → `release`,
+    // cancelled → `cancel`. Anything looser offers a click the server would refuse.
+    expect(ui, "the re-open gate must mirror assertHoldNotClosed")
+      .toContain('{!active && (h.status === "cancelled" ? mayCancelHold : mayReleaseHold) &&');
+    // Blur fires on tab-out even when nothing was typed. Without a no-op check, merely TABBING
+    // across a Regular's rooms cell now runs the release check and answers a refusal to someone who
+    // changed nothing — the new guard above would have turned a keyboard walk into an error box.
+    for (const [label, guard] of [
+      ["Hotel name", "if (e.target.value === h.hotel_name) return;"],
+      ["Rooms held", "if (v === h.rooms) return;"],
+      ["Hold release date", "if (v === (h.release_date ?? null)) return;"],
+    ] as const) {
+      const at = ui.indexOf(`aria-label="${label}"`);
+      expect(at, `the ${label} cell must exist`).toBeGreaterThan(0);
+      expect(ui.slice(at, ui.indexOf("/></td>", at)), `${label} must not write when nothing changed`).toContain(guard);
+    }
   });
 });

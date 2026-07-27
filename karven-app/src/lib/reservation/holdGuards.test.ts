@@ -15,7 +15,7 @@ import {
   HOLD_ROOM_TYPES, HOLD_STATUSES, HOLD_DEFAULT_ROOM_TYPE, HOLD_DEFAULT_STATUS,
   HOLD_FIELD_ACTIONS, HOLD_UPDATABLE_FIELDS, HOLD_DEFAULT_RELEASE_LEAD_DAYS,
   HOLD_NO_NAME_PLACEHOLDER, HOLD_HOTEL_NAME_MAX,
-  canHoldAction, assertHoldAction, statusAction, requiredHoldActions, assertHoldPatchAllowed,
+  canHoldAction, assertHoldAction, statusAction, roomsChangeAction, requiredHoldActions, assertHoldPatchAllowed,
   requiredCreateActions, assertHoldCreateAllowed,
   parseHoldDate, parseRoomType, parseHoldStatus, parseRooms, parseRoomsReleased,
   parseStayDates, parseHotelName, shiftDate, defaultReleaseDate, resolveCreateReleaseDate,
@@ -131,6 +131,56 @@ describe("per-field privilege classification (a patch is not one privilege)", ()
   it("an empty or unknown-only patch is rejected instead of silently writing nothing", () => {
     expect(() => assertHoldPatchAllowed("admin", {})).toThrow("Nothing to update on this hold.");
     expect(() => assertHoldPatchAllowed("admin", { office_id: "x" })).toThrow("Nothing to update on this hold.");
+  });
+});
+
+/** THE ROOM-COUNT HOLE. `rooms` is a plain `edit` in the field matrix — correct as far as the
+ *  matrix can see, because the matrix classifies a patch by the VALUE it carries and never sees the
+ *  row it lands on. Consequence: a Regular could take a CONFIRMED 20-room allotment down to 0.
+ *  heldRooms() then reads 0, the hotel space is effectively handed back, and the reservation has
+ *  lost it — precisely the outcome `release` exists to keep at Supervisor and above, reached
+ *  through a field labelled `edit`. Only a comparison against the current row can tell an allotment
+ *  cut from an increase, which is why this is a separate function rather than a matrix entry. */
+describe("cutting the rooms on a binding hold is a release, not an edit", () => {
+  it("a CUT on a hold that BINDS claims `release`", () => {
+    expect(roomsChangeAction(20, 0, true)).toBe("release");
+    expect(roomsChangeAction(20, 19, true)).toBe("release");   // one room back is still space back
+    expect(roomsChangeAction(1, 0, true)).toBe("release");
+  });
+
+  it("raising the count is an ordinary allotment change whatever the hold's state", () => {
+    for (const binds of [true, false]) {
+      expect(roomsChangeAction(0, 20, binds)).toBe("edit");
+      expect(roomsChangeAction(19, 20, binds)).toBe("edit");
+      expect(roomsChangeAction(20, 20, binds), "an unchanged count is not a release").toBe("edit");
+    }
+  });
+
+  it("a hold that binds NOTHING cannot give space back, so any change stays an edit", () => {
+    // Waiting / Released / Cancelled hold no rooms against the hotel. Charging Supervisor authority
+    // to tidy the numbers on a cancelled line would be a refusal with no safety behind it.
+    expect(roomsChangeAction(20, 0, false)).toBe("edit");
+    expect(roomsChangeAction(20, 5, false)).toBe("edit");
+  });
+
+  it("a missing or unparseable current count is treated as 0 — never as a licence to cut", () => {
+    // `Number(x) || 0` on a null/NaN row value yields 0, so `next < 0` is false and the change reads
+    // as an `edit`. That is the SAFE direction: a row with no known count holds no known space, so
+    // the guard must not manufacture a release refusal out of missing data. The opposite default
+    // (treat unknown as huge) would block every edit on a legacy row.
+    expect(roomsChangeAction(NaN, 0, true)).toBe("edit");
+    expect(roomsChangeAction(undefined as unknown as number, 0, true)).toBe("edit");
+    expect(roomsChangeAction(null as unknown as number, 5, true)).toBe("edit");
+  });
+
+  it("the roles it resolves to are exactly the matrix rows — no third privilege is invented", () => {
+    for (const role of CREATE_EDIT) expect(canHoldAction(role, roomsChangeAction(5, 9, true)), role).toBe(true);
+    // the whole point: a cut on a binding hold is refused for regular, allowed from supervisor up
+    expect(canHoldAction("regular", roomsChangeAction(20, 0, true))).toBe(false);
+    for (const role of SUPERVISOR_UP) expect(canHoldAction(role, roomsChangeAction(20, 0, true)), role).toBe(true);
+    // finance is read-only for every hold action, cut or not
+    for (const [c, n, b] of [[20, 0, true], [5, 9, false]] as const)
+      expect(canHoldAction("finance", roomsChangeAction(c, n, b))).toBe(false);
   });
 });
 

@@ -106,13 +106,32 @@ export function statusAction(next: HoldStatus): HoldAction {
   return "edit";
 }
 
+/** Cutting the room count on a hold that BINDS is a partial release, not an ordinary edit.
+ *
+ *  `rooms` sits in the field matrix as a plain `edit`, so nothing stopped a Regular from taking a
+ *  20-room held allotment down to 0. heldRooms() then reads 0, the hotel space is effectively
+ *  handed back, and the reservation loses it — the precise outcome `release` exists to keep at
+ *  Supervisor+. Raising the count is a normal allotment change; so is any change on a hold that
+ *  binds nothing (Waiting/Released/Cancelled), which cannot give space back because it holds none.
+ *
+ *  Deliberately NOT folded into HOLD_FIELD_ACTIONS: that table classifies a patch by the value it
+ *  carries, and this rule needs the CURRENT row to compare against. */
+export function roomsChangeAction(current: number, next: number, binds: boolean): HoldAction {
+  const before = Number(current) || 0;
+  return binds && next < before ? "release" : "edit";
+}
+
 /** Every right a patch requires (deduplicated, stable order). */
 export function requiredHoldActions(patch: Record<string, unknown>): readonly HoldAction[] {
   const out: HoldAction[] = [];
   const add = (a: HoldAction) => { if (!out.includes(a)) out.push(a); };
   for (const k of Object.keys(patch)) {
     if (k === "status") { add(statusAction(parseHoldStatus(patch[k]))); continue; }
-    const a = HOLD_FIELD_ACTIONS[k];
+    // hasOwnProperty, not a bare lookup. A key like "toString" or "constructor" — reachable through
+    // JSON.parse, which DOES create them as own keys — would otherwise resolve to the inherited
+    // Function and be added as an "action" no role matrix knows, crashing assertHoldAction instead
+    // of being ignored like every other unknown key.
+    const a = Object.prototype.hasOwnProperty.call(HOLD_FIELD_ACTIONS, k) ? HOLD_FIELD_ACTIONS[k] : undefined;
     if (a) add(a);
   }
   return out;
