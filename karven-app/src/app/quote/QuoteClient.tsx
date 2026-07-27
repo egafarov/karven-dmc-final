@@ -35,6 +35,7 @@ import { deriveHotelDateRanges } from "@/lib/pricing-range/deriveHotelDateRanges
 import { type DateRange } from "@/lib/pricing-range/dateRange";
 import { type CommercialRange } from "@/lib/pricing-range/mergeAdjacent";
 import { makeSaleRanges, type SaleRanges, type SaleRangeResult } from "@/lib/quote/saleRanges";
+import { type Blackout } from "@/lib/blackout";
 
 /* ---------- helpers ---------- */
 const fmt = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -118,7 +119,7 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[] }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[]; blackouts?: Blackout[] }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
@@ -763,7 +764,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
           validityWindow={s3bWin}
           onWindowChange={setS3bWin}
           costFor={s3bCostFor}
-          blackouts={[]}
+          blackouts={props.blackouts ?? []}
           canApprove={s3bCanApprove}
           onApprovedChange={setApprovedRanges}
           approved={approvedRanges != null}

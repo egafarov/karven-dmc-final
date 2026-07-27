@@ -4,6 +4,7 @@ import { parseTenantConfig } from "@/lib/settings/config";
 import { constructorSeedFromDraft } from "@/lib/quote/constructorImport";
 import { parseQuoteSearchParams } from "@/lib/quote/quoteSearchParams";
 import QuoteClient from "./QuoteClient";
+import { type Blackout } from "@/lib/blackout";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }, { data: landmarks }, { data: restaurants }, { data: mealDefaults }, { data: ts }, { data: prof }] = await Promise.all([
+  const [{ data: hotels }, { data: rates }, { data: stops }, { data: partners }, { data: landmarks }, { data: restaurants }, { data: mealDefaults }, { data: ts }, { data: prof }, { data: blackouts }] = await Promise.all([
     supabase.from("supplier").select("id,name,city,country,currency,stars").eq("category", "hotel").order("name"),
     supabase.from("hotel_rate").select("*"),
     supabase.from("stop_sale").select("*"),
@@ -31,6 +32,8 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     supabase.from("meal_price_default").select("country,office_id,meal_kind,label,price_pp,currency,valid_from,valid_to,active").eq("active", true),
     supabase.from("tenant_settings").select("config").maybeSingle(), // P1-A1: FX defaults for NEW quotes
     supabase.from("profile").select("role").eq("id", user.id).single(), // S3/LEG-010: Finance read-only + save-as-default gate
+    // S3B-FU1: availability blackouts echoed in the builder preview (warning only — NEVER splits price ranges)
+    supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note"),
   ]);
   const tenantConfig = parseTenantConfig(ts?.config);
   const fxDefaults = tenantConfig.fxDefaults;
@@ -85,6 +88,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
       templateRecalc={Boolean(template && recalc)} programCatalog={programCatalog} fxDefaults={fxDefaults} validityDaysDefault={validityDaysDefault} commercialDefaults={commercialDefaults}
       role={(prof?.role as string) ?? "regular"}
       mealDefaults={mealDefaults ?? []}
+      blackouts={(blackouts ?? []) as Blackout[]}
     />
   );
 }
