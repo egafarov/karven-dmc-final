@@ -1,86 +1,298 @@
 "use server";
 
+// S3e-2 — server actions for hotel HOLDS. Every write goes through the pure app guards in
+// lib/reservation/holdGuards.ts: finance is READ-ONLY, extend/release/cancel need Supervisor+,
+// and physical delete is Admin/Master only.
+//
+// NO DATABASE CHANGE IN THIS SLICE. The RLS policy on public.reservation_hold is deliberately
+// left as it is (private.auth_can_see_office, FOR ALL, no role gate).
+//
+// 0079 REMAINS REQUIRED. While that policy stands, every write refused here is still reachable by
+// calling PostgREST directly with the same session, bypassing the app entirely. These guards are
+// defence-in-depth for the application path only — they are NOT a substitute for DB-level RLS.
+// holdGuards.test.ts proves the app gate is never LOOSER than the DB manage scope, i.e. that it is
+// forward-compatible with 0079; it does not prove 0079 is unnecessary.
+
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
-import { nonNeg, cap } from "@/lib/validate";
+import { cap } from "@/lib/validate";
+import {
+  assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldPatchAllowed,
+  HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
+  HOLD_DEFAULT_STATUS, parseHotelName, parseRooms, parseRoomsReleased, parseRoomType,
+  parseHoldStatus, parseHoldDate, parseStayDates, resolveCreateReleaseDate, createReleaseAnchor,
+} from "@/lib/reservation/holdGuards";
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+const uuidOrNull = (x: unknown): string | null => {
+  const s = String(x ?? "").trim();
+  return s !== "" && isUuid(s) ? s : null;
+};
+const todayIso = (): string => new Date().toISOString().slice(0, 10);
 
-/** Recompute the reservation's option-release deadline from its holds. Only takes over the
- *  manual field once holds exist (no holds → leave the manually-entered date untouched). */
+/** One message for "the row is not there" and "RLS hid it from you" — never leak which. */
+const NOT_FOUND = "Not found or not permitted.";
+/** PostgREST returns this code from .single() when the filtered set is empty. */
+const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRST116";
+
+/** Every caller reaches the recompute AFTER its own write has already committed — server actions
+ *  are not transactional. So a failure here must never read as "your change was rejected": the user
+ *  would press "+ Add hold" again and create a duplicate row (there is no unique constraint).
+ *  It still throws rather than silently leaving a stale deadline on the reservation — the message
+ *  says exactly what landed and what did not. */
+const RECOMPUTE_FAILED = "The hold was saved, but the reservation option-release deadline could not be updated";
+
+/** Recompute the reservation's option-release deadline from its holds.
+ *  OWNER RULE (S3e-2): a manually entered deadline is NEVER destroyed. The derived value takes
+ *  over only when at least one BINDING hold (status 'held', or legacy confirmed = true) actually
+ *  carries a release date. No holds, or holds that bind nothing → the manual date stays. */
 async function recomputeOptionRelease(
   supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], reservationId: string,
 ): Promise<void> {
-  const { data: holds } = await supabase.from("reservation_hold")
-    .select("confirmed, release_date, rooms").eq("reservation_id", reservationId);
+  const { data: holds, error: eh } = await supabase.from("reservation_hold")
+    .select("confirmed, release_date, rooms, status, rooms_released").eq("reservation_id", reservationId);
+  if (eh) throw new Error(`${RECOMPUTE_FAILED}: ${eh.message}`);  // never swallow — it would go stale
   if (!holds || holds.length === 0) return;
   const derived = deriveOptionRelease(holds as Hold[]);
-  await supabase.from("reservation")
-    .update({ option_release_date: derived, updated_at: new Date().toISOString() }).eq("id", reservationId);
+  if (derived === null) return;                    // nothing binds → keep the manual deadline
+  const { data: cur, error: er } = await supabase.from("reservation")
+    .select("option_release_date").eq("id", reservationId).single();
+  if (er) throw new Error(`${RECOMPUTE_FAILED}: ${er.message}`);
+  if (cur && cur.option_release_date === derived) return;   // no real change → no write
+  const { data: upd, error: eu } = await supabase.from("reservation")
+    .update({ option_release_date: derived, updated_at: new Date().toISOString() })
+    .eq("id", reservationId).select("id");
+  if (eu) throw new Error(`${RECOMPUTE_FAILED}: ${eu.message}`);
+  // An UPDATE that RLS filters out comes back SUCCESSFUL with zero rows — there is no error to
+  // catch. Without this the screen would report the hold saved and quietly keep the stale deadline.
+  // Today every role the app lets write a hold is also inside the reservation write scope
+  // (can_manage — proven over the F1 matrix in holdGuards.test.ts), so this can only fire on a real
+  // anomaly; after 0079 it is the difference between a visible failure and a wrong date.
+  if (!upd?.length) throw new Error(`${RECOMPUTE_FAILED}: the reservation was not writable.`);
+}
+
+/** The columns of the row a patch is validated against (cross-field 0078 CHECKs need them). */
+type CurrentHold = {
+  reservation_id: string;
+  rooms: number; rooms_released: number | null;
+  check_in: string | null; check_out: string | null;
+  status: string | null; confirmed: boolean;
+};
+
+/** Validate + normalize an already-authorized patch against the current row, mirroring the 0078
+ *  CHECK constraints so the user sees a readable message instead of a raw Postgres error. */
+function normalizeHoldPatch(patch: Record<string, unknown>, cur: CurrentHold): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if ("hotel_name" in patch) out.hotel_name = parseHotelName(patch.hotel_name);
+  if ("supplier_id" in patch) out.supplier_id = uuidOrNull(patch.supplier_id);
+  if ("note" in patch) out.note = cap(String(patch.note ?? ""), HOLD_NOTE_MAX) || null;
+  if ("room_type" in patch) out.room_type = parseRoomType(patch.room_type);
+  if ("release_date" in patch) out.release_date = parseHoldDate(patch.release_date, "Release date");
+
+  // rooms / rooms_released are one CHECK together: rooms_released <= rooms, both >= 0.
+  const rooms = "rooms" in patch ? parseRooms(patch.rooms) : Number(cur.rooms) || 0;
+  const released = "rooms_released" in patch
+    ? parseRoomsReleased(patch.rooms_released, rooms) : Number(cur.rooms_released) || 0;
+  if ("rooms" in patch) {
+    if (released > rooms)
+      throw new Error(`This hold has ${released} released room(s) — it cannot be reduced to ${rooms}.`);
+    out.rooms = rooms;
+  }
+  if ("rooms_released" in patch) out.rooms_released = released;
+
+  // check_out >= check_in, evaluated against whichever side the patch does not carry.
+  if ("check_in" in patch || "check_out" in patch) {
+    const st = parseStayDates("check_in" in patch ? patch.check_in : cur.check_in,
+      "check_out" in patch ? patch.check_out : cur.check_out);
+    if ("check_in" in patch) out.check_in = st.checkIn;
+    if ("check_out" in patch) out.check_out = st.checkOut;
+  }
+  return { ...out, ...normalizeHoldState(patch, cur) };
+}
+
+/** Keep the 0078 lifecycle `status` and the legacy boolean `confirmed` in step, so both the new
+ *  and the old reading of a hold agree (holds.holdBinds accepts either). Un-ticking "confirmed"
+ *  is an ordinary edit — it sends the hold back to waiting, it does NOT release or cancel it.
+ *
+ *  `status` is the source of truth whenever it is present: `confirmed` is then DERIVED from it and
+ *  any `confirmed` the caller also sent is ignored. Honouring both independently would allow
+ *  {status:'held', confirmed:false} — a row that binds the deadline (holdBinds → true) but renders
+ *  as "Waiting". The two fields can never be written into disagreement. */
+function normalizeHoldState(patch: Record<string, unknown>, cur: CurrentHold): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if ("status" in patch) {
+    out.status = parseHoldStatus(patch.status);
+    out.confirmed = out.status === "held";
+  } else if ("confirmed" in patch) {
+    const c = !!patch.confirmed;
+    out.confirmed = c;
+    if (c) out.status = "held";
+    else if (parseHoldStatus(cur.status) === "held") out.status = "requested";
+  }
+  return out;
 }
 
 type Stay = { hotelId?: string; hotelName?: string };
 
 /** Seed one hold per hotel from the frozen snapshot (idempotent — only if none yet). */
 export async function createDefaultHolds(reservationId: string): Promise<number> {
-  const { supabase, userId } = await actionContext();
-  const { data: r, error } = await supabase
-    .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
-  if (error) throw new Error(error.message);
+  const { supabase, userId, role } = await actionContext();
+  assertHoldAction(role, "create");
+  const { data: r, error } = await supabase.from("reservation")
+    .select("tenant_id, office_id, start_date, snapshot").eq("id", reservationId).single();
+  // Same discipline as updateHold: "no such reservation" and "RLS hid it from you" get ONE message,
+  // so a caller cannot probe which reservations exist. Any other error keeps its own text.
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);
 
-  const { count } = await supabase.from("reservation_hold").select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
+  // FAIL CLOSED. Discarding this error yields count = null → (null ?? 0) > 0 is false → a second
+  // default set is seeded on top of the first, and no unique constraint exists to catch it.
+  const { count, error: ec } = await supabase.from("reservation_hold")
+    .select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
+  if (ec) throw new Error(ec.message);
   if ((count ?? 0) > 0) return 0;
 
   const stays = ((r.snapshot ?? {}) as { stays?: Stay[] }).stays ?? [];
+  // The snapshot carries no per-hotel dates, so the suggested deadline is anchored on arrival.
+  const suggested = resolveCreateReleaseDate(null, null, r.start_date as string | null, todayIso());
   const rows = stays.filter((st) => st.hotelName).map((st) => ({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    supplier_id: st.hotelId && isUuid(st.hotelId) ? st.hotelId : null,
-    hotel_name: st.hotelName as string, rooms: 0, release_date: null, confirmed: false, created_by: userId,
+    supplier_id: uuidOrNull(st.hotelId), hotel_name: parseHotelName(st.hotelName),
+    rooms: 0, rooms_released: 0, release_date: suggested,
+    status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,
   }));
   if (rows.length === 0) return 0;
   const { error: ei } = await supabase.from("reservation_hold").insert(rows);
   if (ei) throw new Error(ei.message);
   revalidatePath(`/reservations/${reservationId}`);
+  revalidatePath("/reservations");   // the list shows the option deadline too — same as the other three actions
   return rows.length;
 }
 
-export interface HoldInput { hotelName: string; supplierId?: string | null; rooms?: number; releaseDate?: string | null; confirmed?: boolean; note?: string }
+export interface HoldInput {
+  hotelName: string; supplierId?: string | null; rooms?: number | string | null;
+  releaseDate?: string | null; confirmed?: boolean; note?: string;
+  roomType?: string | null; checkIn?: string | null; checkOut?: string | null; status?: string | null;
+}
+
 export async function addHold(reservationId: string, input: HoldInput): Promise<void> {
-  const { supabase, userId } = await actionContext();
-  const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
-  if (error) throw new Error(error.message);
+  const { supabase, userId, role } = await actionContext();
+  // NOT merely "create". A new hold may carry values that EDITING the same row would need
+  // Supervisor+ for, and creating must clear the SAME field matrix: an explicit release date is an
+  // `extend`, a released/cancelled birth status is a `release`/`cancel`. Guarding only `create`
+  // let a Regular choose any deadline here and roll it up onto the reservation via
+  // recomputeOptionRelease — the very hole setOptionReleaseDate closes one screen away.
+  assertHoldCreateAllowed(role, input);
+  const { data: r, error } = await supabase.from("reservation")
+    .select("tenant_id, office_id, start_date").eq("id", reservationId).single();
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);   // never leak which
+
+  const rooms = parseRooms(input.rooms);
+  const { checkIn, checkOut } = parseStayDates(input.checkIn, input.checkOut);
+  const explicitStatus = input.status != null && String(input.status).trim() !== "";
+  const status = explicitStatus ? parseHoldStatus(input.status)
+    : (input.confirmed === true ? "held" : HOLD_DEFAULT_STATUS);
+  // `confirmed` is DERIVED from the resolved status, never taken from the caller — exactly the rule
+  // normalizeHoldState applies on update. Honouring both independently allowed the insert of
+  // {status:'held', confirmed:false}: a row that BINDS the deadline (holdBinds reads status) while
+  // the UI chip renders "Waiting" (reads confirmed) — the disagreement the update path forbids.
+  const confirmed = status === "held";
+
   const { error: ei } = await supabase.from("reservation_hold").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    supplier_id: input.supplierId || null, hotel_name: cap(input.hotelName, 160) || "Hotel",
-    rooms: nonNeg(input.rooms), release_date: input.releaseDate || null,
-    confirmed: !!input.confirmed, note: cap(input.note, 1000) || null, created_by: userId,
+    supplier_id: uuidOrNull(input.supplierId), hotel_name: parseHotelName(input.hotelName),
+    room_type: parseRoomType(input.roomType), rooms, rooms_released: 0,
+    check_in: checkIn, check_out: checkOut,
+    // A manually entered deadline always wins; otherwise suggest one instead of leaving it empty.
+    // The ANCHOR of that suggestion is ROLE-GATED. check_in is an `edit` field, but here it FEEDS
+    // the deadline (anchor − lead days), so passing checkIn = target + 30d handed a Regular the
+    // very date it is refused on an edit — and 0079 cannot close it, since `regular` is inside the
+    // DB manage scope. Only an `extend` holder may anchor on their own check-in; everyone else
+    // anchors on the reservation's own start date. The check_in COLUMN below is unaffected.
+    release_date: resolveCreateReleaseDate(
+      input.releaseDate, createReleaseAnchor(role, checkIn), r.start_date as string | null, todayIso()),
+    status, confirmed, note: cap(input.note, HOLD_NOTE_MAX) || null, created_by: userId,
   });
   if (ei) throw new Error(ei.message);
-  await recomputeOptionRelease(supabase, reservationId);
-  revalidatePath(`/reservations/${reservationId}`);
-  revalidatePath("/reservations");
+  // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
+  // transactional — so the screen must be refreshed whether or not the recompute that follows
+  // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
+  // user read "The hold was saved…" beside a table that still did not show it, and added it again.
+  // That is the exact duplicate-row outcome the message exists to prevent. The error still throws.
+  try { await recomputeOptionRelease(supabase, reservationId); }
+  finally { revalidatePath(`/reservations/${reservationId}`); revalidatePath("/reservations"); }
 }
 
 export async function updateHold(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
-  const { supabase } = await actionContext();
-  const allowed = ["hotel_name", "supplier_id", "rooms", "release_date", "confirmed", "note"];
-  const clean: Record<string, unknown> = {};
-  for (const k of allowed) if (k in patch) clean[k] = patch[k];
+  const { supabase, role } = await actionContext();
+  if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
+
+  const requested: Record<string, unknown> = {};
+  for (const k of HOLD_UPDATABLE_FIELDS) if (k in patch) requested[k] = patch[k];
+  // A blank status is NOT "leave it alone": it would fall through to the default and silently
+  // un-confirm a held hold. Refuse it rather than guess what the caller meant.
+  if ("status" in requested && String(requested.status ?? "").trim() === "")
+    throw new Error("Hold status is required.");
+  assertHoldPatchAllowed(role, requested);   // throws before any read/write when the role may not
+
+  const { data: cur, error: ec } = await supabase.from("reservation_hold")
+    .select("reservation_id, rooms, rooms_released, check_in, check_out, status, confirmed")
+    .eq("id", id).single();
+  if (ec) throw new Error(isMissingRow(ec) ? NOT_FOUND : ec.message);
+  if (!cur) throw new Error(NOT_FOUND);
+  const row = cur as CurrentHold;
+
+  // The ROW decides which reservation is recomputed and revalidated — never the caller's argument.
+  // Trusting the argument would recompute a foreign reservation and leave the real one stale.
+  const ownerId = String(row.reservation_id ?? "");
+  if (reservationId && ownerId && ownerId !== reservationId) throw new Error(NOT_FOUND);
+  const target = ownerId || reservationId;
+
+  // Releasing or cancelling is a Supervisor+ decision, so RE-OPENING or editing a closed hold needs
+  // the same authority. Without this, `regular` could undo a supervisor's release with
+  // {status:'held'} — statusAction('held') classifies as a plain `edit`. The rule itself lives in
+  // holdGuards so it is unit-tested behaviourally rather than pinned as a string in this file.
+  assertHoldNotClosed(role, row.status);
+
+  const clean = normalizeHoldPatch(requested, row);
   const { data, error } = await supabase.from("reservation_hold").update(clean).eq("id", id).select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  await recomputeOptionRelease(supabase, reservationId);
-  revalidatePath(`/reservations/${reservationId}`);
-  revalidatePath("/reservations");
+  if (!data?.length) throw new Error(NOT_FOUND);
+  // `finally` — the update has already committed; see addHold for why the refresh must not depend
+  // on the recompute succeeding.
+  try { await recomputeOptionRelease(supabase, target); }
+  finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
 }
 
+/** Give the held space back — Supervisor+. Soft: the line stays on the record for history. */
+export async function releaseHold(id: string, reservationId: string): Promise<void> {
+  await updateHold(id, reservationId, { status: "released" });
+}
+
+/** Cancel the hold — Supervisor+. Soft, same as release but records a different reason. */
+export async function cancelHold(id: string, reservationId: string): Promise<void> {
+  await updateHold(id, reservationId, { status: "cancelled" });
+}
+
+/** PHYSICAL delete — Admin/Master only. Everyone else releases or cancels instead, which keeps
+ *  the line (and its 0078 audit trail) on the reservation. */
 export async function deleteHold(id: string, reservationId: string): Promise<void> {
-  const { supabase } = await actionContext();
-  const { data, error } = await supabase.from("reservation_hold").delete().eq("id", id).select("id");
+  const { supabase, role } = await actionContext();
+  assertHoldAction(role, "delete");
+  if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
+  // Filtered by BOTH keys. updateHold refuses a hold that belongs to a different reservation than
+  // the caller named by reading the row first; a DELETE has nothing left to look at afterwards, so
+  // the check has to live in the filter — a mismatch simply matches no row, deletes nothing, and
+  // comes back as NOT_FOUND below. (A blank reservationId keeps the old tolerant behaviour.)
+  const del = supabase.from("reservation_hold").delete().eq("id", id);
+  const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)
+    .select("id, reservation_id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  await recomputeOptionRelease(supabase, reservationId);
-  revalidatePath(`/reservations/${reservationId}`);
-  revalidatePath("/reservations");
+  const row = data?.[0];
+  if (!row) throw new Error(NOT_FOUND);
+  // Recompute the reservation the deleted row actually belonged to, not the one we were told.
+  const target = String(row.reservation_id ?? "") || reservationId;
+  // `finally` — the row is already gone; see addHold.
+  try { await recomputeOptionRelease(supabase, target); }
+  finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
 }
