@@ -108,6 +108,7 @@ export default async function Dashboard() {
   // from this general Modules collection so each itinerary route appears exactly once on the Dashboard.
   const navCards: { href: string; label: string; desc: string }[] = [
     { href: "/reservations", label: "Reservations", desc: "Operations, P&L, documents" },
+    { href: "/holds", label: "Hotel holds", desc: "Every live hold, deadlines first" },
     { href: "/partners", label: "Partners", desc: "B2B directory, terms, history" },
     { href: "/hotels", label: "Hotels & Rates", desc: "Supplier rate catalogue" },
     { href: "/landmarks", label: "Landmarks", desc: "Museums & sights catalogue" },
