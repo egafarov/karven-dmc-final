@@ -7,7 +7,9 @@ import { createClient } from "@/lib/supabase/server";
 import { signout } from "../login/actions";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { sumPayments, balance } from "@/lib/payment/balance";
-import { optionReleaseStatus } from "@/lib/reservation/option";
+import { holdDeadlineAlert, HOLD_ALERT_TEXT, type HoldDeadlineAlert } from "@/lib/reservation/holdAlerts";
+import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,9 @@ export default async function Dashboard() {
   if (!user) redirect("/login");
 
   const { data: profile } = await supabase.from("profile").select("role, full_name").eq("id", user.id).single();
-  const today = new Date().toISOString().slice(0, 10);
+  // S3e-4 — the operational day in Baku, not the UTC day: deadline alerts must not flip at
+  // 04:00 or 20:00 local. One value feeds every classifier on this page.
+  const today = operationalToday();
 
   const [{ data: quotations }, { data: reservations }, { data: invoices }, { data: payments }] = await Promise.all([
     supabase.from("quotation").select("id, status"),
@@ -34,17 +38,53 @@ export default async function Dashboard() {
   const inv = invoices ?? [];
   const pays = payments ?? [];
 
+  // S3e-4 — the minimal classifier diet for the deadline-truth alerts: which holds BIND and
+  // their dates, fetched ONLY for reservations still on option (the single status whose
+  // deadline the classifier runs on) so the row count stays far below the PostgREST cap.
+  // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
+  // the panel degrades to the legacy stored-date clock instead of inventing truth chips out
+  // of rows it never saw. RLS scopes the rows to what this user may see.
+  const optionIds = res.filter((x) => x.status === "option").map((x) => x.id as string);
+  const { data: holdRows, error: holdErr } = optionIds.length
+    ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", optionIds)
+    : { data: [], error: null };
+  const holdsReliable = !holdErr && (holdRows ?? []).length < 1000;
+
   // quotation KPIs
   const openQ = q.filter((x) => !["won", "lost", "expired"].includes(x.status)).length;
   const followUps = q.filter((x) => ["sent", "follow_up"].includes(x.status)).length;
   const wonQ = q.filter((x) => x.status === "won").length;
 
-  // reservation KPIs + option alerts
+  // reservation KPIs + option-deadline alerts. S3e-4: the shared classifier answers BOTH
+  // questions — how soon (clock on the effective date) and whether the stored date is even
+  // telling the truth (unbacked / mismatch vs the binding-hold minimum). Rows surface when
+  // either answer needs a person; nothing here acts on a hold, ever.
   const activeRes = res.filter((x) => ["option", "confirmed", "in_operation"].includes(x.status)).length;
+  const holdsByRes = new Map<string, Hold[]>();
+  for (const h of holdRows ?? []) {
+    const rid = (h.reservation_id as string | null) ?? null;
+    if (!rid) continue;
+    const arr = holdsByRes.get(rid) ?? [];
+    arr.push({
+      confirmed: h.confirmed === true,
+      release_date: (h.release_date as string | null) ?? null,
+      rooms: Number(h.rooms) || 0,
+      status: (h.status as string | null) ?? null,
+      rooms_released: (h.rooms_released as number | null) ?? null,
+    });
+    holdsByRes.set(rid, arr);
+  }
+  const alertRank = (a: HoldDeadlineAlert) => (a.clock.state === "overdue" ? 0 : a.clock.state === "due_soon" ? 1 : 2);
   const optionAlerts = res
-    .map((x) => ({ ...x, opt: optionReleaseStatus(x.status, x.option_release_date as string | null, today) }))
-    .filter((x) => x.opt.state === "overdue" || x.opt.state === "due_soon")
-    .sort((a, b) => (a.opt.daysLeft ?? 0) - (b.opt.daysLeft ?? 0));
+    .map((x) => ({
+      ...x,
+      // Unreliable holds read → classify with derived = stored: equal dates carry no issue
+      // and the clock runs on the stored date — byte-for-byte the legacy panel, never a
+      // false "unbacked"/"mismatch" chip from data this render did not actually see.
+      alert: holdDeadlineAlert(x.status, x.option_release_date as string | null, holdsReliable ? deriveOptionRelease(holdsByRes.get(x.id) ?? []) : (x.option_release_date as string | null), today),
+    }))
+    .filter((x) => x.alert.clock.state === "overdue" || x.alert.clock.state === "due_soon" || x.alert.issue !== "none")
+    .sort((a, b) => alertRank(a.alert) - alertRank(b.alert) || (a.alert.clock.daysLeft ?? 0) - (b.alert.clock.daysLeft ?? 0));
 
   // invoice balances (AR)
   const paidByInvoice = new Map<string, number>();
@@ -117,9 +157,23 @@ export default async function Dashboard() {
               <ul className="divide-y divide-slate-100">
                 {optionAlerts.map((x) => (
                   <li key={x.id} className="flex items-center justify-between py-2 text-sm">
-                    <Link href={`/reservations/${x.id}`} className="text-[#0c6f84] hover:underline">{x.code} · {x.title}</Link>
-                    <span className={`rounded px-2 py-0.5 text-xs font-bold ${x.opt.state === "overdue" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
-                      {x.opt.state === "overdue" ? `overdue ${Math.abs(x.opt.daysLeft ?? 0)}d` : `${x.opt.daysLeft}d left`}
+                    <Link href={`/reservations/${x.id}`} title={`${x.code} · ${x.title}`} className="min-w-0 flex-1 truncate pr-2 text-[#0c6f84] hover:underline">{x.code} · {x.title}</Link>
+                    <span className="flex flex-wrap items-center justify-end gap-1">
+                      {(x.alert.clock.state === "overdue" || x.alert.clock.state === "due_soon") && (
+                        <span className={`rounded px-2 py-0.5 text-xs font-bold ${x.alert.clock.state === "overdue" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
+                          {x.alert.clock.state === "overdue" ? `${HOLD_ALERT_TEXT.overdue} ${Math.abs(x.alert.clock.daysLeft ?? 0)}d` : `${HOLD_ALERT_TEXT.due_soon} · ${x.alert.clock.daysLeft}d left`}
+                        </span>
+                      )}
+                      {x.alert.issue !== "none" && (
+                        <span
+                          className="rounded bg-amber-100 px-2 py-0.5 text-right text-[11px] font-bold text-amber-800"
+                          title={x.alert.issue === "unbacked"
+                            ? "No BINDING hold carries a date that backs this deadline — confirm a hold with its release date, or set the date deliberately."
+                            : "The stored reservation deadline and the held-room minimum disagree — open the reservation; one of the two may even be missing."}
+                        >
+                          {HOLD_ALERT_TEXT[x.alert.issue]}
+                        </span>
+                      )}
                     </span>
                   </li>
                 ))}

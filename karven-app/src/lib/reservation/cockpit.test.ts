@@ -80,3 +80,27 @@ describe("cockpitPax — reservations-list PAX (truth fallback, never snapshot t
     expect(P().known).toBe(false);
   });
 });
+
+describe("attentionFlags — S3e-4 deadline truth (derivedRelease supplied by the caller)", () => {
+  it("legacy caller (derivedRelease undefined) keeps the stored-date clock and gets no truth flags", () => {
+    const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20" }), TODAY);
+    expect(f.some((x) => x.text.includes("deadline"))).toBe(false);
+  });
+  it("unbacked stored deadline flags in the exact task wording", () => {
+    const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: null }), TODAY);
+    expect(f).toContainEqual({ level: "amber", text: "No held rooms back this deadline" });
+  });
+  it("stored ≠ binding minimum flags a mismatch and runs the clock on the earlier date", () => {
+    const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: "2026-06-25" }), TODAY);
+    expect(f).toContainEqual({ level: "amber", text: "Stored deadline differs from held-room deadline" });
+    expect(f.some((x) => x.level === "red" && x.text.includes("release overdue"))).toBe(true);
+  });
+  it("backed matching deadline far away: no deadline flags, no false amber", () => {
+    const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: "2026-08-20" }), TODAY);
+    expect(f.filter((x) => x.text.includes("deadline") || x.text.includes("release"))).toEqual([]);
+  });
+  it("non-option statuses stay quiet even with derivedRelease supplied", () => {
+    const f = attentionFlags(R({ status: "confirmed", startDate: "2026-10-01", optionReleaseDate: "2026-05-01", derivedRelease: "2026-05-01", invoiceTotal: 100, paid: 100, hasInvoice: true }), TODAY);
+    expect(f).toEqual([]);
+  });
+});

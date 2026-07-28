@@ -11,12 +11,18 @@ import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, t
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
 import { formatDMY } from "@/lib/format/date";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 // S1 / LEG-001: source market removed from active behavior (no cockpit field/sub-label).
 export type CockpitRow = {
   id: string; code: string; title: string; partner_name: string | null; market: string;
   countries: string[]; start_date: string | null; end_date: string | null; status: ReservationStatus;
-  option_release_date: string | null; paxLabel: string; paxKnown: boolean;
+  option_release_date: string | null;
+  /** S3e-4: MIN release date over BINDING holds (null = nothing binds; undefined = the
+   *  holds read failed or may be truncated → legacy stored-date clock, no truth chips).
+   *  The server page derives it, this screen only displays. */
+  derived_release?: string | null;
+  paxLabel: string; paxKnown: boolean;
   invoiceTotal: number; paid: number; hasInvoice: boolean;
 };
 
@@ -32,7 +38,9 @@ const ALL_COUNTRIES = ["AZ", "GE", "AM", "TR"];
 
 export default function ReservationsClient({ rows, canSeeFinance }: { rows: CockpitRow[]; canSeeFinance: boolean }) {
   const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
+  // S3e-4 — the operational day in Baku, not the UTC day: deadlines must not flip at 04:00
+  // or 20:00 local. Every classifier call below reads this one value.
+  const today = operationalToday();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [fStatus, setFStatus] = useState("");
@@ -42,6 +50,7 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
 
   const asCockpit = (r: CockpitRow): CockpitRes => ({
     status: r.status, startDate: r.start_date, endDate: r.end_date, optionReleaseDate: r.option_release_date,
+    derivedRelease: r.derived_release,
     invoiceTotal: r.invoiceTotal, paid: r.paid, hasInvoice: r.hasInvoice,
   });
 
@@ -204,9 +213,15 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                         )}
                       </td>
                       <td>
-                        {flags.length ? flags.map((f, i) => (
-                          <span key={i} className={`mr-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${f.level === "red" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{f.text}</span>
-                        )) : <span className="text-xs text-slate-300">—</span>}
+                        {flags.length ? (
+                          /* S3e-4 — the truth chips are whole sentences: bound the column and
+                             let chips wrap under each other instead of stretching the table. */
+                          <div className="flex max-w-[240px] flex-wrap gap-1">
+                            {flags.map((f, i) => (
+                              <span key={i} className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${f.level === "red" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{f.text}</span>
+                            ))}
+                          </div>
+                        ) : <span className="text-xs text-slate-300">—</span>}
                       </td>
                     </tr>
                   );
