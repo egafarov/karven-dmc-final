@@ -68,7 +68,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   linkedCostLineIds?: string[];
   // Direct DRAFT lifecycle bar (finalize / discard) — provided ONLY for direct drafts;
   // quote-based reservations pass nothing and render exactly as before.
-  directDraftBar?: ReactNode }) {
+  directDraftBar?: ReactNode;
+  // S3e-5 — advisory rooming-vs-holds panel (server-rendered; display only, no actions).
+  roomingAdvisory?: ReactNode }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -656,6 +658,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             </div>
           </section>
         )}
+
+        {/* S3e-5 — advisory rooming-vs-holds comparison, server-rendered by the page.
+            Renders nothing when the page passes nothing. Display only: it blocks no
+            document and releases nothing — see RoomingHoldsAdvisory.tsx. */}
+        {props.roomingAdvisory}
 
         {/* P&L — finance roles only (Admin/Master/Finance) */}
         {showProfit && (

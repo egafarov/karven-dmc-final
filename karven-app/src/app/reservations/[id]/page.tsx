@@ -18,6 +18,8 @@ import { formatDMYRange } from "@/lib/format/date";
 import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import ReservationDetailClient from "./ReservationDetailClient";
+import RoomingHoldsAdvisory from "./RoomingHoldsAdvisory";
+import { reconcileRoomingVsHolds, type ReconHold } from "@/lib/reservation/roomingReconciliation";
 import type { HeaderData } from "./ReservationHeader";
 import { isRoomingReceived } from "./supplierAssignmentPanelModel";
 import DirectServicesPanel from "./DirectServicesPanel";
@@ -293,6 +295,18 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     (rscRows ?? []).length || (rsaRows ?? []).length
   ) : false;
 
+  // S3e-5 — advisory rooming-vs-holds reconciliation, computed from the SAME holds and
+  // travelers this page already fetched. Pure classification; the panel is display-only.
+  // LIVE reservations only: a cancelled/archived/completed tour (or an unfinalized draft)
+  // must not read imperative advice about rooms — its holds card already says the record
+  // is closed, and the advisory would point the wrong way.
+  const roomingRecon = ["option", "confirmed", "in_operation"].includes(r.status as string)
+    ? reconcileRoomingVsHolds(
+      (holds ?? []) as ReconHold[],
+      (travelers ?? []) as { full_name?: string | null; kind?: string | null; room_no?: string | null; room_type?: string | null }[],
+    )
+    : null;
+
   return (
     <ReservationDetailClient
       reservation={r}
@@ -325,6 +339,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       role={role}
       supplierAssignment={supplierAssignment}
       linkedCostLineIds={direct ? directCostLineIds : undefined}
+      roomingAdvisory={roomingRecon ? <RoomingHoldsAdvisory recon={roomingRecon} /> : undefined}
       directDraftBar={direct && r.status === "draft" ? (
         <DirectDraftBar reservationId={r.id as string} code={r.code as string} hasData={draftHasData}
           startDate={(r.start_date as string | null) ?? null} readOnly={role === "finance"} />
