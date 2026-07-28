@@ -82,7 +82,7 @@ export interface MoneyTableSpec {
   sensitivity: "finance" | "operational" | "money_adjacent";
   /** Server-side app gate today. "b2342_guards" = moneyGuards enforced per the
    *  frozen D1–D5 targets (B2.3.4.2); for guide_cash the guard covers DELETE only. */
-  appGate: "canEditMoney" | "none" | "state_machine_only" | "b2342_guards";
+  appGate: "canEditMoney" | "none" | "state_machine_only" | "b2342_guards" | "holdGuards";
   /** Does the app have ANY delete path for this table? */
   appDeletePath: boolean;
   /** Current DB write-policy class (must match policySpec until a migration changes it). */
@@ -143,8 +143,12 @@ export const MONEY_TABLES: MoneyTableSpec[] = [
     target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "keep_current" },
   },
   {
-    table: "reservation_hold", sensitivity: "money_adjacent", appGate: "none", appDeletePath: true,
-    currentDbWrite: "can_see", futureSlice: "keep", ownerGated: false, // Q6: unchanged
+    // S3e-2: APP-LEVEL guards are now live (lib/reservation/holdGuards + app/reservations/
+    // holdActions): finance is read-only, extend/release/cancel need Supervisor+, physical
+    // delete is Admin/Master only. The DB write policy is DELIBERATELY UNCHANGED (can_see, no
+    // role gate) — DB-level tightening is deferred to a future backup-gated migration 0079.
+    table: "reservation_hold", sensitivity: "money_adjacent", appGate: "holdGuards", appDeletePath: true,
+    currentDbWrite: "can_see", futureSlice: "keep", ownerGated: false, // Q6: DB target revisited in 0079
     target: { INSERT: "keep_current", UPDATE: "keep_current", DELETE: "keep_current" },
   },
   {

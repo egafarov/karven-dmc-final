@@ -5,6 +5,7 @@ import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney, tourStarted } from "@/lib/reservation/phase";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
+import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
 const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
@@ -199,11 +200,31 @@ export async function deleteCommission(id: string, reservationId: string): Promi
   revalidatePath(`/reservations/${reservationId}`);
 }
 
-/** Set (or clear) the option / waiting-confirmation release deadline. */
+/** Set (or clear) the option / waiting-confirmation release deadline.
+ *  S3e-2: MOVING A DEADLINE IS SUPERVISOR+. holdGuards classifies `release_date` under the
+ *  `extend` action, and this field is the reservation-level twin of the per-hold release date —
+ *  it must carry the same authority. (S3e-2 also widened WHEN this editor is offered, from
+ *  "no holds at all" to "no hold binds a date", so leaving it ungated would have handed Regular
+ *  and Finance a deadline write in states where the per-hold field is disabled for them.) */
 export async function setOptionReleaseDate(reservationId: string, date: string | null): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  assertHoldAction(role, "extend");
+  // block_archived_edit — the same rule holdActions.ts enforces on every hold write, applied to
+  // the reservation-level twin of that field. Without it the deadline on a cancelled/archived
+  // reservation stays writable through this action while every hold beneath it is frozen, which
+  // is precisely the inconsistency 0078's deferral note asked S3e-2 to close. Mirrors the
+  // wording and the test used by updateReservationTruth (truthActions.ts).
+  const { data: res, error: er } = await supabase.from("reservation")
+    .select("status").eq("id", reservationId).single();
+  if (er || !res) throw new Error("Not found or not permitted.");
+  if (res.status === "cancelled" || res.status === "archived")
+    throw new Error("This reservation is read-only (cancelled/archived).");
+  // Validated exactly like the per-hold deadline: blank → null (clearing stays deliberate and
+  // possible), a real calendar date → itself, anything else → a readable message instead of a raw
+  // Postgres "invalid input syntax for type date" surfacing in the UI.
+  const clean = parseHoldDate(date, "Release date");
   const { data, error } = await supabase.from("reservation")
-    .update({ option_release_date: date || null, updated_at: new Date().toISOString() }).eq("id", reservationId).select("id");
+    .update({ option_release_date: clean, updated_at: new Date().toISOString() }).eq("id", reservationId).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/reservations/${reservationId}`);
