@@ -16,6 +16,7 @@ import {
   HOLD_FIELD_ACTIONS, HOLD_UPDATABLE_FIELDS, HOLD_DEFAULT_RELEASE_LEAD_DAYS,
   HOLD_NO_NAME_PLACEHOLDER, HOLD_HOTEL_NAME_MAX,
   canHoldAction, assertHoldAction, statusAction, roomsChangeAction, requiredHoldActions, assertHoldPatchAllowed,
+  unholdAction, assertHoldNotUnheld, type HoldRowState,
   requiredCreateActions, assertHoldCreateAllowed,
   parseHoldDate, parseRoomType, parseHoldStatus, parseRooms, parseRoomsReleased,
   parseStayDates, parseHotelName, shiftDate, defaultReleaseDate, resolveCreateReleaseDate,
@@ -181,6 +182,117 @@ describe("cutting the rooms on a binding hold is a release, not an edit", () => 
     // finance is read-only for every hold action, cut or not
     for (const [c, n, b] of [[20, 0, true], [5, 9, false]] as const)
       expect(canHoldAction("finance", roomsChangeAction(c, n, b))).toBe(false);
+  });
+});
+
+/** THE TWO-STEP LAUNDER. roomsChangeAction keeps a room CUT on a BINDING hold at Supervisor+, but
+ *  it can only judge the row it is handed: un-tick "confirmed" first and that same row stops
+ *  binding, so the identical 20 → 0 cut reclassifies as a plain `edit` and a Regular walks the
+ *  allotment out in two individually-legal saves. The rooms rule was never wrong — nothing charged
+ *  for the un-holding STEP. unholdAction prices the move OUT of `held` as the release it enables. */
+describe("taking a hold out of `held` is a release/cancel, not a free edit", () => {
+  const HELD: HoldRowState = { status: "held", confirmed: true };
+  const LEGACY: HoldRowState = { status: null, confirmed: true };   // pre-0078 row: boolean only
+  const BOUND = [HELD, LEGACY];
+
+  it("un-holding a bound hold claims `release`; cancelling it claims `cancel`", () => {
+    for (const row of BOUND) {
+      const why = JSON.stringify(row);
+      expect(unholdAction(row, { status: "requested" }), why).toBe("release");
+      expect(unholdAction(row, { confirmed: false }), why).toBe("release");
+      expect(unholdAction(row, { status: "released" }), why).toBe("release");
+      expect(unholdAction(row, { status: "cancelled" }), why).toBe("cancel");
+    }
+  });
+
+  it("re-confirming, or a patch that says nothing about the state, claims nothing", () => {
+    for (const row of BOUND) {
+      const why = JSON.stringify(row);
+      expect(unholdAction(row, { status: "held" }), why).toBeNull();
+      expect(unholdAction(row, { confirmed: true }), why).toBeNull();
+      expect(unholdAction(row, { rooms: 5, note: "x" }), why).toBeNull();
+      expect(unholdAction(row, {}), why).toBeNull();
+    }
+  });
+
+  it("`status` outranks `confirmed`, exactly as normalizeHoldState writes them", () => {
+    // holdActions.normalizeHoldState: when a patch carries `status`, `confirmed` is DERIVED from it
+    // and the caller's own `confirmed` is ignored. The guard must read the patch the same way, or
+    // {status:'cancelled', confirmed:true} would be judged a re-confirm and written as a cancel.
+    expect(unholdAction(HELD, { status: "cancelled", confirmed: true })).toBe("cancel");
+    expect(unholdAction(HELD, { status: "held", confirmed: false })).toBeNull();
+  });
+
+  it("a hold that binds nothing has no `held` to leave — and is still gated by value", () => {
+    const UNBOUND: HoldRowState[] = [
+      { status: "requested", confirmed: false },
+      { status: "released", confirmed: true },      // 0078 status outranks the legacy boolean
+      { status: "cancelled", confirmed: true },
+      { status: null, confirmed: false },
+      {},                                           // nothing known at all
+    ];
+    for (const row of UNBOUND)
+      for (const patch of [{ status: "cancelled" }, { status: "released" }, { confirmed: false }])
+        expect(unholdAction(row, patch), JSON.stringify([row, patch])).toBeNull();
+    // …which is not a hole: naming released/cancelled in the patch is priced by the VALUE guard,
+    // and the two are asserted together in updateHold, so the STRICTER of the pair always wins.
+    expect(requiredHoldActions({ status: "cancelled" })).toEqual(["cancel"]);
+    expect(requiredHoldActions({ status: "released" })).toEqual(["release"]);
+  });
+
+  it("a blank status is an `edit` by value but still a release when it un-holds a bound row", () => {
+    // parseHoldStatus(blank) → 'requested' (the 0078 column default), so the value guard reads
+    // {status:null} as an ordinary edit. On a row that BINDS, that same write hands the rooms back.
+    expect(requiredHoldActions({ status: null })).toEqual(["edit"]);
+    expect(unholdAction(HELD, { status: null })).toBe("release");
+    expect(unholdAction(HELD, { status: "" })).toBe("release");
+  });
+
+  it("an unknown status is refused here too, not smuggled past the guard", () => {
+    expect(() => unholdAction(HELD, { status: "expired" })).toThrow(/Unknown hold status/);
+  });
+
+  /** unholdAction reads the patch with hasOwnProperty; normalizeHoldPatch (holdActions.ts) reads it
+   *  with a bare `in`. Those two disagree the moment a hold column shares a name with something on
+   *  Object.prototype — the guard would see no state change while the normalizer wrote one. No
+   *  column does, and a server-action payload is a plain object, so the pair cannot diverge. Pin
+   *  the REASON, not the coincidence: a future column named `constructor` would break this test. */
+  it("no hold column is reachable through Object.prototype, so `in` and hasOwnProperty agree", () => {
+    const inherited = Object.getOwnPropertyNames(Object.prototype);
+    for (const f of [...HOLD_UPDATABLE_FIELDS, "confirmed", "status"])
+      expect(inherited, `column "${f}" collides with Object.prototype`).not.toContain(f);
+    // JSON.parse DOES create these as own keys; neither side treats them as a state change.
+    expect(unholdAction(HELD, JSON.parse('{"toString":"x","constructor":1}'))).toBeNull();
+  });
+
+  it("Regular cannot un-hold; Supervisor and above can; Finance never can", () => {
+    for (const row of BOUND) {
+      const why = JSON.stringify(row);
+      expect(() => assertHoldNotUnheld("regular", row, { confirmed: false }), why)
+        .toThrow("Only Admin/Master/Supervisor can release hotel holds.");
+      expect(() => assertHoldNotUnheld("regular", row, { status: "cancelled" }), why)
+        .toThrow("Only Admin/Master/Supervisor can cancel hotel holds.");
+      for (const role of SUPERVISOR_UP) {
+        expect(() => assertHoldNotUnheld(role, row, { confirmed: false }), role).not.toThrow();
+        expect(() => assertHoldNotUnheld(role, row, { status: "cancelled" }), role).not.toThrow();
+      }
+      expect(() => assertHoldNotUnheld("finance", row, { confirmed: false }), why)
+        .toThrow("Finance is read-only for hotel holds.");
+      // an edit that leaves the hold held is nobody's release — Regular keeps working normally
+      expect(() => assertHoldNotUnheld("regular", row, { rooms: 12 }), why).not.toThrow();
+      expect(() => assertHoldNotUnheld("regular", row, { status: "held" }), why).not.toThrow();
+    }
+  });
+
+  it("the launder is closed: step ONE now costs what step TWO always cost", () => {
+    // step two, unchanged and still correct: a cut on a hold that binds nothing is a plain edit…
+    expect(roomsChangeAction(20, 0, false)).toBe("edit");
+    expect(canHoldAction("regular", "edit")).toBe(true);
+    // …so the whole bypass lived in step one being free. It is not free any more.
+    expect(unholdAction(HELD, { confirmed: false })).toBe("release");
+    expect(canHoldAction("regular", "release")).toBe(false);
+    // and the direct one-step cut was never available to a Regular in the first place
+    expect(canHoldAction("regular", roomsChangeAction(20, 0, true))).toBe(false);
   });
 });
 

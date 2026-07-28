@@ -18,8 +18,8 @@ import { actionContext } from "@/lib/supabase/actionContext";
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
 import { cap } from "@/lib/validate";
 import {
-  assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldPatchAllowed,
-  roomsChangeAction, HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
+  assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldNotUnheld,
+  assertHoldPatchAllowed, roomsChangeAction, HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
   HOLD_DEFAULT_STATUS, parseHotelName, parseRooms, parseRoomsReleased, parseRoomType,
   parseHoldStatus, parseHoldDate, parseStayDates, resolveCreateReleaseDate, createReleaseAnchor,
 } from "@/lib/reservation/holdGuards";
@@ -35,6 +35,33 @@ const todayIso = (): string => new Date().toISOString().slice(0, 10);
 const NOT_FOUND = "Not found or not permitted.";
 /** PostgREST returns this code from .single() when the filtered set is empty. */
 const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRST116";
+
+/** BLOCK_ARCHIVED_EDIT — 0078 deferred this rule to S3e-2 by name (see the migration header:
+ *  "block_archived_edit: DEFERRED to S3e-2 (needs app code/actions/tests). NOT in 0078.").
+ *  A cancelled or archived reservation is a CLOSED record: its holds are history and nothing on it
+ *  may be written any more — the same rule updateReservationTruth already applies to the
+ *  reservation's own fields, worded identically so the user meets one sentence, not two.
+ *  The SCREEN cannot reach these actions (the holds section renders only while status = 'option'),
+ *  which is exactly why the check belongs here: the direct server-action call is the only path
+ *  left, and while the DB policy carries no role gate it is the only place that can refuse it. */
+const RESERVATION_CLOSED = "This reservation is read-only (cancelled/archived).";
+const isClosedReservation = (status: unknown): boolean => status === "cancelled" || status === "archived";
+async function assertReservationOpen(
+  supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], reservationId: string,
+): Promise<void> {
+  const { data, error } = await supabase.from("reservation")
+    .select("status").eq("id", reservationId).single();
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);   // never leak which
+  if (isClosedReservation(data?.status)) throw new Error(RESERVATION_CLOSED);
+}
+
+/** The guarded row moved between the read the guards judged and the write. Every decision above —
+ *  binds / room-cut / un-hold / already-closed — is made against a row read a moment earlier, so
+ *  the UPDATE is filtered by those same columns (a compare-and-swap). Without it a second user
+ *  confirming the hold, or changing its count, in that window turns an approved `edit` into the
+ *  release it was checked not to be. */
+const HOLD_CHANGED =
+  "This hold could not be saved — it was changed by someone else, or you no longer have permission. Reload the reservation and try again.";
 
 /** Every caller reaches the recompute AFTER its own write has already committed — server actions
  *  are not transactional. So a failure here must never read as "your change was rejected": the user
@@ -140,10 +167,12 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   const { supabase, userId, role } = await actionContext();
   assertHoldAction(role, "create");
   const { data: r, error } = await supabase.from("reservation")
-    .select("tenant_id, office_id, start_date, snapshot").eq("id", reservationId).single();
+    .select("tenant_id, office_id, start_date, snapshot, status").eq("id", reservationId).single();
   // Same discipline as updateHold: "no such reservation" and "RLS hid it from you" get ONE message,
   // so a caller cannot probe which reservations exist. Any other error keeps its own text.
   if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);
+  // Read from the row we already have — no second round-trip just to learn the status.
+  if (isClosedReservation(r.status)) throw new Error(RESERVATION_CLOSED);
 
   // FAIL CLOSED. Discarding this error yields count = null → (null ?? 0) > 0 is false → a second
   // default set is seeded on top of the first, and no unique constraint exists to catch it.
@@ -184,8 +213,9 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
   // recomputeOptionRelease — the very hole setOptionReleaseDate closes one screen away.
   assertHoldCreateAllowed(role, input);
   const { data: r, error } = await supabase.from("reservation")
-    .select("tenant_id, office_id, start_date").eq("id", reservationId).single();
+    .select("tenant_id, office_id, start_date, status").eq("id", reservationId).single();
   if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);   // never leak which
+  if (isClosedReservation(r.status)) throw new Error(RESERVATION_CLOSED);        // block_archived_edit
 
   const rooms = parseRooms(input.rooms);
   const { checkIn, checkOut } = parseStayDates(input.checkIn, input.checkOut);
@@ -253,6 +283,12 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   // {status:'held'} — statusAction('held') classifies as a plain `edit`. The rule itself lives in
   // holdGuards so it is unit-tested behaviourally rather than pinned as a string in this file.
   assertHoldNotClosed(role, row.status);
+  await assertReservationOpen(supabase, target);   // block_archived_edit — 0078 deferred it here
+
+  // …and the mirror image of that rule: taking a CONFIRMED hold back OUT of `held` is a downgrade
+  // of secured space, not an edit. It also disarms the room-cut guard below — un-hold first and
+  // the row "binds nothing", so cutting it to 0 reads as an ordinary edit. Both halves are needed.
+  assertHoldNotUnheld(role, row, requested);
 
   // CUTTING the room count on a BINDING hold gives hotel space back — the same real-world act as
   // Release, reached through a field the matrix calls a plain `edit`. Without this a Regular could
@@ -267,9 +303,21 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   }
 
   const clean = normalizeHoldPatch(requested, row);
-  const { data, error } = await supabase.from("reservation_hold").update(clean).eq("id", id).select("id");
+  // COMPARE-AND-SWAP on exactly the columns the guards above judged. Every decision made so far —
+  // closed?, un-hold?, is this a room cut? — was taken against a row read a moment ago. Another
+  // user confirming the hold, or raising its count, inside that window would turn an approved
+  // `edit` into the very release it was checked not to be (a Regular's "5 → 10" landing on a row
+  // someone else just took to 20 IS a cut). Matching no row is then the correct outcome.
+  let q = supabase.from("reservation_hold").update(clean).eq("id", id);
+  // NULL never matches `eq` in PostgREST, so a legacy row carrying no status needs `is`.
+  q = row.status === null || row.status === undefined ? q.is("status", null) : q.eq("status", row.status);
+  if (row.rooms !== null && row.rooms !== undefined) q = q.eq("rooms", row.rooms);
+  if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);
+  const { data, error } = await q.select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error(NOT_FOUND);
+  // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
+  // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
+  if (!data?.length) throw new Error(HOLD_CHANGED);
   // `finally` — the update has already committed; see addHold for why the refresh must not depend
   // on the recompute succeeding.
   try { await recomputeOptionRelease(supabase, target); }
@@ -292,6 +340,15 @@ export async function deleteHold(id: string, reservationId: string): Promise<voi
   const { supabase, role } = await actionContext();
   assertHoldAction(role, "delete");
   if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
+  // block_archived_edit. The reservation must be read BEFORE the delete — afterwards the row is
+  // gone and there is nothing left to resolve the owner from. Which reservation is decided by the
+  // ROW, never by the argument, exactly as the delete's own filter does one line below.
+  const { data: pre, error: ep } = await supabase.from("reservation_hold")
+    .select("reservation_id").eq("id", id).single();
+  if (ep) throw new Error(isMissingRow(ep) ? NOT_FOUND : ep.message);
+  const owner = String(pre?.reservation_id ?? "");
+  if (reservationId && owner && owner !== reservationId) throw new Error(NOT_FOUND);
+  await assertReservationOpen(supabase, owner || reservationId);
   // Filtered by BOTH keys. updateHold refuses a hold that belongs to a different reservation than
   // the caller named by reading the row first; a DELETE has nothing left to look at afterwards, so
   // the check has to live in the filter — a mismatch simply matches no row, deletes nothing, and

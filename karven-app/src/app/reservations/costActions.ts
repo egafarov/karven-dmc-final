@@ -209,6 +209,16 @@ export async function deleteCommission(id: string, reservationId: string): Promi
 export async function setOptionReleaseDate(reservationId: string, date: string | null): Promise<void> {
   const { supabase, role } = await actionContext();
   assertHoldAction(role, "extend");
+  // block_archived_edit — the same rule holdActions.ts enforces on every hold write, applied to
+  // the reservation-level twin of that field. Without it the deadline on a cancelled/archived
+  // reservation stays writable through this action while every hold beneath it is frozen, which
+  // is precisely the inconsistency 0078's deferral note asked S3e-2 to close. Mirrors the
+  // wording and the test used by updateReservationTruth (truthActions.ts).
+  const { data: res, error: er } = await supabase.from("reservation")
+    .select("status").eq("id", reservationId).single();
+  if (er || !res) throw new Error("Not found or not permitted.");
+  if (res.status === "cancelled" || res.status === "archived")
+    throw new Error("This reservation is read-only (cancelled/archived).");
   // Validated exactly like the per-hold deadline: blank → null (clearing stays deliberate and
   // possible), a real calendar date → itself, anything else → a readable message instead of a raw
   // Postgres "invalid input syntax for type date" surfacing in the UI.

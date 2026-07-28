@@ -90,6 +90,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // Successes and refusals shared one neutral grey box, so "Finance may not change hotel holds."
   // looked exactly like "Generated 7-day skeleton." A refusal has to READ as a refusal.
   const [msgErr, setMsgErr] = useState(false);
+  // …and a THIRD tone, because two are not enough. Server actions are not transactional, so a
+  // recompute failure arrives as a THROWN error even though the hold itself already COMMITTED.
+  // In a two-tone world that landed in the red ⛔ refusal box — beside a form still holding the
+  // values — which reads as "rejected, try again" and produces exactly the duplicate row the
+  // server's own message was written to prevent. Saved-but-incomplete is amber, never red.
+  const [msgWarn, setMsgWarn] = useState(false);
 
   const activeLines = lines.filter((l) => l.status !== "cancelled");
   const costUSD = sumCostUSD(activeLines, props.fx);
@@ -151,7 +157,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // may sit under a reassuring chip.
   const deadlineDiverged = !manualDeadline && (holdSum.derivedRelease ?? "") !== (r.option_release_date ?? "");
   const [hd, setHd] = useState({ hotelName: "", rooms: "", releaseDate: "" });
-  const addHd = () => wrap(async () => { await addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, releaseDate: hd.releaseDate || null }); setHd({ hotelName: "", rooms: "", releaseDate: "" }); });
+  // Clear the form when the row LANDED — not when the action merely resolved. A recompute failure
+  // rejects the promise while the hold is already in the table, so clearing inside the wrapped
+  // callback (the pattern every other add-form here uses) left the values on screen under a message
+  // that says the opposite, and the row was entered a second time. A genuine refusal — a role guard,
+  // a validation message, a closed reservation — keeps the values so they can be corrected.
+  const addHd = async () => {
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, releaseDate: hd.releaseDate || null })))
+      setHd({ hotelName: "", rooms: "", releaseDate: "" });
+  };
   const draftHolds = () => wrap(() => createDefaultHolds(r.id));
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
@@ -190,16 +204,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const setField = (i: number, patch: Partial<Cost>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 
-  async function wrap(fn: () => Promise<unknown>) {
-    setBusy(true); setMsg(null); setMsgErr(false);
+  /** The server's marker for "your write COMMITTED, a follow-up step did not". Matched as a PREFIX
+   *  because every such message appends its own cause (`${RECOMPUTE_FAILED}: ${e.message}`), and
+   *  pinned against holdActions.ts by s3e2StructuralGuard so the two can never drift apart. */
+  const SAVED_BUT = "The hold was saved, but";
+
+  /** Returns whether the write LANDED. True on success — and ALSO true for a saved-but-incomplete
+   *  failure, so a caller can clear its form instead of inviting the user to enter the row twice. */
+  async function wrap(fn: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
+    let landed = true;
     // REFRESH IN `finally`, not after a successful await. Server actions are not transactional, so a
     // failure can arrive AFTER the row was already written — a hold saves, then the reservation-level
     // recompute fails. Refreshing only on success left that message sitting beside a stale table that
     // did not show the saved row, and it was entered a second time. Unsaved edits survive: `lines` is
     // seeded once at mount, and the deadline draft re-seeds only when the STORED value changes.
     try { await fn(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setMsgErr(true); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }
     finally { router.refresh(); setBusy(false); }
+    return landed;
   }
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
   const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()));
@@ -332,9 +355,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             saw a guard message ("Finance may not change hotel holds.") in the same grey box as a
             success — the one place this slice's whole value is communicated. */}
         {msg && (
-          <div role={msgErr ? "alert" : "status"} aria-live={msgErr ? "assertive" : "polite"}
-            className={`rounded-lg border px-3 py-2 text-sm ${msgErr ? "border-red-300 bg-red-50 font-semibold text-red-800" : "border-slate-200 bg-white text-slate-700"}`}>
-            {msgErr ? "⛔ " : ""}{msg}
+          <div role={msgErr || msgWarn ? "alert" : "status"} aria-live={msgErr || msgWarn ? "assertive" : "polite"}
+            className={`rounded-lg border px-3 py-2 text-sm ${msgErr ? "border-red-300 bg-red-50 font-semibold text-red-800" : msgWarn ? "border-amber-300 bg-amber-50 font-semibold text-amber-900" : "border-slate-200 bg-white text-slate-700"}`}>
+            {msgErr ? "⛔ " : msgWarn ? "⚠️ " : ""}{msg}
           </div>
         )}
 

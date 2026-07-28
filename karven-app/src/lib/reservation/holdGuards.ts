@@ -21,6 +21,11 @@
 //   physical delete           → admin, master ONLY
 //   finance                   → READ-ONLY (sees holds, writes nothing through the app)
 
+// The ONE reading of "does this hold still bind the deadline". Imported rather than restated so
+// the guard below and deriveOptionRelease can never drift apart. holds.ts is pure and imports
+// nothing, so there is no cycle.
+import { holdBinds } from "./holds";
+
 /** Room types — mirrors the 0078 CHECK constraint reservation_hold_room_type_check. */
 export const HOLD_ROOM_TYPES = ["sngl", "dbl", "twn", "dbl_exb", "trpl", "other"] as const;
 export type HoldRoomType = (typeof HOLD_ROOM_TYPES)[number];
@@ -188,6 +193,50 @@ export function assertHoldNotClosed(
   const closing: HoldAction = s === "released" ? "release" : "cancel";
   if (canHoldAction(role, closing)) return;
   throw new Error(`This hold is ${s} — only ${roleList(closing)} can change it.`);
+}
+
+/** The current-row fields the two row-aware guards read. */
+export interface HoldRowState { status?: string | null; confirmed?: boolean }
+
+/** Which right does taking a hold OUT of `held` need?
+ *
+ *  requiredHoldActions() classifies a patch by the value it CARRIES, so { status: "requested" } —
+ *  and the legacy { confirmed: false }, which normalizeHoldState turns into the same thing —
+ *  always read as a plain `edit`. On a hold the hotel has already CONFIRMED that is a downgrade of
+ *  secured space, with two Supervisor-level effects:
+ *    • the rooms stop counting as held (holdsSummary.confirmedRooms drops to exclude them);
+ *    • the line stops driving the option deadline — un-holding the EARLIEST binding hold pushes
+ *      the reservation's deadline OUT, which is an `extend` under another name.
+ *  It is also the first half of a two-step bypass of roomsChangeAction: un-hold as an `edit` (the
+ *  row now binds nothing), then cut the rooms to 0 as an `edit`, because a hold that binds nothing
+ *  "cannot give space back". Each step is innocent alone; together a Regular hands a 20-room
+ *  confirmed allotment back to the hotel with the status still reading Held at the end. Leaving
+ *  `held` therefore needs exactly the authority that a release needs.
+ *
+ *  Re-confirming (→ 'held'), a patch that does not touch the state at all, and every change on a
+ *  hold that was never held stay ordinary edits. Returns null when no extra right is required. */
+export function unholdAction(row: HoldRowState, patch: Record<string, unknown>): HoldAction | null {
+  // Legacy rows carry no status, only confirmed = true — holdBinds accepts either reading.
+  const bound = holdBinds({
+    confirmed: row.confirmed === true, status: row.status ?? null, rooms: 0, release_date: null,
+  });
+  if (!bound) return null;
+  // hasOwnProperty, not `in`: a patch parsed from JSON can own inherited-looking keys.
+  let next: HoldStatus | null = null;
+  if (Object.prototype.hasOwnProperty.call(patch, "status")) next = parseHoldStatus(patch.status);
+  else if (Object.prototype.hasOwnProperty.call(patch, "confirmed")) next = patch.confirmed ? "held" : "requested";
+  if (next === null || next === "held") return null;
+  // released/cancelled are already gated by statusAction; naming them here keeps the message right.
+  return next === "cancelled" ? "cancel" : "release";
+}
+
+/** Throws unless the role may take this hold out of `held`. Call with the CURRENT row, alongside
+ *  assertHoldPatchAllowed (values) and assertHoldNotClosed (already-closed rows). */
+export function assertHoldNotUnheld(
+  role: string | null | undefined, row: HoldRowState, patch: Record<string, unknown>,
+): void {
+  const a = unholdAction(row, patch);
+  if (a !== null) assertHoldAction(role, a);
 }
 
 // ── 3) WHAT SHAPE THE DATA MUST HAVE ──────────────────────────────────────────────────────

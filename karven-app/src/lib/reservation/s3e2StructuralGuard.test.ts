@@ -336,15 +336,50 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     expect(ui, "the refresh must not depend on the action succeeding")
       .toContain("finally { router.refresh(); setBusy(false); }");
     expect(ui, "the failure must still be shown, not swallowed")
-      .toContain("catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setMsgErr(true); }");
+      .toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
     // A guard refusal ("Finance may not change hotel holds.") shared one neutral grey box with
     // "Generated 7-day skeleton." — the single place this slice's whole value is communicated read
     // exactly like a success, and a screen-reader user was told nothing at all.
     expect(ui).toContain("const [msgErr, setMsgErr] = useState(false);");
     expect(ui, "a refusal is announced assertively, a success politely")
-      .toContain('role={msgErr ? "alert" : "status"} aria-live={msgErr ? "assertive" : "polite"}');
+      .toContain('role={msgErr || msgWarn ? "alert" : "status"} aria-live={msgErr || msgWarn ? "assertive" : "polite"}');
     expect(ui, "a refusal must be coloured as one").toMatch(/msgErr \? "border-red-300 bg-red-50/);
     expect(ui, "every wrap must clear the previous refusal styling").toContain("setMsg(null); setMsgErr(false);");
+  });
+
+  it("a hold that SAVED but could not update the deadline is never dressed as a refusal", () => {
+    const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+    const server = read("app", "reservations", "holdActions.ts");
+    // Server actions are NOT transactional: recomputeOptionRelease runs after the hold has already
+    // COMMITTED, and it throws on four distinct failures. A two-tone client turned every one of
+    // them into the red ⛔ refusal box beside an add-form that still held the values — "rejected,
+    // press Add again" — which manufactures the duplicate row the server message exists to prevent
+    // (there is no unique constraint on reservation/hotel/room_type to catch it). Three tones now:
+    // neutral success, red refusal, amber saved-but-incomplete.
+    expect(ui).toContain("const [msgWarn, setMsgWarn] = useState(false);");
+    expect(ui, "wrap must report whether the write LANDED, not merely whether it resolved")
+      .toContain("async function wrap(fn: () => Promise<unknown>): Promise<boolean> {");
+    expect(ui, "every wrap must clear the previous warning styling too")
+      .toContain("setMsg(null); setMsgErr(false); setMsgWarn(false);");
+    // The sentinel is a PREFIX of the server constant, because each message appends its own cause.
+    // Pinned on BOTH sides in one assertion pair: change either string alone and this fails.
+    expect(ui).toContain('const SAVED_BUT = "The hold was saved, but";');
+    expect(server, "the client sentinel must be a prefix of the server constant")
+      .toContain('const RECOMPUTE_FAILED = "The hold was saved, but');
+    expect(ui, "saved-but-incomplete is amber, never the red of a refusal")
+      .toMatch(/msgWarn \? "border-amber-300 bg-amber-50/);
+    expect(ui, "…and never wears the refusal glyph")
+      .toContain('{msgErr ? "⛔ " : msgWarn ? "⚠️ " : ""}{msg}');
+    // The other half of the same bug: the form must empty whenever the row LANDED. Clearing inside
+    // the wrapped callback (the pattern the other add-forms use) only ever runs on a clean success.
+    expect(ui, "the add-hold form clears on LANDED, so a saved row is never re-entered")
+      .toContain("if (await wrap(() => addHold(r.id,");
+    expect(ui, "…and the clear must not be back inside the wrapped callback")
+      .not.toContain("wrap(async () => { await addHold(");
+  });
+
+  it("confirming a hold cannot move the reservation deadline silently", () => {
+    const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
     // Ticking "Confirmed" stays a Regular action — but a confirmed hold BINDS its release date, so
     // it can replace a deadline the same role is told it may not move. The RULE is unchanged and
     // owner-decided; what changed is that it is no longer silent. The checkbox must therefore route
@@ -468,5 +503,66 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       expect(at, `the ${label} cell must exist`).toBeGreaterThan(0);
       expect(ui.slice(at, ui.indexOf("/></td>", at)), `${label} must not write when nothing changed`).toContain(guard);
     }
+  });
+
+  it("the room-cut guard cannot be laundered by un-holding first", () => {
+    const guards = read("lib", "reservation", "holdGuards.ts");
+    const actions = read("app", "reservations", "holdActions.ts");
+    // roomsChangeAction is judged against `binds`, and a hold that binds NOTHING may be cut to 0 as
+    // an ordinary edit — correct for the pure function, and a two-step bypass for its caller. Send
+    // {confirmed:false} (or {status:"requested"}), which the field matrix classifies as a plain
+    // `edit`, and the 20-room HELD allotment now binds nothing; send {rooms:0} next and the cut is
+    // an `edit` too. Two Regular-level writes, and the hotel space is handed back with neither of
+    // them ever asking for `release`. Taking a hold OUT of `held` IS the release.
+    expect(guards).toContain("export function unholdAction(row: HoldRowState, patch: Record<string, unknown>): HoldAction | null {");
+    expect(guards, "binding must be judged by the SAME reading the deadline uses")
+      .toContain("const bound = holdBinds({");
+    expect(guards, "a legacy row carries no status, only confirmed — both readings must un-hold")
+      .toContain('if (Object.prototype.hasOwnProperty.call(patch, "confirmed")) next = patch.confirmed ? "held" : "requested";');
+    expect(guards).toContain("export function assertHoldNotUnheld(");
+    expect(actions, "every hold patch must be checked for a disguised un-hold")
+      .toContain("assertHoldNotUnheld(role, row, requested);");
+    // …and it must run against the row BEFORE normalisation, exactly like the rooms guard, or the
+    // pre-patch state it needs has already been overwritten.
+    expect(actions.indexOf("assertHoldNotUnheld(role, row, requested);"), "the un-hold guard must precede normalisation")
+      .toBeLessThan(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"));
+    // The same bypass reached by two users instead of two calls: a Supervisor reads the row, a
+    // Regular un-holds it, the Supervisor's rooms-cut then writes against a row that no longer
+    // matches what its guard judged. The UPDATE must therefore re-assert the judged state.
+    expect(actions, "the write must re-assert the state its guards judged").toContain("let q = supabase.from(\"reservation_hold\").update(clean).eq(\"id\", id);");
+    expect(actions, "PostgREST eq never matches NULL, so a legacy status needs is()")
+      .toContain('q = row.status === null || row.status === undefined ? q.is("status", null) : q.eq("status", row.status);');
+    expect(actions, "a lost race must not be reported as a missing row").toContain("if (!data?.length) throw new Error(HOLD_CHANGED);");
+  });
+
+  it("block_archived_edit — 0078 deferred it to S3e-2 by name, so every hold write enforces it", () => {
+    const actions = read("app", "reservations", "holdActions.ts");
+    const costs = read("app", "reservations", "costActions.ts");
+    const truth = read("app", "reservations", "truthActions.ts");
+    // 0037_archived_financial_lock covers reservation_cost / commission / segment / invoice —
+    // NOT reservation_hold. Until 0079 there is no DB-level rule at all, so the app layer is the
+    // only one there is, and it must read exactly like the project's existing closed-record test.
+    expect(truth, "the canonical closed-record test lives here").toContain('r.status === "archived" || r.status === "cancelled"');
+    expect(actions).toContain('const isClosedReservation = (status: unknown): boolean => status === "cancelled" || status === "archived";');
+    expect(actions).toContain('const RESERVATION_CLOSED = "This reservation is read-only (cancelled/archived).";');
+    expect(actions).toContain("async function assertReservationOpen(");
+    // createDefaultHolds and addHold already hold the reservation row, so they test it inline off
+    // that row; updateHold and deleteHold reach it through the helper. Four write paths, four checks.
+    expect((actions.match(/isClosedReservation\(/g) ?? []).length,
+      "the helper plus the two actions that already hold the row").toBe(3);
+    expect((actions.match(/await assertReservationOpen\(/g) ?? []).length,
+      "updateHold and deleteHold must both call the helper").toBe(2);
+    // deleteHold resolves the owner from the ROW, never from the argument — after the delete there
+    // is nothing left to resolve it from, so the read must come first.
+    expect(actions.indexOf("await assertReservationOpen(supabase, owner || reservationId);"),
+      "the reservation must be read BEFORE the row is deleted")
+      .toBeLessThan(actions.indexOf('const del = supabase.from("reservation_hold").delete().eq("id", id);'));
+    // The reservation-level twin of the per-hold deadline carries the same rule. Without it the one
+    // field that survives on a cancelled reservation is the deadline itself.
+    expect(costs, "setOptionReleaseDate must refuse a closed reservation too")
+      .toContain('if (res.status === "cancelled" || res.status === "archived")');
+    expect(costs.indexOf('throw new Error("This reservation is read-only (cancelled/archived).");'),
+      "…and it must refuse BEFORE it writes")
+      .toBeLessThan(costs.indexOf("option_release_date: clean"));
   });
 });
