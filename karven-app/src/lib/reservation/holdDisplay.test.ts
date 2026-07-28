@@ -1,0 +1,161 @@
+// S3e-3 — the hotel-hold display vocabulary, tested as PURE data.
+// Two jobs. (1) Every word an operator reads on a hold line is fixed in ONE place, so the table,
+// the confirmations and these tests cannot drift apart — and the picker can never offer a value the
+// server would refuse. (2) The module CLASSIFIES and never acts: an overdue hold is DESCRIBED, never
+// released and never cancelled. The owner rule "an expired deadline waits for a person" is kept here
+// by the plainest means available — there is nothing in this module to call.
+import { describe, it, expect } from "vitest";
+import {
+  HOLD_ROOM_TYPE_LABELS, HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE,
+  holdRoomTypeLabel, holdRoomTypeValue,
+  HOLD_STATUS_LABELS, HOLD_STATUS_TONES, holdStatusOf, holdStatusLabel, holdStatusTone,
+  HOLD_DUE_SOON_DAYS, holdDeadlineStatus, holdRoomsCaption, heldRooms, holdBinds,
+} from "./holdDisplay";
+import { HOLD_ROOM_TYPES, HOLD_STATUSES, parseRoomType } from "./holdGuards";
+import { optionReleaseStatus } from "./option";
+import { heldRooms as heldRoomsSource, holdBinds as holdBindsSource, type Hold } from "./holds";
+
+const hold = (o: Partial<Hold> = {}): Hold => ({ confirmed: false, release_date: null, rooms: 0, ...o });
+const TODAY = "2026-07-09";
+
+describe("hold room types — the words an operator says to a hotel", () => {
+  it("offers exactly the six agreed words, in the 0078 order", () => {
+    expect(HOLD_ROOM_TYPE_OPTIONS.map((o) => o.label)).toEqual(["SNG", "DBL", "TWN", "DBL+EXB", "TRPL", "Other"]);
+    expect(HOLD_ROOM_TYPE_OPTIONS.map((o) => o.value)).toEqual([...HOLD_ROOM_TYPES]);
+  });
+  it("never offers a value the server would refuse", () => {
+    for (const o of HOLD_ROOM_TYPE_OPTIONS) expect(parseRoomType(o.value)).toBe(o.value);
+  });
+  it("no two room types read the same on screen", () => {
+    expect(new Set(Object.values(HOLD_ROOM_TYPE_LABELS)).size).toBe(HOLD_ROOM_TYPES.length);
+  });
+  it("blank or absent reads as the default, not as an empty cell", () => {
+    expect(HOLD_DEFAULT_ROOM_TYPE).toBe("other");
+    for (const blank of ["", "   ", null, undefined]) expect(holdRoomTypeLabel(blank)).toBe("Other");
+  });
+  it("stored values are read case-insensitively and trimmed", () => {
+    expect(holdRoomTypeLabel(" DBL_EXB ")).toBe("DBL+EXB");
+    expect(holdRoomTypeValue(" TWN ")).toBe("twn");
+  });
+  it("an UNKNOWN stored value stays VISIBLE as a label — odd data is never hidden as Other", () => {
+    expect(holdRoomTypeLabel("suite")).toBe("suite");
+    expect(holdRoomTypeLabel(" quad ")).toBe("quad");
+  });
+  it("…but a PICKER always stands on something the server accepts", () => {
+    for (const odd of ["suite", "quad", "", null, undefined, 7]) expect(holdRoomTypeValue(odd)).toBe("other");
+    for (const v of HOLD_ROOM_TYPES) expect(holdRoomTypeValue(v)).toBe(v);
+  });
+});
+
+describe("hold statuses — one word per state", () => {
+  it("shows exactly the four agreed words, in lifecycle order", () => {
+    expect(HOLD_STATUSES.map((s) => HOLD_STATUS_LABELS[s]))
+      .toEqual(["Requested / Waiting", "Held", "Released", "Cancelled"]);
+    expect(Object.keys(HOLD_STATUS_LABELS)).toEqual([...HOLD_STATUSES]);
+    expect(Object.keys(HOLD_STATUS_TONES)).toEqual([...HOLD_STATUSES]);
+  });
+  it("status is the source of truth — the legacy tick never overrides it", () => {
+    expect(holdStatusOf({ status: "held", confirmed: false })).toBe("held");
+    expect(holdStatusOf({ status: "requested", confirmed: true })).toBe("requested");
+    expect(holdStatusOf({ status: "cancelled", confirmed: true })).toBe("cancelled");
+  });
+  it("a legacy row with no status is read from the tick", () => {
+    expect(holdStatusOf({ status: null, confirmed: true })).toBe("held");
+    expect(holdStatusOf({ status: null, confirmed: false })).toBe("requested");
+    expect(holdStatusOf({ status: undefined, confirmed: true })).toBe("held");
+  });
+  it("an unrecognised status falls back to the tick, never to a made-up state", () => {
+    expect(holdStatusOf({ status: "pending", confirmed: true })).toBe("held");
+    expect(holdStatusOf({ status: " HELD ", confirmed: false })).toBe("held");
+    expect(holdStatusLabel({ status: "", confirmed: false })).toBe("Requested / Waiting");
+  });
+  it("closed lines share ONE tone, so they read as history at a glance", () => {
+    expect(holdStatusTone(hold({ status: "released" }))).toBe("closed");
+    expect(holdStatusTone(hold({ status: "cancelled" }))).toBe("closed");
+    expect(holdStatusTone(hold({ status: "held" }))).toBe("held");
+    expect(holdStatusTone(hold({ status: "requested" }))).toBe("waiting");
+  });
+});
+
+describe("per-hold deadline — truthful, and a WARNING only", () => {
+  it("only a BINDING hold has a clock — waiting/released/cancelled rows hold no rooms", () => {
+    for (const s of ["requested", "released", "cancelled"])
+      expect(holdDeadlineStatus("option", hold({ status: s, release_date: "2026-01-01" }), TODAY).state).toBe("none");
+    expect(holdDeadlineStatus("option", hold({ status: "released", confirmed: true, release_date: "2026-01-01" }), TODAY).state).toBe("none");
+  });
+  it("a binding hold with NO date has no clock either — no date is invented", () => {
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: null }), TODAY))
+      .toEqual({ state: "none", daysLeft: null });
+  });
+  it("counts the days for a held hold, and for a legacy confirmed one", () => {
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: "2026-07-08" }), TODAY))
+      .toEqual({ state: "overdue", daysLeft: -1 });
+    expect(holdDeadlineStatus("option", hold({ confirmed: true, release_date: "2026-07-08" }), TODAY).state).toBe("overdue");
+  });
+  it("the warning window is four days, and it opens on the day itself", () => {
+    expect(HOLD_DUE_SOON_DAYS).toBe(4);
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: "2026-07-09" }), TODAY)).toEqual({ state: "due_soon", daysLeft: 0 });
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: "2026-07-13" }), TODAY)).toEqual({ state: "due_soon", daysLeft: 4 });
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: "2026-07-14" }), TODAY)).toEqual({ state: "ok", daysLeft: 5 });
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: "2026-07-14" }), TODAY, 6).state).toBe("due_soon");
+  });
+  it("never disagrees with the reservation-level clock by a day", () => {
+    for (const d of ["2026-07-01", "2026-07-09", "2026-07-13", "2026-07-14", "2026-09-30"])
+      expect(holdDeadlineStatus("option", hold({ status: "held", release_date: d }), TODAY))
+        .toEqual(optionReleaseStatus("option", d, TODAY));
+  });
+  it("the clock belongs to the OPTION — it goes quiet the moment the reservation leaves it", () => {
+    // A booking that is already confirmed owns its rooms: the release date on the hold is spent
+    // history, not a countdown. A cancelled or archived one is history outright. Counting days in
+    // either case put "⛔ Overdue by 2 016 day(s)" on a line whose reservation-level chips — which
+    // apply this very rule one level up — say nothing at all.
+    const held = hold({ status: "held", release_date: "2020-01-01" });
+    for (const s of ["confirmed", "completed", "cancelled", "archived", "quote", ""])
+      expect(holdDeadlineStatus(s, held, TODAY), s).toEqual({ state: "none", daysLeft: null });
+    expect(holdDeadlineStatus("option", held, TODAY).state).toBe("overdue");
+  });
+  it("it is the SAME clock as the reservation's for EVERY status — not a copy of the rule", () => {
+    // Passed straight through, so the two surfaces cannot be taught different rules later.
+    for (const s of ["option", "confirmed", "cancelled", "archived", "quote"])
+      expect(holdDeadlineStatus(s, hold({ status: "held", release_date: "2026-07-13" }), TODAY), s)
+        .toEqual(optionReleaseStatus(s, "2026-07-13", TODAY));
+  });
+});
+
+describe("NO AUTO-CANCEL — the vocabulary describes, it never acts", () => {
+  it("an overdue hold is left exactly as it was", () => {
+    const overdue = Object.freeze(hold({ status: "held", confirmed: true, release_date: "2020-01-01", rooms: 12 }));
+    const before = JSON.stringify(overdue);
+    expect(holdDeadlineStatus("option", overdue, TODAY).state).toBe("overdue");
+    expect(holdStatusOf(overdue)).toBe("held");
+    expect(holdBinds(overdue)).toBe(true);
+    expect(holdRoomsCaption(overdue)).toBe(null);
+    expect(JSON.stringify(overdue)).toBe(before);
+  });
+  it("expiry alone changes nothing a person has not changed", () => {
+    const h = hold({ status: "held", confirmed: true, release_date: "2020-01-01", rooms: 5 });
+    holdDeadlineStatus("option", h, TODAY);
+    expect(h.status).toBe("held");
+    expect(heldRooms(h)).toBe(5);
+  });
+});
+
+describe("rooms given back — said once, and only where it is true", () => {
+  it("says nothing when nothing was given back", () => {
+    expect(holdRoomsCaption(hold({ status: "held", rooms: 10 }))).toBe(null);
+    expect(holdRoomsCaption(hold({ status: "held", rooms: 10, rooms_released: 0 }))).toBe(null);
+    expect(holdRoomsCaption(hold({ status: "held", rooms: 10, rooms_released: -3 }))).toBe(null);
+  });
+  it("a hold that still binds reports what is LEFT as well as what went back", () => {
+    expect(holdRoomsCaption(hold({ status: "held", rooms: 10, rooms_released: 3 })))
+      .toBe("7 of 10 still held · 3 given back");
+  });
+  it("a closed hold is never described as 'still held', whatever its own count says", () => {
+    expect(holdRoomsCaption(hold({ status: "released", rooms: 10, rooms_released: 10 }))).toBe("10 of 10 given back");
+    expect(holdRoomsCaption(hold({ status: "cancelled", confirmed: true, rooms: 8, rooms_released: 2 }))).toBe("2 of 8 given back");
+  });
+  it("re-exports the ONE reading of binds/heldRooms — the screen cannot drift from the deadline", () => {
+    expect(holdBinds).toBe(holdBindsSource);
+    expect(heldRooms).toBe(heldRoomsSource);
+  });
+});

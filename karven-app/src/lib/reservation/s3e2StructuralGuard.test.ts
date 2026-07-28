@@ -438,9 +438,20 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // behind it. If that date is still in the future the calm green "N day(s) left" chip was the
     // only thing on the row, so the state that most needs attention read as the healthiest one.
     // The divergence chip could not catch it either — that one only renders while something binds.
-    expect(ui, "a stored deadline with holds but none binding must be flagged")
-      .toContain("const unbackedDeadline = manualDeadline && !!r.option_release_date && holds.length > 0;");
-    expect(ui).toContain("No hotel hold backs this deadline any more");
+    //
+    // S3e-3 CORRECTION — this pin used to require `&& holds.length > 0`, and that clause inverted the
+    // warning on the very worst case. An Admin deletes the last line: the table empties, the stored
+    // date survives untouched, and the row that most needs attention switched the amber warning OFF
+    // and handed the calm green "N day(s) left" chip back. The flag answers "does anything hold rooms
+    // behind this date", and the answer is no in BOTH shapes of the state — every hold closed, or no
+    // holds at all. Counting rows was never part of that question. The wording lost "any more" for the
+    // same reason: it has to be true of an option that never had a hold as well as of one whose last
+    // hold was closed a minute ago, and both mean the identical thing to an operator.
+    expect(ui, "a stored deadline nothing binds must be flagged, however many rows are left")
+      .toContain("const unbackedDeadline = manualDeadline && !!r.option_release_date;");
+    expect(ui, "the row count must not decide it — deleting the last hold must not calm the warning")
+      .not.toMatch(/const unbackedDeadline = [^;]*holds\.length/);
+    expect(ui).toContain("No hotel hold backs this deadline");
     // …and the reassuring chip must stand down in BOTH unhealthy states, not just render beside them
     expect(ui, "the green chip must not sit next to a warning that contradicts it")
       .toContain('{opt.state === "ok" && !unbackedDeadline && !deadlineDiverged &&');

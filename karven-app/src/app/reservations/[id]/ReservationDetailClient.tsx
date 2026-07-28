@@ -8,6 +8,9 @@ import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable }
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
 import { canHoldAction } from "@/lib/reservation/holdGuards";
+// S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
+// release) lives in one pure module, so this screen and its tests read the same vocabulary.
+import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds } from "@/lib/reservation/holdDisplay";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { formatDMYRange } from "@/lib/format/date";
@@ -44,9 +47,9 @@ type BrandOpt = { id: string; name: string };
 type Cost = { id: string; supplier_id: string | null; office_id: string; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
 type SupPay = { id: string; supplier_id: string | null; office_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
-// 0078 added the lifecycle columns; they arrive through the page's select("*"). Optional so
-// legacy rows (and any caller that has not been widened yet) still type-check.
-type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null };
+// 0078 added the lifecycle and room-type columns; they arrive through the page's select("*").
+// Optional so legacy rows (and any caller that has not been widened yet) still type-check.
+type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null; room_type?: string | null };
 type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
 type GCash = { id: string; guide_name: string; kind: string; amount: number; currency: string; spent_on: string | null; note: string | null };
 type RSeg = { id: string; office_id: string; country: string | null; label: string; segment_sell: number; currency: string; is_lead: boolean };
@@ -137,12 +140,18 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // hides what the action would refuse anyway; the server remains the authority. Fail-closed: a
   // missing role prop grants nothing (the page always supplies one).
   const holdRole = props.role ?? "";
-  const mayAddHold = canHoldAction(holdRole, "create");
-  const mayEditHold = canHoldAction(holdRole, "edit");
-  const mayExtendHold = canHoldAction(holdRole, "extend");   // move a release deadline — Supervisor+
-  const mayReleaseHold = canHoldAction(holdRole, "release"); // give the space back — Supervisor+
-  const mayCancelHold = canHoldAction(holdRole, "cancel");
-  const mayDeleteHold = canHoldAction(holdRole, "delete");   // physical delete — Admin/Master
+  // S3e-3 — a cancelled or archived reservation is history. Its holds are still SHOWN (they explain
+  // what was blocked and what became of it) but nothing on them may be changed, whatever the role.
+  // Folding the reservation state into the six flags HERE turns every control, caption and
+  // confirmation below read-only from one place — and it mirrors assertReservationOpen, so the
+  // screen never offers a click the server action would refuse.
+  const holdsReadOnly = r.status === "cancelled" || r.status === "archived";
+  const mayAddHold = canHoldAction(holdRole, "create") && !holdsReadOnly;
+  const mayEditHold = canHoldAction(holdRole, "edit") && !holdsReadOnly;
+  const mayExtendHold = canHoldAction(holdRole, "extend") && !holdsReadOnly;   // move a release deadline — Supervisor+
+  const mayReleaseHold = canHoldAction(holdRole, "release") && !holdsReadOnly; // give the space back — Supervisor+
+  const mayCancelHold = canHoldAction(holdRole, "cancel") && !holdsReadOnly;
+  const mayDeleteHold = canHoldAction(holdRole, "delete") && !holdsReadOnly;   // physical delete — Admin/Master
   // The manual deadline is editable whenever no hold binds one — a derived value never silently
   // takes the field away, and it is never overwritten with an empty value.
   const manualDeadline = holdSum.derivedRelease === null;
@@ -151,20 +160,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // null), so the reservation goes on showing a deadline that NO hold stands behind — and if that
   // date is still in the future, the calm green "N day(s) left" chip is the only thing on the row.
   // The divergence chip below cannot catch it: that one only renders while something binds.
-  const unbackedDeadline = manualDeadline && !!r.option_release_date && holds.length > 0;
+  // Deliberately NOT gated on `holds.length > 0`. The question this flag answers is "does anything
+  // hold rooms behind this date", and the answer is no in BOTH shapes of the state: the holds were
+  // all closed, or there never were any. Counting rows made the very worst case — an Admin deleting
+  // the last line, so the table is empty and the date survives — flip the warning OFF and hand the
+  // calm green "N day(s) left" chip back. That is precisely backwards.
+  const unbackedDeadline = manualDeadline && !!r.option_release_date;
   // Holds bind a date that is NOT the one on the record — a recompute that failed, or a hold saved
   // while the reservation row was not writable. Both cases are stale-deadline states, so neither
   // may sit under a reassuring chip.
   const deadlineDiverged = !manualDeadline && (holdSum.derivedRelease ?? "") !== (r.option_release_date ?? "");
-  const [hd, setHd] = useState({ hotelName: "", rooms: "", releaseDate: "" });
+  const [hd, setHd] = useState({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
   // Clear the form when the row LANDED — not when the action merely resolved. A recompute failure
   // rejects the promise while the hold is already in the table, so clearing inside the wrapped
   // callback (the pattern every other add-form here uses) left the values on screen under a message
   // that says the opposite, and the row was entered a second time. A genuine refusal — a role guard,
   // a validation message, a closed reservation — keeps the values so they can be corrected.
   const addHd = async () => {
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, releaseDate: hd.releaseDate || null })))
-      setHd({ hotelName: "", rooms: "", releaseDate: "" });
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, roomType: hd.roomType, releaseDate: hd.releaseDate || null })))
+      setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
   };
   const draftHolds = () => wrap(() => createDefaultHolds(r.id));
 
@@ -361,9 +375,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           </div>
         )}
 
-        {/* OPTION RELEASE DEADLINE (only while on option) */}
-        {r.status === "option" && (
+        {/* OPTION RELEASE DEADLINE (only while on option) + HOTEL HOLDS (whenever any exist) */}
+        {/* S3e-3 — the whole section used to vanish the moment the reservation left `option`, and it
+            took the hold history with it: a cancelled or archived booking showed no trace of what had
+            been blocked, at which hotel, or of what became of it. The DEADLINE half stays option-only
+            — a booking that is no longer on option has no option to release — but the HOLDS half now
+            stands on its own whenever there is anything to show. Nothing becomes editable by this:
+            the six role flags above already fold cancelled/archived to read-only. */}
+        {(r.status === "option" || holds.length > 0) && (
           <section className={`rounded-2xl border p-4 shadow-sm ${opt.state === "overdue" ? "border-red-300 bg-red-50" : opt.state === "due_soon" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+            {r.status === "option" && (
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Option release deadline</div>
@@ -396,8 +417,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               {deadlineDiverged && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ Holds now point to {holdSum.derivedRelease} — re-save a hold to apply it</span>}
               {/* Release or cancel the last binding hold and the stored deadline SURVIVES by design
                   (the recompute must never write null). Nothing on the screen said so: the date sat
-                  there looking derived, under a green "N day(s) left" chip, backed by nothing. */}
-              {unbackedDeadline && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ No hotel hold backs this deadline any more — confirm a hold or set the date deliberately</span>}
+                  there looking derived, under a green "N day(s) left" chip, backed by nothing.
+                  Worded WITHOUT "any more" on purpose: the same sentence has to be true of an option
+                  that carries a date and has no holds at all, and of one whose last hold was closed
+                  or deleted a minute ago. Both mean the identical thing to an operator — nobody is
+                  holding these rooms — and the wording must not quietly pick one of them. */}
+              {unbackedDeadline && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ No hotel hold backs this deadline — no rooms are held behind it. Confirm a hold, or set the date deliberately.</span>}
               {/* "On option with no deadline at all" had no signal whatsoever: none of the three chips
                   below render without a date, so the riskiest state on this screen looked like the
                   calmest one. */}
@@ -410,16 +435,27 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   render either way: those are warnings, and two warnings do not mislead. */}
               {opt.state === "ok" && !unbackedDeadline && !deadlineDiverged && <span className="rounded bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-700">{opt.daysLeft} day(s) left</span>}
             </div>
+            )}
 
             {/* HOTEL HOLDS — deadline is derived from the earliest confirmed hold */}
-            <div className="mt-4 border-t border-slate-200/70 pt-3">
+            <div className={r.status === "option" ? "mt-4 border-t border-slate-200/70 pt-3" : ""}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
+                  {/* S3e-3 — greyed-out fields and an empty actions column read as a fault unless the
+                      screen says why. Two different reasons deserve two different words: the ROLE may
+                      only look (Finance), or the RESERVATION itself is closed and nobody may change it. */}
+                  {!mayEditHold && <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{holdsReadOnly ? `Read-only — reservation ${r.status}` : "Read-only — your role"}</span>}
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {/* RP3 addendum — the 10-room GROUP threshold is a group concept; suppress this warning for
                       individual/FIT bookings (the hold-management controls themselves stay: they are valid for an
-                      individual hotel booking on option). */}
-                  {holdSum.belowThreshold && r.market !== "individual" && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
+                      individual hotel booking on option).
+                      S3e-3 — and it is an OPTION-time question. This card now also opens on a confirmed,
+                      completed, cancelled or archived reservation that carries holds; "below the group
+                      threshold" there is a permanent amber alarm about a decision nobody can take any
+                      more. The Group and "rooms released" chips beside it are plain facts, so they stay. */}
+                  {r.status === "option" && holdSum.belowThreshold && r.market !== "individual" && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
                   {holdSum.isGroup && <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Group · {holdSum.confirmedRooms} rooms</span>}
                   {holdSum.releasedRooms > 0 && <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{holdSum.releasedRooms} room(s) released</span>}
                   {holds.length === 0 && mayAddHold && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
@@ -427,13 +463,42 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Hotel</th><th className="text-right" scope="col">Rooms</th><th scope="col">Release date</th><th scope="col">Confirmed</th><th scope="col">Status</th><th></th></tr></thead>
+                  <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Hotel</th><th className="text-right" scope="col">Rooms</th><th scope="col">Room type</th><th scope="col">Release date</th><th scope="col">Confirmed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     {/* S3e-2 — the row controls mirror the server matrix in lib/reservation/holdGuards. The UI only
                         hides what the action would refuse anyway; the server action stays the authority. A released
                         or cancelled line is history: it is shown, struck through, and no longer editable. */}
                     {holds.map((h) => {
                       const active = holdIsActive(h);
+                      // S3e-3 — everything the row SAYS is computed once, from the shared vocabulary.
+                      // `binds` is the same test the deadline uses, so the line and the date above it
+                      // can never tell two different stories.
+                      const binds = holdBinds(h);
+                      // Per-hold clock, run on the RESERVATION's own status so it goes quiet the moment
+                      // the option does. A confirmed booking owns its rooms and the release date is
+                      // spent; a cancelled or archived one is history. Neither may carry "⛔ Overdue"
+                      // beside a live button while the deadline box above it says nothing at all.
+                      // It CLASSIFIES ONLY: an overdue hold keeps standing exactly as it is until a
+                      // person acts on it — nothing here cancels or releases anything.
+                      const hStat = holdDeadlineStatus(r.status, h, today);
+                      const tone = holdStatusTone(h);
+                      // Which hold is actually holding the reservation-level deadline in place.
+                      const setsDeadline = binds && !!h.release_date && h.release_date === holdSum.derivedRelease;
+                      const roomsCaption = holdRoomsCaption(h);
+                      // S3e-3 — what closing THIS line does to the reservation-level deadline,
+                      // predicted with the SAME deriveOptionRelease the server runs (exactly as
+                      // tickConfirmed already does for the Confirmed tick). Only the line that
+                      // actually sets the deadline can move it, so every other row stays silent.
+                      // The middle case is the one the screen used to hide: when the last binding
+                      // hold goes, recomputeOptionRelease deliberately keeps the stored date (it
+                      // must never write null), so the reservation goes on showing a deadline with
+                      // no rooms behind it. That is said out loud, before the click, not after.
+                      const standingDate = r.option_release_date ?? "";
+                      const afterClose = setsDeadline ? (deriveOptionRelease(holds.filter((x) => x.id !== h.id)) ?? "") : "";
+                      const closeNote = !setsDeadline || standingDate === "" ? ""
+                        : afterClose === "" ? `\n\nCareful: this is the only hold behind the option release deadline ${standingDate}. That date stays on the reservation, but no rooms will be held behind it any more.`
+                        : afterClose === standingDate ? ""
+                        : `\n\nThe option release deadline then moves from ${standingDate} to ${afterClose}.`;
                       return (
                       <tr key={h.id} className={`border-t border-slate-100 ${!active ? "text-slate-400 line-through decoration-slate-300" : h.confirmed ? "" : "text-slate-500"}`}>
                         {/* Blur fires on every tab-through, not only after an edit, so an untouched cell
@@ -442,6 +507,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             field alone cost nothing and, more to the point, never look like a refusal. */}
                         <td className="py-1 pr-2"><input aria-label="Hotel name" defaultValue={h.hotel_name} disabled={!mayEditHold || !active} onBlur={(e) => { if (e.target.value === h.hotel_name) return; wrap(() => updateHold(h.id, r.id, { hotel_name: e.target.value })); }} className={inp + " w-44 disabled:bg-slate-50 disabled:text-slate-500"} /></td>
                         <td className="text-right"><input type="number" aria-label="Rooms held" defaultValue={h.rooms} disabled={!mayEditHold || !active} onBlur={(e) => { const v = parseInt(e.target.value) || 0; if (v === h.rooms) return; wrap(() => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} /></td>
+                        {/* S3e-3 — SNG / DBL / TWN / DBL+EXB / TRPL is what an operator actually says to
+                            a hotel, so it belongs on the line rather than buried in a note. The picker is
+                            built from the SAME list the server validates against, so it can never offer a
+                            value the action would reject; and it does not write when nothing changed, so
+                            opening and closing the list costs nothing.
+                            Read-only rows show the WORD, not a greyed-out dropdown: a disabled control
+                            still reads as something you might be able to use. The word also keeps any
+                            unexpected stored value visible instead of folding it into "Other". */}
+                        <td className="pr-2 no-underline">
+                          {mayEditHold && active ? (
+                            <select aria-label="Hold room type" defaultValue={holdRoomTypeValue(h.room_type)} onChange={(e) => { if (e.target.value === holdRoomTypeValue(h.room_type)) return; wrap(() => updateHold(h.id, r.id, { room_type: e.target.value })); }} className={inp + " w-[5.5rem]"}>
+                              {HOLD_ROOM_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </select>
+                          ) : (
+                            <span className="text-xs font-semibold">{holdRoomTypeLabel(h.room_type)}</span>
+                          )}
+                        </td>
                         {/* onBlur, NOT onChange. A date input fires `change` on EVERY keystroke once its three
                             segments are filled, so typing the year 2026 would save four holds updates in a row —
                             0002, 0020, 0202, then 2026 — and roll each garbage deadline up to the reservation.
@@ -449,10 +531,27 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             No `title` here either: it would only ever be set while the input is disabled, and a
                             disabled control fires no mouse events — the visible caption below the table says it. */}
                         <td><input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} disabled={!mayExtendHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; wrap(() => updateHold(h.id, r.id, { release_date: v })); }} className={inp + " disabled:bg-slate-50 disabled:text-slate-500"} /></td>
-                        <td><input type="checkbox" aria-label="Hotel hold confirmed" checked={h.confirmed} disabled={!mayEditHold || !active} onChange={(e) => tickConfirmed(h, e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" /></td>
+                        {/* Un-ticking a hold the hotel has ALREADY confirmed is a release wearing a
+                            checkbox: holdGuards.unholdAction maps {confirmed:false} on a binding row to
+                            the `release` right, so the server bounces it for a Regular. A live-looking
+                            box whose save is then refused is exactly what this slice exists to stop, so
+                            the box carries that right too — but only while the hold actually BINDS.
+                            Ticking a Waiting hold up to Held stays an ordinary edit and stays theirs. */}
+                        <td><input type="checkbox" aria-label="Hotel hold confirmed" checked={h.confirmed} disabled={!mayEditHold || !active || (binds && !mayReleaseHold)} onChange={(e) => tickConfirmed(h, e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" /></td>
+                        {/* S3e-3 — ONE word per state, taken from the shared vocabulary, so the table,
+                            the confirmations and the tests cannot drift apart. The per-hold clock only
+                            appears on a hold that actually BINDS, and only while the RESERVATION is
+                            still on option: counting days on a Waiting, Released or Cancelled line — or
+                            on any line of a booking that is already confirmed, cancelled or archived —
+                            would invent urgency that does not exist, because no room is standing behind
+                            it and no deadline is running. And an overdue chip is a WARNING and nothing else —
+                            no hold is ever released or cancelled automatically, however late it is. */}
                         <td className="whitespace-nowrap pr-2 text-xs no-underline">
-                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${!active ? "bg-slate-100 text-slate-500" : h.confirmed ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{!active ? (h.status === "cancelled" ? "Cancelled" : "Released") : h.confirmed ? "Held" : "Waiting"}</span>
-                          {active && (h.rooms_released ?? 0) > 0 && <span className="ml-1 text-[11px] text-slate-500">−{h.rooms_released} room(s)</span>}
+                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${tone === "held" ? "bg-emerald-100 text-emerald-700" : tone === "waiting" ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-500"}`}>{holdStatusLabel(h)}</span>
+                          {hStat.state === "overdue" && <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700">⛔ Overdue by {Math.abs(hStat.daysLeft ?? 0)} day(s)</span>}
+                          {hStat.state === "due_soon" && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">⚠ Due in {hStat.daysLeft} day(s)</span>}
+                          {setsDeadline && <span className="ml-1 text-[11px] font-semibold text-slate-500">sets the deadline above</span>}
+                          {roomsCaption && <span className="ml-1 text-[11px] text-slate-500">{roomsCaption}</span>}
                         </td>
                         <td className="whitespace-nowrap text-right no-underline">
                           {/* Release and Cancel were one-way streets on screen: a mis-click, or a hotel that
@@ -465,14 +564,26 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                               It returns the hold to Waiting, never straight to Held: the hotel has to say yes
                               again, and Waiting binds no date, so no deadline moves behind the user's back. */}
                           {!active && (h.status === "cancelled" ? mayCancelHold : mayReleaseHold) && <button onClick={() => confirmWrap("Re-open this hold? It goes back to Waiting — confirm it again once the hotel does.", () => updateHold(h.id, r.id, { status: "requested" }))} disabled={busy} className="mr-2 text-xs font-semibold text-slate-600 hover:text-[#16a9c7] disabled:opacity-50">Re-open</button>}
-                          {active && mayReleaseHold && <button onClick={() => confirmWrap("Give the held space back? The line stays on the reservation for history.", () => releaseHold(h.id, r.id))} disabled={busy} className="mr-2 text-xs font-semibold text-slate-600 hover:text-[#16a9c7] disabled:opacity-50">Release</button>}
-                          {active && mayCancelHold && <button onClick={() => confirmWrap("Cancel this hold? The line stays on the reservation for history.", () => cancelHold(h.id, r.id))} disabled={busy} className="mr-2 text-xs font-semibold text-slate-600 hover:text-amber-700 disabled:opacity-50">Cancel</button>}
-                          {mayDeleteHold && <button onClick={() => confirmWrap("Delete this hold permanently? Release or Cancel keeps the history instead.", () => deleteHold(h.id, r.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Delete permanently">✕</button>}
+                          {/* S3e-3 — RELEASE and CANCEL both close a line, and on screen they read as
+                              the same button twice. They are not the same fact:
+                                Release — the hotel DID hold the rooms and we hand them back.
+                                Cancel  — the hold is dead: never granted, or no longer valid.
+                              Each question now names its own case first, then names the OTHER button,
+                              so a wrong click is caught before it lands rather than after. Short lines
+                              on purpose: the people reading this work in their second or third
+                              language. Neither one erases anything — only ✕ removes the history. */}
+                          {active && mayReleaseHold && <button onClick={() => confirmWrap(`Release — give the rooms back to the hotel.\n\nUse this when the hotel really held the rooms and we do not need them any more.\nIf the rooms were never given, use Cancel instead.\n\nThe line stays on the reservation, so the history is kept.${closeNote}\n\nRelease this hold?`, () => releaseHold(h.id, r.id))} disabled={busy} title="The hotel held the rooms — hand them back" className="mr-2 text-xs font-semibold text-slate-600 hover:text-[#16a9c7] disabled:opacity-50">Release</button>}
+                          {active && mayCancelHold && <button onClick={() => confirmWrap(`Cancel — this hold is no longer valid.\n\nUse this when the hotel never gave the rooms, or the request is dead.\nIf the hotel did hold rooms for us, use Release instead.\n\nThe line stays on the reservation, so the history is kept.${closeNote}\n\nCancel this hold?`, () => cancelHold(h.id, r.id))} disabled={busy} title="Never granted, or no longer valid" className="mr-2 text-xs font-semibold text-slate-600 hover:text-amber-700 disabled:opacity-50">Cancel</button>}
+                          {mayDeleteHold && <button onClick={() => confirmWrap(`Delete this hold for good?\n\nThe line and its history disappear from the reservation.\nRelease (rooms given back) or Cancel (hold not valid) keep the record — almost always the better choice.${closeNote}\n\nDelete?`, () => deleteHold(h.id, r.id))} disabled={busy} title="Delete permanently — Release or Cancel keeps the history" className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Delete permanently">✕</button>}
                         </td>
                       </tr>
                       );
                     })}
-                    {holds.length === 0 && <tr><td colSpan={6} className="py-2 text-center text-slate-500">No holds yet.{mayAddHold ? " Draft from the booking or add one below." : ""}</td></tr>}
+                    {/* colSpan follows the SEVEN headers above (Room type joined them in S3e-3);
+                        a short row would leave a ragged gap where the table ought to be empty.
+                        "yet" belongs to a booking that still has a future — on a cancelled or
+                        archived one the honest statement is that none was ever recorded. */}
+                    {holds.length === 0 && <tr><td colSpan={7} className="py-2 text-center text-slate-500">{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -480,6 +591,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <input aria-label="New hold hotel" placeholder="Hotel" value={hd.hotelName} onChange={(e) => setHd({ ...hd, hotelName: e.target.value })} className={inp + " w-44"} />
                   <input type="number" aria-label="New hold rooms" placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
+                  {/* S3e-3 — the room type is asked for HERE, while the hold is being written down,
+                      because that is the moment the operator has the hotel's answer in front of them.
+                      Same list as the row picker and as the server's own check, so nothing offered
+                      here can be refused on save. It never starts empty: "Other" is the default the
+                      server would apply anyway, so an operator who does not know yet is not blocked. */}
+                  <select aria-label="New hold room type" value={hd.roomType} onChange={(e) => setHd({ ...hd, roomType: e.target.value })} className={inp + " w-[5.5rem]"}>
+                    {HOLD_ROOM_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
                   {/* Choosing a deadline is an `extend`, so the create form offers it to the same
                       roles the server does — otherwise the field would simply be rejected on save. */}
                   {mayExtendHold
@@ -491,10 +610,22 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   <button onClick={addHd} disabled={busy || !hd.hotelName.trim()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add hold</button>
                 </div>
               )}
-              <p className="mt-1 text-xs text-slate-500">Deadline = earliest release date among <b>binding</b> holds. A hold binds once it is confirmed (Held); Waiting, Released and Cancelled holds never bind. When nothing binds, the deadline above is left exactly as it stands. Ticking <b>or un-ticking</b> Confirmed therefore changes which date is derived — you are asked first whenever that would move the deadline already on the reservation, and the question names the date it would move to. Raising the room count is an ordinary allotment change; cutting it on a hold that binds gives hotel space back, so it needs the same authority as Release. Released and Cancelled lines can be re-opened to Waiting by whoever could have closed them.</p>
-              {!mayEditHold && <p className="mt-1 text-xs text-slate-500">Your role can view hotel holds but not change them.</p>}
+              {/* S3e-3 — ONE idea per line. This was a single paragraph of six sentences, and the
+                  people who have to act on it are reading English as a second or third language;
+                  they stopped at the second sentence. Nothing here is watered down — the same rules,
+                  cut where they were already separate thoughts. */}
+              <p className="mt-2 text-xs text-slate-500">Deadline = earliest release date among <b>binding</b> holds. A hold binds once it is confirmed (Held); Waiting, Released and Cancelled holds never bind. When nothing binds, the deadline above is left exactly as it stands — it is not cleared, and no rooms stand behind it.</p>
+              {/* The two words must be separable BEFORE the dialog opens, not only inside it. */}
+              <p className="mt-1 text-xs text-slate-500"><b>Release</b> = the hotel held the rooms and we give them back. <b>Cancel</b> = the hold is not valid — never granted, or dead. Both keep the line on the reservation and both ask first; only ✕ removes a line for good.</p>
+              <p className="mt-1 text-xs text-slate-500">Ticking <b>or un-ticking</b> Confirmed changes which date is derived — you are asked first whenever that would move the deadline already on the reservation, and the question names the date it would move to. A hold that is due or overdue is <b>never</b> released or cancelled by the system; the warning waits for a person.</p>
+              <p className="mt-1 text-xs text-slate-500">Raising the room count is an ordinary allotment change; cutting it on a hold that binds gives hotel space back, so it needs the same authority as Release. Released and Cancelled lines can be re-opened to Waiting by whoever could have closed them.</p>
+              {/* Two different reasons for a read-only table deserve two different sentences.
+                  Telling a Supervisor "your role cannot" on an archived booking is simply untrue,
+                  and it sends them to an administrator to fix a permission that is not the cause. */}
+              {holdsReadOnly && <p className="mt-1 text-xs text-slate-500">This reservation is <b>{r.status}</b>. Its hotel holds are kept as a record and can no longer be changed — by any role.</p>}
+              {!holdsReadOnly && !mayEditHold && <p className="mt-1 text-xs text-slate-500">Your role can view hotel holds but not change them.</p>}
               {/* Why the actions column is empty for a Regular — an unexplained blank reads as a bug. */}
-              {mayEditHold && !mayReleaseHold && <p className="mt-1 text-xs text-slate-500">Releasing, cancelling and moving a release date are Supervisor-and-above actions. Confirming a hold stays yours — but because a confirmed hold binds its date, you are asked before that moves the deadline already on the reservation. Cutting the rooms on a hold that binds hands that space back, so it needs the same authority as Release; raising them does not.</p>}
+              {mayEditHold && !mayReleaseHold && <p className="mt-1 text-xs text-slate-500">Releasing, cancelling and moving a release date are Supervisor-and-above actions. Confirming a hold stays yours — but because a confirmed hold binds its date, you are asked before that moves the deadline already on the reservation. Un-ticking Confirmed on a hold that is already Held gives the rooms back, so that box closes to you once the hotel has confirmed it — a Supervisor un-ticks it, or uses Release. Cutting the rooms on a hold that binds hands that space back, so it needs the same authority as Release; raising them does not.</p>}
             </div>
           </section>
         )}
