@@ -1,0 +1,433 @@
+// S3e-3 — STRUCTURAL GUARD for the operator-facing hotel-hold workflow.
+// The behaviour of the pure vocabulary is proved in holdDisplay.test.ts and the authorization matrix
+// in holdGuards.test.ts. What CANNOT be proved there is that the SCREEN actually uses them: that no
+// control is offered to a role the server would refuse, that a closed reservation offers none at all,
+// that Release and Cancel are told apart in words, that a deadline nothing backs is never dressed up
+// as one that is — and that nothing on this screen cancels a hold by itself.
+// Pinned by reading the source, deliberately on the SENTENCES that carry meaning to an operator.
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
+const migrations = () =>
+  readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
+
+const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+/** The holds/deadline card only — the page holds other tables, and a pin must not catch theirs. */
+const section = ui.slice(
+  ui.indexOf('{(r.status === "option" || holds.length > 0) && ('),
+  ui.indexOf("{/* P&L — finance roles only"),
+);
+/** The JSX of one control, from its role gate to the end of its button. BOTH ends are asserted:
+ *  `indexOf` answers -1 for a marker that moved, and `slice(at, -1)` quietly returns almost the whole
+ *  file — every `toContain` below it would then pass while proving nothing at all. A pin that cannot
+ *  fail is worse than no pin, because it reads like cover. */
+const control = (gate: string): string => {
+  const at = ui.indexOf(gate);
+  expect(at, `control not found: ${gate}`).toBeGreaterThan(-1);
+  const end = ui.indexOf("</button>}", at);
+  expect(end, `control not closed: ${gate}`).toBeGreaterThan(at);
+  return ui.slice(at, end);
+};
+
+describe("S3e-3 is APP-ONLY — it adds no migration", () => {
+  it("the migration ceiling is still 0078", () => {
+    const files = migrations();
+    expect(files.filter((f) => Number(f.slice(0, 4)) > 78)).toEqual([]);
+    expect(Math.max(...files.map((f) => Number(f.slice(0, 4))))).toBe(78);
+    expect(files.filter((f) => f.startsWith("0079"))).toEqual([]);
+  });
+  it("the section is a screen, not a schema claim — no SQL/RLS wording was added to it", () => {
+    expect(section).not.toMatch(/CREATE POLICY|ALTER TABLE|GRANT |row level security/i);
+  });
+  it("every pin below is anchored to a REAL slice — both markers still exist, in order", () => {
+    // `section` is cut with two indexOf calls. Should either marker be reworded, one silently
+    // becomes -1 and the slice turns into a stray fragment or the whole file — and then the
+    // `not.toMatch` above, and every `toContain` further down, stop testing this screen while
+    // still reporting green. This test is what makes the rest of the file mean something.
+    const open = ui.indexOf('{(r.status === "option" || holds.length > 0) && (');
+    const close = ui.indexOf("{/* P&L — finance roles only");
+    expect(open, "holds card opening marker moved").toBeGreaterThan(-1);
+    expect(close, "holds card closing marker moved").toBeGreaterThan(open);
+    expect(section.length).toBeGreaterThan(4000);
+  });
+});
+
+describe("who may do what — the screen mirrors the server matrix and nothing else", () => {
+  it("the role comes from the page and grants nothing when it is missing", () => {
+    expect(ui).toContain('const holdRole = props.role ?? "";');
+  });
+  it("every hold right is asked of canHoldAction — none is re-derived on screen", () => {
+    const flags: Record<string, string> = {
+      mayAddHold: "create", mayEditHold: "edit", mayExtendHold: "extend",
+      mayReleaseHold: "release", mayCancelHold: "cancel", mayDeleteHold: "delete",
+    };
+    for (const [flag, action] of Object.entries(flags)) {
+      const decl = ui.match(new RegExp(`const ${flag} = [^;]+;`));
+      expect(decl, `missing flag: ${flag}`).not.toBeNull();
+      expect(decl![0]).toContain(`canHoldAction(holdRole, "${action}")`);
+      // A CLOSED reservation is folded in at the source, so no control below can escape it.
+      expect(decl![0]).toContain("&& !holdsReadOnly");
+    }
+  });
+  it("no role name is hard-coded into the screen's hold logic", () => {
+    expect(section).not.toMatch(/"(finance|regular|supervisor|admin|master)"/);
+  });
+});
+
+/** One row input, from its label to the end of the tag — both ends asserted, for the same reason. */
+const field = (label: string): string => {
+  const at = ui.indexOf(`aria-label="${label}"`);
+  expect(at, `field not found: ${label}`).toBeGreaterThan(-1);
+  const end = ui.indexOf("/>", at);
+  expect(end, `field not closed: ${label}`).toBeGreaterThan(at);
+  return ui.slice(at, end);
+};
+
+describe("read-only means read-only — for a role AND for a closed reservation", () => {
+  it("a closed reservation is history: cancelled/archived turns every flag off", () => {
+    expect(ui).toContain('const holdsReadOnly = r.status === "cancelled" || r.status === "archived";');
+  });
+  it("every editable cell carries BOTH gates — the right, and the line still being open", () => {
+    for (const label of ["Hotel name", "Rooms held"])
+      expect(field(label), label).toContain("disabled={!mayEditHold || !active}");
+    // Moving a deadline is `extend`, not `edit` — a Regular may fill the line in but not the date.
+    expect(field("Hold release date")).toContain("disabled={!mayExtendHold || !active}");
+  });
+  it("un-ticking a hold the hotel already confirmed is a RELEASE, and the box carries that right", () => {
+    // holdGuards.unholdAction maps {confirmed:false} on a BINDING row to the `release` right, so the
+    // server bounces that save for a Regular. Left on the plain edit gate the box looked live, took
+    // the click, and failed afterwards — the exact shape of thing this slice exists to remove.
+    // Ticking a Waiting hold UP to Held stays an ordinary edit, so the gate is conditional on `binds`.
+    expect(field("Hotel hold confirmed"))
+      .toContain("disabled={!mayEditHold || !active || (binds && !mayReleaseHold)}");
+    expect(section).toContain("Un-ticking Confirmed on a hold that is already Held gives the rooms back, so that box closes to you once the hotel has confirmed it");
+  });
+  it("a viewer sees the room type as a WORD — no dropdown that looks usable", () => {
+    expect(section).toContain("{mayEditHold && active ? (");
+    expect(section).toContain('<select aria-label="Hold room type"');
+    expect(section).toContain("{holdRoomTypeLabel(h.room_type)}</span>");
+  });
+  it("nothing that WRITES is offered without the right behind it", () => {
+    expect(section).toContain("{mayAddHold && (");                       // the whole add form
+    expect(section).toContain("{holds.length === 0 && mayAddHold && <button"); // draft from booking
+    expect(section).toContain("{active && mayReleaseHold && <button");
+    expect(section).toContain("{active && mayCancelHold && <button");
+    expect(section).toContain("{mayDeleteHold && <button");
+    // Re-opening a closed line needs exactly the right that could have closed it.
+    expect(section).toContain('{!active && (h.status === "cancelled" ? mayCancelHold : mayReleaseHold) && <button');
+  });
+});
+
+describe("Release and Cancel are two different facts — and the screen says which is which", () => {
+  const release = control("{active && mayReleaseHold && <button");
+  const cancel = control("{active && mayCancelHold && <button");
+  const remove = control("{mayDeleteHold && <button");
+  const closers: ReadonlyArray<readonly [string, string]> = [
+    ["Release", release], ["Cancel", cancel], ["Delete", remove],
+  ];
+
+  it("not one of them closes a hold without asking first", () => {
+    for (const [name, jsx] of closers) expect(jsx, name).toContain("confirmWrap(");
+  });
+  it("each question names its own case in the first line", () => {
+    expect(release).toContain("Release — give the rooms back to the hotel.");
+    expect(cancel).toContain("Cancel — this hold is no longer valid.");
+    expect(remove).toContain("Delete this hold for good?");
+  });
+  it("...and then names the OTHER button, so a wrong click is caught before it lands", () => {
+    expect(release).toContain("If the rooms were never given, use Cancel instead.");
+    expect(cancel).toContain("If the hotel did hold rooms for us, use Release instead.");
+    expect(remove).toContain("Release (rooms given back) or Cancel (hold not valid) keep the record");
+  });
+  it("Release and Cancel promise to KEEP the line; only ✕ says it disappears", () => {
+    expect(release).toContain("The line stays on the reservation, so the history is kept.");
+    expect(cancel).toContain("The line stays on the reservation, so the history is kept.");
+    expect(remove).toContain("The line and its history disappear from the reservation.");
+  });
+  it("each button runs its OWN action — the two words are never wired to one call", () => {
+    expect(release).toContain("() => releaseHold(h.id, r.id))");
+    expect(cancel).toContain("() => cancelHold(h.id, r.id))");
+    expect(remove).toContain("() => deleteHold(h.id, r.id))");
+    expect(release).not.toContain("cancelHold(");
+    expect(cancel).not.toContain("releaseHold(");
+  });
+  it("a mouse-over says the same thing in three words", () => {
+    expect(release).toContain('title="The hotel held the rooms — hand them back"');
+    expect(cancel).toContain('title="Never granted, or no longer valid"');
+    expect(remove).toContain('aria-label="Delete permanently"');
+  });
+  it("the difference is readable BEFORE any dialog opens — on the screen itself", () => {
+    expect(section).toContain("<b>Release</b> = the hotel held the rooms and we give them back.");
+    expect(section).toContain("<b>Cancel</b> = the hold is not valid — never granted, or dead.");
+  });
+  it("a closed line can be re-opened, so a mis-click is not a one-way street", () => {
+    expect(section).toContain("Re-open this hold? It goes back to Waiting");
+    // Back to WAITING, never straight to Held: Waiting binds no date, so no deadline moves by itself.
+    expect(section).toContain('{ status: "requested" }');
+  });
+});
+
+describe("the deadline tells the truth — above all when nothing backs it", () => {
+  it("the line and the date above it apply the SAME binding test", () => {
+    expect(ui).toContain("const binds = holdBinds(h);");
+    expect(ui).toContain(
+      "const setsDeadline = binds && !!h.release_date && h.release_date === holdSum.derivedRelease;",
+    );
+  });
+  it("what a closing click does to the deadline is PREDICTED with the server's own function", () => {
+    expect(ui).toContain('import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";');
+    expect(ui).toContain(
+      'const afterClose = setsDeadline ? (deriveOptionRelease(holds.filter((x) => x.id !== h.id)) ?? "") : "";',
+    );
+  });
+  it("only the hold that actually holds the deadline up says anything about it", () => {
+    expect(ui).toContain('const closeNote = !setsDeadline || standingDate === "" ? ""');
+  });
+  it("closing the LAST binding hold warns that the date will stay with nothing behind it", () => {
+    expect(ui).toContain(
+      "Careful: this is the only hold behind the option release deadline ${standingDate}. That date stays on the reservation, but no rooms will be held behind it any more.",
+    );
+  });
+  it("when another hold takes over, the new date is named before the click", () => {
+    expect(ui).toContain("The option release deadline then moves from ${standingDate} to ${afterClose}.");
+  });
+  it("every closing confirmation carries that note", () => {
+    for (const gate of [
+      "{active && mayReleaseHold && <button",
+      "{active && mayCancelHold && <button",
+      "{mayDeleteHold && <button",
+    ])
+      expect(control(gate), gate).toContain("${closeNote}");
+  });
+});
+
+describe("a deadline nothing backs is SAID out loud, never dressed up", () => {
+  it("the three amber facts are on the screen, not only in the code", () => {
+    expect(section).toContain("⚠ No hotel hold backs this deadline — no rooms are held behind it. Confirm a hold, or set the date deliberately.");
+    expect(section).toContain("⚠ Holds now point to {holdSum.derivedRelease} — re-save a hold to apply it");
+    expect(section).toContain("⚠ No release deadline set for this option");
+  });
+  it("the warning does not depend on how many rows are left — deleting the last one must not calm it", () => {
+    // The question the flag answers is "does anything hold rooms behind this date", and the answer
+    // is no in BOTH shapes: every hold was closed, or there never were any. Counting rows made the
+    // worst case — an Admin deletes the last line, the table empties, the stored date survives —
+    // switch the warning OFF and hand back the calm green "N day(s) left" chip. Exactly backwards.
+    expect(ui).toContain("const unbackedDeadline = manualDeadline && !!r.option_release_date;");
+    expect(ui).not.toMatch(/const unbackedDeadline = [^;]*holds\.length/);
+  });
+  it("the calm chip never wins a row that is already carrying a warning", () => {
+    expect(section).toContain('{opt.state === "ok" && !unbackedDeadline && !deadlineDiverged &&');
+  });
+  it("the box shows the STORED date — one deadline on screen, not two", () => {
+    expect(section).toContain('{r.option_release_date || "—"}');
+  });
+  it("a manual or stale deadline is not hidden — the screen says who can change it", () => {
+    expect(section).toContain("{manualDeadline && !mayExtendHold && ");
+    expect(section).toContain("Supervisor or above can change this deadline.");
+  });
+  it("the rule is written under the table in the operator's own words", () => {
+    expect(section).toContain("A hold binds once it is confirmed (Held); Waiting, Released and Cancelled holds never bind.");
+    expect(section).toContain("When nothing binds, the deadline above is left exactly as it stands — it is not cleared, and no rooms stand behind it.");
+  });
+  it("moving the deadline by ticking Confirmed is announced before it happens", () => {
+    expect(section).toContain("you are asked first whenever that would move the deadline already on the reservation");
+  });
+});
+
+describe("NO AUTO-CANCEL — an overdue hold stands until a person acts on it", () => {
+  it("nothing on this screen can run by itself: no timer, no effect", () => {
+    expect(ui).not.toMatch(/setTimeout|setInterval|useEffect/);
+  });
+  it("every closing call sits behind a click AND a question — there is no other way in", () => {
+    for (const call of ["releaseHold(h.id, r.id)", "cancelHold(h.id, r.id)", "deleteHold(h.id, r.id)"]) {
+      let at = ui.indexOf(call);
+      expect(at, `call site not found: ${call}`).toBeGreaterThan(-1);
+      while (at > -1) {
+        expect(ui.slice(Math.max(0, at - 400), at), call).toContain("onClick={() => confirmWrap(");
+        at = ui.indexOf(call, at + 1);
+      }
+    }
+  });
+  it("the overdue chip is a warning and NOTHING else — it closes nothing", () => {
+    const clock = ui.slice(ui.indexOf('{hStat.state === "overdue"'), ui.indexOf("{roomsCaption &&"));
+    expect(clock).toContain("⛔ Overdue by ");
+    expect(clock).toContain("⚠ Due in ");
+    expect(clock).not.toContain("releaseHold");
+    expect(clock).not.toContain("cancelHold");
+    expect(clock).not.toContain("updateHold");
+  });
+  it("...and the screen promises exactly that, in writing", () => {
+    expect(section).toContain("is <b>never</b> released or cancelled by the system; the warning waits for a person.");
+  });
+});
+
+describe("every word on a hold line comes from ONE shared vocabulary", () => {
+  it("the room type has a column of its own — on the line and in the add form", () => {
+    expect(section).toContain('<th scope="col">Room type</th>');
+    expect(section).toContain('aria-label="Hold room type"');
+    expect(section).toContain('aria-label="New hold room type"');
+    // Both pickers are built from the SAME list the server validates against, so neither can
+    // offer a value the action would refuse on save.
+    expect((section.match(/HOLD_ROOM_TYPE_OPTIONS\.map/g) ?? []).length).toBe(2);
+  });
+  it("the status is one word from the shared list, never re-worded on the screen", () => {
+    expect(section).toContain('<th scope="col">Status</th>');
+    expect(section).toContain("{holdStatusLabel(h)}</span>");
+    expect(section).toContain("const tone = holdStatusTone(h);");
+    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today);");
+  });
+  it("the per-hold clock is the OPTION clock — it is handed the reservation's own status", () => {
+    // Hard-coded "option" inside holdDisplay printed "⛔ Overdue by 2 016 day(s)" beside the lines of
+    // a booking that was long since confirmed, or cancelled, or archived — while the reservation-level
+    // chips, which apply this very rule one level up, stayed correctly silent. Fixed at the root so a
+    // future caller cannot reintroduce it: the status is an argument, not an assumption.
+    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today);");
+    expect(read("lib", "reservation", "holdDisplay.ts")).not.toContain('optionReleaseStatus("option"');
+  });
+  it("the vocabulary is imported, not copied into the screen", () => {
+    expect(ui).toContain('from "@/lib/reservation/holdDisplay"');
+    expect(ui).not.toMatch(/const HOLD_(ROOM_TYPE|STATUS)_(LABELS|TONES)/);
+  });
+  it("which line is holding the deadline up is named on the line itself", () => {
+    expect(section).toContain("sets the deadline above");
+  });
+  it("rooms given back are said once, on the line, and only where there are any", () => {
+    expect(section).toContain("const roomsCaption = holdRoomsCaption(h);");
+    expect(section).toContain("{roomsCaption && <span");
+  });
+});
+
+describe("the table holds together, and an empty one still says something true", () => {
+  it("seven headers, and the empty row spans exactly seven", () => {
+    // Scoped to the holds card on purpose: the page carries other tables, and one of them
+    // also spans seven columns.
+    expect((section.match(/scope="col"/g) ?? []).length).toBe(7);
+    expect(section).toContain("colSpan={7}");
+  });
+  it("the actions column is announced to a screen reader instead of being left nameless", () => {
+    expect(section).toContain('<th scope="col"><span className="sr-only">Actions</span></th>');
+  });
+  it("an empty table is honest about the state it is in", () => {
+    expect(section).toContain('{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}');
+    expect(section).toContain('{mayAddHold ? " Draft from the booking or add one below." : ""}');
+  });
+  it("a read-only table says WHY — the reservation, or the role, never the wrong one", () => {
+    expect(section).toContain("This reservation is <b>{r.status}</b>. Its hotel holds are kept as a record and can no longer be changed — by any role.");
+    expect(section).toContain("Your role can view hotel holds but not change them.");
+    expect(section).toContain("Releasing, cancelling and moving a release date are Supervisor-and-above actions.");
+  });
+  it("a Regular is told why a date field is closed to them, since a disabled input fires no tooltip", () => {
+    expect(section).toContain("Release date is suggested from the booking dates where one can be — Supervisor or above can set it explicitly.");
+  });
+});
+
+describe("the message afterwards says what actually happened", () => {
+  it("a hold that SAVED but whose deadline refresh failed is a warning, not a failure", () => {
+    // The row is on the record. Calling that an error sends the operator back to type it again.
+    expect(ui).toContain('const SAVED_BUT = "The hold was saved, but";');
+    expect(ui).toContain("landed = m.startsWith(SAVED_BUT);");
+    expect(ui).toContain("setMsgErr(!landed); setMsgWarn(landed);");
+  });
+  it("the sentence it recognises is the server's own, so the two cannot drift apart", () => {
+    expect(read("app", "reservations", "holdActions.ts")).toContain("The hold was saved, but");
+  });
+  it("a warning is announced, not left as quiet grey text", () => {
+    expect(ui).toContain('role={msgErr || msgWarn ? "alert" : "status"}');
+    expect(ui).toContain('{msgErr ? "⛔ " : msgWarn ? "⚠️ " : ""}{msg}');
+  });
+});
+
+describe("the card now opens on a closed booking too — and nothing option-only leaks onto it", () => {
+  it("the holds card opens whenever there are holds, not only while the reservation is on option", () => {
+    // A hold that was taken does not stop being a fact the day the booking is confirmed or
+    // cancelled. Hiding the whole card off-option lost the record entirely — and the spec asks
+    // for exactly the opposite: a closed reservation shows its holds, read-only.
+    expect(section).toContain('{(r.status === "option" || holds.length > 0) && (');
+  });
+  it("the option-only block above the table stays option-only", () => {
+    expect(section).toContain('{r.status === "option" && (');
+  });
+  it("the group-threshold warning is an OPTION-time question and does not follow a sold booking", () => {
+    // "Below the 10-room group threshold" asks whether to keep building the group. On a confirmed,
+    // cancelled or archived reservation that decision is spent, so widening the card turned it into
+    // a permanent amber alarm about nothing. The Group and "rooms released" chips beside it are
+    // plain facts and stay.
+    expect(section).toContain('{r.status === "option" && holdSum.belowThreshold && r.market !== "individual" && <span');
+  });
+});
+
+// The screen's half of the empty-rooms trap. holdDisplay.test.ts proves that `readRoomsInput`
+// refuses a blank box and says so in words; what CANNOT be proved there is that this screen actually
+// asks it — before the server action, on both boxes, and without a `|| 0` left anywhere to fall
+// through to. A 0-room hold looks exactly like a real one in the table and holds nothing at the
+// hotel, so the pins below are on the ORDER of the calls, not merely on their presence.
+describe("an empty rooms box never reaches the server as 0", () => {
+  it("the add form asks the shared reader BEFORE addHold, and refuses on its word", () => {
+    expect(ui).toContain("const got = readRoomsInput(hd.rooms);");
+    expect(ui).toContain("if (got.problem !== null) return refuse(got.problem);");
+    const asked = ui.indexOf("readRoomsInput(hd.rooms)");
+    const refused = ui.indexOf("return refuse(got.problem);");
+    const sent = ui.indexOf("addHold(r.id, {");
+    expect(asked, "the add form must read its rooms box through the shared reader").toBeGreaterThan(-1);
+    expect(sent, "addHold must still be the thing that creates a hold").toBeGreaterThan(-1);
+    expect(asked, "the box must be read before the action is called").toBeLessThan(sent);
+    expect(refused, "the refusal must return before the action is called").toBeLessThan(sent);
+    // …and the number that travels is the one the reader returned, not a second parse of the box.
+    expect(ui, "the sent value must be the reader's own").toContain("rooms: got.rooms,");
+  });
+
+  it("a refused add keeps what was typed — the form still clears only on a landed write", () => {
+    // `refuse` returns early, so the reset below is never reached; and the reset itself stays inside
+    // the landed branch, which is the S3e-3 rule this fix must not quietly undo.
+    const wrapped = ui.indexOf("if (await wrap(() => addHold(r.id, {");
+    const cleared = ui.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    expect(wrapped, "the add must still run through wrap").toBeGreaterThan(-1);
+    expect(cleared, "the form reset must still exist").toBeGreaterThan(wrapped);
+  });
+
+  it("a cleared rooms cell puts the stored number back and calls nothing", () => {
+    const cell = field("Rooms held");
+    expect(cell).toContain("const got = readRoomsInput(raw, h.rooms);");
+    expect(cell).toContain("if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; }");
+    // An untouched cell — INCLUDING a 0-room draft row — must not even be judged, or a keyboard walk
+    // across the table would answer a refusal to somebody who typed nothing.
+    expect(cell).toContain("const raw = e.target.value; if (raw === String(h.rooms)) return;");
+    expect(cell, "the no-op check on the parsed value stays too").toContain("if (v === h.rooms) return;");
+    // The refusal must come BEFORE the write, and updateHold must be the last thing in the handler.
+    expect(cell.indexOf("refuse(got.problem)")).toBeLessThan(cell.indexOf("updateHold(h.id, r.id, { rooms: v })"));
+  });
+
+  it("the old `|| 0` guess is gone from every rooms path on this screen", () => {
+    // This reads the WHOLE file, comments included, so the screen describes the old expression in
+    // words rather than quoting it. That is deliberate: a ban on a literal string is the one kind of
+    // ban that cannot quietly stop working, and paying for it with a reworded comment is cheap.
+    expect(ui, "the add form must not parse its own box any more").not.toContain("parseInt(hd.rooms)");
+    expect(ui, "the cell must not parse its own box any more").not.toMatch(/parseInt\(e\.target\.value\)\s*\|\|\s*0;\s*if \(v === h\.rooms\)/);
+    for (const label of ["Rooms held", "New hold rooms"])
+      expect(field(label), label).not.toContain("|| 0");
+  });
+
+  it("both rooms boxes tell the browser the floor as well as the operator", () => {
+    for (const label of ["Rooms held", "New hold rooms"])
+      expect(field(label), label).toContain("min={1} step={1}");
+  });
+
+  it("a refusal the screen decided is red, and never borrows the amber of a landed write", () => {
+    expect(ui).toContain("const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };");
+    // amber belongs to `wrap`, and only to a write that actually landed
+    expect(ui).toContain("setMsgErr(!landed); setMsgWarn(landed);");
+    expect(ui, "a client-side refusal must not set the saved-but-incomplete tone").not.toContain("refuse(m: string) => { setMsg(m); setMsgWarn(true)");
+  });
+
+  it("the words an operator reads live in the vocabulary module, not scattered on the screen", () => {
+    const vocab = read("lib", "reservation", "holdDisplay.ts");
+    expect(vocab).toContain("Rooms is empty — type how many rooms, at least 1.");
+    expect(vocab).toContain("A hold needs at least 1 room.");
+    expect(vocab).toContain("Rooms must be a whole number, at least 1.");
+    expect(vocab).toContain("Nothing was saved — the hold still has ${kept}.");
+    expect(vocab).toContain("export const HOLD_ROOMS_MIN = 1;");
+    expect(section, "the screen must not spell the copy a second time").not.toContain("Rooms is empty");
+  });
+});
