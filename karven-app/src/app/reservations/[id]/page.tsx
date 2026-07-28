@@ -211,7 +211,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     invoiceLabel: inv ? `${inv.number ?? "—"} · ${inv.status ?? "—"}` : "No invoice",
     archiveLabel: arch.label,
     releaseLabel: r.status === "option" && rel.state !== "none"
-      ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release in ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
+      ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
       : null,
     releaseLevel: r.status === "option" ? (rel.state === "overdue" ? "red" : rel.state === "due_soon" ? "amber" : "ok") : null,
     blackouts: blackouts.map((b) => ({ name: b.name, from_date: b.from_date, to_date: b.to_date })),

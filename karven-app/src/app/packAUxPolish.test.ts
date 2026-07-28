@@ -1,0 +1,93 @@
+// Pack A — Alpha UX & Feedback polish (app-only, NO migration). Structural pins for the
+// low-risk feedback/wording fixes from the W2 dry-run. Source-pins only — no rendering — to
+// match the repo's existing *StructuralGuard pattern and stay non-brittle.
+// A5 (Balance-due "confirmed" tooltip) is already pinned by
+// app/quotations/[id]/sales-itinerary/priceLabels.test.ts (RP-UX-1) — not duplicated here.
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
+
+const quoteClient = read("app", "quote", "QuoteClient.tsx");
+const quotePage = read("app", "quote", "page.tsx");
+const detail = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+const resPage = read("app", "reservations", "[id]", "page.tsx");
+const geo = read("app", "partners", "GeographyCard.tsx");
+const quotations = read("app", "quotations", "QuotationsClient.tsx");
+
+describe("Pack A / A1 — quote save success feedback", () => {
+  it("renders a prominent status banner (not a bare inline span) and an Open-in-Quotations link", () => {
+    expect(quoteClient).toContain("Quotation saved ✓");
+    expect(quoteClient).toContain("Open in Quotations");
+    expect(quoteClient).toContain("border-emerald-300 bg-emerald-50");
+    expect(quoteClient).toContain('role="status"');
+    // failed saves (incl. "Template save failed: …") must render red, not green
+    expect(quoteClient).toContain('savedMsg.includes("failed")');
+  });
+});
+
+describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
+  it("every in-file add-form (except the specially-guarded hold form) announces success via the shared msg channel", () => {
+    for (const s of [
+      'setMsg("Traveler added.")',
+      'setMsg("Commission added.")',
+      'setMsg("Optional tour added.")',
+      'setMsg("Cost line added.")',
+      'setMsg("Supplier payment recorded.")',
+      'setMsg("Co-work segment added.")',
+      'setMsg("Cash movement recorded.")',
+    ]) expect(detail).toContain(s);
+  });
+  it("the hold form keeps its guarded bare-thunk wrap() and its 3-tone channel — no forced success line", () => {
+    // s3e2/s3e3 pin `if (await wrap(() => addHold(r.id,` and forbid the async-wrapper form.
+    expect(detail).toContain("if (await wrap(() => addHold(r.id,");
+    expect(detail).not.toContain('setMsg("Hold added.")');
+  });
+});
+
+describe("Pack A / A3 — partner language chip clarity", () => {
+  it("labels Languages with a live selected-count and warns that typing alone is not saved", () => {
+    expect(geo).toContain("Languages${langs.length ?");
+    expect(geo).toContain("Typing alone is not saved.");
+  });
+});
+
+describe("Pack A / A4 — win-rate caption truthful over decided offers (formula unchanged)", () => {
+  it("adds a decided-count caption without touching the winRate numerator/denominator", () => {
+    expect(quotations).toContain("counts.won + counts.lost === 0");
+    expect(quotations).toContain("decided");
+    // formula still lives in lib/quote/pipeline.ts winRate() — the client only reads it
+    expect(quotations).toContain("winRate(rows.map(pq), today)");
+  });
+});
+
+describe("Pack A / A6 — recalc / from-load carries the source title", () => {
+  it("the builder page selects title on the ?from= path and seeds the field from it", () => {
+    expect(quotePage).toContain('.select("id,parent_quotation_id,version,title,');
+    expect(quoteClient).toContain('useState(loaded?.title ?? "")');
+  });
+});
+
+describe("Pack A / A7 — past start-date warning (advisory, never blocks)", () => {
+  it("warns when the start date precedes the Baku operational day", () => {
+    expect(quoteClient).toContain('import { operationalToday } from "@/lib/time/operationalDay"');
+    expect(quoteClient).toContain("startDate && startDate < operationalToday()");
+    expect(quoteClient).toContain("Start date is in the past. Check before sending this offer.");
+  });
+});
+
+describe("Pack A / A8 — detail-header release clock aligned to the list vocabulary", () => {
+  it('detail header uses "release Nd (date)" like the list chip, not "release in Nd"', () => {
+    expect(resPage).toContain("`release ${rel.daysLeft}d${releaseDate");
+    expect(resPage).not.toContain("release in ${rel.daysLeft}d");
+  });
+});
+
+describe("Pack A — app-only: zero new migrations", () => {
+  it("adds no migration file (highest stays 0078)", () => {
+    const migs = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
+    const highest = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10)).filter((n) => !Number.isNaN(n)));
+    expect(highest).toBe(78);
+  });
+});

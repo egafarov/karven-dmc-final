@@ -115,6 +115,7 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
           <div className="min-w-[92px] rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 shadow-sm">
             <div className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Win rate</div>
             <div className="text-lg font-extrabold tabular-nums text-emerald-700">{wr == null ? "—" : `${wr}%`}</div>
+            <div className="text-[10px] font-medium text-emerald-600">{counts.won + counts.lost === 0 ? "no decided offers yet" : `${counts.won} won of ${counts.won + counts.lost} decided`}</div>
           </div>
         </div>
 

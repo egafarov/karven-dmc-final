@@ -109,7 +109,7 @@ export default function GeographyCard(props: {
             browse={() => cityOpts.slice(0, 12).map((c) => ({ value: c.id, label: c.name }))}
           />
         </L>
-        <L label="Languages">
+        <L label={`Languages${langs.length ? ` (${langs.length})` : ""}`}>
           <div>
             <div className="mb-1 flex flex-wrap gap-1.5">
               {langs.map((code) => (
@@ -127,6 +127,7 @@ export default function GeographyCard(props: {
               search={(q) => searchLanguages(q).filter((l) => !langs.includes(l.code))
                 .map((l) => ({ value: l.code, label: l.name, hint: l.code }))}
             />
+            <p className="mt-1 text-xs text-slate-500">Pick a language from the list to add it. Typing alone is not saved.</p>
           </div>
         </L>
       </div>
