@@ -115,6 +115,42 @@ export function holdRoomsCaption(h: Hold): string | null {
     : `${back} of ${total} given back`;
 }
 
+/** The smallest number of rooms worth asking a hotel for. Zero is not a small hold — it is a line
+ *  that LOOKS like a hold in the table and holds nothing at the hotel. */
+export const HOLD_ROOMS_MIN = 1;
+
+/** A rooms box, read: either a usable count or the one sentence to show instead. Never both, so a
+ *  caller cannot accidentally use the number from a refused input. */
+export type RoomsInput = { rooms: number; problem: null } | { rooms: null; problem: string };
+
+/** What an operator typed in a rooms box, read as a room count — or refused, in words.
+ *
+ *  The screens used to read this as `parseInt(x) || 0`, which is three traps in one expression: an
+ *  EMPTY box is NaN and falls through to 0, "abc" does the same, and "3 rooms" quietly becomes 3.
+ *  Zero then travelled to the server looking like a decision somebody made, so an untouched field
+ *  could create a hold that holds nothing — or wipe an allotment that was already standing.
+ *
+ *  Whole digits only: no sign, no decimal point, no exponent, no separators. A room count is a
+ *  counting number, and anything else is a typo to be shown, not a value to be rounded. Numbers past
+ *  the safe-integer range are refused for the same reason — they cannot make the trip intact.
+ *
+ *  `kept` is the number the hold still carries, and naming it is what makes the refusal safe to
+ *  trust: the operator is told not only that nothing was written, but what is standing there now.
+ *  Omit it for a NEW hold, where there is no previous number and nothing was created. */
+export function readRoomsInput(raw: unknown, kept?: number | null): RoomsInput {
+  const s = String(raw ?? "").trim();
+  const n = /^\d+$/.test(s) ? Number(s) : NaN;
+  if (Number.isSafeInteger(n) && n >= HOLD_ROOMS_MIN) return { rooms: n, problem: null };
+  const head =
+    s === "" ? "Rooms is empty — type how many rooms, at least 1."
+      : Number.isSafeInteger(n) ? "A hold needs at least 1 room."
+        : "Rooms must be a whole number, at least 1.";
+  const tail = kept === undefined || kept === null
+    ? "The hold was not created."
+    : `Nothing was saved — the hold still has ${kept}.`;
+  return { rooms: null, problem: `${head} ${tail}` };
+}
+
 /** The default a screen offers for a new hold — re-exported so a picker needs one import. */
 export { HOLD_DEFAULT_ROOM_TYPE };
 

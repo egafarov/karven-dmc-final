@@ -357,3 +357,77 @@ describe("the card now opens on a closed booking too — and nothing option-only
     expect(section).toContain('{r.status === "option" && holdSum.belowThreshold && r.market !== "individual" && <span');
   });
 });
+
+// The screen's half of the empty-rooms trap. holdDisplay.test.ts proves that `readRoomsInput`
+// refuses a blank box and says so in words; what CANNOT be proved there is that this screen actually
+// asks it — before the server action, on both boxes, and without a `|| 0` left anywhere to fall
+// through to. A 0-room hold looks exactly like a real one in the table and holds nothing at the
+// hotel, so the pins below are on the ORDER of the calls, not merely on their presence.
+describe("an empty rooms box never reaches the server as 0", () => {
+  it("the add form asks the shared reader BEFORE addHold, and refuses on its word", () => {
+    expect(ui).toContain("const got = readRoomsInput(hd.rooms);");
+    expect(ui).toContain("if (got.problem !== null) return refuse(got.problem);");
+    const asked = ui.indexOf("readRoomsInput(hd.rooms)");
+    const refused = ui.indexOf("return refuse(got.problem);");
+    const sent = ui.indexOf("addHold(r.id, {");
+    expect(asked, "the add form must read its rooms box through the shared reader").toBeGreaterThan(-1);
+    expect(sent, "addHold must still be the thing that creates a hold").toBeGreaterThan(-1);
+    expect(asked, "the box must be read before the action is called").toBeLessThan(sent);
+    expect(refused, "the refusal must return before the action is called").toBeLessThan(sent);
+    // …and the number that travels is the one the reader returned, not a second parse of the box.
+    expect(ui, "the sent value must be the reader's own").toContain("rooms: got.rooms,");
+  });
+
+  it("a refused add keeps what was typed — the form still clears only on a landed write", () => {
+    // `refuse` returns early, so the reset below is never reached; and the reset itself stays inside
+    // the landed branch, which is the S3e-3 rule this fix must not quietly undo.
+    const wrapped = ui.indexOf("if (await wrap(() => addHold(r.id, {");
+    const cleared = ui.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    expect(wrapped, "the add must still run through wrap").toBeGreaterThan(-1);
+    expect(cleared, "the form reset must still exist").toBeGreaterThan(wrapped);
+  });
+
+  it("a cleared rooms cell puts the stored number back and calls nothing", () => {
+    const cell = field("Rooms held");
+    expect(cell).toContain("const got = readRoomsInput(raw, h.rooms);");
+    expect(cell).toContain("if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; }");
+    // An untouched cell — INCLUDING a 0-room draft row — must not even be judged, or a keyboard walk
+    // across the table would answer a refusal to somebody who typed nothing.
+    expect(cell).toContain("const raw = e.target.value; if (raw === String(h.rooms)) return;");
+    expect(cell, "the no-op check on the parsed value stays too").toContain("if (v === h.rooms) return;");
+    // The refusal must come BEFORE the write, and updateHold must be the last thing in the handler.
+    expect(cell.indexOf("refuse(got.problem)")).toBeLessThan(cell.indexOf("updateHold(h.id, r.id, { rooms: v })"));
+  });
+
+  it("the old `|| 0` guess is gone from every rooms path on this screen", () => {
+    // This reads the WHOLE file, comments included, so the screen describes the old expression in
+    // words rather than quoting it. That is deliberate: a ban on a literal string is the one kind of
+    // ban that cannot quietly stop working, and paying for it with a reworded comment is cheap.
+    expect(ui, "the add form must not parse its own box any more").not.toContain("parseInt(hd.rooms)");
+    expect(ui, "the cell must not parse its own box any more").not.toMatch(/parseInt\(e\.target\.value\)\s*\|\|\s*0;\s*if \(v === h\.rooms\)/);
+    for (const label of ["Rooms held", "New hold rooms"])
+      expect(field(label), label).not.toContain("|| 0");
+  });
+
+  it("both rooms boxes tell the browser the floor as well as the operator", () => {
+    for (const label of ["Rooms held", "New hold rooms"])
+      expect(field(label), label).toContain("min={1} step={1}");
+  });
+
+  it("a refusal the screen decided is red, and never borrows the amber of a landed write", () => {
+    expect(ui).toContain("const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };");
+    // amber belongs to `wrap`, and only to a write that actually landed
+    expect(ui).toContain("setMsgErr(!landed); setMsgWarn(landed);");
+    expect(ui, "a client-side refusal must not set the saved-but-incomplete tone").not.toContain("refuse(m: string) => { setMsg(m); setMsgWarn(true)");
+  });
+
+  it("the words an operator reads live in the vocabulary module, not scattered on the screen", () => {
+    const vocab = read("lib", "reservation", "holdDisplay.ts");
+    expect(vocab).toContain("Rooms is empty — type how many rooms, at least 1.");
+    expect(vocab).toContain("A hold needs at least 1 room.");
+    expect(vocab).toContain("Rooms must be a whole number, at least 1.");
+    expect(vocab).toContain("Nothing was saved — the hold still has ${kept}.");
+    expect(vocab).toContain("export const HOLD_ROOMS_MIN = 1;");
+    expect(section, "the screen must not spell the copy a second time").not.toContain("Rooms is empty");
+  });
+});

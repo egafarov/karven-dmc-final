@@ -10,6 +10,7 @@ import {
   holdRoomTypeLabel, holdRoomTypeValue,
   HOLD_STATUS_LABELS, HOLD_STATUS_TONES, holdStatusOf, holdStatusLabel, holdStatusTone,
   HOLD_DUE_SOON_DAYS, holdDeadlineStatus, holdRoomsCaption, heldRooms, holdBinds,
+  HOLD_ROOMS_MIN, readRoomsInput,
 } from "./holdDisplay";
 import { HOLD_ROOM_TYPES, HOLD_STATUSES, parseRoomType } from "./holdGuards";
 import { optionReleaseStatus } from "./option";
@@ -157,5 +158,76 @@ describe("rooms given back — said once, and only where it is true", () => {
   it("re-exports the ONE reading of binds/heldRooms — the screen cannot drift from the deadline", () => {
     expect(holdBinds).toBe(holdBindsSource);
     expect(heldRooms).toBe(heldRoomsSource);
+  });
+});
+
+// The rooms box was the one place on the hold screen where NOT answering was read as an answer.
+// `parseInt(x) || 0` turned an empty field into a deliberate-looking 0, so pressing Add created a
+// hold that held nothing, and tabbing out of a cleared cell handed a standing allotment back.
+// These are the words and the refusals that replace that guess.
+describe("reading a rooms box — an empty answer is not the number nought", () => {
+  it("blank on a NEW hold refuses, and says plainly that nothing was created", () => {
+    for (const raw of ["", "   ", "\t", null, undefined]) {
+      const got = readRoomsInput(raw);
+      expect(got.rooms, JSON.stringify(raw)).toBe(null);
+      expect(got.problem, JSON.stringify(raw))
+        .toBe("Rooms is empty — type how many rooms, at least 1. The hold was not created.");
+    }
+  });
+
+  it("blank on an EXISTING hold refuses, and names the number still standing there", () => {
+    // Saying only "nothing was saved" leaves an operator wondering what the line is worth now. The
+    // number they can go and read off the row is the one thing that makes the refusal safe to trust.
+    expect(readRoomsInput("", 6)).toEqual({
+      rooms: null,
+      problem: "Rooms is empty — type how many rooms, at least 1. Nothing was saved — the hold still has 6.",
+    });
+    // …including on a 0-room draft row, which is described honestly rather than quietly "corrected".
+    expect(readRoomsInput("", 0).problem).toContain("the hold still has 0.");
+    expect(readRoomsInput(" ", 20).problem).toContain("the hold still has 20.");
+  });
+
+  it("zero is refused in words of its own — it is not a small hold, it is no hold", () => {
+    expect(HOLD_ROOMS_MIN).toBe(1);
+    expect(readRoomsInput("0").problem).toBe("A hold needs at least 1 room. The hold was not created.");
+    expect(readRoomsInput("00", 4).problem)
+      .toBe("A hold needs at least 1 room. Nothing was saved — the hold still has 4.");
+    expect(readRoomsInput("0", 4).rooms).toBe(null);
+  });
+
+  it("anything that is not a whole count is refused — never rounded, truncated or part-read", () => {
+    // "3 rooms" used to come back as 3, which is the most dangerous kind of wrong: it looks right.
+    for (const raw of ["abc", "3 rooms", "3.5", "3,5", "-2", "+2", "1e3", "1,000", "２", "99999999999999999999"])
+      expect(readRoomsInput(raw), raw).toEqual({
+        rooms: null,
+        problem: "Rooms must be a whole number, at least 1. The hold was not created.",
+      });
+  });
+
+  it("1 and above still reads normally — the fix refuses guesses, not operators", () => {
+    expect(readRoomsInput("1")).toEqual({ rooms: 1, problem: null });
+    expect(readRoomsInput("7")).toEqual({ rooms: 7, problem: null });
+    expect(readRoomsInput("250")).toEqual({ rooms: 250, problem: null });
+    expect(readRoomsInput(" 12 ")).toEqual({ rooms: 12, problem: null });
+    expect(readRoomsInput("007")).toEqual({ rooms: 7, problem: null });
+    expect(readRoomsInput(25)).toEqual({ rooms: 25, problem: null });
+    // the number standing on the row never changes how a NEW value is read
+    expect(readRoomsInput("3", 9)).toEqual({ rooms: 3, problem: null });
+    expect(readRoomsInput("3", 0)).toEqual({ rooms: 3, problem: null });
+  });
+
+  it("a count and a refusal are never both, so a caller cannot use a refused box", () => {
+    for (const raw of ["", " ", "0", "x", "1", "5", "3.5", null])
+      expect(readRoomsInput(raw, 2).rooms === null, JSON.stringify(raw))
+        .toBe(readRoomsInput(raw, 2).problem !== null);
+  });
+
+  it("classifies only — reading a box neither saves, releases nor touches a hold", () => {
+    const h = Object.freeze(hold({ status: "held", confirmed: true, rooms: 9 }));
+    const before = JSON.stringify(h);
+    readRoomsInput("", h.rooms);
+    readRoomsInput("0", h.rooms);
+    expect(JSON.stringify(h)).toBe(before);
+    expect(heldRooms(h)).toBe(9);
   });
 });

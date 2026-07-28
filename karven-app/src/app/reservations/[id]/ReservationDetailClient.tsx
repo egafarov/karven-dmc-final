@@ -10,7 +10,7 @@ import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservati
 import { canHoldAction } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
-import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds } from "@/lib/reservation/holdDisplay";
+import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds, readRoomsInput } from "@/lib/reservation/holdDisplay";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { formatDMYRange } from "@/lib/format/date";
@@ -177,7 +177,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // that says the opposite, and the row was entered a second time. A genuine refusal — a role guard,
   // a validation message, a closed reservation — keeps the values so they can be corrected.
   const addHd = async () => {
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: parseInt(hd.rooms) || 0, roomType: hd.roomType, releaseDate: hd.releaseDate || null })))
+    // Rooms is the one field on this form with no safe default, and the reader it used to have (parse
+    // the box, fall back to nought) gave it one anyway: leave the box empty, press Add, and a 0-room
+    // hold lands in the table looking like a hold while holding nothing at the hotel. It refuses
+    // instead of guessing — and, exactly as the note above promises for a refusal, the typed values
+    // stay so the number can be filled in. The old expression is described here rather than quoted
+    // because the structural guard bans it as a literal string on this screen, comments included.
+    const got = readRoomsInput(hd.rooms);
+    if (got.problem !== null) return refuse(got.problem);
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null })))
       setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
   };
   const draftHolds = () => wrap(() => createDefaultHolds(r.id));
@@ -238,6 +246,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     finally { router.refresh(); setBusy(false); }
     return landed;
   }
+
+  /** A refusal the SCREEN decided, BEFORE any server action ran. Red, like every other refusal:
+   *  `wrap` owns the amber tone, and amber means "it landed, something after it did not" — never
+   *  true here, because nothing was called, so there is nothing half-done to warn about and nothing
+   *  to refresh. Kept as one helper so a client-side refusal cannot be tinted differently in one
+   *  place and read as a success in another. */
+  const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
   const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()));
   const add = () => wrap(() => addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }));
@@ -506,7 +521,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             runs the release check. Comparing against the row first makes leaving a
                             field alone cost nothing and, more to the point, never look like a refusal. */}
                         <td className="py-1 pr-2"><input aria-label="Hotel name" defaultValue={h.hotel_name} disabled={!mayEditHold || !active} onBlur={(e) => { if (e.target.value === h.hotel_name) return; wrap(() => updateHold(h.id, r.id, { hotel_name: e.target.value })); }} className={inp + " w-44 disabled:bg-slate-50 disabled:text-slate-500"} /></td>
-                        <td className="text-right"><input type="number" aria-label="Rooms held" defaultValue={h.rooms} disabled={!mayEditHold || !active} onBlur={(e) => { const v = parseInt(e.target.value) || 0; if (v === h.rooms) return; wrap(() => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} /></td>
+                        {/* Blank is not zero. The reader this cell used to have (parse the box, fall back to
+                            nought) read an emptied box as a deliberate 0, so clearing the cell and merely
+                            tabbing out handed the whole allotment back — a hold still on the table, holding
+                            nothing. An unreadable value now puts the stored number straight back in the box
+                            and says what is standing there; updateHold is never called, so there is nothing
+                            to undo. The raw compare comes FIRST because a 0-room draft row would otherwise
+                            refuse a keyboard walk across it — untouched must always cost nothing, valid or
+                            not. The old expression is described rather than quoted for the same reason as in
+                            addHd: the structural guard bans it as a literal string, comments included. */}
+                        <td className="text-right"><input type="number" aria-label="Rooms held" min={1} step={1} defaultValue={h.rooms} disabled={!mayEditHold || !active} onBlur={(e) => { const raw = e.target.value; if (raw === String(h.rooms)) return; const got = readRoomsInput(raw, h.rooms); if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; } const v = got.rooms; if (v === h.rooms) return; wrap(() => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} /></td>
                         {/* S3e-3 — SNG / DBL / TWN / DBL+EXB / TRPL is what an operator actually says to
                             a hotel, so it belongs on the line rather than buried in a note. The picker is
                             built from the SAME list the server validates against, so it can never offer a
@@ -590,7 +614,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               {mayAddHold && (
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <input aria-label="New hold hotel" placeholder="Hotel" value={hd.hotelName} onChange={(e) => setHd({ ...hd, hotelName: e.target.value })} className={inp + " w-44"} />
-                  <input type="number" aria-label="New hold rooms" placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
+                  <input type="number" aria-label="New hold rooms" min={1} step={1} placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
                   {/* S3e-3 — the room type is asked for HERE, while the hold is being written down,
                       because that is the moment the operator has the hotel's answer in front of them.
                       Same list as the row picker and as the server's own check, so nothing offered
