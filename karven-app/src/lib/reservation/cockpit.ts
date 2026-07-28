@@ -3,6 +3,7 @@
 // future feature). Flags drive the "Needs attention" filter and KPI.
 
 import { optionReleaseStatus } from "./option";
+import { holdDeadlineAlert, holdAlertFlags } from "./holdAlerts";
 import { paxDisplay } from "./truth";
 
 const dayUTC = (iso: string) => new Date(iso + "T00:00:00Z").getTime();
@@ -13,6 +14,10 @@ export type CockpitRes = {
   startDate: string | null;
   endDate: string | null;
   optionReleaseDate: string | null;
+  /** S3e-4: MIN release date over BINDING holds. undefined = holds not fetched (legacy
+   *  caller) → stored-date clock only, exactly the pre-S3e-4 behaviour; null = holds were
+   *  fetched and nothing binds a date. */
+  derivedRelease?: string | null;
   invoiceTotal: number;      // 0 if no invoice
   paid: number;
   hasInvoice: boolean;
@@ -65,10 +70,16 @@ export function attentionFlags(r: CockpitRes, today: string): Flag[] {
   // still on option as departure approaches
   if (r.status === "option" && d != null && d >= 0 && d < 45) out.push({ level: "amber", text: "awaiting confirmation" });
 
-  // option release deadline
-  const rel = optionReleaseStatus(r.status, r.optionReleaseDate, today);
-  if (rel.state === "overdue") out.push({ level: "red", text: `⏰ release overdue ${Math.abs(rel.daysLeft ?? 0)}d` });
-  else if (rel.state === "due_soon") out.push({ level: "amber", text: `⏰ release ${rel.daysLeft}d` });
+  // option release deadline — S3e-4: clock + truth issues via the shared classifier. A
+  // legacy caller that did not fetch holds (derivedRelease === undefined) keeps the plain
+  // stored-date clock and gets NO truth flags — never a guess about holds it has not seen.
+  if (r.derivedRelease === undefined) {
+    const rel = optionReleaseStatus(r.status, r.optionReleaseDate, today);
+    if (rel.state === "overdue") out.push({ level: "red", text: `⏰ release overdue ${Math.abs(rel.daysLeft ?? 0)}d` });
+    else if (rel.state === "due_soon") out.push({ level: "amber", text: `⏰ release ${rel.daysLeft}d` });
+  } else {
+    out.push(...holdAlertFlags(holdDeadlineAlert(r.status, r.optionReleaseDate, r.derivedRelease, today)));
+  }
 
   return out;
 }

@@ -4,6 +4,7 @@ import { useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
 import { optionReleaseStatus } from "@/lib/reservation/option";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
@@ -76,7 +77,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const linkedCost = new Set(props.linkedCostLineIds ?? []); // service-line-owned cost rows (direct reservations)
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
   // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
-  const started = tourStarted(r.status, r.start_date, new Date().toISOString().slice(0, 10));
+  const started = tourStarted(r.status, r.start_date, operationalToday());
   const correctionReasonRef = useRef<string | null>(null);
   function correctionReason(): string | undefined {
     if (!started) return undefined;
@@ -120,7 +121,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const supplierOptions = [...new Set(activeLines.map((l) => l.supplier_id).filter(Boolean))] as string[];
   const totalPaidSup = props.supplierPayments.filter((p) => !p.voided).reduce((s, p) => s + Number(p.amount) / (props.fx[p.currency] ?? 1), 0);
 
-  const today = new Date().toISOString().slice(0, 10);
+  // S3e-4 — the operational day in Baku, not the UTC day: the hold clocks and the archive
+  // countdown must turn the page when Baku does, not four hours later.
+  const today = operationalToday();
   // `optDate` is only a DRAFT of the stored deadline, so it must be re-seeded whenever a refresh
   // brings a different stored value. Without this it keeps whatever was there at mount: release the
   // last binding hold and the manual editor reappears showing the pre-hold date, and pressing Save

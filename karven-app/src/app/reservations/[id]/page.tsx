@@ -6,8 +6,9 @@ import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
 import { attentionFlags } from "@/lib/reservation/cockpit";
-import { optionReleaseStatus } from "@/lib/reservation/option";
+import { holdDeadlineAlert } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
+import { operationalToday } from "@/lib/time/operationalDay";
 import {
   routeFromProgram, routeFromStays, serviceConfirmSummary, archiveCountdown,
   paymentStatus, tourPhaseLabel, headerFieldsFromSnapshot,
@@ -38,7 +39,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // batch instead of ~14 sequential round-trips. Identical queries, identical results; only the wire
   // pattern changes. Order-sensitive derivations (role/showProfit/blackouts) and the reads that depend
   // on this batch (supplier names, audit, people) still run AFTER it, exactly as before.
-  const today = new Date().toISOString().slice(0, 10);
+  // S3e-4 — the operational day in Baku, not the UTC day (one helper for every classifier).
+  const today = operationalToday();
   const [
     { data: brands }, { data: offices }, { data: segments }, { data: prof },
     { data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments },
@@ -142,8 +144,14 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const clientPaidUSD = (clientPayments ?? []).filter((p) => !p.voided)
     .reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
   const stored = headerFieldsFromSnapshot(snap);
-  const releaseDate = deriveOptionRelease((holds ?? []) as { confirmed: boolean; release_date: string | null; rooms: number }[]) ?? (r.option_release_date as string | null);
-  const rel = optionReleaseStatus(r.status as string, releaseDate, today);
+  // S3e-4 — ONE classifier for header, list and dashboard: the clock runs on the EARLIEST of
+  // stored/derived, and the truth flags (unbacked / mismatch) ride into `flags` below, so this
+  // header can no longer sit calm on a date the list is flagging red.
+  const derivedRel = deriveOptionRelease((holds ?? []) as { confirmed: boolean; release_date: string | null; rooms: number }[]);
+  const storedRel = (r.option_release_date as string | null) ?? null;
+  const holdAlert = holdDeadlineAlert(r.status as string, storedRel, derivedRel, today);
+  const releaseDate = holdAlert.effectiveDate;
+  const rel = holdAlert.clock;
   const activeCosts = (costs ?? []).map((c) => ({ status: c.status as string }));
   const officesInvolved = [...new Set([
     r.office_id as string,
@@ -209,7 +217,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       status: r.status as string,
       startDate: r.start_date as string | null,
       endDate: r.end_date as string | null,
-      optionReleaseDate: releaseDate,
+      optionReleaseDate: storedRel,
+      derivedRelease: derivedRel,
       invoiceTotal: invUSD,
       paid: clientPaidUSD,
       hasInvoice: !!inv,

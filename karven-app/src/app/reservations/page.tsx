@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import ReservationsClient, { type CockpitRow } from "./ReservationsClient";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { cockpitPax } from "@/lib/reservation/cockpit";
+import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,36 @@ export default async function ReservationsPage() {
     supabase.from("invoice").select("id, reservation_id, status, lines"),
     supabase.from("payment").select("invoice_id, amount, voided").eq("kind", "client"),
   ]);
+
+  // S3e-4 — the minimal classifier diet for the deadline-truth flags: which holds BIND and
+  // their dates, fetched ONLY for reservations still on option (the single status whose
+  // deadline the classifier runs on) so the row count stays far below the PostgREST cap.
+  // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
+  // every row degrades to the LEGACY stored-date clock (derived_release: undefined) instead
+  // of inventing "unbacked"/"mismatch" chips out of rows it never saw: no truth claims from
+  // an unread table. RLS scopes the rows to what this user may see, same as the reservations.
+  const optionIds = (rows ?? []).filter((r) => r.status === "option").map((r) => r.id as string);
+  const { data: holdRows, error: holdErr } = optionIds.length
+    ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", optionIds)
+    : { data: [], error: null };
+  const holdsReliable = !holdErr && (holdRows ?? []).length < 1000;
+
+  // S3e-4 — binding-hold minimum per reservation, so the cockpit can tell a backed deadline
+  // from an unbacked or diverged one instead of trusting the stored date blindly.
+  const holdsByRes = new Map<string, Hold[]>();
+  for (const h of holdRows ?? []) {
+    const rid = (h.reservation_id as string | null) ?? null;
+    if (!rid) continue;
+    const arr = holdsByRes.get(rid) ?? [];
+    arr.push({
+      confirmed: h.confirmed === true,
+      release_date: (h.release_date as string | null) ?? null,
+      rooms: Number(h.rooms) || 0,
+      status: (h.status as string | null) ?? null,
+      rooms_released: (h.rooms_released as number | null) ?? null,
+    });
+    holdsByRes.set(rid, arr);
+  }
 
   // paid-by-invoice
   const paidByInvoice = new Map<string, number>();
@@ -66,6 +97,7 @@ export default async function ReservationsPage() {
       end_date: (r.end_date as string | null) ?? null,
       status: r.status as CockpitRow["status"],
       option_release_date: (r.option_release_date as string | null) ?? null,
+      derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : undefined,
       paxLabel: px.label, paxKnown: px.known,
       invoiceTotal: inv.total, paid: inv.paid, hasInvoice: inv.has,
     };

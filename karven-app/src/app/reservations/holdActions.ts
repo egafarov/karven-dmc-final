@@ -16,6 +16,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { cap } from "@/lib/validate";
 import {
   assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldNotUnheld,
@@ -29,7 +30,10 @@ const uuidOrNull = (x: unknown): string | null => {
   const s = String(x ?? "").trim();
   return s !== "" && isUuid(s) ? s : null;
 };
-const todayIso = (): string => new Date().toISOString().slice(0, 10);
+// S3e-4 — the anchor day for suggested release dates is the BAKU operational day, the same
+// day every alert classifier reads: a hold suggested at 00:30 in Baku must not be born
+// already overdue on the screens that judge it four lines later.
+const todayIso = (): string => operationalToday();
 
 /** One message for "the row is not there" and "RLS hid it from you" — never leak which. */
 const NOT_FOUND = "Not found or not permitted.";
