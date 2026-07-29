@@ -112,6 +112,7 @@ export default async function Dashboard() {
     { href: "/reservations", label: "Reservations", desc: "Operations, P&L, documents" },
     { href: "/holds", label: "Hotel holds", desc: "Every live hold, deadlines first" },
     { href: "/partners", label: "Partners", desc: "B2B directory, terms, history" },
+    { href: "/suppliers", label: "Payable suppliers", desc: "Who KARVEN actually pays" },
     { href: "/hotels", label: "Hotels & Rates", desc: "Supplier rate catalogue" },
     { href: "/landmarks", label: "Landmarks", desc: "Museums & sights catalogue" },
     { href: "/restaurants", label: "Restaurants", desc: "Menus, halal & commissions" },
