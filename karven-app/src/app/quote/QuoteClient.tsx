@@ -343,7 +343,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // each range (hotels are the only date-variable cost; everything else is fixed) reusing the
   // EXISTING engine + rate resolution. The primary range departs on the tour start, so its prices
   // equal the canonical `results` above — the canonical single set is left untouched.
-  const resultsForDeparture = (departure: string): SaleRangeResult[] => {
+  const departurePricing = (departure: string): { unpriced: boolean; results: SaleRangeResult[] } => {
     const cks: string[] = []; let acc = 0;
     for (const st of stays) { cks.push(addDaysStr(departure, acc) ?? departure); acc += Math.max(0, Math.floor(st.nights)); }
     const apiStays: Stay[] = stays.map((st, i) => ({
@@ -356,15 +356,20 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     }));
     const b = buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
     const inp: PricingInput = { ...input, hotels: b.hotels };
-    return tiers.map((t, i) => ({ pax: t.pax, sell: sell(i, inp), sellLocal: sellLocal(i, inp), note: t.note ?? "" }));
+    // D0 — a night with no hotel rate is priced at 0 by the engine, with only a warning. Such a
+    // departure is cheap for the WRONG reason, so it must never be allowed to set — or to drag
+    // down — the frozen price of a range. The caller refuses rather than freezing that figure.
+    const unpriced = b.warnings.some((w) => w.includes("priced at 0"));
+    return { unpriced, results: tiers.map((t, i) => ({ pax: t.pax, sell: sell(i, inp), sellLocal: sellLocal(i, inp), note: t.note ?? "" })) };
   };
+
   // D0 — what the panel shows the approver must be the PARTNER price the save will really freeze,
   // from the same engine and the same departure scan — not a hotel-cost proxy. Lead tier only: it
   // is the headline figure of the offer. null = the range is too long to scan honestly.
-  const s3bPricesFor = (range: { start: string; end: string }): { date: string; sell: number }[] | null => {
+  const s3bPricesFor = (range: { start: string; end: string }): { date: string; sell: number; unpriced: boolean }[] | null => {
     const departures = departuresInRange(range, D0_MAX_DEPARTURE_SCAN_DAYS);
     if (!departures) return null;
-    return departures.map((d) => ({ date: d, sell: resultsForDeparture(d)[0]?.sell ?? 0 }));
+    return departures.map((d) => { const p = departurePricing(d); return { date: d, sell: p.results[0]?.sell ?? 0, unpriced: p.unpriced }; });
   };
   // Persist saleRanges ONLY when the owner office has an ACTIVE approval AND every itinerary date is
   // covered (F4). A stale/blocked approval yields null → nothing is written to the snapshot.
@@ -387,7 +392,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     for (const r of approvedRanges) {
       const departures = departuresInRange(r, D0_MAX_DEPARTURE_SCAN_DAYS);
       if (!departures) return null;
-      pricedByRange.set(`${r.start}/${r.end}`, highestPerTier(departures.map((d) => resultsForDeparture(d))));
+      const pricings = departures.map((d) => departurePricing(d));
+      // D0 — one unpriced night anywhere in the range and NOTHING is written: a 0-priced night
+      // makes its departure look cheap, which would hide the real maximum behind a false one.
+      if (pricings.some((p) => p.unpriced)) return null;
+      pricedByRange.set(`${r.start}/${r.end}`, highestPerTier(pricings.map((p) => p.results)));
     }
     return makeSaleRanges(
       { from: s3bWin.start, to: s3bWin.end },

@@ -112,9 +112,9 @@ export function validateCommercialChain(ranges: CommercialRange[], window: DateR
   for (let i = 0; i < ranges.length; i++) {
     if (!isValidRange(ranges[i])) return `Range ${i + 1} is not a valid date interval.`;
   }
-  if (!isAdjacentChain(ranges)) return "The date ranges must run back-to-back, with no gap and no overlap.";
+  if (!isAdjacentChain(ranges)) return "The date ranges have a gap or an overlap. Each range must start on the day after the previous range ends.";
   if (ranges[0].start !== window.start || ranges[ranges.length - 1].end !== window.end) {
-    return "The date ranges must cover the whole validity window, from its first day to its last.";
+    return `The date ranges must cover the whole validity window: they must start on ${window.start} and end on ${window.end}.`;
   }
   return null;
 }

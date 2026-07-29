@@ -95,17 +95,20 @@ describe("D0 validateCommercialChain — a split may only be approved while it s
 
   it("refuses a GAP between two ranges", () => {
     const gapped: CommercialRange[] = [D("2026-07-10", "2026-07-20"), D("2026-07-25", "2026-08-10")];
-    expect(validateCommercialChain(gapped, WINDOW)).toMatch(/back-to-back/);
+    expect(validateCommercialChain(gapped, WINDOW)).toMatch(/gap or an overlap/);
   });
 
   it("refuses an OVERLAP between two ranges", () => {
     const overlap: CommercialRange[] = [D("2026-07-10", "2026-07-25"), D("2026-07-21", "2026-08-10")];
-    expect(validateCommercialChain(overlap, WINDOW)).toMatch(/back-to-back/);
+    expect(validateCommercialChain(overlap, WINDOW)).toMatch(/gap or an overlap/);
   });
 
   it("refuses a split that stops short of the window (the silent-hole case)", () => {
     expect(validateCommercialChain([D("2026-07-10", "2026-07-31")], WINDOW)).toMatch(/whole validity window/);
     expect(validateCommercialChain([D("2026-07-21", "2026-08-10")], WINDOW)).toMatch(/whole validity window/);
+    // the reason NAMES the dates, so the operator does not have to hunt row by row
+    expect(validateCommercialChain([D("2026-07-10", "2026-07-31")], WINDOW)).toContain("2026-07-10");
+    expect(validateCommercialChain([D("2026-07-10", "2026-07-31")], WINDOW)).toContain("2026-08-10");
   });
 
   it("refuses an empty split and an invalid interval, in plain words", () => {

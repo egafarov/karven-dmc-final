@@ -39,7 +39,7 @@ export interface DateRangePreviewPanelProps {
   initialCommercial?: CommercialRange[];
   /** D0: the PARTNER price at every departure inside a range (lead tier), from the parent's engine
    *  - the same scan the save path uses. null = the range is too long to price date by date. */
-  pricesFor?: (range: DateRange) => { date: string; sell: number }[] | null;
+  pricesFor?: (range: DateRange) => { date: string; sell: number; unpriced: boolean }[] | null;
   /** D0: changes whenever anything that moves a price moves; the panel re-prices only then. */
   priceKey?: string;
 }
@@ -107,10 +107,16 @@ export default function DateRangePreviewPanel({
     let dearest: { date: string; sell: number } | null = null;
     if (probe) { for (const p of probe) { if (!dearest || p.sell > dearest.sell) dearest = p; } }
     const upliftUSD = dearest && first !== null ? dearest.sell - first : 0;
-    return { parts, stale, merged: parts.length > 1, first, dearest, upliftUSD, unscannable: !!pricesFor && probe === null };
+    const unpricedNights = probe ? probe.some((p) => p.unpriced) : false;
+    return { parts, stale, merged: parts.length > 1, first, dearest, upliftUSD, unpricedNights, unscannable: !!pricesFor && probe === null };
   });
   const staleSplit = analysis.some((a) => a.stale);
   const unscannable = analysis.some((a) => a.unscannable);
+  const hasUnpricedNights = analysis.some((a) => a.unpricedNights);
+  // D0 - a live region must already be in the DOM to be announced, so this one is always mounted.
+  const d0LiveSummary = analysis.filter((a) => a.merged).length > 0
+    ? `${analysis.filter((a) => a.merged).length} merged range(s): the partner pays the highest price inside each one.`
+    : "";
   // D0 — a split may only be approved while it still describes the WHOLE validity window,
   // back-to-back. The same check guards the save path, so an approval can never outrun it.
   const chainProblem = win ? validateCommercialChain(commercial, win) : "Set a validity window first.";
@@ -118,6 +124,8 @@ export default function DateRangePreviewPanel({
   // press, because a disabled control with no reason is the same as a broken one.
   const approveBlockedReason = blocked
     ? "Some hotel dates have no rate. Add the missing rates first."
+    : hasUnpricedNights
+      ? "Some departures inside a range have a hotel night with no rate. Add the missing rates, or make the validity window shorter."
     : staleSplit
       ? "One range no longer matches the current hotel price periods. Press Reset to derived, then approve again."
       : unscannable
@@ -226,8 +234,9 @@ export default function DateRangePreviewPanel({
                 <th className="py-1.5 pr-2">Merge</th>
                 <th className="py-1.5 pr-2">Date range</th>
                 <th className="py-1.5 pr-2">Nights</th>
-                <th className="py-1.5 pr-2">Hotel cost / pp</th>
-                <th className="py-1.5 pr-2">vs 1st</th>
+                <th className="py-1.5 pr-2">Partner pays / pp</th>
+                <th className="py-1.5 pr-2">Hotel cost / pp (first period)</th>
+                <th className="py-1.5 pr-2">vs first range</th>
                 <th className="py-1.5 pr-2">Optional label</th>
                 <th className="py-1.5">Coverage</th>
               </tr>
@@ -265,6 +274,12 @@ export default function DateRangePreviewPanel({
                       )}
                     </td>
                     <td className="py-1.5 pr-2 tabular-nums text-slate-600">{inclusiveDays(r) ?? "—"}</td>
+                    <td className="py-1.5 pr-2 tabular-nums font-semibold text-[#0c6f84]">
+                      {a.dearest ? usd(a.dearest.sell) : "-"}
+                      {a.merged && a.dearest && a.upliftUSD > 0 && (
+                        <span className="block text-[11px] font-normal text-sky-800">from {a.dearest.date}</span>
+                      )}
+                    </td>
                     <td className="py-1.5 pr-2 tabular-nums text-slate-700">{c ? usd(c.hotelDblPpUSD) : "—"}</td>
                     <td className={`py-1.5 pr-2 tabular-nums ${c && c.deltaVsFirstUSD > 0 ? "text-rose-600" : c && c.deltaVsFirstUSD < 0 ? "text-emerald-600" : "text-slate-400"}`}>
                       {c ? signed(c.deltaVsFirstUSD) : "—"}
@@ -289,6 +304,7 @@ export default function DateRangePreviewPanel({
             KARVEN never labels a range High or Low by itself.
           </p>
 
+          <div role="status" aria-live="polite" className="sr-only">{d0LiveSummary}</div>
           {analysis.some((a) => a.merged || a.stale || a.unscannable) && (
             <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900">
               <p className="font-semibold">Merged ranges: the partner pays the highest price</p>

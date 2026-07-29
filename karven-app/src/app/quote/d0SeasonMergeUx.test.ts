@@ -23,7 +23,7 @@ describe("D0 - the merged range is priced by the HIGHEST departure, not by its s
   it("the builder scans EVERY departure in the range and picks the highest per tier", () => {
     expect(CLIENT).toContain('import { highestPerTier } from "@/lib/quote/mergedRangePrice";');
     expect(CLIENT).toContain("const departures = departuresInRange(r, D0_MAX_DEPARTURE_SCAN_DAYS);");
-    expect(CLIENT).toContain("highestPerTier(departures.map((d) => resultsForDeparture(d)))");
+    expect(CLIENT).toContain("highestPerTier(pricings.map((p) => p.results))");
   });
 
   it("the OLD start-date-only resolver is gone, and no guessed departure survives anywhere", () => {
@@ -35,6 +35,15 @@ describe("D0 - the merged range is priced by the HIGHEST departure, not by its s
     expect(CLIENT).toContain("const D0_MAX_DEPARTURE_SCAN_DAYS = 400;");
     expect(CLIENT).toContain("if (!departures) return null;");
     expect(MERGE).toContain("export function departuresInRange(");
+  });
+
+  it("a departure with a 0-priced night can neither set nor drag down a frozen price", () => {
+    // The engine prices a night with no rate at 0 and only warns. Such a departure looks cheap for
+    // the wrong reason, so it must never end up inside the candidate set of a saved range.
+    expect(CLIENT).toContain('const unpriced = b.warnings.some((w) => w.includes("priced at 0"));');
+    expect(CLIENT).toContain("if (pricings.some((p) => p.unpriced)) return null;");
+    expect(PANEL).toContain("const hasUnpricedNights = analysis.some((a) => a.unpricedNights);");
+    expect(PANEL).toContain("have a hotel night with no rate");
   });
 
   it("the picker is PURE - it selects among engine outputs and never prices anything itself", () => {
@@ -120,11 +129,25 @@ describe("D0 - the operator is told the rule, and the real figures, BEFORE appro
   });
 
   it("shows the PARTNER price the save will freeze, from the same scan - not a cost proxy", () => {
-    expect(PANEL).toContain("pricesFor?: (range: DateRange) => { date: string; sell: number }[] | null;");
+    expect(PANEL).toContain("pricesFor?: (range: DateRange) => { date: string; sell: number; unpriced: boolean }[] | null;");
     expect(CLIENT).toContain("const s3bPricesFor = (range: { start: string; end: string })");
     expect(CLIENT).toContain("pricesFor={s3bPricesFor}");
     expect(PANEL).toContain("will use the higher price from");
     expect(PANEL).toContain("per person, instead of");
+  });
+
+  it("every row shows the PARTNER price that will be frozen, and the cost column says which period it is", () => {
+    // The cost columns show the FIRST period's basis. Left unlabelled next to a row sold at the
+    // highest period's price, they recreate the very margin error D0 exists to remove.
+    expect(PANEL).toContain('<th className="py-1.5 pr-2">Partner pays / pp</th>');
+    expect(PANEL).toContain("Hotel cost / pp (first period)");
+    expect(PANEL).toContain("vs first range");
+    expect(PANEL).toContain('{a.dearest ? usd(a.dearest.sell) : "-"}');
+    expect(PANEL).toContain("<span className=\"block text-[11px] font-normal text-sky-800\">from {a.dearest.date}</span>");
+  });
+
+  it("the merged-range announcement lives in a region that is always mounted", () => {
+    expect(PANEL).toContain('<div role="status" aria-live="polite" className="sr-only">{d0LiveSummary}</div>');
   });
 
   it("tells the operator that a label is read by the partner, next to the label column", () => {
