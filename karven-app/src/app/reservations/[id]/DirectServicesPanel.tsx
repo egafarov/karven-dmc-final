@@ -12,13 +12,14 @@
 // save-to-catalog convenience is offered only to catalog-editor roles.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { inp } from "@/components/ui";
 import { upsertServiceLine, cancelServiceLine, type ServiceLineRow } from "../serviceLineActions";
 import { saveExtra } from "../../extra-services/actions";
 import {
   SERVICE_CATEGORY_OPTIONS, categoryLabel, categoryFromLabel, supplierFilterCategory,
-  lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
+  supplierBucketLabel, lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
 
@@ -63,14 +64,40 @@ export default function DirectServicesPanel(props: {
     return (id: string | null) => (id ? m.get(id) ?? "(unknown supplier)" : "—");
   }, [props.suppliers]);
 
-  const filteredSuppliers = useMemo(() => {
+  // W3-003 — the same three filters as before, split into named stages so the empty state can
+  // say WHICH emptiness the operator is looking at: nothing registered for this category,
+  // nothing registered at all, or a search term hiding a list that does exist. One flat
+  // "no suppliers" line for all three sends an operator hunting for a bug that is really an
+  // empty payable-supplier directory. Stages 1 and 2 keep `s.id === d.supplierId`, so a supplier
+  // already chosen on this line survives going inactive and survives a category change — losing
+  // it there would silently blank a saved AP reference. The search stage has no such carve-out
+  // (unchanged from before): a non-matching search term hides the selected row from the list
+  // while `d.supplierId` itself is untouched, so the save still writes the right supplier.
+  const supplierPool = useMemo(
+    () => props.suppliers.filter((s) => s.active || s.id === d.supplierId),
+    [props.suppliers, d.supplierId],
+  );
+  const bucketSuppliers = useMemo(() => {
     const cat = supplierFilterCategory(d.category);
+    return supplierPool.filter((s) => s.category === cat || s.id === d.supplierId);
+  }, [supplierPool, d.category, d.supplierId]);
+  const filteredSuppliers = useMemo(() => {
     const q = supplierSearch.trim().toLowerCase();
-    return props.suppliers
-      .filter((s) => s.active || s.id === d.supplierId)
-      .filter((s) => showAllSuppliers || s.category === cat || s.id === d.supplierId)
+    return (showAllSuppliers ? supplierPool : bucketSuppliers)
       .filter((s) => !q || s.name.toLowerCase().includes(q) || (s.city ?? "").toLowerCase().includes(q));
-  }, [props.suppliers, d.category, d.supplierId, showAllSuppliers, supplierSearch]);
+  }, [supplierPool, bucketSuppliers, showAllSuppliers, supplierSearch]);
+
+  const supplierSearchTerm = supplierSearch.trim();
+  const pickerEmpty = filteredSuppliers.length === 0;
+  // A search that hides everything is NOT an empty directory — saying "register a supplier"
+  // there would send the operator to create a duplicate of a payee they already have.
+  const searchHidesAll =
+    pickerEmpty && supplierSearchTerm !== "" && (showAllSuppliers ? supplierPool.length : bucketSuppliers.length) > 0;
+  const otherCategoriesHaveSuppliers = !showAllSuppliers && supplierPool.length > bucketSuppliers.length;
+  // Hotels are the one bucket /suppliers cannot register — they live on /hotels with their rates
+  // and contract. Sending an operator to the wrong screen is a small thing that costs a whole
+  // support call, so the empty state routes the hotel bucket to where the work actually is.
+  const hotelBucket = supplierFilterCategory(d.category) === "hotel";
 
   const active = props.lines.filter((l) => l.status !== "cancelled");
   const cancelled = props.lines.filter((l) => l.status === "cancelled");
@@ -279,7 +306,8 @@ export default function DirectServicesPanel(props: {
             <div className="sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
               <div className="flex flex-wrap items-center gap-2">
-                <select value={d.supplierId} onChange={(e) => set("supplierId", e.target.value)} className={inp + " min-w-[220px] flex-1"} aria-label="Supplier">
+                <select value={d.supplierId} onChange={(e) => set("supplierId", e.target.value)} className={inp + " min-w-[220px] flex-1"} aria-label="Supplier"
+                  aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}>
                   <option value="">— no supplier —</option>
                   {filteredSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>)}
                 </select>
@@ -289,6 +317,56 @@ export default function DirectServicesPanel(props: {
                   show all
                 </label>
               </div>
+              {/* W3-003 — an empty picker used to look like a broken screen. It is almost always an
+                  empty payable-supplier directory: a transport company in the Transport catalogue is
+                  an operational record, and only becomes selectable here once someone registers it as
+                  the payee. Saying that, with the way out, costs one line and saves a support call —
+                  and the line total above already makes a supplier MANDATORY once a cost is entered. */}
+              {pickerEmpty && (
+                <p id="direct-supplier-empty" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+                  {searchHidesAll ? (
+                    // "Clear the search to see the whole list" would be false while `show all` is
+                    // off: clearing it returns the CATEGORY list, not every supplier. An operator
+                    // who then sees 3 of 40 rows concludes the screen is broken — the very failure
+                    // this empty state exists to prevent.
+                    showAllSuppliers ? (
+                      <>No supplier matches “{supplierSearchTerm}”. Clear the search box to see the whole list.</>
+                    ) : (
+                      <>
+                        No supplier matches “{supplierSearchTerm}”. Clear the search box to see the{" "}
+                        {supplierBucketLabel(d.category)} list again, or turn on the “show all” box to search
+                        every category.
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <b>
+                        {showAllSuppliers
+                          ? "No payable suppliers registered yet."
+                          : `No payable suppliers registered for ${supplierBucketLabel(d.category)} yet.`}
+                      </b>{" "}
+                      A supplier is a company or a person that KARVEN pays. Entries in the Transport,
+                      Restaurants and Guides catalogues are not suppliers until someone registers them.{" "}
+                      {hotelBucket ? (
+                        <>
+                          <Link href="/hotels" className="font-semibold text-[#0c6f84] underline">
+                            Add the hotel on Hotels &amp; Rates
+                          </Link>{" "}
+                          before selecting it here.
+                        </>
+                      ) : (
+                        <>
+                          <Link href="/suppliers" className="font-semibold text-[#0c6f84] underline">
+                            Register the company or person as a payable supplier
+                          </Link>{" "}
+                          before selecting it here.
+                        </>
+                      )}
+                      {otherCategoriesHaveSuppliers && <> Other categories already have suppliers — turn on the “show all” box to use one of those instead.</>}
+                    </>
+                  )}
+                </p>
+              )}
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-3">

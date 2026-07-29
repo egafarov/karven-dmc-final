@@ -41,6 +41,22 @@ export function supplierFilterCategory(serviceCategory: string): string {
   return "other";
 }
 
+/** W3-003 — human label for the picker BUCKET (what `supplierFilterCategory` returns), not for
+ *  the service category the operator picked. The empty state has to name the bucket it is empty
+ *  for: "Gala / Event dinner" is supplied out of the Restaurant bucket, so telling the operator
+ *  "no suppliers for Gala" would send them registering a payee under the wrong heading. */
+export const SUPPLIER_BUCKET_LABEL: Record<string, string> = {
+  hotel: "Hotel",
+  transport: "Transport",
+  guide: "Guide",
+  entrance: "Entrance / Tickets",
+  restaurant: "Restaurant / Catering",
+  other: "Other",
+};
+
+export const supplierBucketLabel = (serviceCategory: string): string =>
+  SUPPLIER_BUCKET_LABEL[supplierFilterCategory(serviceCategory)] ?? "Other";
+
 /* ---- money display math (mirrors the RPC: 'total' forces qty 1; cents first) ---- */
 const round2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 
