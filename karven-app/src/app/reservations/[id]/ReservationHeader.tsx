@@ -37,7 +37,7 @@ export type HeaderData = {
   paymentLabel: string;     // AR side only
   invoiceLabel: string;     // "INV-… · sent" | "No invoice"
   archiveLabel: string;     // "auto-archives in 7d (…)" | "Archived" | "—"
-  releaseLabel: string | null;  // "release in 3d (2026-…)" — only while on option
+  releaseLabel: string | null;  // "release 3d (2026-…)" — only while on option
   releaseLevel: "red" | "amber" | "ok" | null;
   blackouts: HeaderBlackout[];
   flags: HeaderFlag[];

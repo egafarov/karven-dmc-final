@@ -190,22 +190,28 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // because the structural guard bans it as a literal string on this screen, comments included.
     const got = readRoomsInput(hd.rooms);
     if (got.problem !== null) return refuse(got.problem);
+    // NOTE (Pack A / A2): the hold form deliberately does NOT push a neutral "Hold added." message.
+    // It keeps the bare-thunk `wrap(() => addHold(...))` form pinned by s3e2/s3e3 structural guards,
+    // whose 3-tone channel already speaks for it: clean success = the row appears (no message), a
+    // saved-but-incomplete recompute = amber, a refusal = red. A forced success line would need the
+    // async-wrapper the guard bans, or would overwrite the amber warning. Other add-forms, which have
+    // no such contract, DO show a success line.
     if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null })))
       setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
   };
   const draftHolds = () => wrap(() => createDefaultHolds(r.id));
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
-  const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); });
+  const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); });
 
   const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
-  const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); });
+  const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setMsg("Optional tour added."); });
   const optField = (id: string, patch: Record<string, unknown>) => wrap(() => updateOptional(id, r.id, patch));
 
   const guideCash = props.guideCash ?? [];
   const gBalances = guideBalances(guideCash, props.fx);
   const [gc, setGc] = useState({ guideName: "", kind: "advance", amount: "", currency: "USD" });
-  const addGc = () => wrap(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); });
+  const addGc = () => wrap(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); setMsg("Cash movement recorded."); });
   const gcField = (id: string, patch: Record<string, unknown>) => wrap(() => updateGuideCash(id, r.id, patch));
 
   const offices = props.offices ?? [];
@@ -213,7 +219,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const rsegs = props.segments ?? [];
   const settle = settlement(rsegs.map((s) => ({ officeId: s.office_id, label: s.label, segmentSell: Number(s.segment_sell), isLead: s.is_lead } as CoSeg)), props.revenueUSD);
   const [sg, setSg] = useState({ officeId: "", label: "", segmentSell: "", isLead: false });
-  const addSg = () => wrap(async () => { await addSegment(r.id, { officeId: sg.officeId, label: sg.label || "Segment", segmentSell: parseFloat(sg.segmentSell) || 0, isLead: sg.isLead, currency: "USD" }); setSg({ officeId: "", label: "", segmentSell: "", isLead: false }); });
+  const addSg = () => wrap(async () => { await addSegment(r.id, { officeId: sg.officeId, label: sg.label || "Segment", segmentSell: parseFloat(sg.segmentSell) || 0, isLead: sg.isLead, currency: "USD" }); setSg({ officeId: "", label: "", segmentSell: "", isLead: false }); setMsg("Co-work segment added."); });
   const sgField = (id: string, patch: Record<string, unknown>) => wrap(() => updateSegment(id, r.id, patch, correctionReason()));
 
   const genDays = () => wrap(async () => { const n = await generateDaysFromSnapshot(r.id); setMsg(n ? `Generated ${n}-day skeleton from the booking.` : "Day plan already exists."); });
@@ -221,12 +227,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   const rooming = roomingList(props.travelers);
   const [tv, setTv] = useState({ fullName: "", kind: "adult", roomNo: "", roomType: "" });
-  const addTrav = () => wrap(async () => { await addTraveler(r.id, { fullName: tv.fullName || null, kind: tv.kind, roomNo: tv.roomNo || null, roomType: tv.roomType || null }); setTv({ fullName: "", kind: "adult", roomNo: "", roomType: "" }); });
+  const addTrav = () => wrap(async () => { await addTraveler(r.id, { fullName: tv.fullName || null, kind: tv.kind, roomNo: tv.roomNo || null, roomType: tv.roomType || null }); setTv({ fullName: "", kind: "adult", roomNo: "", roomType: "" }); setMsg("Traveler added."); });
 
   const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
   const recordSupPay = () => wrap(async () => {
     await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
     setSp({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
+    setMsg("Supplier payment recorded.");
   });
 
   const setField = (i: number, patch: Partial<Cost>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -260,7 +267,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };
   const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
   const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()));
-  const add = () => wrap(() => addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }));
+  const add = () => wrap(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg("Cost line added."); });
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   const del = (id: string) => confirmWrap("Delete this cost line?", () => deleteCostLine(id, r.id));
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and

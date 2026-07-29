@@ -24,6 +24,7 @@ import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { savePartnerPaxTiers } from "../partners/actions";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
@@ -438,7 +439,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       } else {
         const id = await saveQuotation(payload);
         setSavedId(id); // enables the Generate Sales Itinerary button (fresh saves only — Q3)
-        setSavedMsg(`Saved ✓ (id ${id.slice(0, 8)}…). See it in Quotations.`);
+        setSavedMsg("Quotation saved ✓ — open it in Quotations, or generate its Sales Itinerary.");
       }
     } catch (e) {
       setSavedMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -511,6 +512,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <span className="text-slate-400"> · {H.nights} hotel night{H.nights === 1 ? "" : "s"} (accommodation)</span>
             </div>
           </div>
+          {startDate && startDate < operationalToday() && (
+            <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              ⚠ Start date is in the past. Check before sending this offer. <span className="font-normal">(past_start_date)</span>
+            </div>
+          )}
           {/* CORE-2B B1.4 — programme-authoritative tour duration: invalid-save block + advisory warnings */}
           {!durationDecision.ok && (
             <div className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
@@ -897,12 +903,18 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               {props.templateRecalc ? "Save template version" : "Save as template"}
             </button>
             {savedId && (
+              <a href="/quotations"
+                className="rounded-lg border border-[#16a9c7] bg-white px-4 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">
+                Open in Quotations ↗
+              </a>
+            )}
+            {savedId && (
               <a href={`/quotations/${savedId}/sales-itinerary`} target="_blank" rel="noopener noreferrer"
                 className="rounded-lg border border-[#16a9c7] bg-white px-4 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">
                 Generate Sales Itinerary ↗
               </a>
             )}
-            {savedMsg && <span className={`text-sm ${savedMsg.startsWith("Save failed") ? "text-red-600" : "text-emerald-700"}`}>{savedMsg}</span>}
+            {savedMsg && <div role="status" aria-live="polite" className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${savedMsg.includes("failed") ? "border-red-300 bg-red-50 text-red-700" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>{savedMsg}</div>}
           </div>
         </Card>
 
