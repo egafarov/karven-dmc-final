@@ -17,6 +17,7 @@ import {
   HOLD_NO_NAME_PLACEHOLDER, HOLD_HOTEL_NAME_MAX,
   canHoldAction, assertHoldAction, statusAction, roomsChangeAction, requiredHoldActions, assertHoldPatchAllowed,
   unholdAction, assertHoldNotUnheld, type HoldRowState,
+  HOLD_CONFIRM_NEEDS_ROOMS, patchConfirmsHold, roomsAfterPatch, assertHoldRoomsBeforeConfirm,
   requiredCreateActions, assertHoldCreateAllowed,
   parseHoldDate, parseRoomType, parseHoldStatus, parseRooms, parseRoomsReleased,
   parseStayDates, parseHotelName, shiftDate, defaultReleaseDate, resolveCreateReleaseDate,
@@ -648,5 +649,101 @@ describe("guard purity & signature pins", () => {
     expect(Object.isFrozen(HOLD_ACTION_ROLES)).toBe(true);
     expect(Object.isFrozen(HOLD_ACTION_ROLES.delete)).toBe(true);
     expect(Object.isFrozen(HOLD_FIELD_ACTIONS)).toBe(true);
+  });
+});
+
+// ── HOLD-SEED-0-ROOMS[B] — a hold of nothing cannot be confirmed (owner decision 2026-07-29) ──
+// [A] taught the deadline to ignore a hold standing on zero rooms. [B] closes the door that
+// creates one: "Confirmed" says the hotel is holding rooms for us, and on an empty line that
+// sentence is untrue. The operator is told at the moment they can still fix it, instead of the
+// system seeding a fake room or going quiet.
+describe("HOLD-SEED-0-ROOMS[B] — confirming needs a room count", () => {
+  const seeded = { rooms: 0, rooms_released: 0 };            // exactly what createDefaultHolds inserts
+  const real = { rooms: 5, rooms_released: 0 };
+
+  it("REFUSES a seeded 0-room row being marked Confirmed, in both spellings", () => {
+    for (const patch of [{ confirmed: true }, { status: "held" }]) {
+      expect(() => assertHoldRoomsBeforeConfirm(seeded, patch), JSON.stringify(patch))
+        .toThrow(HOLD_CONFIRM_NEEDS_ROOMS);
+    }
+    // and the sentence is the one the operator was promised — pinned, not paraphrased
+    expect(HOLD_CONFIRM_NEEDS_ROOMS).toBe("Enter room count before confirming this hold.");
+  });
+
+  it("ALLOWS a hold with rooms to be confirmed, exactly as before", () => {
+    for (const patch of [{ confirmed: true }, { status: "held" }])
+      expect(() => assertHoldRoomsBeforeConfirm(real, patch), JSON.stringify(patch)).not.toThrow();
+  });
+
+  it("ALLOWS entering the rooms and confirming in ONE save — the count that lands is what counts", () => {
+    expect(() => assertHoldRoomsBeforeConfirm(seeded, { rooms: 5, status: "held" })).not.toThrow();
+    expect(() => assertHoldRoomsBeforeConfirm(seeded, { rooms: 5, confirmed: true })).not.toThrow();
+    // …and the reverse: confirming while cutting the count to nothing is still refused
+    expect(() => assertHoldRoomsBeforeConfirm(real, { rooms: 0, status: "held" }))
+      .toThrow(HOLD_CONFIRM_NEEDS_ROOMS);
+  });
+
+  it("counts rooms NET of released — a fully given-back block cannot be re-confirmed", () => {
+    expect(() => assertHoldRoomsBeforeConfirm({ rooms: 20, rooms_released: 20 }, { status: "held" }))
+      .toThrow(HOLD_CONFIRM_NEEDS_ROOMS);
+    // one room still standing is a real hold again
+    expect(() => assertHoldRoomsBeforeConfirm({ rooms: 20, rooms_released: 19 }, { status: "held" }))
+      .not.toThrow();
+    expect(roomsAfterPatch({ rooms: 20, rooms_released: 19 }, {})).toBe(1);
+    expect(roomsAfterPatch({ rooms: 20, rooms_released: 20 }, {})).toBe(0);
+    expect(roomsAfterPatch({ rooms: 3, rooms_released: 9 }, {})).toBe(0);   // never negative
+  });
+
+  it("does NOT trap rows already in the database — only the transition INTO held is judged", () => {
+    // An existing 0-room held row must stay editable, releasable and cancellable; the owner rule
+    // is "cannot be MARKED confirmed", not "cannot be touched". Nothing is deleted or migrated.
+    for (const patch of [
+      { note: "called the hotel" }, { hotel_name: "Hilton" }, { release_date: "2026-08-01" },
+      { status: "released" }, { status: "cancelled" }, { status: "requested" },
+      { confirmed: false }, { rooms: 4 },
+    ]) {
+      expect(() => assertHoldRoomsBeforeConfirm(seeded, patch), JSON.stringify(patch)).not.toThrow();
+    }
+  });
+
+  it("patchConfirmsHold mirrors normalizeHoldState's precedence — status wins over the boolean", () => {
+    expect(patchConfirmsHold({ status: "held" })).toBe(true);
+    expect(patchConfirmsHold({ confirmed: true })).toBe(true);
+    // status present → the legacy boolean is ignored, both ways round
+    expect(patchConfirmsHold({ status: "requested", confirmed: true })).toBe(false);
+    expect(patchConfirmsHold({ status: "held", confirmed: false })).toBe(true);
+    for (const st of ["requested", "released", "cancelled"])
+      expect(patchConfirmsHold({ status: st }), st).toBe(false);
+    // a patch that touches neither leaves the state alone
+    expect(patchConfirmsHold({ note: "x" })).toBe(false);
+    expect(patchConfirmsHold({})).toBe(false);
+    // only a real `true` confirms — a truthy string is not a decision
+    expect(patchConfirmsHold({ confirmed: "yes" as unknown as boolean })).toBe(false);
+  });
+
+  it("inherited-looking keys from JSON.parse are not read as a confirmation", () => {
+    // Same hazard requiredHoldActions guards against: JSON.parse CREATES these as own keys.
+    expect(patchConfirmsHold(JSON.parse('{"constructor": true}'))).toBe(false);
+    expect(patchConfirmsHold(JSON.parse('{"toString": true}'))).toBe(false);
+    expect(() => assertHoldRoomsBeforeConfirm(seeded, JSON.parse('{"constructor": true}'))).not.toThrow();
+  });
+
+  it("an invalid room count is still refused by its OWN message, not swallowed by this guard", () => {
+    expect(() => assertHoldRoomsBeforeConfirm(seeded, { rooms: "abc", status: "held" }))
+      .toThrow("Rooms must be a whole number of rooms (0 or more).");
+  });
+
+  it("is INDEPENDENT of the role matrix — it is a truth rule, not a privilege", () => {
+    // Nothing here consults a role: an Admin cannot confirm an empty hold either, because the
+    // problem is that the statement would be false, not that the user lacks authority.
+    expect(() => assertHoldRoomsBeforeConfirm(seeded, { status: "held" })).toThrow(HOLD_CONFIRM_NEEDS_ROOMS);
+    expect(assertHoldRoomsBeforeConfirm.length).toBe(2);   // (row, patch) — no role parameter
+  });
+
+  it("leaves the [A] deadline reading and the authorization guards alone", () => {
+    // [B] adds a rule; it must not have quietly changed what binds or who may un-hold.
+    expect(unholdAction({ status: "held", confirmed: true }, { status: "requested" })).toBe("release");
+    expect(roomsChangeAction(20, 0, true)).toBe("release");
+    expect(roomsChangeAction(5, 10, true)).toBe("edit");
   });
 });
