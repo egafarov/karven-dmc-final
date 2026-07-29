@@ -418,7 +418,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // you entered" would be a guess. The file-wide provenance guard above enforces this on captions;
     // this pins the positive form the dialog must actually use.
     expect(ui, "the dialog must describe the date by where it lives, not by who typed it")
-      .toContain("the option release deadline for this reservation");
+      .toContain("the ${deadlineWord} for this reservation");
     // One source of truth for the deadline. The value box showed the CLIENT-DERIVED date while the
     // overdue/due-soon chips beside it read the STORED one, so a failed recompute put two different
     // deadlines side by side — and the calmer of the two was the lie.
@@ -451,7 +451,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       .toContain("const unbackedDeadline = manualDeadline && !!r.option_release_date;");
     expect(ui, "the row count must not decide it — deleting the last hold must not calm the warning")
       .not.toMatch(/const unbackedDeadline = [^;]*holds\.length/);
-    expect(ui).toContain("No hotel hold backs this deadline");
+    expect(ui).toContain("No held rooms behind this deadline");
     // …and the reassuring chip must stand down in BOTH unhealthy states, not just render beside them
     expect(ui, "the green chip must not sit next to a warning that contradicts it")
       .toContain('{opt.state === "ok" && !unbackedDeadline && !deadlineDiverged &&');
@@ -465,7 +465,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // gone. Saving a new one is visible and re-editable, so only the emptying is confirmed.
     expect(ui, "clearing a stored deadline must be confirmed").toContain("const saveOptDate = () => {");
     expect(ui).toContain('if (optDate !== "" || !r.option_release_date) return wrap(save);');
-    expect(ui).toContain("Clear the option release deadline (${r.option_release_date})?");
+    expect(ui).toContain("Clear the ${deadlineWord} (${r.option_release_date})?");
     expect(ui, "the Save button must route through the guard, not straight into wrap")
       .toContain("<button onClick={saveOptDate}");
     // the manual-deadline caption must not offer an edit to a role that cannot make one

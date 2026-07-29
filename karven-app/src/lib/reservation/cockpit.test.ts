@@ -88,7 +88,7 @@ describe("attentionFlags — S3e-4 deadline truth (derivedRelease supplied by th
   });
   it("unbacked stored deadline flags in the exact task wording", () => {
     const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: null }), TODAY);
-    expect(f).toContainEqual({ level: "amber", text: "No held rooms back this deadline" });
+    expect(f).toContainEqual({ level: "amber", text: "No held rooms behind this deadline" });
   });
   it("stored ≠ binding minimum flags a mismatch and runs the clock on the earlier date", () => {
     const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: "2026-06-25" }), TODAY);
@@ -99,8 +99,19 @@ describe("attentionFlags — S3e-4 deadline truth (derivedRelease supplied by th
     const f = attentionFlags(R({ status: "option", startDate: "2026-09-01", optionReleaseDate: "2026-08-20", derivedRelease: "2026-08-20" }), TODAY);
     expect(f.filter((x) => x.text.includes("deadline") || x.text.includes("release"))).toEqual([]);
   });
-  it("non-option statuses stay quiet even with derivedRelease supplied", () => {
+  // S3e-4b, owner 2026-07-29 — DECISION REVERSED. This used to assert that a confirmed booking
+  // stays quiet whatever its hold dates say. It no longer does: a confirmed group can still be
+  // holding rooms against a live release date, and hiding that was the bug. What it must NOT do
+  // is borrow the option vocabulary.
+  it("CLOSED statuses stay quiet even with derivedRelease supplied", () => {
+    for (const status of ["completed", "cancelled", "archived", "draft"]) {
+      const c = attentionFlags(R({ status, startDate: "2026-10-01", optionReleaseDate: "2026-05-01", derivedRelease: "2026-05-01", invoiceTotal: 100, paid: 100, hasInvoice: true }), TODAY);
+      expect(c.filter((x) => x.text.includes("release") || x.text.includes("deadline"))).toEqual([]);
+    }
+  });
+  it("a confirmed booking with a live hold deadline speaks up — in the operational words", () => {
     const f = attentionFlags(R({ status: "confirmed", startDate: "2026-10-01", optionReleaseDate: "2026-05-01", derivedRelease: "2026-05-01", invoiceTotal: 100, paid: 100, hasInvoice: true }), TODAY);
-    expect(f).toEqual([]);
+    expect(f).toContainEqual({ level: "red", text: "⏰ Hotel release overdue 60d" });
+    for (const x of f) expect(x.text.toLowerCase()).not.toContain("option");
   });
 });

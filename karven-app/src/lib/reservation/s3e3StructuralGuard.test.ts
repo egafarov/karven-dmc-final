@@ -16,7 +16,7 @@ const migrations = () =>
 const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
 /** The holds/deadline card only — the page holds other tables, and a pin must not catch theirs. */
 const section = ui.slice(
-  ui.indexOf('{(r.status === "option" || holds.length > 0) && ('),
+  ui.indexOf('{(deadlineLive || holds.length > 0) && ('),
   ui.indexOf("{/* P&L — finance roles only"),
 );
 /** The JSX of one control, from its role gate to the end of its button. BOTH ends are asserted:
@@ -46,7 +46,7 @@ describe("S3e-3 is APP-ONLY — it adds no migration", () => {
     // becomes -1 and the slice turns into a stray fragment or the whole file — and then the
     // `not.toMatch` above, and every `toContain` further down, stop testing this screen while
     // still reporting green. This test is what makes the rest of the file mean something.
-    const open = ui.indexOf('{(r.status === "option" || holds.length > 0) && (');
+    const open = ui.indexOf('{(deadlineLive || holds.length > 0) && (');
     const close = ui.indexOf("{/* P&L — finance roles only");
     expect(open, "holds card opening marker moved").toBeGreaterThan(-1);
     expect(close, "holds card closing marker moved").toBeGreaterThan(open);
@@ -187,11 +187,14 @@ describe("the deadline tells the truth — above all when nothing backs it", () 
   });
   it("closing the LAST binding hold warns that the date will stay with nothing behind it", () => {
     expect(ui).toContain(
-      "Careful: this is the only hold behind the option release deadline ${standingDate}. That date stays on the reservation, but no rooms will be held behind it any more.",
+      "Careful: this is the only hold behind the ${deadlineWord} ${standingDate}. That date stays on the reservation, but no rooms will be held behind it any more.",
     );
   });
   it("when another hold takes over, the new date is named before the click", () => {
-    expect(ui).toContain("The option release deadline then moves from ${standingDate} to ${afterClose}.");
+    expect(ui).toContain("The ${deadlineWord} then moves from ${standingDate} to ${afterClose}.");
+    // S3e-4b — the dialogs name the deadline the way THIS reservation's status names it, so a
+    // confirmed booking is never told about an "option" it no longer has.
+    expect(ui).toContain("const deadlineWord = deadlineHeading.toLowerCase();");
   });
   it("every closing confirmation carries that note", () => {
     for (const gate of [
@@ -205,9 +208,12 @@ describe("the deadline tells the truth — above all when nothing backs it", () 
 
 describe("a deadline nothing backs is SAID out loud, never dressed up", () => {
   it("the three amber facts are on the screen, not only in the code", () => {
-    expect(section).toContain("⚠ No hotel hold backs this deadline — no rooms are held behind it. Confirm a hold, or set the date deliberately.");
+    // "back" reworded to "behind" by the owner 2026-07-29 — to an ESL operator "back" read as a
+    // verb ("give back"), which is the opposite of what this sentence means.
+    expect(section).toContain("⚠ No held rooms behind this deadline — no hotel hold stands behind it. Confirm a hold, or set the date deliberately.");
     expect(section).toContain("⚠ Holds now point to {holdSum.derivedRelease} — re-save a hold to apply it");
-    expect(section).toContain("⚠ No release deadline set for this option");
+    // The dateless warning follows the status vocabulary too (S3e-4b).
+    expect(section).toContain('{deadlineVocab === "option" ? "⚠ No release deadline set for this option" : "⚠ No hotel release deadline set"}');
   });
   it("the warning does not depend on how many rows are left — deleting the last one must not calm it", () => {
     // The question the flag answers is "does anything hold rooms behind this date", and the answer
@@ -276,14 +282,14 @@ describe("every word on a hold line comes from ONE shared vocabulary", () => {
     expect(section).toContain('<th scope="col">Status</th>');
     expect(section).toContain("{holdStatusLabel(h)}</span>");
     expect(section).toContain("const tone = holdStatusTone(h);");
-    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today);");
+    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today, undefined, r.start_date);");
   });
   it("the per-hold clock is the OPTION clock — it is handed the reservation's own status", () => {
     // Hard-coded "option" inside holdDisplay printed "⛔ Overdue by 2 016 day(s)" beside the lines of
     // a booking that was long since confirmed, or cancelled, or archived — while the reservation-level
     // chips, which apply this very rule one level up, stayed correctly silent. Fixed at the root so a
     // future caller cannot reintroduce it: the status is an argument, not an assumption.
-    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today);");
+    expect(section).toContain("const hStat = holdDeadlineStatus(r.status, h, today, undefined, r.start_date);");
     expect(read("lib", "reservation", "holdDisplay.ts")).not.toContain('optionReleaseStatus("option"');
   });
   it("the vocabulary is imported, not copied into the screen", () => {
@@ -344,10 +350,14 @@ describe("the card now opens on a closed booking too — and nothing option-only
     // A hold that was taken does not stop being a fact the day the booking is confirmed or
     // cancelled. Hiding the whole card off-option lost the record entirely — and the spec asks
     // for exactly the opposite: a closed reservation shows its holds, read-only.
-    expect(section).toContain('{(r.status === "option" || holds.length > 0) && (');
+    expect(section).toContain('{(deadlineLive || holds.length > 0) && (');
   });
-  it("the option-only block above the table stays option-only", () => {
-    expect(section).toContain('{r.status === "option" && (');
+  it("the deadline block above the table is gated on the LIVE statuses, never rendered for a closed booking", () => {
+    // S3e-4b (owner 2026-07-29): this block used to be option-only. It now also serves confirmed
+    // and in-operation groups, which still hold real rooms against a real date — but it must still
+    // disappear on cancelled / archived / completed / draft, whose deadline is spent history.
+    expect(section).toContain('{deadlineLive && (');
+    expect(ui).toContain("const deadlineLive = HOLD_ALERT_STATUSES.includes(r.status);");
   });
   it("the group-threshold warning is an OPTION-time question and does not follow a sold booking", () => {
     // "Below the 10-room group threshold" asks whether to keep building the group. On a confirmed,

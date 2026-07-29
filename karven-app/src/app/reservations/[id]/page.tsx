@@ -6,7 +6,7 @@ import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
 import { attentionFlags } from "@/lib/reservation/cockpit";
-import { holdDeadlineAlert } from "@/lib/reservation/holdAlerts";
+import { holdDeadlineAlert, holdAlertText } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
 import {
@@ -151,7 +151,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // header can no longer sit calm on a date the list is flagging red.
   const derivedRel = deriveOptionRelease((holds ?? []) as { confirmed: boolean; release_date: string | null; rooms: number }[]);
   const storedRel = (r.option_release_date as string | null) ?? null;
-  const holdAlert = holdDeadlineAlert(r.status as string, storedRel, derivedRel, today);
+  const holdAlert = holdDeadlineAlert(r.status as string, storedRel, derivedRel, today, undefined, r.start_date as string | null);
   const releaseDate = holdAlert.effectiveDate;
   const rel = holdAlert.clock;
   const activeCosts = (costs ?? []).map((c) => ({ status: c.status as string }));
@@ -210,10 +210,17 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     paymentLabel: pay.label,
     invoiceLabel: inv ? `${inv.number ?? "—"} · ${inv.status ?? "—"}` : "No invoice",
     archiveLabel: arch.label,
-    releaseLabel: r.status === "option" && rel.state !== "none"
-      ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
+    // S3e-4b: the header clock follows the classifier's own status gate and its own choice of
+    // words — an option keeps the short "release Nd", a confirmed / in-operation booking gets
+    // the owner's operational wording so nothing reads as if it were still on option.
+    releaseLabel: rel.state !== "none"
+      ? (holdAlert.vocabulary === "option"
+        ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
+        : (rel.state === "overdue"
+          ? `${holdAlertText(holdAlert.vocabulary).overdue} ${Math.abs(rel.daysLeft ?? 0)}d`
+          : `${holdAlertText(holdAlert.vocabulary).due_soon} ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`))
       : null,
-    releaseLevel: r.status === "option" ? (rel.state === "overdue" ? "red" : rel.state === "due_soon" ? "amber" : "ok") : null,
+    releaseLevel: rel.state !== "none" ? (rel.state === "overdue" ? "red" : rel.state === "due_soon" ? "amber" : "ok") : null,
     blackouts: blackouts.map((b) => ({ name: b.name, from_date: b.from_date, to_date: b.to_date })),
     flags: attentionFlags({
       status: r.status as string,

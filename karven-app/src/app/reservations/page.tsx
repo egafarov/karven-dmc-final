@@ -4,6 +4,7 @@ import ReservationsClient, { type CockpitRow } from "./ReservationsClient";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { cockpitPax } from "@/lib/reservation/cockpit";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
+import { HOLD_ALERT_STATUSES } from "@/lib/reservation/holdAlerts";
 
 export const dynamic = "force-dynamic";
 
@@ -29,15 +30,16 @@ export default async function ReservationsPage() {
   ]);
 
   // S3e-4 — the minimal classifier diet for the deadline-truth flags: which holds BIND and
-  // their dates, fetched ONLY for reservations still on option (the single status whose
-  // deadline the classifier runs on) so the row count stays far below the PostgREST cap.
+  // their dates, fetched ONLY for LIVE reservations (option / confirmed / in_operation — the
+  // statuses whose deadline the classifier runs on, widened by S3e-4b) so the row count stays
+  // far below the PostgREST cap.
   // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
   // every row degrades to the LEGACY stored-date clock (derived_release: undefined) instead
   // of inventing "unbacked"/"mismatch" chips out of rows it never saw: no truth claims from
   // an unread table. RLS scopes the rows to what this user may see, same as the reservations.
-  const optionIds = (rows ?? []).filter((r) => r.status === "option").map((r) => r.id as string);
-  const { data: holdRows, error: holdErr } = optionIds.length
-    ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", optionIds)
+  const liveIds = (rows ?? []).filter((r) => HOLD_ALERT_STATUSES.includes(r.status as string)).map((r) => r.id as string);
+  const { data: holdRows, error: holdErr } = liveIds.length
+    ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", liveIds)
     : { data: [], error: null };
   const holdsReliable = !holdErr && (holdRows ?? []).length < 1000;
 
@@ -97,7 +99,12 @@ export default async function ReservationsPage() {
       end_date: (r.end_date as string | null) ?? null,
       status: r.status as CockpitRow["status"],
       option_release_date: (r.option_release_date as string | null) ?? null,
-      derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : undefined,
+      // Degraded read → classify with derived = stored, exactly as the dashboard does. Passing
+      // `undefined` instead would drop this row into the cockpit's LEGACY option-only branch, and a
+      // confirmed booking would then be flagged on the dashboard and silent here — the one thing the
+      // shared status list exists to prevent. Equal dates still carry no issue, so the fallback is
+      // the plain stored-date clock, never an invented "unbacked"/"mismatch" chip.
+      derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : (r.option_release_date as string | null),
       paxLabel: px.label, paxKnown: px.known,
       invoiceTotal: inv.total, paid: inv.paid, hasInvoice: inv.has,
     };

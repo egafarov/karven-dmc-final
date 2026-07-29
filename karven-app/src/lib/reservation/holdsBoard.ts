@@ -12,11 +12,13 @@
 // the row an operator must notice, so hiding it would defeat the board.
 //
 // The clock is the SAME per-hold clock the detail screen uses (holdDeadlineStatus): it runs
-// only for reservations on option and only on BINDING dated lines — a Waiting line shows its
-// date without a countdown, because an unconfirmed ask binds nothing.
+// only for LIVE reservations (option / confirmed / in_operation — S3e-4b) and only on BINDING
+// dated lines — a Waiting line shows its date without a countdown, because an unconfirmed ask
+// binds nothing.
 
 import { heldRooms, holdIsActive, holdBinds, type Hold } from "./holds";
 import { holdDeadlineStatus, holdRoomTypeLabel, holdStatusLabel } from "./holdDisplay";
+import { holdDeadlineActionable } from "./holdAlerts";
 import type { OptionRelease } from "./option";
 
 export interface HoldsBoardHold extends Hold {
@@ -32,6 +34,8 @@ export interface HoldsBoardReservation {
   title?: string | null;
   partner_name?: string | null;
   status: string;
+  /** Needed for the clock: a tour already under way has nothing left to release (S3e-4b). */
+  start_date?: string | null;
   office_id?: string | null;
 }
 
@@ -50,16 +54,17 @@ export interface HoldsBoardRow {
   holdStatusLabel: string;
   releaseDate: string | null;
   clock: OptionRelease;
-  /** A HELD line on an OPTION reservation with NO release date anywhere on the line — the
-   *  riskiest state there is (rooms stand, nothing counts down), per the S3e-3/S3e-4
-   *  doctrine that "the riskiest state must not look like the calmest one". */
+  /** A HELD line on a LIVE reservation (option / confirmed / in_operation) with NO release
+   *  date anywhere on the line — the riskiest state there is (rooms stand, nothing counts
+   *  down), per the S3e-3/S3e-4 doctrine that "the riskiest state must not look like the
+   *  calmest one". */
   noDeadline: boolean;
   officeId: string | null;
   officeCode: string;
 }
 
-/** Overdue first, then the dateless held-on-option lines (an unknown is riskier than a
- *  known future date), then due soon, then dated, then the rest. */
+/** Overdue first, then the dateless held lines on a live reservation (an unknown is riskier
+ *  than a known future date), then due soon, then dated, then the rest. */
 const urgencyRank = (r: Pick<HoldsBoardRow, "clock" | "noDeadline">): number =>
   r.clock.state === "overdue" ? 0
     : r.noDeadline ? 1
@@ -96,8 +101,11 @@ export function buildHoldsBoard(
       holdState: binds ? "held" : "requested",
       holdStatusLabel: holdStatusLabel(h),
       releaseDate: h.release_date ?? null,
-      clock: holdDeadlineStatus(res.status, h, today),
-      noDeadline: binds && res.status === "option" && !h.release_date,
+      clock: holdDeadlineStatus(res.status, h, today, undefined, res.start_date),
+      // S3e-4b: "held, but nobody wrote down until when" is a live gap on a confirmed group
+      // exactly as it is on an option — and it stops being actionable at the same moment the
+      // clock does, so both use the one `holdDeadlineActionable` test.
+      noDeadline: binds && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,
       officeId: res.office_id ?? null,
       officeCode: (res.office_id && officeCodeById.get(res.office_id)) || "—",
     });

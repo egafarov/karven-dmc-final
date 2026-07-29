@@ -49,15 +49,18 @@ describe("buildHoldsBoard — join, classify, drop what RLS hid", () => {
     const [row] = buildHoldsBoard([H({ status: null, confirmed: true })], RES, OFFICES, TODAY);
     expect(row.holdState).toBe("held");
   });
-  it("the clock runs ONLY for option reservations and only on binding dated lines", () => {
+  it("the clock runs for LIVE reservations and only on binding dated lines", () => {
     const rows = buildHoldsBoard([
       H({ id: "opt", release_date: "2026-07-25" }),
       H({ id: "conf", reservation_id: "r2", release_date: "2026-07-25" }),
       H({ id: "wait", status: "requested", release_date: "2026-07-25" }),
     ], RES, OFFICES, TODAY);
     const byId = Object.fromEntries(rows.map((r) => [r.holdId, r]));
+    // S3e-4b, owner 2026-07-29 — DECISION REVERSED: a CONFIRMED reservation's hold now runs the
+    // clock too (r2 is confirmed). What has NOT changed is the other half of the rule — a Waiting
+    // line binds nothing, so it never counts down whatever its reservation status is.
     expect(byId["opt"].clock.state).toBe("overdue");
-    expect(byId["conf"].clock.state).toBe("none");
+    expect(byId["conf"].clock.state).toBe("overdue");
     expect(byId["wait"].clock.state).toBe("none");
   });
   it("a still-HELD line on a cancelled reservation is KEPT and flagged suspect", () => {
@@ -70,17 +73,19 @@ describe("buildHoldsBoard — join, classify, drop what RLS hid", () => {
     const rows = buildHoldsBoard([H({ reservation_id: "r3", status: "requested" })], RES, OFFICES, TODAY);
     expect(holdOnClosedReservation(rows[0])).toBe(false);
   });
-  it("no-deadline flag: ONLY a held, dateless line on an option reservation — the riskiest unknown", () => {
+  it("no-deadline flag: ONLY a held, dateless line on a LIVE reservation — the riskiest unknown", () => {
     const rows = buildHoldsBoard([
       H({ id: "risky" }),                                        // held, option, no date
       H({ id: "asked", status: "requested" }),                   // waiting binds nothing
-      H({ id: "ours", reservation_id: "r2" }),                   // confirmed reservation — rooms are ours
+      H({ id: "ours", reservation_id: "r2" }),                   // confirmed reservation, held, no date
       H({ id: "dated", release_date: "2026-08-10" }),
     ], RES, OFFICES, TODAY);
     const byId = Object.fromEntries(rows.map((r) => [r.holdId, r]));
     expect(byId["risky"].noDeadline).toBe(true);
     expect(byId["asked"].noDeadline).toBe(false);
-    expect(byId["ours"].noDeadline).toBe(false);
+    // S3e-4b: "held with nobody writing down until when" is just as blind on a confirmed group as
+    // on an option, so this row is now flagged too (it used to be excluded as "rooms are ours").
+    expect(byId["ours"].noDeadline).toBe(true);
     expect(byId["dated"].noDeadline).toBe(false);
   });
   it("urgency sort: overdue first, then the dateless held-on-option unknowns, then due soon, then dated", () => {
@@ -115,7 +120,9 @@ describe("filterHoldsBoard — the chips the screen offers", () => {
   it("view: overdue / due_soon / no_deadline / held / requested", () => {
     expect(F({ view: "overdue" }).map((r) => r.holdId)).toEqual(["a"]);
     expect(F({ view: "due_soon" }).map((r) => r.holdId)).toEqual(["b"]);
-    expect(F({ view: "no_deadline" })).toEqual([]);
+    // "d" is held on the CONFIRMED reservation r2 with no release date — S3e-4b makes that a
+    // no-deadline row (it used to be excluded because the reservation was not on option).
+    expect(F({ view: "no_deadline" }).map((r) => r.holdId)).toEqual(["d"]);
     expect(F({ view: "held" }).map((r) => r.holdId).sort()).toEqual(["a", "b", "d"]);
     expect(F({ view: "requested" }).map((r) => r.holdId)).toEqual(["c"]);
   });

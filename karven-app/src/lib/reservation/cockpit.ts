@@ -78,7 +78,7 @@ export function attentionFlags(r: CockpitRes, today: string): Flag[] {
     if (rel.state === "overdue") out.push({ level: "red", text: `⏰ release overdue ${Math.abs(rel.daysLeft ?? 0)}d` });
     else if (rel.state === "due_soon") out.push({ level: "amber", text: `⏰ release ${rel.daysLeft}d` });
   } else {
-    out.push(...holdAlertFlags(holdDeadlineAlert(r.status, r.optionReleaseDate, r.derivedRelease, today)));
+    out.push(...holdAlertFlags(holdDeadlineAlert(r.status, r.optionReleaseDate, r.derivedRelease, today, undefined, r.startDate)));
   }
 
   return out;
