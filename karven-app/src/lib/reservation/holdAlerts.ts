@@ -159,7 +159,12 @@ export function holdAlertFlags(a: HoldDeadlineAlert): { level: "red" | "amber"; 
     const n = Math.abs(a.clock.daysLeft ?? 0);
     out.push({ level: "red", text: option ? `⏰ release overdue ${n}d` : `⏰ ${T.overdue} ${n}d` });
   } else if (a.clock.state === "due_soon") {
-    out.push({ level: "amber", text: option ? `⏰ release ${a.clock.daysLeft}d` : `⏰ ${T.due_soon} ${a.clock.daysLeft}d` });
+    // Bare countdown in BOTH vocabularies — "due soon 3d" would state the same fact twice, and the
+    // option chip beside it is the bare form. The full "Hotel release due soon" label is for the
+    // dashboard and the board, where it stands on its own rather than in front of a number.
+    // Capitalised in the operational vocabulary to match its overdue twin above, which takes the
+    // owner's LOCKED "Hotel release overdue" verbatim: one voice per vocabulary, no drift.
+    out.push({ level: "amber", text: option ? `⏰ release ${a.clock.daysLeft}d` : `⏰ Hotel release ${a.clock.daysLeft}d` });
   }
   if (a.issue === "unbacked") out.push({ level: "amber", text: T.unbacked });
   if (a.issue === "mismatch") out.push({ level: "amber", text: T.mismatch });

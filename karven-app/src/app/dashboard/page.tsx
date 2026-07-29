@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { signout } from "../login/actions";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { sumPayments, balance } from "@/lib/payment/balance";
-import { holdDeadlineAlert, holdAlertText, HOLD_ALERT_STATUSES, type HoldDeadlineAlert } from "@/lib/reservation/holdAlerts";
+import { holdDeadlineAlert, holdAlertText, holdDeadlineActionable, type HoldDeadlineAlert } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
@@ -39,13 +39,14 @@ export default async function Dashboard() {
   const pays = payments ?? [];
 
   // S3e-4 — the minimal classifier diet for the deadline-truth alerts: which holds BIND and
-  // their dates, fetched ONLY for LIVE reservations (option / confirmed / in_operation —
-  // the statuses whose deadline the classifier runs on, widened by S3e-4b) so the row count
-  // stays far below the PostgREST cap.
+  // their dates, fetched ONLY for reservations whose deadline is still ACTIONABLE. That is the
+  // very predicate the classifier itself gates on (live status — option / confirmed /
+  // in_operation, widened by S3e-4b — AND the tour has not started), so the fetch can never
+  // drift from what is able to alert, and the row count stays far below the PostgREST cap.
   // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
   // the panel degrades to the legacy stored-date clock instead of inventing truth chips out
   // of rows it never saw. RLS scopes the rows to what this user may see.
-  const liveIds = res.filter((x) => HOLD_ALERT_STATUSES.includes(x.status)).map((x) => x.id as string);
+  const liveIds = res.filter((x) => holdDeadlineActionable(x.status, x.start_date as string | null, today)).map((x) => x.id as string);
   const { data: holdRows, error: holdErr } = liveIds.length
     ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", liveIds)
     : { data: [], error: null };
@@ -155,7 +156,7 @@ export default async function Dashboard() {
         {/* Needs attention */}
         <section className="grid gap-4 lg:grid-cols-2">
           <Panel title="Hotel hold deadlines" accent={deadlineAlerts.length > 0}>
-            {deadlineAlerts.length === 0 ? <Empty>No hotel hold deadline needs attention.</Empty> : (
+            {deadlineAlerts.length === 0 ? <Empty>No hotel hold deadline is due soon.</Empty> : (
               <ul className="divide-y divide-slate-100">
                 {deadlineAlerts.map((x) => (
                   <li key={x.id} className="flex items-center justify-between py-2 text-sm">
@@ -170,7 +171,7 @@ export default async function Dashboard() {
                         <span
                           className="rounded bg-amber-100 px-2 py-0.5 text-right text-[11px] font-bold text-amber-800"
                           title={x.alert.issue === "unbacked"
-                            ? "No BINDING hold carries a date that stands behind this deadline — confirm a hold with its release date, or set the date deliberately."
+                            ? "No confirmed hold carries a date behind this deadline — confirm a hold with its release date, or set the date deliberately."
                             : "The stored reservation deadline and the held-room minimum disagree — open the reservation; one of the two may even be missing."}
                         >
                           {holdAlertText(x.alert.vocabulary)[x.alert.issue]}

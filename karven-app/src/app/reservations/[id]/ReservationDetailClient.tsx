@@ -7,7 +7,7 @@ import { tourStarted } from "@/lib/reservation/phase";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
 import { releaseCountdown } from "@/lib/reservation/option";
-import { HOLD_ALERT_STATUSES, HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
+import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
 import { canHoldAction } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
@@ -138,18 +138,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     setOptSeed(r.option_release_date ?? "");
     setOptDate(r.option_release_date ?? "");
   }
-  // S3e-4b — the deadline block is live for option / confirmed / in_operation. `deadlineVocab`
-  // decides the WORDS: only a true option may say "option"; a confirmed booking speaks about the
-  // hotel's deadline instead. Closed statuses keep the clock silent, exactly as before.
-  const deadlineLive = HOLD_ALERT_STATUSES.includes(r.status);
+  // S3e-4b — the deadline block is live exactly while the deadline is still ACTIONABLE: a live
+  // status whose tour has not started. It is deliberately the SAME test the holds board and the
+  // dashboard use, so the four surfaces cannot disagree about one reservation — an earlier draft
+  // of this slice gated the block on the status alone and left its amber chips shouting on a
+  // running tour while every other screen stayed silent. `deadlineVocab` decides the WORDS: only
+  // a true option may say "option"; a confirmed booking speaks about the hotel's deadline instead.
+  const deadlineLive = holdDeadlineActionable(r.status, r.start_date, today);
   const deadlineVocab = holdAlertVocabulary(r.status);
   const deadlineHeading = deadlineVocab === "option" ? HOLD_DEADLINE_HEADING.option : HOLD_DEADLINE_HEADING.operational;
   /** The same heading inside a sentence — every confirm dialog must name the deadline the way
    *  this reservation's own status names it, never "option" on a confirmed booking. */
   const deadlineWord = deadlineHeading.toLowerCase();
-  // The clock additionally stops once the tour has begun: a release date always falls before the
-  // stay, so counting days while the group is in the hotel would show red on every running tour.
-  const opt = holdDeadlineActionable(r.status, r.start_date, today) ? releaseCountdown(r.option_release_date, today) : { state: "none" as const, daysLeft: null };
+  const opt = deadlineLive ? releaseCountdown(r.option_release_date, today) : { state: "none" as const, daysLeft: null };
 
   const holds = props.holds ?? [];
   const holdSum = holdsSummary(holds);
@@ -464,20 +465,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   that carries a date and has no holds at all, and of one whose last hold was closed
                   or deleted a minute ago. Both mean the identical thing to an operator — nobody is
                   holding these rooms — and the wording must not quietly pick one of them. */}
-              {unbackedDeadline && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ No held rooms behind this deadline — no hotel hold stands behind it. Confirm a hold, or set the date deliberately.</span>}
+              {unbackedDeadline && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">⚠ No held rooms behind this deadline. Confirm a hold, or set the date deliberately.</span>}
               {/* "On option with no deadline at all" had no signal whatsoever: none of the three chips
                   below render without a date, so the riskiest state on this screen looked like the
                   calmest one. */}
               {/* …and on a SOLD booking the same emptiness is not a warning at all unless rooms are
                   actually standing at a hotel: a confirmed group with no holds has no reason to own
                   a release date, and a permanent amber chip about one would be pure noise. The board
-                  applies the identical test (holdsBoard `noDeadline` requires a binding line). */}
-              {!r.option_release_date && (deadlineVocab === "option" || holds.some(holdBinds)) && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">{deadlineVocab === "option" ? "⚠ No release deadline set for this option" : "⚠ No hotel release deadline set"}</span>}
+                  requires a binding line for its own "No deadline" flag, so the two agree. */}
+              {!r.option_release_date && (deadlineVocab === "option" || holds.some(holdBinds)) && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">{deadlineVocab === "option" ? "⚠ No release deadline set for this option" : "⚠ No hotel hold deadline set"}</span>}
               {/* The clock chips speak the status's own vocabulary. "release or confirm now" is an
                   OPTION instruction — telling an already-confirmed booking to confirm is the exact
                   thing S3e-4b forbids, so the operational form names the hotel and stops there. */}
               {opt.state === "overdue" && <span className="rounded bg-red-100 px-2 py-1 text-xs font-bold text-red-700">{deadlineVocab === "option" ? `⛔ Overdue by ${Math.abs(opt.daysLeft ?? 0)} day(s) — release or confirm now` : `⛔ ${holdAlertText(deadlineVocab).overdue} by ${Math.abs(opt.daysLeft ?? 0)} day(s)`}</span>}
-              {opt.state === "due_soon" && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">{deadlineVocab === "option" ? `⚠ Due in ${opt.daysLeft} day(s)` : `⚠ ${holdAlertText(deadlineVocab).due_soon} — ${opt.daysLeft} day(s)`}</span>}
+              {opt.state === "due_soon" && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">{deadlineVocab === "option" ? `⚠ Due in ${opt.daysLeft} day(s)` : `⚠ Hotel release in ${opt.daysLeft} day(s)`}</span>}
               {/* …and the calm chip must not win the row. "12 day(s) left" beside a deadline no hold
                   backs, or one the holds have already moved past, is the reassuring half of a
                   contradiction — the amber chip above is the true half. Overdue/due-soon still
@@ -598,16 +599,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                         <td><input type="checkbox" aria-label="Hotel hold confirmed" checked={h.confirmed} disabled={!mayEditHold || !active || (binds && !mayReleaseHold)} onChange={(e) => tickConfirmed(h, e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" /></td>
                         {/* S3e-3 — ONE word per state, taken from the shared vocabulary, so the table,
                             the confirmations and the tests cannot drift apart. The per-hold clock only
-                            appears on a hold that actually BINDS, and only while the RESERVATION is
-                            still on option: counting days on a Waiting, Released or Cancelled line — or
-                            on any line of a booking that is already confirmed, cancelled or archived —
-                            would invent urgency that does not exist, because no room is standing behind
-                            it and no deadline is running. And an overdue chip is a WARNING and nothing else —
-                            no hold is ever released or cancelled automatically, however late it is. */}
+                            appears on a hold that actually BINDS, and only while the RESERVATION's
+                            deadline is still ACTIONABLE (S3e-4b: a live status whose tour has not
+                            started): counting days on a Waiting, Released or Cancelled line — or on any
+                            line of a closed booking, or of a tour already under way — would invent
+                            urgency that does not exist, because no room is standing behind it and
+                            nothing can be released any more. The chip takes its WORDS from the same
+                            vocabulary as the deadline above it, so one reservation cannot be told
+                            "Overdue" here and "Hotel release overdue" three lines higher. And an overdue
+                            chip is a WARNING and nothing else — no hold is ever released or cancelled
+                            automatically, however late it is. */}
                         <td className="whitespace-nowrap pr-2 text-xs no-underline">
                           <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${tone === "held" ? "bg-emerald-100 text-emerald-700" : tone === "waiting" ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-500"}`}>{holdStatusLabel(h)}</span>
-                          {hStat.state === "overdue" && <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700">⛔ Overdue by {Math.abs(hStat.daysLeft ?? 0)} day(s)</span>}
-                          {hStat.state === "due_soon" && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">⚠ Due in {hStat.daysLeft} day(s)</span>}
+                          {hStat.state === "overdue" && <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-700">{deadlineVocab === "option" ? `⛔ Overdue by ${Math.abs(hStat.daysLeft ?? 0)} day(s)` : `⛔ ${holdAlertText(deadlineVocab).overdue} by ${Math.abs(hStat.daysLeft ?? 0)} day(s)`}</span>}
+                          {hStat.state === "due_soon" && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">{deadlineVocab === "option" ? `⚠ Due in ${hStat.daysLeft} day(s)` : `⚠ Hotel release in ${hStat.daysLeft} day(s)`}</span>}
                           {setsDeadline && <span className="ml-1 text-[11px] font-semibold text-slate-500">sets the deadline above</span>}
                           {roomsCaption && <span className="ml-1 text-[11px] text-slate-500">{roomsCaption}</span>}
                         </td>

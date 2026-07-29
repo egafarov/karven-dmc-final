@@ -182,7 +182,9 @@ describe("holdAlertFlags — chips for an attention column", () => {
   });
   it("confirmed, due soon: the amber clock chip speaks the operational words too", () => {
     expect(holdAlertFlags(holdDeadlineAlert("confirmed", "2026-07-30", "2026-07-30", TODAY, undefined, "2026-08-20"))).toEqual([
-      { level: "amber", text: "⏰ Hotel release due soon 2d" },
+      // Bare countdown, not "due soon 2d": the number already says how soon, and the chip must
+      // read like its option twin ("⏰ release 2d") with the hotel named instead of the option.
+      { level: "amber", text: "⏰ Hotel release 2d" },
     ]);
   });
   it("a tour already under way carries no chips at all", () => {

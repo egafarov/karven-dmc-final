@@ -29,6 +29,11 @@ const VIEWS: { key: HoldsBoardView; label: string }[] = [
 const clockChip = (r: HoldsBoardRow): { text: string; cls: string } | null => {
   const T = holdAlertText(holdAlertVocabulary(r.resStatus));
   if (r.clock.state === "overdue") return { text: `${T.overdue} ${Math.abs(r.clock.daysLeft ?? 0)}d`, cls: "bg-red-100 text-red-700" };
+  // Both states take the LOCKED phrase verbatim, and the dashboard panel builds its chip the
+  // same way — a person moving between the board and the dashboard reads the identical words
+  // about the identical row. (The dense cockpit and header chips use the short "Hotel release
+  // Nd" form instead: they mirror the option chips' short "release Nd" and have no "· Nd left"
+  // tail to hang a longer phrase on.)
   if (r.clock.state === "due_soon") return { text: `${T.due_soon} · ${r.clock.daysLeft}d left`, cls: "bg-amber-100 text-amber-800" };
   return null;
 };

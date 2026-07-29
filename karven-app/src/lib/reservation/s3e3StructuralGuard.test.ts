@@ -210,10 +210,13 @@ describe("a deadline nothing backs is SAID out loud, never dressed up", () => {
   it("the three amber facts are on the screen, not only in the code", () => {
     // "back" reworded to "behind" by the owner 2026-07-29 — to an ESL operator "back" read as a
     // verb ("give back"), which is the opposite of what this sentence means.
-    expect(section).toContain("⚠ No held rooms behind this deadline — no hotel hold stands behind it. Confirm a hold, or set the date deliberately.");
+    // The trailing "— no hotel hold stands behind it" said the opening clause again in other
+    // words; the locked sentence plus the action is the whole message.
+    expect(section).toContain("⚠ No held rooms behind this deadline. Confirm a hold, or set the date deliberately.");
     expect(section).toContain("⚠ Holds now point to {holdSum.derivedRelease} — re-save a hold to apply it");
-    // The dateless warning follows the status vocabulary too (S3e-4b).
-    expect(section).toContain('{deadlineVocab === "option" ? "⚠ No release deadline set for this option" : "⚠ No hotel release deadline set"}');
+    // The dateless warning follows the status vocabulary too (S3e-4b), and names the deadline
+    // the same way the heading right above it does ("Hotel hold deadline").
+    expect(section).toContain('{deadlineVocab === "option" ? "⚠ No release deadline set for this option" : "⚠ No hotel hold deadline set"}');
   });
   it("the warning does not depend on how many rows are left — deleting the last one must not calm it", () => {
     // The question the flag answers is "does anything hold rooms behind this date", and the answer
@@ -357,7 +360,9 @@ describe("the card now opens on a closed booking too — and nothing option-only
     // and in-operation groups, which still hold real rooms against a real date — but it must still
     // disappear on cancelled / archived / completed / draft, whose deadline is spent history.
     expect(section).toContain('{deadlineLive && (');
-    expect(ui).toContain("const deadlineLive = HOLD_ALERT_STATUSES.includes(r.status);");
+    // ...and the gate is the SHARED actionability test, not a bare status list: a tour that has
+    // already started must go quiet here exactly as it does on the board and the dashboard.
+    expect(ui).toContain("const deadlineLive = holdDeadlineActionable(r.status, r.start_date, today);");
   });
   it("the group-threshold warning is an OPTION-time question and does not follow a sold booking", () => {
     // "Below the 10-room group threshold" asks whether to keep building the group. On a confirmed,

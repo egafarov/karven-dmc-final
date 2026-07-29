@@ -4,7 +4,8 @@ import ReservationsClient, { type CockpitRow } from "./ReservationsClient";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { cockpitPax } from "@/lib/reservation/cockpit";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
-import { HOLD_ALERT_STATUSES } from "@/lib/reservation/holdAlerts";
+import { holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 
@@ -30,14 +31,19 @@ export default async function ReservationsPage() {
   ]);
 
   // S3e-4 — the minimal classifier diet for the deadline-truth flags: which holds BIND and
-  // their dates, fetched ONLY for LIVE reservations (option / confirmed / in_operation — the
-  // statuses whose deadline the classifier runs on, widened by S3e-4b) so the row count stays
-  // far below the PostgREST cap.
+  // their dates, fetched ONLY for reservations whose deadline is still ACTIONABLE. That is the
+  // very predicate the cockpit classifier gates on (live status — option / confirmed /
+  // in_operation, widened by S3e-4b — AND the tour has not started), so the fetch can never
+  // drift from what is able to flag, and the row count stays far below the PostgREST cap.
+  // The Baku operational day is recomputed client-side by ReservationsClient; a later `today`
+  // can only make MORE tours count as started, so a row this scope drops is a row the client
+  // also silences — the narrowing can never hide a flag that would otherwise have been shown.
   // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
   // every row degrades to the LEGACY stored-date clock (derived_release: undefined) instead
   // of inventing "unbacked"/"mismatch" chips out of rows it never saw: no truth claims from
   // an unread table. RLS scopes the rows to what this user may see, same as the reservations.
-  const liveIds = (rows ?? []).filter((r) => HOLD_ALERT_STATUSES.includes(r.status as string)).map((r) => r.id as string);
+  const today = operationalToday();
+  const liveIds = (rows ?? []).filter((r) => holdDeadlineActionable(r.status as string, r.start_date as string | null, today)).map((r) => r.id as string);
   const { data: holdRows, error: holdErr } = liveIds.length
     ? await supabase.from("reservation_hold").select("reservation_id, status, confirmed, release_date, rooms, rooms_released").in("reservation_id", liveIds)
     : { data: [], error: null };

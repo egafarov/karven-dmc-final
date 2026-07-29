@@ -78,6 +78,9 @@ describe("S3e-4 — the list and the dashboard actually fetch the holds they cla
   it("the reservations page fetches the minimal hold columns, option-scoped, and derives per reservation", () => {
     expect(listPage).toContain(HOLD_SELECT);
     expect(listPage).toContain('.in("reservation_id", liveIds)');
+    // S3e-4b: the fetch scope IS the classifier's own gate, not a hand-copied status list —
+    // holds are read exactly for the reservations that can still raise a flag.
+    expect(listPage).toContain("holdDeadlineActionable(r.status as string, r.start_date as string | null, today)");
     expect(listPage).toContain("derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : (r.option_release_date as string | null),");
   });
   it("the list screen carries the derived date into the cockpit row", () => {
@@ -87,6 +90,9 @@ describe("S3e-4 — the list and the dashboard actually fetch the holds they cla
   it("the dashboard classifies with the shared classifier and shows the LOCKED issue wording", () => {
     expect(dash).toContain(HOLD_SELECT);
     expect(dash).toContain('.in("reservation_id", liveIds)');
+    // S3e-4b: same shared gate as the list page — one predicate decides both what is fetched
+    // and what may alert, so the two can never disagree about a single reservation.
+    expect(dash).toContain("holdDeadlineActionable(x.status, x.start_date as string | null, today)");
     expect(dash).toContain(
       "holdDeadlineAlert(x.status, x.option_release_date as string | null, holdsReliable ? deriveOptionRelease(holdsByRes.get(x.id) ?? []) : (x.option_release_date as string | null), today, undefined, x.start_date as string | null)",
     );
@@ -147,10 +153,20 @@ describe("S3e-4 — internal only: partner-facing documents never speak this voc
   for (const [name, p] of docs) {
     it(`${name} stays clean of the alert vocabulary`, () => {
       const src = read(...p);
-      expect(src).not.toContain("holdAlerts");
-      expect(src).not.toContain("HOLD_ALERT_TEXT");
-      expect(src).not.toContain("No held rooms behind this deadline");
-      expect(src).not.toContain("Stored deadline differs from held-room deadline");
+      // Import route: every module that carries internal hold vocabulary, not just holdAlerts —
+      // holdDisplay (status labels, per-hold clock) and holdsBoard (CLOSED_STILL_HELD_TEXT) would
+      // put the same internal words on a partner page just as effectively.
+      for (const mod of ["holdAlerts", "holdDisplay", "holdsBoard", "HOLD_ALERT_TEXT", "HOLD_DEADLINE_HEADING"])
+        expect(src, mod).not.toContain(mod);
+      // Copy-paste route: the literal sentences themselves, in BOTH vocabularies (S3e-4b added the
+      // operational set — banning only the option words would have left the new ones unguarded).
+      for (const text of [
+        "No held rooms behind this deadline",
+        "Stored deadline differs from held-room deadline",
+        "Hotel hold deadline",
+        "Hotel release due soon",
+        "Hotel release overdue",
+      ]) expect(src, text).not.toContain(text);
     });
   }
 });

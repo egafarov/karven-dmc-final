@@ -218,7 +218,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
         ? (rel.state === "overdue" ? `release overdue ${Math.abs(rel.daysLeft ?? 0)}d` : `release ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`)
         : (rel.state === "overdue"
           ? `${holdAlertText(holdAlert.vocabulary).overdue} ${Math.abs(rel.daysLeft ?? 0)}d`
-          : `${holdAlertText(holdAlert.vocabulary).due_soon} ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`))
+          : `Hotel release ${rel.daysLeft}d${releaseDate ? ` (${releaseDate})` : ""}`))
       : null,
     releaseLevel: rel.state !== "none" ? (rel.state === "overdue" ? "red" : rel.state === "due_soon" ? "amber" : "ok") : null,
     blackouts: blackouts.map((b) => ({ name: b.name, from_date: b.from_date, to_date: b.to_date })),
