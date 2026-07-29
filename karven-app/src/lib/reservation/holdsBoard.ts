@@ -16,7 +16,7 @@
 // dated lines — a Waiting line shows its date without a countdown, because an unconfirmed ask
 // binds nothing.
 
-import { heldRooms, holdIsActive, holdBinds, type Hold } from "./holds";
+import { heldRooms, holdIsActive, holdBinds, holdNamesDeadline, type Hold } from "./holds";
 import { holdDeadlineStatus, holdRoomTypeLabel, holdStatusLabel } from "./holdDisplay";
 import { holdDeadlineActionable } from "./holdAlerts";
 import type { OptionRelease } from "./option";
@@ -105,7 +105,11 @@ export function buildHoldsBoard(
       // S3e-4b: "held, but nobody wrote down until when" is a live gap on a confirmed group
       // exactly as it is on an option — and it stops being actionable at the same moment the
       // clock does, so both use the one `holdDeadlineActionable` test.
-      noDeadline: binds && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,
+      // HOLD-SEED-0-ROOMS[A]: the test is holdNamesDeadline, not holdBinds. "Held, but nobody wrote
+      // down until when" is only a gap on a row that WOULD name a deadline — a line standing on zero
+      // rooms names none, so a missing date on it is not a gap to chase. Same reading as the clock
+      // one line above and as deriveOptionRelease, so the board cannot disagree with the card.
+      noDeadline: holdNamesDeadline(h) && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,
       officeId: res.office_id ?? null,
       officeCode: (res.office_id && officeCodeById.get(res.office_id)) || "—",
     });

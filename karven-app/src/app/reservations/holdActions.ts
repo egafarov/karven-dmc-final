@@ -20,6 +20,7 @@ import { operationalToday } from "@/lib/time/operationalDay";
 import { cap } from "@/lib/validate";
 import {
   assertHoldAction, assertHoldCreateAllowed, assertHoldNotClosed, assertHoldNotUnheld,
+  assertHoldRoomsBeforeConfirm,
   assertHoldPatchAllowed, roomsChangeAction, HOLD_UPDATABLE_FIELDS, HOLD_NOTE_MAX,
   HOLD_DEFAULT_STATUS, parseHotelName, parseRooms, parseRoomsReleased, parseRoomType,
   parseHoldStatus, parseHoldDate, parseStayDates, resolveCreateReleaseDate, createReleaseAnchor,
@@ -231,6 +232,10 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
   // {status:'held', confirmed:false}: a row that BINDS the deadline (holdBinds reads status) while
   // the UI chip renders "Waiting" (reads confirmed) — the disagreement the update path forbids.
   const confirmed = status === "held";
+  // HOLD-SEED-0-ROOMS[B]: a hold born 'held' must stand on rooms. Judged on the RESOLVED status
+  // above, not on the caller's fields, so { confirmed: true } and { status: 'held' } are refused
+  // alike. A new hold has nothing released yet, hence rooms_released: 0.
+  assertHoldRoomsBeforeConfirm({ rooms, rooms_released: 0 }, { status });
 
   const { error: ei } = await supabase.from("reservation_hold").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
@@ -307,6 +312,12 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   }
 
   const clean = normalizeHoldPatch(requested, row);
+  // HOLD-SEED-0-ROOMS[B]: refuse to mark a hold Confirmed/Held while it stands on no rooms.
+  // Judged on `clean`, AFTER normalizeHoldState has resolved status vs the legacy boolean, so the
+  // two spellings of "confirm" cannot diverge — and on the rooms the patch itself carries, so
+  // typing a count and confirming in the SAME save is allowed. A patch that does not touch the
+  // state is not a confirmation, so an existing 0-room held row stays editable and releasable.
+  assertHoldRoomsBeforeConfirm(row, clean);
   // COMPARE-AND-SWAP on exactly the columns the guards above judged. Every decision made so far —
   // closed?, un-hold?, is this a room cut? — was taken against a row read a moment ago. Another
   // user confirming the hold, or raising its count, inside that window would turn an approved

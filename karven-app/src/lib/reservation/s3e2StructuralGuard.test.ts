@@ -577,3 +577,62 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       .toBeLessThan(costs.indexOf("option_release_date: clean"));
   });
 });
+
+// ── HOLD-SEED-0-ROOMS[B] — the confirm guard must actually be WIRED, not merely written ───────
+// A pure guard nobody calls is worth nothing. holdGuards.test.ts proves the RULE; these pin that
+// both doors into 'held' — create and update — really pass through it, and at the right moment.
+describe("HOLD-SEED-0-ROOMS[B] — confirming an empty hold is refused on BOTH write paths", () => {
+  const actions = read("app", "reservations", "holdActions.ts");
+  const guards = read("lib", "reservation", "holdGuards.ts");
+
+  it("the rule lives in the pure guards, with the operator's sentence in ONE place", () => {
+    expect(guards).toContain('export const HOLD_CONFIRM_NEEDS_ROOMS = "Enter room count before confirming this hold.";');
+    expect(guards).toContain("export function assertHoldRoomsBeforeConfirm(");
+    // the sentence is never hand-typed into an action — it is imported from the one constant
+    expect(actions, "the message must not be restated in the action layer")
+      .not.toContain("Enter room count before confirming");
+  });
+
+  it("UPDATE refuses AFTER normalization, so both spellings of confirm are covered", () => {
+    expect(actions).toContain("assertHoldRoomsBeforeConfirm(row, clean);");
+    // …and it must be judged on the NORMALIZED patch: normalizeHoldState resolves `status` vs the
+    // legacy `confirmed` boolean, so checking the raw patch could miss one spelling.
+    expect(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"),
+      "the guard must read the normalized patch, not the raw one")
+      .toBeLessThan(actions.indexOf("assertHoldRoomsBeforeConfirm(row, clean);"));
+    // …and it must refuse BEFORE the row is written.
+    expect(actions.indexOf("assertHoldRoomsBeforeConfirm(row, clean);"),
+      "the guard must run BEFORE the update")
+      .toBeLessThan(actions.indexOf('let q = supabase.from("reservation_hold").update(clean).eq("id", id);'));
+  });
+
+  it("CREATE refuses a hold born 'held' with no rooms, before the insert", () => {
+    expect(actions).toContain("assertHoldRoomsBeforeConfirm({ rooms, rooms_released: 0 }, { status });");
+    // judged on the RESOLVED status, which addHold derives itself — never on the caller's fields
+    expect(actions.indexOf('const confirmed = status === "held";'),
+      "the status must be resolved before the guard reads it")
+      .toBeLessThan(actions.indexOf("assertHoldRoomsBeforeConfirm({ rooms, rooms_released: 0 }, { status });"));
+    expect(actions.indexOf("assertHoldRoomsBeforeConfirm({ rooms, rooms_released: 0 }, { status });"),
+      "the guard must run BEFORE the insert")
+      .toBeLessThan(actions.indexOf('const { error: ei } = await supabase.from("reservation_hold").insert({'));
+  });
+
+  it("SEEDING is untouched — createDefaultHolds still inserts rooms: 0, and is not blocked", () => {
+    // The owner's decision was to refuse the CONFIRMATION, explicitly not to seed a fake room.
+    expect(actions, "seeded holds must still be born with no room count")
+      .toContain("rooms: 0, rooms_released: 0, release_date: suggested,");
+    expect(actions, "…and still born WAITING, which the guard does not judge")
+      .toContain("status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,");
+  });
+
+  it("no migration, no RLS, no policy or grant rides along with this rule", () => {
+    for (const src of [guards, actions])
+      for (const forbidden of ["CREATE POLICY", "ALTER POLICY", "DROP POLICY", "GRANT ", "ALTER TABLE", "CREATE INDEX"])
+        // DDL only. "0079" is NOT forbidden and must not be: both files deliberately carry prose
+        // saying the deferred migration is still required, and deleting that warning to satisfy a
+        // string check would be exactly the wrong trade. The warning is re-asserted below.
+        expect(src.includes(forbidden), `${forbidden} must not appear in an app-only slice`).toBe(false);
+    expect(actions, "the standing 0079 warning must survive this slice, unweakened")
+      .toContain("0079 REMAINS REQUIRED");
+  });
+});

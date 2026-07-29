@@ -2,7 +2,7 @@
 // S3e-3 keeps every operator-facing word for a hold in ONE place, so the table, the badges and the
 // tests cannot drift apart. It adds NO rule: what binds, what is active and how many rooms stand
 // still comes from holds.ts, and the clock still comes from option.ts.
-import { holdBinds, heldRooms, type Hold } from "./holds";
+import { holdBinds, holdNamesDeadline, heldRooms, type Hold } from "./holds";
 import { releaseCountdown, type OptionRelease } from "./option";
 import { holdDeadlineActionable } from "./holdAlerts";
 import {
@@ -79,11 +79,23 @@ export function holdStatusTone(h: Pick<Hold, "status" | "confirmed">): HoldTone 
 /** Whether a hold currently binds the reservation deadline — re-exported for the same reason. */
 export { holdBinds };
 
+/** Whether a hold NAMES a deadline — binding AND still standing on rooms. Re-exported alongside
+ *  holdBinds so a screen takes both readings from one import and cannot pick a third. Use this one
+ *  for anything that shows a DATE or a CLOCK; holdBinds stays the lifecycle answer. */
+export { holdNamesDeadline };
+
 /** Same warning window as the reservation-level option deadline, on purpose. */
 export const HOLD_DUE_SOON_DAYS = 4;
 
-/** Per-hold clock. Only a BINDING hold that carries a date has one: a Waiting, Released or
- *  Cancelled row holds no space, so counting days on it would invent urgency that does not exist.
+/** Per-hold clock. Only a hold that NAMES a deadline gets one: a Waiting, Released or Cancelled
+ *  row holds no space, so counting days on it would invent urgency that does not exist.
+ *
+ *  HOLD-SEED-0-ROOMS[A] widened that same sentence to its logical end. A row can read "Held" and
+ *  still stand on ZERO rooms — seeded at 0 and confirmed, or released room-by-room to nothing while
+ *  nobody flipped the status — and it holds no space either. The gate is therefore
+ *  holdNamesDeadline (binding AND rooms still standing), the SAME reading deriveOptionRelease uses,
+ *  so the row chip and the reservation deadline above it cannot tell two different stories: this
+ *  clock going quiet and that date disappearing are now one decision, not two.
  *
  *  The RESERVATION's own status decides whether it runs at all — which is why that status is the
  *  first argument here, and why it is passed straight through rather than assumed. On a cancelled,
@@ -110,7 +122,7 @@ export function holdDeadlineStatus(
   /** Tour start — once the group is in the hotel the date is behind us and stops counting down. */
   startDate?: string | null,
 ): OptionRelease {
-  if (!holdBinds(h) || !h.release_date) return { state: "none", daysLeft: null };
+  if (!holdNamesDeadline(h) || !h.release_date) return { state: "none", daysLeft: null };
   if (!holdDeadlineActionable(reservationStatus, startDate, today)) return { state: "none", daysLeft: null };
   return releaseCountdown(h.release_date, today, warnDays);
 }

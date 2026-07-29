@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { deriveOptionRelease, holdsSummary, holdBinds, holdIsActive, heldRooms, type Hold } from "./holds";
+import { deriveOptionRelease, holdsSummary, holdBinds, holdIsActive, heldRooms, holdNamesDeadline, type Hold } from "./holds";
 
-const h = (confirmed: boolean, release_date: string | null, rooms = 0): Hold => ({ confirmed, release_date, rooms });
+// `rooms` defaults to ONE, not nought. Since HOLD-SEED-0-ROOMS[A] a hold standing on zero rooms
+// names no deadline (holdNamesDeadline), so a helper that defaulted to 0 would quietly turn every
+// deadline expectation below into a test of the empty case — all of them passing for the wrong
+// reason. A hold under test holds a room unless a test says otherwise; the zero case is exercised
+// deliberately, by name, in the HOLD-SEED-0-ROOMS block at the end of this file.
+const h = (confirmed: boolean, release_date: string | null, rooms = 1): Hold => ({ confirmed, release_date, rooms });
 
 describe("hold rules", () => {
   it("deriveOptionRelease: earliest CONFIRMED release date wins", () => {
@@ -34,7 +39,8 @@ describe("hold rules", () => {
 });
 
 // ── S3e-2 — the 0078 lifecycle, and the rule that protects a manually entered deadline ────────
-const s = (status: string | null, release_date: string | null, rooms = 0, rooms_released = 0): Hold =>
+// Same reason as `h` above: one room by default, so a lifecycle test measures the lifecycle.
+const s = (status: string | null, release_date: string | null, rooms = 1, rooms_released = 0): Hold =>
   ({ confirmed: false, status, release_date, rooms, rooms_released });
 
 describe("S3e-2 hold lifecycle", () => {
@@ -85,5 +91,79 @@ describe("S3e-2 hold lifecycle", () => {
   });
   it("legacy rows with no status keep the old confirmed-only behaviour", () => {
     expect(deriveOptionRelease([h(true, "2026-07-20"), h(false, "2026-07-01")])).toBe("2026-07-20");
+  });
+});
+
+// ── HOLD-SEED-0-ROOMS[A] — a hold that holds nothing names no deadline ────────────────────────
+// Two shapes an operator really produces: a SEED row confirmed at 0 rooms, and a real allotment
+// released room-by-room to 0 while the status still reads 'held'. Both used to name the
+// reservation's option-release deadline and keep a release-overdue alarm running for hotel space
+// that had already gone back.
+const zero = (over: Partial<Hold> = {}): Hold =>
+  ({ confirmed: false, status: "held", release_date: "2026-07-05", rooms: 0, ...over });
+
+describe("HOLD-SEED-0-ROOMS: zero rooms held, zero deadline named", () => {
+  it("a SEED hold confirmed at 0 rooms names no deadline", () => {
+    expect(holdNamesDeadline(zero())).toBe(false);
+    expect(deriveOptionRelease([zero()])).toBe(null);
+    expect(holdsSummary([zero()]).derivedRelease).toBe(null);
+  });
+
+  it("an allotment released room-by-room down to 0 stops naming one, status notwithstanding", () => {
+    const emptied = zero({ rooms: 20, rooms_released: 20 });
+    expect(heldRooms(emptied)).toBe(0);
+    expect(holdNamesDeadline(emptied)).toBe(false);
+    expect(deriveOptionRelease([emptied])).toBe(null);
+    // …while one room still standing keeps the deadline alive: the rule is "nothing held", not
+    // "something was given back".
+    const almost = zero({ rooms: 20, rooms_released: 19 });
+    expect(holdNamesDeadline(almost)).toBe(true);
+    expect(deriveOptionRelease([almost])).toBe("2026-07-05");
+  });
+
+  it("legacy confirmed = true with no rooms names no deadline either", () => {
+    expect(holdNamesDeadline({ confirmed: true, release_date: "2026-06-01", rooms: 0 })).toBe(false);
+    expect(deriveOptionRelease([{ confirmed: true, release_date: "2026-06-01", rooms: 0 }])).toBe(null);
+  });
+
+  it("an empty hold never masks a real one — the earliest ROOMS-CARRYING date wins", () => {
+    // The empty row carries the EARLIEST date, so before this rule it won and pulled the whole
+    // reservation's deadline forward onto space nobody held.
+    expect(deriveOptionRelease([
+      zero({ release_date: "2026-06-01" }),
+      zero({ release_date: "2026-07-10", rooms: 5 }),
+    ])).toBe("2026-07-10");
+  });
+
+  it("holdBinds is UNCHANGED — the authorization guards still read the lifecycle alone", () => {
+    // This is the regression guard for the fix itself. holdGuards.unholdAction() calls holdBinds()
+    // with a hard-coded rooms: 0 because it judges a STATUS transition; if the room test were ever
+    // folded into holdBinds(), that guard would see every row as non-binding and a Regular could
+    // take a confirmed allotment out of 'held' as an ordinary edit. Keep these two apart.
+    expect(holdBinds(zero())).toBe(true);
+    expect(holdBinds({ confirmed: true, status: "held", release_date: null, rooms: 0 })).toBe(true);
+    expect(holdNamesDeadline(zero())).toBe(false);
+  });
+
+  it("released / cancelled still lose on the lifecycle, whatever their room count says", () => {
+    for (const st of ["released", "cancelled"])
+      expect(holdNamesDeadline({ confirmed: true, status: st, release_date: "2026-06-01", rooms: 9 })).toBe(false);
+    // and a waiting hold with real rooms is still only an ask
+    expect(holdNamesDeadline({ confirmed: false, status: "requested", release_date: "2026-06-01", rooms: 9 })).toBe(false);
+  });
+
+  it("room COUNTS are untouched — only the deadline changed", () => {
+    // holdsSummary already counted an empty hold as zero rooms; the fix must not move these.
+    // The emptied hold deliberately carries the EARLIER date, so derivedRelease can only come out
+    // as the later one if the empty row really was skipped — with both rows on the same date this
+    // assertion would pass under the OLD rule too, and prove nothing.
+    const sum = holdsSummary([
+      zero({ rooms: 20, rooms_released: 20, release_date: "2026-06-01" }),
+      zero({ rooms: 4 }),
+    ]);
+    expect(sum.confirmedRooms).toBe(4);
+    expect(sum.totalRooms).toBe(4);
+    expect(sum.releasedRooms).toBe(20);
+    expect(sum.derivedRelease).toBe("2026-07-05");   // named by the 4-room hold, not the empty one
   });
 });
