@@ -6,8 +6,12 @@ import type { Hold } from "./holds";
 
 const TODAY = "2026-07-28";
 
-describe("holdDeadlineAlert — status gate (the option clock runs only on option)", () => {
-  for (const status of ["draft", "confirmed", "in_operation", "completed", "cancelled", "archived"]) {
+describe("holdDeadlineAlert — status gate (the clock runs on every LIVE reservation)", () => {
+  // S3e-4b, owner 2026-07-29 — DECISION REVERSED. `confirmed` and `in_operation` used to be in the
+  // silent list below, on the reasoning that once a booking is confirmed its rooms are ours and the
+  // release date is spent history. The owner overruled it: a confirmed group very often still sits
+  // on a hotel block whose unnamed rooms carry a real release date, and staying silent hid it.
+  for (const status of ["draft", "completed", "cancelled", "archived"]) {
     it(`${status}: no clock, no issue — the stored date is history, not a promise`, () => {
       const a = holdDeadlineAlert(status, "2026-07-20", "2026-08-05", TODAY);
       expect(a.issue).toBe("none");
@@ -15,9 +19,38 @@ describe("holdDeadlineAlert — status gate (the option clock runs only on optio
       expect(a.effectiveDate).toBeNull();
     });
   }
+  for (const status of ["option", "confirmed"]) {
+    it(`${status} before departure: the deadline is live — it classifies like every live status`, () => {
+      const a = holdDeadlineAlert(status, "2026-07-20", "2026-08-05", TODAY, undefined, "2026-09-01");
+      expect(a.clock.state).toBe("overdue");   // earliest of the two dates is already past
+      expect(a.issue).toBe("mismatch");
+      expect(a.effectiveDate).toBe("2026-07-20");
+    });
+  }
+  // Owner decision 2026-07-29 (2nd ruling, after the S3e-4b review): a release date always falls
+  // BEFORE the stay, so once the group is in the hotel there is nothing left to release. Counting
+  // days there would show red on every running tour for its whole duration.
+  it("in_operation: silent by status alone — a tour under way has nothing left to release", () => {
+    const a = holdDeadlineAlert("in_operation", "2026-07-20", "2026-08-05", TODAY);
+    expect(a.clock.state).toBe("none");
+    expect(a.issue).toBe("none");
+  });
+  it("confirmed whose tour has already STARTED: silent too", () => {
+    const a = holdDeadlineAlert("confirmed", "2026-07-20", "2026-08-05", TODAY, undefined, "2026-07-01");
+    expect(a.clock.state).toBe("none");
+    expect(a.issue).toBe("none");
+  });
+  it("confirmed departing TOMORROW is still live — the cut-off is the start date, not 'soon'", () => {
+    expect(holdDeadlineAlert("confirmed", "2026-07-20", null, TODAY, undefined, "2026-07-29").clock.state).toBe("overdue");
+  });
+  it("only a true option speaks the option vocabulary; a sold booking speaks the operational one", () => {
+    expect(holdDeadlineAlert("option", "2026-08-01", "2026-08-01", TODAY).vocabulary).toBe("option");
+    for (const status of ["confirmed", "in_operation", "completed", "cancelled", "archived", "draft"])
+      expect(holdDeadlineAlert(status, "2026-08-01", "2026-08-01", TODAY).vocabulary).toBe("operational");
+  });
   it("option with no stored and no derived date: nothing to alert on", () => {
     expect(holdDeadlineAlert("option", null, null, TODAY)).toEqual({
-      issue: "none", clock: { state: "none", daysLeft: null },
+      issue: "none", vocabulary: "option", clock: { state: "none", daysLeft: null },
       effectiveDate: null, storedDate: null, derivedDate: null,
     });
   });
@@ -87,7 +120,7 @@ describe("HOLD_ALERT_TEXT — the exact operator wording, locked", () => {
   it("says exactly what the S3e-4 task ordered", () => {
     expect(HOLD_ALERT_TEXT.due_soon).toBe("Due soon");
     expect(HOLD_ALERT_TEXT.overdue).toBe("Overdue");
-    expect(HOLD_ALERT_TEXT.unbacked).toBe("No held rooms back this deadline");
+    expect(HOLD_ALERT_TEXT.unbacked).toBe("No held rooms behind this deadline");
     expect(HOLD_ALERT_TEXT.mismatch).toBe("Stored deadline differs from held-room deadline");
   });
 });
@@ -129,13 +162,38 @@ describe("holdAlertFlags — chips for an attention column", () => {
   it("due_soon + unbacked: two amber chips", () => {
     expect(holdAlertFlags(holdDeadlineAlert("option", "2026-07-30", null, TODAY))).toEqual([
       { level: "amber", text: "⏰ release 2d" },
-      { level: "amber", text: "No held rooms back this deadline" },
+      { level: "amber", text: "No held rooms behind this deadline" },
     ]);
   });
   it("calm backed deadline: no chips at all", () => {
     expect(holdAlertFlags(holdDeadlineAlert("option", "2026-09-01", "2026-09-01", TODAY))).toEqual([]);
   });
-  it("non-option reservation: no chips", () => {
-    expect(holdAlertFlags(holdDeadlineAlert("confirmed", "2026-07-01", null, TODAY))).toEqual([]);
+  it("CLOSED reservation: no chips — the deadline is history", () => {
+    for (const status of ["completed", "cancelled", "archived", "draft"])
+      expect(holdAlertFlags(holdDeadlineAlert(status, "2026-07-01", null, TODAY))).toEqual([]);
+  });
+  // S3e-4b — a confirmed / in-operation booking DOES get chips now, and they must not sound like
+  // an option: the owner's operational wording names the hotel's deadline instead.
+  it("confirmed reservation: chips appear, in the operational vocabulary", () => {
+    expect(holdAlertFlags(holdDeadlineAlert("confirmed", "2026-07-01", null, TODAY))).toEqual([
+      { level: "red", text: "⏰ Hotel release overdue 27d" },
+      { level: "amber", text: "No held rooms behind this deadline" },
+    ]);
+  });
+  it("confirmed, due soon: the amber clock chip speaks the operational words too", () => {
+    expect(holdAlertFlags(holdDeadlineAlert("confirmed", "2026-07-30", "2026-07-30", TODAY, undefined, "2026-08-20"))).toEqual([
+      // Bare countdown, not "due soon 2d": the number already says how soon, and the chip must
+      // read like its option twin ("⏰ release 2d") with the hotel named instead of the option.
+      { level: "amber", text: "⏰ Hotel release 2d" },
+    ]);
+  });
+  it("a tour already under way carries no chips at all", () => {
+    expect(holdAlertFlags(holdDeadlineAlert("in_operation", "2026-07-30", null, TODAY))).toEqual([]);
+    expect(holdAlertFlags(holdDeadlineAlert("confirmed", "2026-07-30", null, TODAY, undefined, "2026-07-01"))).toEqual([]);
+  });
+  it("no chip anywhere says 'option' unless the reservation really is one", () => {
+    for (const status of ["confirmed", "in_operation"])
+      for (const chip of holdAlertFlags(holdDeadlineAlert(status, "2026-07-30", null, TODAY, undefined, "2026-09-01")))
+        expect(chip.text.toLowerCase()).not.toContain("option");
   });
 });

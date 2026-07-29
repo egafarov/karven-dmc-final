@@ -56,7 +56,7 @@ describe("S3e-4 — the classifier is pure, internal, and acts on nothing", () =
   it("the operator wording is the LOCKED task wording, byte for byte", () => {
     expect(alerts).toContain('due_soon: "Due soon",');
     expect(alerts).toContain('overdue: "Overdue",');
-    expect(alerts).toContain('unbacked: "No held rooms back this deadline",');
+    expect(alerts).toContain('unbacked: "No held rooms behind this deadline",');
     expect(alerts).toContain('mismatch: "Stored deadline differs from held-room deadline",');
   });
   it("when stored and derived disagree, the EARLIEST date runs the clock — urgency cannot hide", () => {
@@ -70,15 +70,18 @@ describe("S3e-4 — the cockpit uses the classifier and never guesses about hold
   });
   it("a legacy caller (undefined) keeps the stored-date clock; a fetching caller gets the truth flags", () => {
     expect(cockpit).toContain("if (r.derivedRelease === undefined) {");
-    expect(cockpit).toContain("out.push(...holdAlertFlags(holdDeadlineAlert(r.status, r.optionReleaseDate, r.derivedRelease, today)));");
+    expect(cockpit).toContain("out.push(...holdAlertFlags(holdDeadlineAlert(r.status, r.optionReleaseDate, r.derivedRelease, today, undefined, r.startDate)));");
   });
 });
 
 describe("S3e-4 — the list and the dashboard actually fetch the holds they classify", () => {
   it("the reservations page fetches the minimal hold columns, option-scoped, and derives per reservation", () => {
     expect(listPage).toContain(HOLD_SELECT);
-    expect(listPage).toContain('.in("reservation_id", optionIds)');
-    expect(listPage).toContain("derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : undefined,");
+    expect(listPage).toContain('.in("reservation_id", liveIds)');
+    // S3e-4b: the fetch scope IS the classifier's own gate, not a hand-copied status list —
+    // holds are read exactly for the reservations that can still raise a flag.
+    expect(listPage).toContain("holdDeadlineActionable(r.status as string, r.start_date as string | null, today)");
+    expect(listPage).toContain("derived_release: holdsReliable ? deriveOptionRelease(holdsByRes.get(r.id as string) ?? []) : (r.option_release_date as string | null),");
   });
   it("the list screen carries the derived date into the cockpit row", () => {
     expect(listUi).toContain("derived_release?: string | null;");
@@ -86,15 +89,18 @@ describe("S3e-4 — the list and the dashboard actually fetch the holds they cla
   });
   it("the dashboard classifies with the shared classifier and shows the LOCKED issue wording", () => {
     expect(dash).toContain(HOLD_SELECT);
-    expect(dash).toContain('.in("reservation_id", optionIds)');
+    expect(dash).toContain('.in("reservation_id", liveIds)');
+    // S3e-4b: same shared gate as the list page — one predicate decides both what is fetched
+    // and what may alert, so the two can never disagree about a single reservation.
+    expect(dash).toContain("holdDeadlineActionable(x.status, x.start_date as string | null, today)");
     expect(dash).toContain(
-      "holdDeadlineAlert(x.status, x.option_release_date as string | null, holdsReliable ? deriveOptionRelease(holdsByRes.get(x.id) ?? []) : (x.option_release_date as string | null), today)",
+      "holdDeadlineAlert(x.status, x.option_release_date as string | null, holdsReliable ? deriveOptionRelease(holdsByRes.get(x.id) ?? []) : (x.option_release_date as string | null), today, undefined, x.start_date as string | null)",
     );
-    expect(dash).toContain("{HOLD_ALERT_TEXT[x.alert.issue]}");
+    expect(dash).toContain("{holdAlertText(x.alert.vocabulary)[x.alert.issue]}");
   });
   it("the dashboard clock chips speak the LOCKED clock words", () => {
-    expect(dash).toContain("`${HOLD_ALERT_TEXT.overdue} ${Math.abs(x.alert.clock.daysLeft ?? 0)}d`");
-    expect(dash).toContain("`${HOLD_ALERT_TEXT.due_soon} · ${x.alert.clock.daysLeft}d left`");
+    expect(dash).toContain("`${holdAlertText(x.alert.vocabulary).overdue} ${Math.abs(x.alert.clock.daysLeft ?? 0)}d`");
+    expect(dash).toContain("`${holdAlertText(x.alert.vocabulary).due_soon} · ${x.alert.clock.daysLeft}d left`");
   });
   it("a failed or possibly-truncated holds read degrades to the LEGACY clock — never invented truth chips", () => {
     // Both surfaces gate the derived date behind the same reliability check: an error, or a
@@ -114,7 +120,7 @@ describe("S3e-4 — the list and the dashboard actually fetch the holds they cla
 
 describe("S3e-4 — the detail header runs on the same classifier as the list and the dashboard", () => {
   it("header clock + effective date come from holdDeadlineAlert, not a private derived-first rule", () => {
-    expect(detailPage).toContain("const holdAlert = holdDeadlineAlert(r.status as string, storedRel, derivedRel, today);");
+    expect(detailPage).toContain("const holdAlert = holdDeadlineAlert(r.status as string, storedRel, derivedRel, today, undefined, r.start_date as string | null);");
     expect(detailPage).toContain("const releaseDate = holdAlert.effectiveDate;");
     expect(detailPage).toContain("const rel = holdAlert.clock;");
   });
@@ -147,10 +153,20 @@ describe("S3e-4 — internal only: partner-facing documents never speak this voc
   for (const [name, p] of docs) {
     it(`${name} stays clean of the alert vocabulary`, () => {
       const src = read(...p);
-      expect(src).not.toContain("holdAlerts");
-      expect(src).not.toContain("HOLD_ALERT_TEXT");
-      expect(src).not.toContain("No held rooms back this deadline");
-      expect(src).not.toContain("Stored deadline differs from held-room deadline");
+      // Import route: every module that carries internal hold vocabulary, not just holdAlerts —
+      // holdDisplay (status labels, per-hold clock) and holdsBoard (CLOSED_STILL_HELD_TEXT) would
+      // put the same internal words on a partner page just as effectively.
+      for (const mod of ["holdAlerts", "holdDisplay", "holdsBoard", "HOLD_ALERT_TEXT", "HOLD_DEADLINE_HEADING"])
+        expect(src, mod).not.toContain(mod);
+      // Copy-paste route: the literal sentences themselves, in BOTH vocabularies (S3e-4b added the
+      // operational set — banning only the option words would have left the new ones unguarded).
+      for (const text of [
+        "No held rooms behind this deadline",
+        "Stored deadline differs from held-room deadline",
+        "Hotel hold deadline",
+        "Hotel release due soon",
+        "Hotel release overdue",
+      ]) expect(src, text).not.toContain(text);
     });
   }
 });

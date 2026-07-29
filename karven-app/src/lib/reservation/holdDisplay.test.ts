@@ -14,6 +14,7 @@ import {
 } from "./holdDisplay";
 import { HOLD_ROOM_TYPES, HOLD_STATUSES, parseRoomType } from "./holdGuards";
 import { optionReleaseStatus } from "./option";
+import { holdDeadlineAlert } from "./holdAlerts";
 import { heldRooms as heldRoomsSource, holdBinds as holdBindsSource, type Hold } from "./holds";
 
 const hold = (o: Partial<Hold> = {}): Hold => ({ confirmed: false, release_date: null, rooms: 0, ...o });
@@ -111,15 +112,27 @@ describe("per-hold deadline — truthful, and a WARNING only", () => {
     // either case put "⛔ Overdue by 2 016 day(s)" on a line whose reservation-level chips — which
     // apply this very rule one level up — say nothing at all.
     const held = hold({ status: "held", release_date: "2020-01-01" });
-    for (const s of ["confirmed", "completed", "cancelled", "archived", "quote", ""])
+    // S3e-4b, owner 2026-07-29 — DECISION REVERSED for `confirmed`/`in_operation`. They used to sit
+    // in the silent list on the reasoning quoted above ("a confirmed booking owns its rooms"). The
+    // owner overruled it: a confirmed group often still holds a block whose rooms carry a real
+    // release date. Closed statuses are unchanged — those really are history.
+    // in_operation joins the silent list for a different reason (2nd owner ruling 2026-07-29): the
+    // tour is under way, so the release date is behind us and there is nothing left to release.
+    for (const s of ["completed", "cancelled", "archived", "in_operation", "quote", ""])
       expect(holdDeadlineStatus(s, held, TODAY), s).toEqual({ state: "none", daysLeft: null });
-    expect(holdDeadlineStatus("option", held, TODAY).state).toBe("overdue");
+    for (const s of ["option", "confirmed"])
+      expect(holdDeadlineStatus(s, held, TODAY, undefined, "2026-09-01").state, s).toBe("overdue");
+    // …and a CONFIRMED booking whose tour has already begun goes quiet as well
+    expect(holdDeadlineStatus("confirmed", held, TODAY, undefined, "2026-07-01"))
+      .toEqual({ state: "none", daysLeft: null });
   });
   it("it is the SAME clock as the reservation's for EVERY status — not a copy of the rule", () => {
     // Passed straight through, so the two surfaces cannot be taught different rules later.
-    for (const s of ["option", "confirmed", "cancelled", "archived", "quote"])
+    // S3e-4b: the shared source of truth is now the reservation-level classifier (its status gate
+    // was widened), so this compares against holdDeadlineAlert rather than the option-only helper.
+    for (const s of ["option", "confirmed", "in_operation", "completed", "cancelled", "archived", "quote"])
       expect(holdDeadlineStatus(s, hold({ status: "held", release_date: "2026-07-13" }), TODAY), s)
-        .toEqual(optionReleaseStatus(s, "2026-07-13", TODAY));
+        .toEqual(holdDeadlineAlert(s, "2026-07-13", "2026-07-13", TODAY).clock);
   });
 });
 

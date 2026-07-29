@@ -65,7 +65,7 @@ describe("S3e-6 — the model states its rules where they matter", () => {
     expect(screen).toContain("{CLOSED_STILL_HELD_TEXT}");
   });
   it("the riskiest unknown — held on option with NO date — outranks every future date", () => {
-    expect(model).toContain('noDeadline: binds && res.status === "option" && !h.release_date,');
+    expect(model).toContain("noDeadline: binds && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,");
     expect(model).toContain(": r.noDeadline ? 1");
     expect(screen).toContain(">No deadline</span>");
   });
@@ -73,7 +73,15 @@ describe("S3e-6 — the model states its rules where they matter", () => {
     expect(model).toContain("if (!res || !h.id) continue;");
   });
   it("the clock is the shared per-hold clock, not a private rule", () => {
-    expect(model).toContain("clock: holdDeadlineStatus(res.status, h, today),");
+    expect(model).toContain("clock: holdDeadlineStatus(res.status, h, today, undefined, res.start_date),");
+  });
+  it("the clock chips take BOTH phrases from the locked vocabulary, never a hand-typed one", () => {
+    // S3e-4b: the board and the dashboard panel must print the identical words for the identical
+    // row. A hardcoded phrase here is exactly how the two drifted apart the first time.
+    expect(screen).toContain("`${T.overdue} ${Math.abs(r.clock.daysLeft ?? 0)}d`");
+    expect(screen).toContain("`${T.due_soon} · ${r.clock.daysLeft}d left`");
+    // ...and no chip may be built from a phrase typed straight into this screen.
+    expect(screen).not.toMatch(/text: `Hotel release/);
   });
   it("row links do not prefetch a heavy dynamic page per visible row", () => {
     expect(screen).toContain("prefetch={false}");

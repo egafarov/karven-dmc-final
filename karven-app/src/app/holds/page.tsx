@@ -38,7 +38,7 @@ export default async function HoldsBoardPage() {
   let resErr = false;
   for (let i = 0; i < resIds.length; i += 100) {
     const { data, error } = await supabase.from("reservation")
-      .select("id, code, title, partner_name, status, office_id")
+      .select("id, code, title, partner_name, status, start_date, office_id")
       .in("id", resIds.slice(i, i + 100));
     if (error) resErr = true;
     for (const r of data ?? []) resRows.push(r as HoldsBoardReservation);

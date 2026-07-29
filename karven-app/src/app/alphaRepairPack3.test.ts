@@ -32,10 +32,13 @@ describe("RP3 item 2 — Individual/FIT hides the group-lifecycle truth panel", 
 
 describe("RP3 addendum — individual/FIT keep hotel-hold controls but drop the group-threshold noise", () => {
   const src = stripComments(read("./reservations/[id]/ReservationDetailClient.tsx"));
-  it("keeps Option release deadline + Hotel holds (option-gated, valid for an individual hotel booking)", () => {
-    // the whole block is gated on option STATUS, never on market — it stays for individual bookings on option
-    expect(src).toContain('r.status === "option"');
-    expect(src).toContain("Option release deadline");
+  it("keeps the hotel-hold deadline block + Hotel holds (live-status-gated, valid for an individual hotel booking)", () => {
+    // the whole block is gated on reservation STATUS + tour phase, never on market — it stays for
+    // individual bookings (S3e-4b: the shared actionability test, so all four surfaces agree)
+    expect(src).toContain("const deadlineLive = holdDeadlineActionable(r.status, r.start_date, today);");
+    // S3e-4b: the literal heading moved into HOLD_DEADLINE_HEADING — an option still reads
+    // "Option release deadline", a confirmed booking reads "Hotel hold deadline".
+    expect(src).toContain("{deadlineHeading}");
     expect(src).toContain("Hotel holds");
     expect(src).toContain("+ Add hold"); // hold-management controls remain available to individual bookings
   });

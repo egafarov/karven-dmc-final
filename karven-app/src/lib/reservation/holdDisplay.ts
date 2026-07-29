@@ -3,7 +3,8 @@
 // tests cannot drift apart. It adds NO rule: what binds, what is active and how many rooms stand
 // still comes from holds.ts, and the clock still comes from option.ts.
 import { holdBinds, heldRooms, type Hold } from "./holds";
-import { optionReleaseStatus, type OptionRelease } from "./option";
+import { releaseCountdown, type OptionRelease } from "./option";
+import { holdDeadlineActionable } from "./holdAlerts";
 import {
   HOLD_ROOM_TYPES, HOLD_DEFAULT_ROOM_TYPE, HOLD_STATUSES, HOLD_DEFAULT_STATUS,
   type HoldRoomType, type HoldStatus,
@@ -84,12 +85,19 @@ export const HOLD_DUE_SOON_DAYS = 4;
 /** Per-hold clock. Only a BINDING hold that carries a date has one: a Waiting, Released or
  *  Cancelled row holds no space, so counting days on it would invent urgency that does not exist.
  *
- *  It is the OPTION clock, so the RESERVATION's own status decides whether it runs at all — which is
- *  why that status is the first argument here, exactly as it is in `optionReleaseStatus`, and why it
- *  is passed straight through rather than assumed. On a confirmed booking the rooms are already ours
- *  and the release date is spent history; on a cancelled or archived one the whole line is history.
- *  Hard-coding "option" here printed "⛔ Overdue" beside those lines while the reservation-level
- *  chips, which apply this very test, stayed correctly silent.
+ *  The RESERVATION's own status decides whether it runs at all — which is why that status is the
+ *  first argument here, and why it is passed straight through rather than assumed. On a cancelled,
+ *  archived or completed one the whole line is history: hard-coding "option" here once printed
+ *  "⛔ Overdue" beside those lines while the reservation-level chips stayed correctly silent.
+ *
+ *  DECISION REVERSED — S3e-4b, owner 2026-07-29. This comment used to also read "on a confirmed
+ *  booking the rooms are already ours and the release date is spent history", and the gate excluded
+ *  `confirmed`. The owner overruled that: a confirmed or in-operation group very often still sits on
+ *  a hotel block whose unnamed rooms carry a real release date, so silence there hid a live deadline.
+ *  The gate is now HOLD_ALERT_STATUSES (option / confirmed / in_operation) — one list, shared with
+ *  the reservation-level classifier, so the two surfaces still cannot disagree. What did NOT change:
+ *  only a BINDING (hotel-confirmed) hold ever gets a clock — a Waiting line is still just an ask and
+ *  still shows its date without a countdown.
  *
  *  This CLASSIFIES ONLY. Nothing here releases, cancels or edits a hold, and an overdue hold stays
  *  exactly as it is until a person acts on it — an expired deadline is a warning, never an action.
@@ -99,9 +107,12 @@ export function holdDeadlineStatus(
   h: Hold,
   today: string,
   warnDays = HOLD_DUE_SOON_DAYS,
+  /** Tour start — once the group is in the hotel the date is behind us and stops counting down. */
+  startDate?: string | null,
 ): OptionRelease {
   if (!holdBinds(h) || !h.release_date) return { state: "none", daysLeft: null };
-  return optionReleaseStatus(reservationStatus, h.release_date, today, warnDays);
+  if (!holdDeadlineActionable(reservationStatus, startDate, today)) return { state: "none", daysLeft: null };
+  return releaseCountdown(h.release_date, today, warnDays);
 }
 
 /** Partial release in words, or null when nothing was given back. A hold that no longer binds is

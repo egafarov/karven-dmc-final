@@ -11,6 +11,7 @@ import {
   type HoldsBoardRow, type HoldsBoardView,
 } from "@/lib/reservation/holdsBoard";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
+import { holdAlertText, holdAlertVocabulary } from "@/lib/reservation/holdAlerts";
 
 const VIEWS: { key: HoldsBoardView; label: string }[] = [
   { key: "all", label: "All" },
@@ -21,9 +22,19 @@ const VIEWS: { key: HoldsBoardView; label: string }[] = [
   { key: "requested", label: "Requested / Waiting" },
 ];
 
+// S3e-4b — the board mixes options with confirmed and in-operation groups, so each row takes
+// its words from its OWN reservation status: an option says "Overdue", a confirmed booking says
+// "Hotel release overdue". The filter chips above stay generic — they select a clock state, not
+// a kind of reservation.
 const clockChip = (r: HoldsBoardRow): { text: string; cls: string } | null => {
-  if (r.clock.state === "overdue") return { text: `Overdue ${Math.abs(r.clock.daysLeft ?? 0)}d`, cls: "bg-red-100 text-red-700" };
-  if (r.clock.state === "due_soon") return { text: `Due soon · ${r.clock.daysLeft}d left`, cls: "bg-amber-100 text-amber-800" };
+  const T = holdAlertText(holdAlertVocabulary(r.resStatus));
+  if (r.clock.state === "overdue") return { text: `${T.overdue} ${Math.abs(r.clock.daysLeft ?? 0)}d`, cls: "bg-red-100 text-red-700" };
+  // Both states take the LOCKED phrase verbatim, and the dashboard panel builds its chip the
+  // same way — a person moving between the board and the dashboard reads the identical words
+  // about the identical row. (The dense cockpit and header chips use the short "Hotel release
+  // Nd" form instead: they mirror the option chips' short "release Nd" and have no "· Nd left"
+  // tail to hang a longer phrase on.)
+  if (r.clock.state === "due_soon") return { text: `${T.due_soon} · ${r.clock.daysLeft}d left`, cls: "bg-amber-100 text-amber-800" };
   return null;
 };
 
@@ -125,7 +136,7 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
                       <td className="whitespace-nowrap text-xs">
                         {formatDMY(r.releaseDate)}
                         {chip && <span className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${chip.cls}`}>{chip.text}</span>}
-                        {r.noDeadline && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Rooms are held and the reservation is still on option, but no release date is set — nothing counts down. Open the reservation and set the hotel's date.">No deadline</span>}
+                        {r.noDeadline && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Rooms are held on a live reservation, but no release date is set — nothing counts down. Open the reservation and set the hotel's date.">No deadline</span>}
                       </td>
                       <td><span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${r.holdState === "held" ? "bg-emerald-100 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{r.holdStatusLabel}</span></td>
                       <td className="text-xs font-semibold text-slate-600">{r.officeCode}</td>
@@ -143,9 +154,9 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
             </table>
           </div>
           <p className="px-4 py-2 text-[11px] text-slate-400">
-            The countdown runs only while the reservation is still on option, and only on Held (hotel-confirmed) dated
-            lines — a Waiting line is just an ask, so it shows its date without a clock, and its Rooms number is the
-            rooms ASKED for, not held. On Held lines, Rooms is net of any partial release. An amber
+            The countdown runs while the reservation is live — on option, confirmed or in operation — and only on Held
+            (hotel-confirmed) dated lines: a Waiting line is just an ask, so it shows its date without a clock, and its
+            Rooms number is the rooms ASKED for, not held. On Held lines, Rooms is net of any partial release. An amber
             &ldquo;{CLOSED_STILL_HELD_TEXT}&rdquo; marker means the tour is finished or cancelled while rooms still
             stand at the hotel — open the reservation and decide. Office scope: you see exactly the reservations your
             account may see, nothing wider.
