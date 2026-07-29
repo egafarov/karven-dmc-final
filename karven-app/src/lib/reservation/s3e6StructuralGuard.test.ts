@@ -65,7 +65,13 @@ describe("S3e-6 — the model states its rules where they matter", () => {
     expect(screen).toContain("{CLOSED_STILL_HELD_TEXT}");
   });
   it("the riskiest unknown — held on option with NO date — outranks every future date", () => {
-    expect(model).toContain("noDeadline: binds && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,");
+    // HOLD-SEED-0-ROOMS[A] moved this pin from `binds` to `holdNamesDeadline(h)`. The change is
+    // deliberate and this guard is where it had to be declared: "held, but nobody wrote down until
+    // when" is only a gap on a line that WOULD name a deadline, and a line standing on zero rooms
+    // names none. The clock one line above already reads the same way (holdDeadlineStatus gates on
+    // holdNamesDeadline), so pinning both is what stops the board's flag and its countdown drifting.
+    expect(model).toContain("noDeadline: holdNamesDeadline(h) && holdDeadlineActionable(res.status, res.start_date, today) && !h.release_date,");
+    expect(model).toContain('import { heldRooms, holdIsActive, holdBinds, holdNamesDeadline, type Hold } from "./holds";');
     expect(model).toContain(": r.noDeadline ? 1");
     expect(screen).toContain(">No deadline</span>");
   });
