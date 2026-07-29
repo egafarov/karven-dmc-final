@@ -21,9 +21,22 @@ describe("Pack A / A1 — quote save success feedback", () => {
     expect(quoteClient).toContain("Quotation saved ✓");
     expect(quoteClient).toContain("Open in Quotations");
     expect(quoteClient).toContain("border-emerald-300 bg-emerald-50");
-    expect(quoteClient).toContain('role="status"');
-    // failed saves (incl. "Template save failed: …") must render red, not green
-    expect(quoteClient).toContain('savedMsg.includes("failed")');
+    expect(quoteClient).toContain('role={savedTone === "ok" ? "status" : "alert"}');
+    // Failed saves (incl. "Template save failed: …") must still render red, not green — but the
+    // tone is now STATED, not sniffed out of the message text.
+    //
+    // W3-002 replaced `savedMsg.includes("failed")` on purpose. That sniff could only ever produce
+    // two answers, and the bug it hid needed three: the version is INSERTED before
+    // `revalidatePath("/quotations")` runs, so a 503 from that revalidate arrived with the row
+    // already created. Painting it red said "failed", the operator pressed Save again, and a
+    // duplicate version appeared. Pack A's intent — a prominent banner, an Open-in-Quotations
+    // link, green for success, red for a refusal — is unchanged and pinned right here; only the
+    // mechanism moved, and it gained the third tone that Pack A had no way to express.
+    expect(quoteClient).not.toContain('savedMsg.includes("failed")');
+    expect(quoteClient).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
+    expect(quoteClient).toContain('savedTone === "err"');
+    expect(quoteClient).toContain("border-red-300 bg-red-50 text-red-700");
+    expect(quoteClient).toContain("border-amber-300 bg-amber-50 text-amber-800");
   });
 });
 

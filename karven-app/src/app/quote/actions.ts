@@ -1,6 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+// W3-002-A — deliberate refusals are MARKED so the builder can tell "we said no, nothing was
+// written" (red, correct it and retry) apart from "we never answered you" (amber, the version may
+// already exist — check the list before pressing Save again). `revalidatePath("/quotations")`
+// below is intentionally KEPT in this slice; the honest classification is the fix.
+import { refuse, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
 import { actionContext } from "@/lib/supabase/actionContext";
 import {
   type QuotationStatus, type ReservationStatus,
@@ -58,7 +63,7 @@ const cleanCountries = (v: unknown): string[] =>
  *  The office SCOPE of quotation writes stays with the RLS parent policy (F1 can_manage:
  *  Admin global · Master tree · Supervisor tree · Regular exact office). */
 const assertQuotationAuthor = (role: string) => {
-  if (role === "finance") throw new Error("Finance is read-only for quotation authoring.");
+  if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."));
 };
 
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
@@ -69,8 +74,8 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
-    if (!p) throw new Error("Partner not found or not visible.");
-    if (p.office_id !== officeId) throw new Error("That partner belongs to another office.");
+    if (!p) throw new Error(refuse("Partner not found or not visible."));
+    if (p.office_id !== officeId) throw new Error(refuse("That partner belongs to another office."));
   }
   const numbering = await tenantNumbering(supabase); // P1-A3
   // CORE-2B B1.3 — programme is the authoritative source of tour duration: derive end_date +
@@ -101,7 +106,10 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,
   }).select("id, partner_id").single();
-  if (error) throw new Error(error.message);
+  // An insert error means nothing was written: a refusal, marked so the builder shows it red
+  // instead of the amber "it may already be saved" — and sanitised, because a policy or
+  // constraint message tells an operator nothing they can act on.
+  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
   revalidatePath("/quotations");
   if (input.partnerId) revalidatePath(`/partners/${input.partnerId}`);
   return data.id as string;
@@ -117,12 +125,12 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
   assertCanApproveSaleRanges(role, input.snapshot);
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
-  if (e0) throw new Error(e0.message);
+  if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
   const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
-    if (!p) throw new Error("Partner not found or not visible.");
-    if (p.office_id !== orig.office_id) throw new Error("That partner belongs to another office.");
+    if (!p) throw new Error(refuse("Partner not found or not visible."));
+    if (p.office_id !== orig.office_id) throw new Error(refuse("That partner belongs to another office."));
   }
   const { data: chain } = await supabase
     .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
@@ -148,7 +156,12 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     sent_at: (input.status ?? "draft") === "sent" ? today() : null,
     created_by: userId,
   }).select("id").single();
-  if (error) throw new Error(error.message);
+  // W3-002 — the version row is committed at this point. Only an insert error proves nothing was
+  // written, so only this path is MARKED as a refusal. The `revalidatePath` below deliberately
+  // stays (removing it is not provably safe for the quotations list in this slice): if it fails,
+  // the browser gets an unmarked error, reads it as UNCONFIRMED, and tells the operator to check
+  // the list instead of pressing Save again.
+  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
   revalidatePath("/quotations");
   return data.id as string;
 }

@@ -18,7 +18,10 @@ const migration0068 = readFileSync(join(process.cwd(), "supabase", "migrations",
 
 describe("S3 roles — server actions", () => {
   it("quotation authoring rejects Finance in BOTH save paths (LEG-010)", () => {
-    expect(quoteActions).toContain('if (role === "finance") throw new Error("Finance is read-only for quotation authoring.")');
+    // W3-002-A wrapped the guard in `refuse(...)` so the builder can show a real refusal in red
+    // and a save whose answer never came back in amber. The rule is untouched: Finance still
+    // cannot author, both save paths still assert it, and the sentence is still the same.
+    expect(quoteActions).toContain('if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."))');
     expect(quoteActions.match(/assertQuotationAuthor\(role\)/g)?.length).toBe(2);
   });
 

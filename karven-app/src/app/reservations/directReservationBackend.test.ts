@@ -140,7 +140,11 @@ describe("service-line actions — atomic RPCs only", () => {
     expect(serviceActions).not.toMatch(/supabase\/admin|service_role/);
   });
   it("unknown categories throw (never silently downgraded to 'other')", () => {
-    expect(serviceActions).toContain('throw new Error("Unknown service category.")');
+    // W3-004-A wrapped every deliberate guard in `refuse(...)` so the browser can tell a decision
+    // ("we said no, nothing was written" → red) from a lost answer ("this may already be saved"
+    // → amber). The guard itself is unchanged: an unknown category still throws, and the sentence
+    // an operator reads is still the same one.
+    expect(serviceActions).toContain('throw new Error(refuse("Unknown service category."))');
   });
   it("updates require a full echo of the line (partial payloads must not move money)", () => {
     expect(serviceActions).toContain("Service line updates must send the complete line (full echo).");

@@ -22,6 +22,18 @@ import {
   supplierBucketLabel, lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
+import { classifySaveError, refusalMessage, UNCONFIRMED_SERVICE_LINE } from "@/lib/ui/saveOutcome";
+
+/** W3-004-A — three tones for one box, the same vocabulary the hold panel uses.
+ *  red   = the server refused; nothing was written; fix it and press again.
+ *  amber = saved-but-incomplete, or no answer at all; look before you press again.
+ *  slate = a neutral note (a catalogue prefill hint) that is neither. */
+const MSG_TONE = (isErr: boolean, isWarn: boolean) =>
+  isErr
+    ? "border-red-300 bg-red-50 text-red-800"
+    : isWarn
+      ? "border-amber-300 bg-amber-50 text-amber-800"
+      : "border-slate-300 bg-slate-50 text-slate-700";
 
 export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
 export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
@@ -45,6 +57,13 @@ export default function DirectServicesPanel(props: {
   // not carry the good news — it is the amber `role="alert"` box that reports refusals, validation
   // and catalog warnings, and dressing a success in it teaches people to read amber as "fine".
   const [ok, setOk] = useState<string | null>(null);
+  // W3-004-A — the amber box had to carry two different meanings: "we refused this" and
+  // "this may already be saved". They demand opposite reactions, so they get opposite colours.
+  // Red = the server decided against it, nothing was written, correct it and press again.
+  // Amber = no answer came back; it may already be on the reservation — look before you retry.
+  // Same three-tone vocabulary the hold panel already uses (ReservationDetailClient msgErr/msgWarn).
+  const [msgErr, setMsgErr] = useState(false);
+  const [msgWarn, setMsgWarn] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null); // null = closed, "" = new line
   const [d, setD] = useState<ServiceLineDraft>(emptyServiceLineDraft(props.expectedPax));
   const [showAllSuppliers, setShowAllSuppliers] = useState(false);
@@ -106,7 +125,7 @@ export default function DirectServicesPanel(props: {
 
   function openNew() {
     setEditingId(""); setD(emptyServiceLineDraft(props.expectedPax));
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null);
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
   function openEdit(l: ServiceLineRow) {
     setEditingId(l.id);
@@ -116,7 +135,7 @@ export default function DirectServicesPanel(props: {
       costBasis: (l.cost_basis as "pp" | "total") ?? "total", costQty: Number(l.cost_qty) || 1, costUnitPrice: Number(l.cost_unit_price) || 0,
       costCurrency: l.cost_currency || "USD", note: l.note ?? "",
     });
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null);
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
 
   /** Quick-pick from the extra-services catalog: prefills name, category (when the catalog's
@@ -142,18 +161,23 @@ export default function DirectServicesPanel(props: {
     if (c.supplier) hints.push(`Catalog says the supplier is “${c.supplier}” — pick the matching supplier from the directory below.`);
     if (c.unit !== "PP" && c.unit !== "PG") hints.push(`Catalog price is per ${c.unit} — the prefill is a one-off total, adjust it for your count.`);
     if (!ccyOk) hints.push(`Catalog currency ${rawCcy} is not in the picker — set to USD, correct it if needed.`);
+    // Prefill hints are advice, not a refusal — amber, and they must never inherit the red of a
+    // previous refusal still sitting in the box.
+    setMsgErr(false); setMsgWarn(hints.length > 0);
     setMsg(hints.length ? hints.join(" ") : null);
   }
 
   async function save() {
     if (busy) return; // double-submit guard
     const problem = validateServiceLineDraft(d);
-    if (problem) { setMsg(problem); return; }
+    // A refusal the screen decided by itself: the server was never called, so nothing can have
+    // landed. Red, and the editor keeps what the operator typed.
+    if (problem) { setMsg(problem); setMsgErr(true); setMsgWarn(false); return; }
     // Read once for readability — `editingId` is a closure-stable binding within this call, so
     // `setEditingId(null)` below cannot change it. Named because the success line has to say what
     // actually happened, and "Added" on an edit (or the reverse) is worse than saying nothing.
     const isNew = editingId === "";
-    setBusy(true); setMsg(null); setOk(null);
+    setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
     try {
       await upsertServiceLine(props.reservationId, isNew ? null : editingId, {
         name: d.name, category: d.category, supplierId: d.supplierId || null,
@@ -180,11 +204,24 @@ export default function DirectServicesPanel(props: {
       // One outcome, one box. A green line beside an amber "catalog save failed" would invite the
       // reader to take the green half and stop, so a half-landed save stays amber and says both
       // parts in one sentence — the line IS on the reservation, the catalog copy is not.
+      setMsgWarn(!!catalogProblem);
       if (catalogProblem) setMsg(`Service saved. ${catalogProblem}`);
       else setOk(isNew ? "Service added." : "Service saved.");
       router.refresh();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      // W3-004-A — the whole point of this slice. A thrown error used to mean "it failed", and the
+      // operator pressed Add again. But the write commits BEFORE the response comes back, so an
+      // answer that never arrives says nothing about whether the line exists. Only a refusal the
+      // server MARKED is proof that nothing was written.
+      const outcome = classifySaveError(e);
+      const refused = outcome === "refused";
+      setMsg(refused ? refusalMessage(e) : UNCONFIRMED_SERVICE_LINE);
+      setMsgErr(refused);
+      setMsgWarn(!refused);
+      // A refusal must NOT refresh: the editor still holds what the operator typed and a refresh
+      // would look like something happened. An unconfirmed write MUST refresh — re-reading the
+      // list is exactly how the operator finds out whether it landed, and the message says so.
+      if (!refused) router.refresh();
     } finally {
       setBusy(false);
     }
@@ -193,9 +230,18 @@ export default function DirectServicesPanel(props: {
   async function cancelLine(id: string) {
     if (busy) return;
     if (!window.confirm("Cancel this service line? It cannot be reactivated — its supplier cost row is cancelled with it.")) return;
-    setBusy(true); setMsg(null); setOk(null);
+    setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
     try { await cancelServiceLine(props.reservationId, id); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    catch (e) {
+      // Same three-state rule as save(): a cancel that was never confirmed may already have gone
+      // through, and pressing cancel again on a line that is already cancelled is not harmless —
+      // it reads as "it did not work" and sends the operator hunting.
+      const refused = classifySaveError(e) === "refused";
+      setMsg(refused ? refusalMessage(e) : UNCONFIRMED_SERVICE_LINE);
+      setMsgErr(refused);
+      setMsgWarn(!refused);
+      if (!refused) router.refresh();
+    }
     finally { setBusy(false); }
   }
 
@@ -427,14 +473,14 @@ export default function DirectServicesPanel(props: {
             )}
           </div>
 
-          {msg && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg}</div>}
+          {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{msg}</div>}
 
           <div className="mt-4 flex items-center gap-2">
             <button onClick={save} disabled={busy}
               className="rounded-lg bg-[#16a9c7] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {busy ? "Saving…" : editingId === "" ? "Add service" : "Save changes"}
             </button>
-            <button onClick={() => { setEditingId(null); setMsg(null); }} disabled={busy}
+            <button onClick={() => { setEditingId(null); setMsg(null); setMsgErr(false); setMsgWarn(false); }} disabled={busy}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">
               Close
             </button>
@@ -454,7 +500,7 @@ export default function DirectServicesPanel(props: {
       <div role="status" aria-live="polite" aria-atomic="true">
         {ok && editingId === null && <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{ok}</div>}
       </div>
-      {msg && editingId === null && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg}</div>}
+      {msg && editingId === null && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{msg}</div>}
     </section>
   );
 }
