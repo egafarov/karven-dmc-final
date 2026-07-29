@@ -1,0 +1,209 @@
+// PACK C — operator-confidence UX polish (2026-07-29). App-only, no migration.
+// The theme is one sentence: a write that succeeded must SAY so. A silent success is
+// indistinguishable from a click that did nothing, and an operator who cannot tell them apart
+// saves twice — which is how duplicate service lines and duplicate holds are actually made.
+// Source-pins only (no rendering), matching the repo's *StructuralGuard pattern.
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
+
+const direct = read("app", "reservations", "[id]", "DirectServicesPanel.tsx");
+const detail = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
+const holdAlerts = read("lib", "reservation", "holdAlerts.ts");
+const holdGuards = read("lib", "reservation", "holdGuards.ts");
+
+describe("Pack C / C1 — direct service lines answer back when they save", () => {
+  it("has a success channel that is SEPARATE from the amber problem box", () => {
+    // Two channels, two meanings. Reusing the amber `role="alert"` box for good news is how a
+    // screen teaches its users that amber means nothing in particular.
+    expect(direct).toContain("const [ok, setOk] = useState<string | null>(null);");
+    expect(direct).toContain('role="status" aria-live="polite"');
+    expect(direct).toContain("border-emerald-300 bg-emerald-50");
+    // …and the problem box keeps its own, assertive role.
+    expect(direct).toContain('role="alert"');
+  });
+
+  it("names what actually happened — added vs saved vs cancelled", () => {
+    expect(direct).toContain('setOk(isNew ? "Service added." : "Service saved.");');
+    expect(direct).toContain('setOk("Service cancelled — it is kept in the cancelled list below.");');
+    expect(direct).toContain('const isNew = editingId === "";');
+  });
+
+  it("the live region is permanently mounted so the announcement cannot be swallowed", () => {
+    // A live region that is inserted into the DOM already containing its text is treated as
+    // initial content by several screen-reader/browser pairs and never spoken — the one failure
+    // that leaves a blind operator pressing Save a second time.
+    expect(direct).toContain('<div role="status" aria-live="polite" aria-atomic="true">');
+    expect(direct).not.toMatch(/\{ok && editingId === null && <div role="status"/);
+  });
+
+  it("a half-landed save stays amber — the green line never covers a catalog failure", () => {
+    // The optional catalog copy can fail on its own while the service line itself is safely on the
+    // reservation. Showing a green "Service saved." beside that amber sentence invites the reader
+    // to take the green half and walk away believing the catalog entry exists.
+    expect(direct).toContain("let catalogProblem: string | null = null;");
+    expect(direct).toContain("if (catalogProblem) setMsg(`Service saved. ${catalogProblem}`);");
+    expect(direct).toContain("else setOk(isNew");
+  });
+
+  it("clears the previous success before every new action, so a stale green line cannot linger", () => {
+    // A success from the LAST save sitting above a form that just refused is a lie by adjacency.
+    expect(direct).toContain("setBusy(true); setMsg(null); setOk(null);");
+    expect((direct.match(/setOk\(null\)/g) ?? []).length).toBeGreaterThanOrEqual(4); // openNew, openEdit, save, cancel
+  });
+
+  it("changes NO pricing arithmetic and keeps the money-separation wording", () => {
+    // Pack C is feedback only. The line totals still come from the shared pure helper, per-line
+    // computed differences still do not exist on this panel, and the RP4 sentence that keeps
+    // margin words off an operator screen is untouched.
+    expect(direct).toContain("lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,");
+    expect(direct).toContain("there is no automatic markup");
+    // Every money figure on this panel is still the shared pure helper's answer — Pack C added no
+    // arithmetic of its own, and the panel still computes no per-line difference.
+    expect(direct).toContain("const totalSale = active.reduce((s, l) => s + lineTotal(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price)), 0);");
+    // A per-line difference would be written as one lineTotal minus another (the raw columns are
+    // never used bare here), so THAT is the shape to ban — across newlines, and by the words such a
+    // column would have to be labelled with.
+    expect(direct).not.toMatch(/lineTotal\([\s\S]{0,120}?\)\s*-\s*lineTotal\(/);
+    expect(direct).not.toMatch(/\b(margin|uplift|spread)\b/i);
+  });
+});
+
+describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 deferred)", () => {
+  it("keeps the guarded bare-thunk wrap() shape AND adds a guarded success line", () => {
+    expect(detail).toContain("if (await wrap(() => addHold(r.id,");
+    expect(detail).not.toContain("wrap(async () => { await addHold(");
+    expect(detail).toContain('if (clean) setMsg("Hold added.");');
+  });
+
+  it("the success flag is a LOCAL of the call, never shared screen state", () => {
+    // This is the whole safety of the success line, and the first draft of Pack C got it wrong.
+    // `wrap` returns LANDED, which is true for a saved-but-incomplete write too, so printing a
+    // success on LANDED would paint over the amber sentence wrap had just written. A screen-wide
+    // ref does not fix that: the hold-row cells write on blur and are NOT disabled while busy, so
+    // a row edit started first can resolve first and arm the flag — carrying its clean outcome
+    // into this message and erasing the very warning the flag exists to protect. The flag must
+    // therefore belong to this invocation and be set by the action's own promise.
+    expect(detail).toContain("let clean = false;");
+    expect(detail).toContain(".then(() => { clean = true; })");
+    expect(detail).not.toContain("cleanWrite");
+    // …and `wrap` itself is back to exactly what s3e2 pins — Pack C left its contract alone.
+    expect(detail).toMatch(/setBusy\(true\); setMsg\(null\); setMsgErr\(false\); setMsgWarn\(false\);\s*\r?\n/);
+    expect(detail).toContain("try { await fn(); }");
+    expect(detail).toContain("landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed);");
+  });
+
+  it("the deadline field says it saved, in the status-aware words", () => {
+    // "Save deadline" writes the one date every hold alert on four screens derives from, and said
+    // nothing. The heading is vocabulary-aware, so a confirmed booking never reads "option".
+    expect(detail).toContain("setMsg(optDate ? `${deadlineHeading} saved: ${optDate}.` : `${deadlineHeading} cleared.`);");
+  });
+
+  it("'Draft from the booking' answers, and does not oversell what it created", () => {
+    expect(detail).toContain("const n = await createDefaultHolds(r.id);");
+    // The seeded lines carry 0 rooms and status Waiting (holdActions seeds `rooms: 0`), while the
+    // add form beside this button REFUSES a 0-room hold. Announcing a bare count would hand the
+    // operator N rows that look like held space and hold none, so the count names its own caveat.
+    expect(detail).toContain("Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting.");
+    // …and the empty answer names only the cause an operator can actually be looking at: the
+    // button renders only while the reservation has no holds, so "it already has holds" would be
+    // a reason they can see is false.
+    expect(detail).toContain("Nothing to draft — the booking does not name a hotel yet.");
+    expect(detail).not.toContain("this reservation already has holds, or the booking names no hotels");
+  });
+
+  it("the holds panel has a real heading and closed rows are readable", () => {
+    // A styled <div> is not a heading to anything but the eye, so heading navigation skipped the
+    // whole hold table. Same classes → no visual change.
+    expect(detail).toContain('<h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</h2>');
+    // slate-400 on white is ~2.6:1 — below the 4.5:1 floor — and a released hold line is a record
+    // an operator has to be able to read. slate-600 clears the floor on white AND on the red-50 /
+    // amber-50 the whole card takes when the deadline is overdue or due soon, which slate-500 did
+    // not (4.35:1). The strike-through carries the distinction without relying on colour.
+    expect(detail).toContain('"text-slate-600 line-through decoration-slate-400"');
+    // Scoped to the hold row, not the file: other tables here legitimately strike rows through.
+    const row = detail.slice(detail.indexOf("<tr key={h.id}"), detail.indexOf("aria-label=\"Hotel name\""));
+    expect(row.length, "the hold-row slice must be bounded and non-empty").toBeGreaterThan(60);
+    expect(row).not.toContain("text-slate-400");
+  });
+});
+
+describe("Pack C / C3 — S3e-4 deferred: the stale time-zone note is corrected", () => {
+  it("drops the claim that the zone question is still open, without overclaiming the fix", () => {
+    // This is a COMMENT pin by design — holdGuards is pinned pure, so it cannot import the seam.
+    // The value is that the note no longer tells the next reader the question is unanswered, and
+    // no longer claims more than the hold surfaces (quotation expiry still reads a UTC day).
+    expect(holdGuards).not.toContain("owner Q-b defers TZ hardening");
+    expect(holdGuards).toContain("S3e-4 settled it for every hold clock, chip and countdown");
+    expect(holdGuards).toContain("Elsewhere in the app the seam is still");
+  });
+});
+
+describe("Pack C — Pack B hold vocabulary is untouched", () => {
+  it("both vocabularies, the heading map and the shared actionability gate are still exported", () => {
+    for (const s of [
+      "export const HOLD_ALERT_TEXT = Object.freeze({",
+      "export const HOLD_ALERT_TEXT_OPERATIONAL = Object.freeze({",
+      "export const HOLD_DEADLINE_HEADING = Object.freeze({",
+      "export const holdDeadlineActionable = (",
+      'due_soon: "Hotel release due soon"',
+      'overdue: "Hotel release overdue"',
+      'unbacked: "No held rooms behind this deadline"',
+      'operational: "Hotel hold deadline"',
+    ]) expect(holdAlerts).toContain(s);
+  });
+
+  it("the detail screen still picks its words from the classifier, never by hard-coding one", () => {
+    expect(detail).toContain("const deadlineVocab = holdAlertVocabulary(r.status);");
+    expect(detail).toContain('const deadlineHeading = deadlineVocab === "option" ? HOLD_DEADLINE_HEADING.option : HOLD_DEADLINE_HEADING.operational;');
+    expect(detail).toContain("const deadlineLive = holdDeadlineActionable(r.status, r.start_date, today);");
+  });
+
+  it("Pack C's new success strings say nothing about deadlines, releases or options", () => {
+    // Read the literals OUT OF THE SOURCE — a list retyped in the test would pass even if the
+    // screen said "Service saved — option released."
+    const oks = [...direct.matchAll(/setOk\("([^"]+)"\)/g)].map((m) => m[1])
+      .concat([...direct.matchAll(/setOk\(isNew \? "([^"]+)" : "([^"]+)"\)/g)].flatMap((m) => [m[1], m[2]]))
+      .concat([...detail.matchAll(/setMsg\("(Hold added\.[^"]*)"\)/g)].map((m) => m[1]));
+    expect(oks.length, "the success strings must actually have been found in source").toBeGreaterThanOrEqual(4);
+    for (const s of oks) expect(s.toLowerCase(), s).not.toMatch(/\b(option|overdue|due soon)\b/);
+  });
+});
+
+// The broad anti-leak sweep (all five partner documents + both invoice files, and the money
+// tokens) already lives in s3e4StructuralGuard.test.ts and directReservationDocs.test.ts. This
+// block deliberately guards only the NEW surface Pack C created — the operator success strings —
+// so it does not advertise coverage it is not providing.
+describe("Pack C — Pack C's own strings never reach a partner document", () => {
+  const DOCS = [
+    ["app", "reservations", "[id]", "voucher", "page.tsx"],
+    ["app", "reservations", "[id]", "rooming-list", "page.tsx"],
+    ["app", "reservations", "[id]", "final-itinerary", "page.tsx"],
+    ["app", "reservations", "[id]", "guide-sheet", "page.tsx"],
+    ["app", "quotations", "[id]", "sales-itinerary", "page.tsx"],
+  ];
+  it("no document carries an operator success line, the services panel or the hold vocabulary", () => {
+    for (const p of DOCS) {
+      const src = read(...p);
+      for (const banned of [
+        "DirectServicesPanel", "holdAlerts", "holdDisplay", "holdsBoard",
+        "HOLD_ALERT_TEXT", "HOLD_DEADLINE_HEADING",
+        "Service added.", "Service saved.", "Service cancelled", "Hold added.",
+        "Drafted", "hold line(s)",
+      ]) expect(src, `${p.join("/")} must not contain ${banned}`).not.toContain(banned);
+    }
+  });
+});
+
+describe("Pack C — app-only: zero new migrations", () => {
+  it("adds no migration file (highest stays 0078)", () => {
+    const migs = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
+    const highest = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10)).filter((n) => !Number.isNaN(n)));
+    // Ceiling only. A count equality would additionally assert the numbering is gapless and that
+    // no supplementary .sql may ever exist — assumptions this pack has no business making, and
+    // which would fail the first legitimate 0079 under a heading that names the wrong pack.
+    expect(highest).toBe(78);
+  });
+});

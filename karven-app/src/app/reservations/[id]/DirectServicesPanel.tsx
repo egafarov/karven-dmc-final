@@ -38,6 +38,12 @@ export default function DirectServicesPanel(props: {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Pack C — a SECOND, green channel, separate from the amber `msg` box above. Saving used to be
+  // silent: the editor closed and nothing else happened, so an edit that changed a note or a date
+  // looked exactly like a click that did nothing, and operators re-saved to be sure. `msg` could
+  // not carry the good news — it is the amber `role="alert"` box that reports refusals, validation
+  // and catalog warnings, and dressing a success in it teaches people to read amber as "fine".
+  const [ok, setOk] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null); // null = closed, "" = new line
   const [d, setD] = useState<ServiceLineDraft>(emptyServiceLineDraft(props.expectedPax));
   const [showAllSuppliers, setShowAllSuppliers] = useState(false);
@@ -73,7 +79,7 @@ export default function DirectServicesPanel(props: {
 
   function openNew() {
     setEditingId(""); setD(emptyServiceLineDraft(props.expectedPax));
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null);
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null);
   }
   function openEdit(l: ServiceLineRow) {
     setEditingId(l.id);
@@ -83,7 +89,7 @@ export default function DirectServicesPanel(props: {
       costBasis: (l.cost_basis as "pp" | "total") ?? "total", costQty: Number(l.cost_qty) || 1, costUnitPrice: Number(l.cost_unit_price) || 0,
       costCurrency: l.cost_currency || "USD", note: l.note ?? "",
     });
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null);
+    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null);
   }
 
   /** Quick-pick from the extra-services catalog: prefills name, category (when the catalog's
@@ -116,18 +122,23 @@ export default function DirectServicesPanel(props: {
     if (busy) return; // double-submit guard
     const problem = validateServiceLineDraft(d);
     if (problem) { setMsg(problem); return; }
-    setBusy(true); setMsg(null);
+    // Read once for readability — `editingId` is a closure-stable binding within this call, so
+    // `setEditingId(null)` below cannot change it. Named because the success line has to say what
+    // actually happened, and "Added" on an edit (or the reverse) is worse than saying nothing.
+    const isNew = editingId === "";
+    setBusy(true); setMsg(null); setOk(null);
     try {
-      await upsertServiceLine(props.reservationId, editingId === "" ? null : editingId, {
+      await upsertServiceLine(props.reservationId, isNew ? null : editingId, {
         name: d.name, category: d.category, supplierId: d.supplierId || null,
         serviceDate: d.serviceDate || null,
         sellBasis: d.sellBasis, sellQty: d.sellQty, sellUnitPrice: d.sellUnitPrice,
         costBasis: d.costBasis, costQty: d.costQty, costUnitPrice: d.costUnitPrice,
         costCurrency: d.costCurrency, note: d.note || undefined,
       });
-      if (editingId === "" && saveToCatalog && props.canSaveCatalog) {
-        // optional convenience — reuses the existing extra-services action; failure here
-        // must not fail the already-saved line, so it only reports.
+      // optional convenience — reuses the existing extra-services action; failure here
+      // must not fail the already-saved line, so it only reports.
+      let catalogProblem: string | null = null;
+      if (isNew && saveToCatalog && props.canSaveCatalog) {
         try {
           await saveExtra(null, {
             name: d.name, supplier: d.supplierId ? supplierName(d.supplierId) : undefined,
@@ -135,10 +146,15 @@ export default function DirectServicesPanel(props: {
             cost: d.costUnitPrice, currency: d.costCurrency,
           });
         } catch (e) {
-          setMsg(`Service saved. Catalog save failed: ${e instanceof Error ? e.message : String(e)}`);
+          catalogProblem = `Catalog save failed: ${e instanceof Error ? e.message : String(e)}`;
         }
       }
       setEditingId(null);
+      // One outcome, one box. A green line beside an amber "catalog save failed" would invite the
+      // reader to take the green half and stop, so a half-landed save stays amber and says both
+      // parts in one sentence — the line IS on the reservation, the catalog copy is not.
+      if (catalogProblem) setMsg(`Service saved. ${catalogProblem}`);
+      else setOk(isNew ? "Service added." : "Service saved.");
       router.refresh();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
@@ -150,8 +166,8 @@ export default function DirectServicesPanel(props: {
   async function cancelLine(id: string) {
     if (busy) return;
     if (!window.confirm("Cancel this service line? It cannot be reactivated — its supplier cost row is cancelled with it.")) return;
-    setBusy(true); setMsg(null);
-    try { await cancelServiceLine(props.reservationId, id); router.refresh(); }
+    setBusy(true); setMsg(null); setOk(null);
+    try { await cancelServiceLine(props.reservationId, id); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
@@ -348,6 +364,18 @@ export default function DirectServicesPanel(props: {
         </div>
       )}
 
+      {/* Pack C — the success line lands where the editor was, which is where the eyes already
+          are after pressing Save; a banner at the top of the card would scroll off unseen. It is
+          `status`/polite, never `alert`: a screen reader should hear it after the current phrase,
+          not interrupt for good news. It stays until the next action rather than fading, because a
+          message that disappears on its own is a message an interrupted operator never saw.
+          The live region is mounted ALWAYS and starts empty — a region that appears already
+          holding its text is treated as initial content by several screen readers and is never
+          announced at all, which is the one failure that would leave a blind operator pressing
+          Save a second time. */}
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {ok && editingId === null && <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{ok}</div>}
+      </div>
       {msg && editingId === null && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{msg}</div>}
     </section>
   );

@@ -39,10 +39,21 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
       'setMsg("Cash movement recorded.")',
     ]) expect(detail).toContain(s);
   });
-  it("the hold form keeps its guarded bare-thunk wrap() and its 3-tone channel — no forced success line", () => {
+  it("the hold form keeps its guarded bare-thunk wrap() and its 3-tone channel", () => {
     // s3e2/s3e3 pin `if (await wrap(() => addHold(r.id,` and forbid the async-wrapper form.
     expect(detail).toContain("if (await wrap(() => addHold(r.id,");
-    expect(detail).not.toContain('setMsg("Hold added.")');
+    // SUPERSEDED BY PACK C (2026-07-29). Pack A also pinned the ABSENCE of `setMsg("Hold added.")`,
+    // because the only ways it could have been written then were both wrong: inside the callback
+    // (banned by the guards) or unconditionally after `wrap` (which would overwrite the amber
+    // saved-but-incomplete sentence, since wrap returns LANDED for that case too). Pack C adds the
+    // success line behind a per-call `clean` flag, true only when the callback did not throw — so
+    // the message exists AND the amber warning still wins. The absence assertion is replaced by the
+    // condition that makes the presence safe; packCOperatorConfidence.test.ts owns the detail.
+    // The COUNT is what preserves Pack A's protection: a presence pin alone would still allow a
+    // second, unguarded `setMsg("Hold added.")` to be added beside it — which is exactly how the
+    // original regression would come back with every test green.
+    expect(detail).toContain('if (clean) setMsg("Hold added.");');
+    expect((detail.match(/setMsg\("Hold added\."\)/g) ?? []).length, "exactly one hold success line, and it is the guarded one").toBe(1);
   });
 });
 
