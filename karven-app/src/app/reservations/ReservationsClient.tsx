@@ -36,6 +36,25 @@ const badge = (s: ReservationStatus) => ({
 const usd = (x: number) => "$" + Math.round(x).toLocaleString("en-US");
 const ALL_COUNTRIES = ["AZ", "GE", "AM", "TR"];
 
+/** UX-RES-LIST-001 — ONE padding rhythm for every cell in this table.
+ *
+ *  Only the FIRST cell of each row carried padding, so every other column sat flush against its
+ *  neighbour. In the header that was visible as printed text: "PAX" and "Status / advance" ran
+ *  together into "PAXSTATUS / ADVANCE", and in the body a right-aligned pax count touched the
+ *  status pill beside it. Nine columns with no gutters read as one dense block, which is the
+ *  "crowded" the owner reported.
+ *
+ *  `first:`/`last:` give the row its outer margin without a second constant, and they beat the
+ *  base `px-2.5` on specificity (class + pseudo-class), so the edges stay at 1rem exactly as the
+ *  card's other rows do. Applied to every `th` and `td` so a future column cannot be added
+ *  without a gutter.
+ *
+ *  2.5 and not 3: nine columns pay for the gutter nine times over. A review measured px-3 pushing
+ *  the table's minimum width past a 1366px screen, which cost the Attention column — the one the
+ *  "Need attention" KPI exists to drive — more room than the gutters gave back. 10px each side is
+ *  still 20px between two columns that used to touch. */
+const CELL = "px-2.5 py-2.5 first:pl-4 last:pr-4";
+
 export default function ReservationsClient({ rows, canSeeFinance }: { rows: CockpitRow[]; canSeeFinance: boolean }) {
   const router = useRouter();
   // S3e-4 — the operational day in Baku, not the UTC day: deadlines must not flip at 04:00
@@ -113,7 +132,9 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
           </button>
         </div>
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {/* The one place a status change reports back. It was a plain div, so a screen-reader user
+            got no confirmation at all that the transition landed — the row simply re-rendered. */}
+        {msg && <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
@@ -130,12 +151,23 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-40 rounded-lg border border-slate-300 px-2 py-1.5 text-sm focus:border-[#16a9c7] focus:outline-none" />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            {/* An unnamed 9-column table is just "table" in a screen reader's element list, and
+                the row count and active filters live outside it. */}
+            <table aria-label="Reservations" className="w-full text-sm">
               <thead>
-                <tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                  <th className="px-4 py-2" scope="col">Code</th><th scope="col">Partner</th><th scope="col">Route</th>
-                  <th scope="col">Travel</th><th className="text-right" scope="col">PAX</th><th scope="col">Status / advance</th>
-                  {canSeeFinance && <th scope="col">Payment</th>}<th scope="col">Docs</th><th scope="col">Attention</th>
+                {/* The header used to be white-on-white with no rule under it, so at a glance the
+                    column names read as just another row of data. A tint plus one firm rule is
+                    enough to separate them without turning the card into a grid of boxes. */}
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-left text-[11px] uppercase tracking-wide text-slate-600">
+                  <th className={CELL} scope="col">Code</th><th className={CELL} scope="col">Partner</th><th className={CELL} scope="col">Route</th>
+                  {/* "Status / advance" meant "the status, and the buttons that advance it". Once
+                      the column had a gutter and the header a tint, the phrase became legible for
+                      the first time — and to a Russian/Turkish/Azerbaijani reader "advance" is
+                      "аванс" / "avans", a DEPOSIT, sitting one column left of "Payment". The
+                      column shows a status and its next steps; "Status" says that without the
+                      false lead. */}
+                  <th className={CELL} scope="col">Travel</th><th className={`${CELL} text-right`} scope="col">PAX</th><th className={CELL} scope="col">Status</th>
+                  {canSeeFinance && <th className={CELL} scope="col">Payment</th>}<th className={CELL} scope="col">Docs</th><th className={CELL} scope="col">Attention</th>
                 </tr>
               </thead>
               <tbody>
@@ -152,28 +184,60 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                   const ended = ["completed", "cancelled", "archived"].includes(r.status);
                   const payState = !r.hasInvoice ? null : r.paid <= 0 ? ["UNPAID", "bg-red-100 text-red-700"] : bal > 0 ? ["PARTLY", "bg-amber-100 text-amber-800"] : ["PAID", "bg-emerald-100 text-emerald-700"];
                   return (
-                    <tr key={r.id} className="border-t border-slate-100 align-top text-slate-800">
-                      <td className="px-4 py-2 font-mono text-xs font-semibold">
+                    /* One firm rule between groups (slate-100 was almost invisible once the rows
+                       had no gutters either), plus a hover tint: nine columns wide, the eye needs
+                       something to hold onto to carry a row from Code across to Attention.
+                       The tint is a faint accent, not a grey. slate-50 IS the page background (the
+                       "highlighted" row read as a hole punched through the card) and slate-100 is
+                       the exact token the AZ/GE route chips use — hovering dissolved those chips
+                       into loose text on the one row being pointed at. sky-50 collides with
+                       neither and sits under the house accent. */
+                    <tr key={r.id} className="border-t border-slate-200 align-top text-slate-800 hover:bg-sky-50 focus-within:bg-sky-50">
+                      <td className={`${CELL} font-mono text-xs font-semibold`}>
                         <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link>
                         <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
                       </td>
-                      <td className="whitespace-nowrap">{r.partner_name ?? "—"}</td>
-                      <td>{r.countries.length ? r.countries.map((x) => <span key={x} className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>) : <span className="text-slate-300">—</span>}</td>
-                      <td className="whitespace-nowrap text-xs">
+                      {/* NOT nowrap. A partner name is unbounded operator-entered text and was
+                          measured as the single largest term in this table's minimum width — one
+                          long name pushed the reservation code itself onto two lines. Letting it
+                          wrap costs one line of one cell and buys every other column room. */}
+                      <td className={CELL}>{r.partner_name ?? "—"}</td>
+                      <td className={CELL}>{r.countries.length ? <span className="flex flex-wrap gap-1.5">{r.countries.map((x) => <span key={x} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{x}</span>)}</span> : <span className="text-slate-300">—</span>}</td>
+                      <td className={`${CELL} whitespace-nowrap text-xs`}>
                         {formatDMY(r.start_date)}
                         <div className={ended || isDraft ? "text-slate-400" : d == null ? "text-slate-400" : d < 0 ? "text-slate-400" : d < 7 ? "font-bold text-red-600" : d < 30 ? "font-semibold text-amber-700" : "text-slate-400"}>
                           {isDraft ? "in setup" : ended ? "ended" : d == null ? "" : d < 0 ? "started" : `in ${d}d`}
                         </div>
                       </td>
-                      <td className={r.paxKnown ? "text-right tabular-nums" : "text-right text-slate-300"}>{r.paxLabel}</td>
-                      <td>
-                        <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(r.status)}`}>{RESERVATION_LABEL[r.status]}</span>
-                        {dueArchive && <span className="ml-1 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600" title="Completed +14 days">due archive</span>}
+                      <td className={`${CELL} text-right ${r.paxKnown ? "tabular-nums" : "text-slate-300"}`}>{r.paxLabel}</td>
+                      {/* WHAT IT IS on the first line, WHAT YOU CAN DO on the second. The two used
+                          to share a line and a shape — a filled state pill and outlined action
+                          chips of the same size, separated by a 4px margin — so "Confirmed" as a
+                          fact and "Confirmed" as a button looked like siblings. The state keeps the
+                          pill; the actions are now plainly buttons: white, taller, rounder, under
+                          their own gap. No label, status or transition rule changed. */}
+                      <td className={CELL}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {/* NOT nowrap. "Option / Waiting Confirmation" is the longest label on
+                              the screen; pinning it to one line was measured to more than double
+                              this column's minimum width and it was the Attention column that
+                              paid. Two lines inside the pill cost nobody else a pixel. */}
+                          <span className={`rounded px-2 py-0.5 text-xs font-bold ${badge(r.status)}`}>{RESERVATION_LABEL[r.status]}</span>
+                          {dueArchive && <span className="whitespace-nowrap rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600" title="Completed +14 days">due archive</span>}
+                        </div>
                         {nexts.length > 0 && (
-                          <div className="mt-1 flex flex-wrap gap-1">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             {nexts.map((s) => (
+                              /* The visible word is the DESTINATION status, which read as a second
+                                 state label to a screen reader — "Cancelled, button" in a column
+                                 called Status. The accessible name keeps the visible string (so
+                                 voice control still matches it) and adds what it does and to
+                                 which group; nine columns of table give no row context otherwise.
+                                 min-h-6 pins the 24px target the padding currently reaches only
+                                 via the inherited line-height. */
                               <button key={s} disabled={busy === r.id} onClick={() => run(r.id, s)}
-                                className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${s === "cancelled" ? "border border-red-200 text-red-700 hover:bg-red-50" : "border border-slate-300 text-slate-700 hover:border-[#16a9c7]"}`}>
+                                aria-label={`Set ${r.code} to ${RESERVATION_LABEL[s]}`}
+                                className={`min-h-6 whitespace-nowrap rounded-md bg-white px-2 py-1 text-[11px] font-semibold disabled:opacity-50 ${s === "cancelled" ? "border border-red-200 text-red-700 hover:bg-red-50" : "border border-slate-300 text-slate-700 hover:border-[#16a9c7]"}`}>
                                 {RESERVATION_LABEL[s]}
                               </button>
                             ))}
@@ -181,42 +245,54 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                         )}
                       </td>
                       {canSeeFinance && (
-                        <td>
+                        <td className={CELL}>
                           {payState ? (
                             <>
-                              <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${payState[1]}`}>{payState[0]}</span>
-                              {bal > 0 && <div className="text-[11px] font-semibold text-red-600">{usd(bal)} due</div>}
+                              <span className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-bold ${payState[1]}`}>{payState[0]}</span>
+                              {/* red-700, not red-600: on the hovered row red-600 measures 4.47:1,
+                                  just under the 4.5:1 floor — and this is a money figure. */}
+                              {bal > 0 && <div className="mt-1 whitespace-nowrap text-[11px] font-semibold text-red-700">{usd(bal)} due</div>}
                             </>
                           ) : <span className="text-xs text-slate-400">—</span>}
                         </td>
                       )}
-                      <td className="whitespace-nowrap text-[11px]">
+                      {/* Five one-letter links 4px apart read as one word, "IFVRG". A flex row with
+                          a real gap separates them. Their COLOURS are left exactly as they were —
+                          emerald = an invoice exists, slate-400 = a document you can open,
+                          slate-300 = no invoice yet / locked until finalize. Note for whoever picks
+                          this up: those two greys are not a clean taxonomy (a live reservation with
+                          no invoice shows slate-300 too) and neither reaches 4.5:1 on white. That
+                          is a real fix, but it is a colour-and-hit-target pass across the app, not
+                          a spacing change to one column — deliberately NOT smuggled in here. */}
+                      <td className={`${CELL} text-[11px]`}>
+                        <div className="flex items-center gap-2.5">
                         {isDraft ? (
                           /* Drafts (0074): no invoice, no documents until finalized — the server
                              blocks them too; this only says so before the click. */
                           <>
-                            <span className="mr-1 font-bold text-slate-300" title="Invoice — unlocks after finalize">I</span>
-                            <span className="mr-1 font-bold text-slate-300" title="Final Itinerary — unlocks after finalize">F</span>
-                            <span className="mr-1 font-bold text-slate-300" title="Voucher — unlocks after finalize">V</span>
-                            <span className="mr-1 font-bold text-slate-300" title="Rooming List — unlocks after finalize">R</span>
+                            <span className="font-bold text-slate-300" title="Invoice — unlocks after finalize">I</span>
+                            <span className="font-bold text-slate-300" title="Final Itinerary — unlocks after finalize">F</span>
+                            <span className="font-bold text-slate-300" title="Voucher — unlocks after finalize">V</span>
+                            <span className="font-bold text-slate-300" title="Rooming List — unlocks after finalize">R</span>
                             <span className="font-bold text-slate-300" title="Guide Sheet — unlocks after finalize">G</span>
                           </>
                         ) : (
                           <>
                             {/* B2.3.4.2 (D2) — issuing a NEW invoice is AMF-only; opening an existing one stays available */}
-                            <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`mr-1 font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
-                            <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
-                            <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
-                            <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="mr-1 font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
+                            <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
+                            <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
+                            <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
+                            <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
                             <Link href={`/reservations/${r.id}/guide-sheet`} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
                           </>
                         )}
+                        </div>
                       </td>
-                      <td>
+                      <td className={CELL}>
                         {flags.length ? (
                           /* S3e-4 — the truth chips are whole sentences: bound the column and
                              let chips wrap under each other instead of stretching the table. */
-                          <div className="flex max-w-[240px] flex-wrap gap-1">
+                          <div className="flex max-w-[240px] flex-wrap gap-1.5">
                             {flags.map((f, i) => (
                               <span key={i} className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${f.level === "red" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{f.text}</span>
                             ))}
@@ -226,11 +302,13 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                     </tr>
                   );
                 })}
-                {filtered.length === 0 && <tr><td colSpan={colCount} className="py-8 text-center text-slate-400">No groups match.</td></tr>}
+                {filtered.length === 0 && <tr className="border-t border-slate-200"><td colSpan={colCount} className="py-8 text-center text-slate-400">No groups match.</td></tr>}
               </tbody>
             </table>
           </div>
-          <p className="px-4 py-2 text-[11px] text-slate-400">Docs: <b>I</b>nvoice · <b>F</b>inal Itinerary · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide sheet (green = invoice raised). PAX = actual → expected → quoted tier (— until set). Office users see only their groups; payment hidden for Regular/Supervisor. Completed groups auto-archive 14 days after the end date.</p>
+          {/* The legend sat directly under the last row with nothing between them, so it read as
+              a final, half-empty group. One hairline separates the key from the data. */}
+          <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400">Docs: <b>I</b>nvoice · <b>F</b>inal Itinerary · <b>V</b>oucher · <b>R</b>ooming · <b>G</b>uide sheet (green = invoice raised). PAX = actual → expected → quoted tier (— until set). Office users see only their groups; payment hidden for Regular/Supervisor. Completed groups auto-archive 14 days after the end date.</p>
         </section>
       </div>
     </main>
