@@ -61,10 +61,12 @@ function coerceResult(raw: unknown): SaleRangeResult | null {
 function coerceRange(raw: unknown): SaleRange | null {
   if (!isObj(raw)) return null;
   if (!isDateStr(raw.from) || !isDateStr(raw.to) || raw.from > raw.to) return null;
-  const results = Array.isArray(raw.results)
-    ? (raw.results as unknown[]).map(coerceResult).filter((r): r is SaleRangeResult => r !== null)
-    : [];
+  const rawResults = Array.isArray(raw.results) ? (raw.results as unknown[]) : [];
+  const results = rawResults.map(coerceResult).filter((r): r is SaleRangeResult => r !== null);
   if (results.length === 0) return null; // a range with no usable price is dropped
+  // D0 — the same rule one level down: a range that lost ONE pax tier would print a price table
+  // with a tier silently missing, and the partner would read what is left as the whole offer.
+  if (results.length !== rawResults.length) return null;
   const out: SaleRange = { from: raw.from, to: raw.to, results };
   if (typeof raw.label === "string" && raw.label.trim()) out.label = raw.label.trim();
   return out;
@@ -76,10 +78,15 @@ export function coerceSaleRanges(raw: unknown): SaleRanges | undefined {
   if (!isObj(raw)) return undefined;
   const w = raw.window;
   if (!isObj(w) || !isDateStr(w.from) || !isDateStr(w.to) || w.from > w.to) return undefined;
-  const ranges = Array.isArray(raw.ranges)
-    ? (raw.ranges as unknown[]).map(coerceRange).filter((r): r is SaleRange => r !== null)
-    : [];
+  const rawRanges = Array.isArray(raw.ranges) ? (raw.ranges as unknown[]) : [];
+  const ranges = rawRanges.map(coerceRange).filter((r): r is SaleRange => r !== null);
   if (ranges.length === 0) return undefined; // nothing approved to render
+  // D0 — a PARTIAL commercial split is worse than none. Dropping one unreadable or price-less
+  // range used to leave the partner document with priced date blocks and a SILENT HOLE over the
+  // dropped range's dates — the offer simply stopped covering part of the validity window and
+  // nothing said so. All-or-nothing: fall back to the legacy single price table, which covers the
+  // whole tour, and let the operator re-approve a sound split.
+  if (ranges.length !== rawRanges.length) return undefined;
   const out: SaleRanges = { window: { from: w.from, to: w.to }, ranges };
   if (typeof raw.derivedFromHotelRatesAt === "string") out.derivedFromHotelRatesAt = raw.derivedFromHotelRatesAt;
   if (typeof raw.approvedBy === "string") out.approvedBy = raw.approvedBy;
@@ -153,5 +160,10 @@ export function priceBlocksForDocument(snapshot: unknown, legacyResults: SaleRan
   if (sr && sr.ranges.length > 0) {
     return sr.ranges.map((r) => ({ from: r.from, to: r.to, ...(r.label ? { label: r.label } : {}), results: byPaxDesc(r.results) }));
   }
+  // D0 — the snapshot CARRIES an approved split that could not be read back. Falling through to the
+  // legacy single table would print the tour-start price as if it covered the whole validity window
+  // — a firm, binding under-quote on the dearer dates. Print NO price instead: the document already
+  // renders an empty block as "on request", which is the honest answer while the operator re-approves.
+  if (hasSaleRanges(snapshot)) return [{ results: [] }];
   return [{ results: byPaxDesc(legacyResults) }];
 }

@@ -13,7 +13,8 @@ import { useMemo, useState } from "react";
 import { deriveHotelDateRanges, type ItineraryHotelRates } from "@/lib/pricing-range/deriveHotelDateRanges";
 import { type DateRange, inclusiveDays } from "@/lib/pricing-range/dateRange";
 import {
-  mergeAdjacentSpan, labelRange, toCommercialRanges, type CommercialRange, MergeError,
+  mergeAdjacentSpan, labelRange, toCommercialRanges, unmergeRange, partsOf, validateCommercialChain,
+  type CommercialRange, MergeError,
 } from "@/lib/pricing-range/mergeAdjacent";
 import { blackoutsForRange, blackoutPlace, type Blackout } from "@/lib/blackout";
 
@@ -36,6 +37,11 @@ export interface DateRangePreviewPanelProps {
   approved?: boolean;
   /** S3c-1: seed the panel's merged ranges from a loaded quote's saved saleRanges. */
   initialCommercial?: CommercialRange[];
+  /** D0: the PARTNER price at every departure inside a range (lead tier), from the parent's engine
+   *  - the same scan the save path uses. null = the range is too long to price date by date. */
+  pricesFor?: (range: DateRange) => { date: string; sell: number }[] | null;
+  /** D0: changes whenever anything that moves a price moves; the panel re-prices only then. */
+  priceKey?: string;
 }
 
 const usd = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -47,7 +53,7 @@ const BLACKOUT_DISPLAY_CAP = 5;
 
 export default function DateRangePreviewPanel({
   hotels, validityWindow, onWindowChange, costFor, blackouts = [], canApprove = false,
-  onApprovedChange, approved = false, initialCommercial,
+  onApprovedChange, approved = false, initialCommercial, pricesFor, priceKey = "",
 }: DateRangePreviewPanelProps) {
   const win = validityWindow;
 
@@ -83,17 +89,58 @@ export default function DateRangePreviewPanel({
   const moreBlackouts = windowBlackouts.length - cappedBlackouts.length;
   const blocked = !!derived && !derived.fullyCovered;
 
+  // D0 — the derived hotel-rate periods behind each commercial row.
+  const partRanges: DateRange[] = derived?.ok ? derived.ranges.map((r) => ({ start: r.start, end: r.end })) : [];
+  // D0 — the PARTNER price the save will really freeze, taken from the parent's engine over EVERY
+  // departure inside the range. Memoised on the parent's pricing stamp so unrelated typing in the
+  // builder does not re-price the whole window on each keystroke.
+  const commercialKey = commercial.map((r) => `${r.start}/${r.end}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const probes = useMemo(() => commercial.map((r) => (pricesFor ? pricesFor(r) : null)), [priceKey, commercialKey]);
+  const analysis = commercial.map((r, i) => {
+    const parts = partsOf(r, partRanges);
+    // A row covering NO derived period is STALE: the hotel-rate split moved under a saved approval.
+    // It is not "unmerged", and it must never be priced by guesswork.
+    const stale = parts.length === 0;
+    const probe = probes[i] ?? null;
+    const first = probe && probe.length > 0 ? probe[0].sell : null;
+    let dearest: { date: string; sell: number } | null = null;
+    if (probe) { for (const p of probe) { if (!dearest || p.sell > dearest.sell) dearest = p; } }
+    const upliftUSD = dearest && first !== null ? dearest.sell - first : 0;
+    return { parts, stale, merged: parts.length > 1, first, dearest, upliftUSD, unscannable: !!pricesFor && probe === null };
+  });
+  const staleSplit = analysis.some((a) => a.stale);
+  const unscannable = analysis.some((a) => a.unscannable);
+  // D0 — a split may only be approved while it still describes the WHOLE validity window,
+  // back-to-back. The same check guards the save path, so an approval can never outrun it.
+  const chainProblem = win ? validateCommercialChain(commercial, win) : "Set a validity window first.";
+  // D0 — ONE reason, in the order the operator must act on it. Shown next to a button they cannot
+  // press, because a disabled control with no reason is the same as a broken one.
+  const approveBlockedReason = blocked
+    ? "Some hotel dates have no rate. Add the missing rates first."
+    : staleSplit
+      ? "One range no longer matches the current hotel price periods. Press Reset to derived, then approve again."
+      : unscannable
+        ? "The validity window is too long for KARVEN to price date by date. Make it shorter."
+        : chainProblem;
+
   // Any structural edit of the ranges voids the current approval → the operator must re-approve.
   const clearApproval = () => { onApprovedChange?.(null); };
   const doMerge = () => {
     if (sel.from == null || sel.to == null) return;
     const a = Math.min(sel.from, sel.to), b = Math.max(sel.from, sel.to);
     try { setCommercial(mergeAdjacentSpan(commercial, a, b)); setSel({ from: null, to: null }); setErr(""); clearApproval(); }
-    catch (e) { setErr(e instanceof MergeError ? e.message : "merge failed"); }
+    catch (e) { setErr(e instanceof MergeError ? "You can only merge date ranges that follow each other, with no gap. Select ranges that touch, then press Merge." : "Merge failed. Nothing changed."); }
   };
   const resetRanges = () => {
     setCommercial(derived ? toCommercialRanges(derived.ranges) : []);
     setSel({ from: null, to: null }); setErr(""); clearApproval();
+  };
+  // D0 — take ONE merged row back apart, without throwing away the operator's work on every other
+  // row the way "Reset to derived" does. Like every structural edit, it voids the approval.
+  const doUnmerge = (i: number) => {
+    try { setCommercial(unmergeRange(commercial, i, partRanges)); setSel({ from: null, to: null }); setErr(""); clearApproval(); }
+    catch (e) { setErr(e instanceof MergeError ? "This range no longer matches the hotel price periods. Press Reset to derived, then merge again." : "Unmerge failed. Nothing changed."); }
   };
   const setLabel = (i: number, v: string) => { setCommercial((c) => labelRange(c, i, v)); clearApproval(); };
   const toggleApprove = () => {
@@ -106,9 +153,10 @@ export default function DateRangePreviewPanel({
       <div className="mb-3">
         <h2 className="text-sm font-bold uppercase tracking-wide text-[#0c6f84]">Date ranges</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Commercial date ranges derived from HOTEL rate breaks over the offer&apos;s validity window. Merge adjacent
-          ranges and add an optional label if you like — the system never labels a range High/Low. Approving (owner
-          office) freezes the per-range prices and stores them with the quotation when you save.
+          KARVEN divides the offer validity window into date ranges. The division comes from the hotel rate periods.
+          You can join two ranges that follow each other (Merge), take a joined range apart again (Unmerge), and type
+          your own label. An Admin or Master of the owner office must approve, and approving saves the price of each
+          range with the quotation.
         </p>
       </div>
 
@@ -187,22 +235,42 @@ export default function DateRangePreviewPanel({
             <tbody>
               {commercial.map((r, i) => {
                 const c = costs?.[i];
+                const a = analysis[i];
                 const rangeMissing = c?.missing ?? [];
-                const inSel = sel.from != null && sel.to != null && i >= Math.min(sel.from, sel.to) && i <= Math.max(sel.from, sel.to);
+                const inSel = sel.from != null && (sel.to == null ? i === sel.from : i >= Math.min(sel.from, sel.to) && i <= Math.max(sel.from, sel.to));
                 return (
                   <tr key={`${r.start}-${i}`} className="border-b border-slate-100">
                     <td className="py-1.5 pr-2">
                       <input type="checkbox" checked={inSel}
-                        onChange={() => setSel((s) => (s.from == null ? { from: i, to: i } : { from: s.from, to: i }))} />
+                        onChange={() => setSel((s) => (s.from == null || s.to != null ? { from: i, to: null } : { from: s.from, to: i }))} aria-label={`Select ${r.start} to ${r.end} for merging`} />
                     </td>
-                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{r.start} → {r.end}</td>
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">
+                      <span>{r.start} &rarr; {r.end}</span>
+                      {a.stale && (
+                        <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                          does not match the current hotel price periods
+                        </span>
+                      )}
+                      {a.merged && (
+                        <span className="ml-1.5 inline-flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800">
+                            {a.parts.length} periods merged
+                          </span>
+                          <button type="button" onClick={() => doUnmerge(i)}
+                            aria-label={`Unmerge ${r.start} to ${r.end} - split it back into ${a.parts.length} hotel price periods`}
+                            className="rounded border border-[#16a9c7] bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#0c6f84] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#16a9c7]">
+                            Unmerge
+                          </button>
+                        </span>
+                      )}
+                    </td>
                     <td className="py-1.5 pr-2 tabular-nums text-slate-600">{inclusiveDays(r) ?? "—"}</td>
                     <td className="py-1.5 pr-2 tabular-nums text-slate-700">{c ? usd(c.hotelDblPpUSD) : "—"}</td>
                     <td className={`py-1.5 pr-2 tabular-nums ${c && c.deltaVsFirstUSD > 0 ? "text-rose-600" : c && c.deltaVsFirstUSD < 0 ? "text-emerald-600" : "text-slate-400"}`}>
                       {c ? signed(c.deltaVsFirstUSD) : "—"}
                     </td>
                     <td className="py-1.5 pr-2">
-                      <input value={r.label ?? ""} onChange={(e) => setLabel(i, e.target.value)} placeholder="e.g. shoulder"
+                      <input value={r.label ?? ""} onChange={(e) => setLabel(i, e.target.value)} placeholder="optional" aria-label={`Label for ${r.start} to ${r.end} - the partner sees this text`}
                         className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700" />
                     </td>
                     <td className="py-1.5">
@@ -216,6 +284,44 @@ export default function DateRangePreviewPanel({
             </tbody>
           </table>
 
+          <p className="mt-2 text-[11px] text-slate-500">
+            The partner reads this label. It is printed on the Sales Itinerary next to the dates.
+            KARVEN never labels a range High or Low by itself.
+          </p>
+
+          {analysis.some((a) => a.merged || a.stale || a.unscannable) && (
+            <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+              <p className="font-semibold">Merged ranges: the partner pays the highest price</p>
+              <p className="mt-0.5 text-sky-800">
+                A merged range covers more than one hotel price period. KARVEN takes the highest partner price of all
+                dates inside the range, and uses that one price for every date in the range. It does not use the first
+                date&apos;s price. It does not use an average. A difference of one dollar is enough &mdash; there is no
+                minimum. To sell each period at its own price again, press Unmerge. Unmerge also deletes the label you
+                typed on that range.
+              </p>
+              <ul role="list" className="mt-1.5 space-y-0.5">
+                {analysis.map((a, i) => ({ a, i, r: commercial[i] })).filter((x) => x.a.merged || x.a.stale || x.a.unscannable).map(({ a, r, i }) => (
+                  <li key={`d0-merged-${r.start}-${i}`} className="tabular-nums">
+                    <span className="font-medium">{r.start} &rarr; {r.end}</span>{" "}
+                    {a.stale ? (
+                      <span className="font-semibold text-rose-700">no longer matches the hotel price periods. Press Reset to derived, then merge again.</span>
+                    ) : a.unscannable ? (
+                      <span className="font-semibold text-rose-700">is too long for KARVEN to price date by date. Make the validity window shorter.</span>
+                    ) : a.dearest && a.first !== null && a.upliftUSD > 0 ? (
+                      <>will use the higher price from <span className="font-medium">{a.dearest.date}</span>:{" "}
+                        <span className="font-medium">{usd(a.dearest.sell)}</span> per person, instead of {usd(a.first)}{" "}
+                        (+{usd(a.upliftUSD)} per person).</>
+                    ) : a.dearest ? (
+                      <>covers {a.parts.length} hotel price periods with the same price &mdash; the price does not change.</>
+                    ) : (
+                      <>covers {a.parts.length} hotel price periods.</>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button onClick={doMerge} disabled={sel.from == null || sel.to == null || sel.from === sel.to}
               className="rounded border border-[#16a9c7] bg-[#16a9c7]/10 px-3 py-1 text-xs font-semibold text-[#0c6f84] disabled:opacity-40">
@@ -224,23 +330,30 @@ export default function DateRangePreviewPanel({
             <button onClick={resetRanges} className="rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
               Reset to derived
             </button>
-            {err && <span className="text-xs text-rose-600">{err}</span>}
+            {err && <span role="alert" className="rounded border border-red-300 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">{err}</span>}
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
             {canApprove ? (
-              <button onClick={toggleApprove} disabled={blocked}
+              <button onClick={toggleApprove} disabled={blocked || (!approved && !!approveBlockedReason)}
                 className={`rounded px-3 py-1 text-xs font-semibold ${approved ? "bg-emerald-600 text-white" : "border border-emerald-600 text-emerald-700"} disabled:opacity-40`}>
                 {approved ? "Approved (owner office) ✓" : "Approve commercial ranges (owner office)"}
               </button>
             ) : (
               <span className="rounded bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-500">Owner-office approval required — read-only</span>
             )}
-            <span className="text-[11px] text-slate-400">
-              {approved
-                ? "Approved — the per-range prices are stored with the quotation when you Save."
-                : "Approve to store per-range prices with the quotation on Save."}
+            <span className="text-[11px] text-slate-600">
+              {approved && !blocked
+                ? "Approved. The price of each range is saved with the quotation when you press Save."
+                : approved && blocked
+                  ? "This approval is not valid now. Nothing is saved until the missing hotel rates are added."
+                  : "Approve to save the price of each range with the quotation when you press Save."}
             </span>
+            {approveBlockedReason && (
+              <span role="alert" className="text-[11px] font-semibold text-rose-700">
+                You cannot approve yet. {approveBlockedReason}
+              </span>
+            )}
           </div>
         </div>
       )}
