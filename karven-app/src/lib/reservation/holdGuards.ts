@@ -312,7 +312,13 @@ export function parseHotelName(x: unknown): string {
 // ── 4) DEFAULT RELEASE DEADLINE ───────────────────────────────────────────────────────────
 // A new hold gets a suggested deadline so nobody has to remember one; it is ONLY a default.
 // A manually entered deadline ALWAYS wins and is never overwritten (owner rule).
-// Pure UTC day arithmetic on YYYY-MM-DD — no time zones (owner Q-b defers TZ hardening).
+// Whole-day arithmetic on YYYY-MM-DD, which carries no clock and therefore no zone of its own.
+// The zone question — "which day is it right now?" — is not open FOR HOLDS any more and is not
+// answered here: S3e-4 settled it for every hold clock, chip and countdown on the Baku operational
+// day, `operationalToday()` in @/lib/time/operationalDay. Elsewhere in the app the seam is still
+// being finished (quotation expiry and the money-phase checks still read a UTC day), so this note
+// claims only what it can prove. This function shifts a date it is GIVEN and is deliberately
+// zone-free either way.
 
 /** Suggested lead time: hotels usually hold group rooms until ~1 month before arrival. */
 export const HOLD_DEFAULT_RELEASE_LEAD_DAYS = 30;

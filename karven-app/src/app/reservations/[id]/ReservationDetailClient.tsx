@@ -203,16 +203,37 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // because the structural guard bans it as a literal string on this screen, comments included.
     const got = readRoomsInput(hd.rooms);
     if (got.problem !== null) return refuse(got.problem);
-    // NOTE (Pack A / A2): the hold form deliberately does NOT push a neutral "Hold added." message.
-    // It keeps the bare-thunk `wrap(() => addHold(...))` form pinned by s3e2/s3e3 structural guards,
-    // whose 3-tone channel already speaks for it: clean success = the row appears (no message), a
-    // saved-but-incomplete recompute = amber, a refusal = red. A forced success line would need the
-    // async-wrapper the guard bans, or would overwrite the amber warning. Other add-forms, which have
-    // no such contract, DO show a success line.
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null })))
+    // Pack A left this form the only add-form on the screen with no success line, for two reasons:
+    // the success could not be set inside the callback (the guards pin the bare thunk and ban the
+    // async wrapper), and setting it after `wrap` would have painted over the amber saved-but-
+    // incomplete warning — LANDED is true in that case too. Pack C keeps both shapes and answers
+    // the second problem with `clean`, set by a `.then` on the action's OWN promise. It has to be a
+    // local of this call, not shared screen state: the hold-row cells write on blur and are not
+    // disabled while busy, so a row edit started before this one can finish first, and a shared
+    // flag would carry ITS outcome into this message — printing "Hold added." over the very
+    // warning it exists to protect. So: clean write → "Hold added."; saved-but-incomplete →
+    // wrap's amber sentence survives untouched; refusal → red, and the typed values stay.
+    let clean = false;
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then(() => { clean = true; }))) {
       setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
+      if (clean) setMsg("Hold added.");
+    }
   };
-  const draftHolds = () => wrap(() => createDefaultHolds(r.id));
+  // "Draft from the booking" seeds one WAITING line per hotel named in the snapshot, and it used to
+  // report nothing at all — so on a booking that names no hotel the button looked broken. It now
+  // answers, in the same shape as the cost-line drafter beside it, and the answer names the one
+  // reachable cause: the button only exists while this reservation has no holds, so "it already has
+  // holds" is not a thing an operator can be looking at.
+  //   The seeded lines carry ZERO rooms and no hotel confirmation on purpose — they are a checklist
+  // of hotels to go and ask about, not held space. That has to be said in the same breath as the
+  // count, because every other surface reads a hold as space that is actually standing, and the add
+  // form beside this button refuses a 0-room hold outright.
+  const draftHolds = () => wrap(async () => {
+    const n = await createDefaultHolds(r.id);
+    setMsg(n
+      ? `Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting. Enter the rooms, then confirm with the hotel.`
+      : "Nothing to draft — the booking does not name a hotel yet. Add a hold by hand below.");
+  });
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); });
@@ -312,8 +333,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // Clearing is the one deadline edit that cannot be undone by looking at the screen — the previous
   // value is simply gone, and an option with no deadline shows nothing to release against. Saving a
   // NEW date is not confirmed (it is visible and re-editable); emptying a stored one is.
+  //   Pack C: this button wrote the single date every hold alert on four screens derives from, and
+  // said nothing at all. The stored value is re-read from the server, so the box below looks the
+  // same before and after — pressing Save and seeing no change reads as "it did not take". The
+  // heading is status-aware, so a confirmed booking is told about its HOTEL HOLD deadline and never
+  // about an "option".
   const saveOptDate = () => {
-    const save = () => setOptionReleaseDate(r.id, optDate || null);
+    const save = async () => {
+      await setOptionReleaseDate(r.id, optDate || null);
+      setMsg(optDate ? `${deadlineHeading} saved: ${optDate}.` : `${deadlineHeading} cleared.`);
+    };
     if (optDate !== "" || !r.option_release_date) return wrap(save);
     confirmWrap(`Clear the ${deadlineWord} (${r.option_release_date})? This reservation will then show no deadline at all until one is set again.`, save);
   };
@@ -491,7 +520,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             <div className={deadlineLive ? "mt-4 border-t border-slate-200/70 pt-3" : ""}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</div>
+                  {/* An <h2> like every other panel on this screen, and for the same reason: a
+                      screen-reader user navigating by heading skipped the whole hold table, because
+                      a styled <div> is not a heading to anything but the eye. Same classes, so
+                      nothing moves visually. */}
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Hotel holds</h2>
                   {/* S3e-3 — greyed-out fields and an empty actions column read as a fault unless the
                       screen says why. Two different reasons deserve two different words: the ROLE may
                       only look (Finance), or the RESERVATION itself is closed and nobody may change it. */}
@@ -550,7 +583,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                         : afterClose === standingDate ? ""
                         : `\n\nThe ${deadlineWord} then moves from ${standingDate} to ${afterClose}.`;
                       return (
-                      <tr key={h.id} className={`border-t border-slate-100 ${!active ? "text-slate-400 line-through decoration-slate-300" : h.confirmed ? "" : "text-slate-500"}`}>
+                      <tr key={h.id} className={`border-t border-slate-100 ${!active ? "text-slate-600 line-through decoration-slate-400" : h.confirmed ? "" : "text-slate-500"}`}>
                         {/* Blur fires on every tab-through, not only after an edit, so an untouched cell
                             used to fire a full round-trip — and on the rooms cell that round-trip now
                             runs the release check. Comparing against the row first makes leaving a
