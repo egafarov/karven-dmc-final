@@ -21,7 +21,7 @@ describe("Pack A / A1 — quote save success feedback", () => {
     expect(quoteClient).toContain("Quotation saved ✓");
     expect(quoteClient).toContain("Open in Quotations");
     expect(quoteClient).toContain("border-emerald-300 bg-emerald-50");
-    expect(quoteClient).toContain('role={savedTone === "ok" ? "status" : "alert"}');
+    expect(quoteClient).toContain('<div className="w-full" role="status" aria-live="polite" aria-atomic="true">');
     // Failed saves (incl. "Template save failed: …") must still render red, not green — but the
     // tone is now STATED, not sniffed out of the message text.
     //
@@ -34,9 +34,14 @@ describe("Pack A / A1 — quote save success feedback", () => {
     // mechanism moved, and it gained the third tone that Pack A had no way to express.
     expect(quoteClient).not.toContain('savedMsg.includes("failed")');
     expect(quoteClient).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
-    expect(quoteClient).toContain('savedTone === "err"');
-    expect(quoteClient).toContain("border-red-300 bg-red-50 text-red-700");
-    expect(quoteClient).toContain("border-amber-300 bg-amber-50 text-amber-800");
+    // Pin the WIRING, not three strings that merely coexist: this is the whole ternary, so a
+    // future edit that mapped "err" to green would fail here instead of passing by adjacency.
+    expect(quoteClient.replace(/\s+/g, " ")).toContain(
+      'savedTone === "err" ? "border-red-300 bg-red-50 text-red-700" : savedTone === "warn" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"',
+    );
+    // …and every terminal state of both save handlers actually sets a tone.
+    expect(quoteClient).toContain('setSavedTone(refused ? "err" : "warn");');
+    expect((quoteClient.match(/setSavedTone\(/g) ?? []).length).toBeGreaterThanOrEqual(7);
   });
 });
 

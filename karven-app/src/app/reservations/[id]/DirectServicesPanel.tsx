@@ -22,18 +22,28 @@ import {
   supplierBucketLabel, lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
-import { classifySaveError, refusalMessage, UNCONFIRMED_SERVICE_LINE } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";
 
-/** W3-004-A — three tones for one box, the same vocabulary the hold panel uses.
- *  red   = the server refused; nothing was written; fix it and press again.
- *  amber = saved-but-incomplete, or no answer at all; look before you press again.
- *  slate = a neutral note (a catalogue prefill hint) that is neither. */
+/** W3-004-A — three tones for one box.
+ *  red ⛔   = the server refused; nothing was written; fix it and press again.
+ *  amber ⚠️ = saved-but-incomplete, or no answer at all; check the record before pressing again.
+ *  slate    = a defensive default. No current path reaches it (every setMsg sets a tone), and it
+ *             exists so a future caller that forgets cannot silently borrow red or amber.
+ *  The glyph matters as much as the colour: the hold panel already carries one (s3e2 pins it),
+ *  and colour alone is not a channel for a colour-blind operator.
+ *
+ *  NOTE the deliberate difference from the hold panel: there, an UNRECOGNISED error is red,
+ *  because its server says explicitly when a write landed (the SAVED_BUT sentinel), so silence
+ *  means it did not. Here the server cannot say — the answer itself is what went missing — so an
+ *  unrecognised error is amber. Same three tones, opposite default, because the two panels know
+ *  different things. Getting this backwards is what produced the duplicate service line. */
 const MSG_TONE = (isErr: boolean, isWarn: boolean) =>
   isErr
     ? "border-red-300 bg-red-50 text-red-800"
     : isWarn
       ? "border-amber-300 bg-amber-50 text-amber-800"
       : "border-slate-300 bg-slate-50 text-slate-700";
+const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");
 
 export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
 export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
@@ -197,7 +207,9 @@ export default function DirectServicesPanel(props: {
             cost: d.costUnitPrice, currency: d.costCurrency,
           });
         } catch (e) {
-          catalogProblem = `Catalog save failed: ${e instanceof Error ? e.message : String(e)}`;
+          // `saveExtra` still throws raw Postgres text; sanitise it here rather than show an
+          // operator a policy or constraint name inside the amber sentence.
+          catalogProblem = `Catalog save failed: ${safeDatabaseMessage(e instanceof Error ? e.message : String(e))}`;
         }
       }
       setEditingId(null);
@@ -473,7 +485,7 @@ export default function DirectServicesPanel(props: {
             )}
           </div>
 
-          {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{msg}</div>}
+          {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
 
           <div className="mt-4 flex items-center gap-2">
             <button onClick={save} disabled={busy}
@@ -498,9 +510,20 @@ export default function DirectServicesPanel(props: {
           announced at all, which is the one failure that would leave a blind operator pressing
           Save a second time. */}
       <div role="status" aria-live="polite" aria-atomic="true">
-        {ok && editingId === null && <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{ok}</div>}
+        {ok && editingId === null && (
+          <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+            {ok}
+            {/* W3-004-A — the documented production repro is a false CONFIRMATION, not a false
+                failure: the action resolved, this green line appeared, and the refresh that
+                should have brought the new row back failed on its own leg. The operator read the
+                stale table as proof it had not saved and pressed Add again. `router.refresh()`
+                returns nothing we can test, so the honest move is to stop this line implying the
+                table below is evidence, and to name the safe recovery. */}
+            <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>
+          </div>
+        )}
       </div>
-      {msg && editingId === null && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{msg}</div>}
+      {msg && editingId === null && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
     </section>
   );
 }

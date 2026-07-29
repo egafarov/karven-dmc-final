@@ -11,21 +11,30 @@
 // quote-based reservations; nothing here changes quote→reservation behavior.
 
 // W3-004-A — this file no longer calls `revalidatePath` after a service-line write.
-// The RPC commits, and the revalidate that followed re-rendered the WHOLE reservation detail
-// page inside the server-action response. That page is the heaviest read in the app, so when it
-// timed out the response came back 503 — after the line was already saved. The browser read the
-// 503 as a refusal, the operator pressed Add again, and a second money line appeared.
+// This does NOT fix the 503s: heavy `force-dynamic` route renders are the likely root cause of
+// those, and lightening them is a later slice. What the revalidate did was COUPLE a committed
+// write to one of those fragile renders inside the same server-action response — the RPC had
+// already committed, then the whole reservation detail page was re-rendered before the answer
+// could come back, so a render failure surfaced as "the save failed". The operator pressed Add
+// again and a second money line appeared.
 // The client already calls `router.refresh()` itself, so the screen still updates; what is gone
-// is a second, far more expensive render standing between a committed write and its "ok".
+// is a far more expensive render standing between a committed write and its "ok".
 // Deliberate refusals are MARKED (`refuse`) so the browser can tell "we said no, nothing was
 // written" apart from "we never answered you" — see lib/ui/saveOutcome.ts.
 import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney } from "@/lib/reservation/phase";
 import { cap, nonNeg, oneOf } from "@/lib/validate";
 import { SERVICE_LINE_CATEGORIES, isDirectReservation } from "@/lib/reservation/direct";
-import { refuse, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
+import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
 
 const BASES = ["pp", "total"] as const;
+
+/** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and
+ *  writes nothing, so those sentences must reach the panel MARKED — unmarked they arrived as
+ *  amber "the save may have completed", which is false and hides a fixable cause. It is marked
+ *  here rather than at its definition because every other screen in the app also calls it and
+ *  prints `e.message` raw; the marker must not leak into all of them. */
+const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });
 
 /** Friendly pre-check mirror of costActions: clear message before the RPC/RLS hard gate. */
 async function assertDirectAndMoneyEditable(
@@ -100,7 +109,7 @@ function rpcParams(reservationId: string, id: string | null, input: ServiceLineI
 
 /** Create (id = null) or update a service line — atomic with its linked cost row. */
 export async function upsertServiceLine(reservationId: string, id: string | null, input: ServiceLineInput): Promise<string> {
-  const { supabase, role } = await actionContext();
+  const { supabase, role } = await saveContext();
   if (!input.name?.trim()) throw new Error(refuse("Service name is required."));
   await assertDirectAndMoneyEditable(supabase, role, reservationId);
   const { data, error } = await supabase.rpc("upsert_reservation_service_line", rpcParams(reservationId, id, input));
@@ -114,7 +123,7 @@ export async function upsertServiceLine(reservationId: string, id: string | null
 /** Cancel a service line (no hard delete) — cascades to the linked cost row.
  *  The RPC binds the line id to the reservation id: a mismatched pair cancels nothing. */
 export async function cancelServiceLine(reservationId: string, id: string): Promise<void> {
-  const { supabase, role } = await actionContext();
+  const { supabase, role } = await saveContext();
   await assertDirectAndMoneyEditable(supabase, role, reservationId);
   const { error } = await supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId });
   if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));

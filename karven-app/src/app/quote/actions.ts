@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 // written" (red, correct it and retry) apart from "we never answered you" (amber, the version may
 // already exist — check the list before pressing Save again). `revalidatePath("/quotations")`
 // below is intentionally KEPT in this slice; the honest classification is the fix.
-import { refuse, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
+import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
 import { actionContext } from "@/lib/supabase/actionContext";
 import {
   type QuotationStatus, type ReservationStatus,
@@ -66,11 +66,28 @@ const assertQuotationAuthor = (role: string) => {
   if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."));
 };
 
+/** W3-002-A — the two save paths' shared preamble, with every guard MARKED as a refusal.
+ *  `actionContext` ("Not signed in.", "…no office assigned…") and `assertCanApproveSaleRanges`
+ *  ("Only an owner-office Admin or Master can approve and save commercial date ranges.") are
+ *  deterministic server decisions that write nothing — but they live in shared modules used by
+ *  every screen, so they are marked HERE rather than at their definitions. Unmarked, they came
+ *  back to the builder as amber "the quotation may already be saved", which is false, hides the
+ *  reason, and loops the operator through a list that will never contain the row. */
+async function quotationSaveContext(snapshot: unknown) {
+  const ctx = await actionContext().catch((e) => { throw asRefusal(e); });
+  try {
+    assertQuotationAuthor(ctx.role);
+    assertCanApproveSaleRanges(ctx.role, snapshot);
+  } catch (e) {
+    throw asRefusal(e);
+  }
+  return ctx;
+}
+
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId, role } = await actionContext();
-  assertQuotationAuthor(role);
-  // S3c-1: approving/saving commercial date ranges is an owner-office (Admin/Master) action.
-  assertCanApproveSaleRanges(role, input.snapshot);
+  // S3/LEG-010 (Finance read-only) + S3c-1 (owner-office approval of commercial date ranges)
+  // are both asserted inside quotationSaveContext, marked as refusals.
+  const { supabase, userId, tenantId, officeId } = await quotationSaveContext(input.snapshot);
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
@@ -119,10 +136,8 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
  *  Office & tenant are INHERITED from the source quotation (not the actor) so co-work
  *  attribution is preserved. */
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
-  const { supabase, userId, role, officeId } = await actionContext();
-  assertQuotationAuthor(role);
-  // S3c-1: approving/saving commercial date ranges is an owner-office (Admin/Master) action.
-  assertCanApproveSaleRanges(role, input.snapshot);
+  // Same marked preamble as saveQuotation — Finance read-only + owner-office sale-range approval.
+  const { supabase, userId, officeId } = await quotationSaveContext(input.snapshot);
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
   if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
@@ -269,15 +284,15 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
 
 export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown; countries?: string[]; halalFriendly?: boolean }
 export async function saveTemplate(input: SaveTemplateInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId } = await actionContext();
-  if (!input.name?.trim()) throw new Error("Template name is required.");
+  const { supabase, userId, tenantId, officeId } = await actionContext().catch((e) => { throw asRefusal(e); });
+  if (!input.name?.trim()) throw new Error(refuse("Template name is required."));
   const { data, error } = await supabase.from("program_template").insert({
     tenant_id: tenantId, office_id: officeId, name: input.name.trim(),
     market: input.market, notes: input.notes || null, snapshot: input.snapshot as object,
     countries: cleanCountries(input.countries), halal_friendly: Boolean(input.halalFriendly),
     version: 1, created_by: userId,
   }).select("id, office_id").single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
   // seed version history v1 (so the full lineage is preserved from the start)
   await supabase.from("program_template_version").insert({
     tenant_id: tenantId, office_id: data.office_id, template_id: data.id, version: 1,
@@ -291,10 +306,10 @@ export async function saveTemplate(input: SaveTemplateInput): Promise<string> {
  *  template version, store the NEW snapshot, and append it to version history. The prior
  *  versions stay in program_template_version (never deleted). */
 export async function recalcTemplate(templateId: string, input: { snapshot: unknown; market?: "group" | "individual"; countries?: string[]; halalFriendly?: boolean; note?: string }): Promise<number> {
-  const { supabase, userId } = await actionContext();
+  const { supabase, userId } = await actionContext().catch((e) => { throw asRefusal(e); });
   const { data: tpl, error: e0 } = await supabase
     .from("program_template").select("id, tenant_id, office_id, version, market").eq("id", templateId).single();
-  if (e0) throw new Error(e0.message);
+  if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
   const nextVer = (Number(tpl.version) || 1) + 1;
   const { data: upd, error: e1 } = await supabase.from("program_template").update({
     snapshot: input.snapshot as object, version: nextVer,
@@ -303,13 +318,17 @@ export async function recalcTemplate(templateId: string, input: { snapshot: unkn
     halal_friendly: Boolean(input.halalFriendly),
     updated_at: new Date().toISOString(),
   }).eq("id", templateId).select("id");
-  if (e1) throw new Error(e1.message);
-  if (!upd?.length) throw new Error("Template not found or not permitted.");
+  // Up to here nothing is written, so both are refusals.
+  if (e1) throw new Error(refuse(safeDatabaseMessage(e1.message)));
+  if (!upd?.length) throw new Error(refuse("Template not found or not permitted."));
   const { error: e2 } = await supabase.from("program_template_version").insert({
     tenant_id: tpl.tenant_id, office_id: tpl.office_id, template_id: templateId, version: nextVer,
     snapshot: input.snapshot as object, note: (input.note || "recalculated — current rates").slice(0, 300), created_by: userId,
   });
-  if (e2) throw new Error(e2.message);
+  // …but the template row is ALREADY updated by this point, so a history-insert failure is NOT a
+  // refusal. Left unmarked deliberately: the browser reads it as unconfirmed and says "it may
+  // already be saved — go and look", which is exactly what happened.
+  if (e2) throw new Error(safeDatabaseMessage(e2.message));
   revalidatePath("/templates");
   revalidatePath(`/templates/${templateId}`);
   return nextVer;

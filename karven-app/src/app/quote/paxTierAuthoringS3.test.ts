@@ -22,7 +22,14 @@ describe("S3 roles — server actions", () => {
     // and a save whose answer never came back in amber. The rule is untouched: Finance still
     // cannot author, both save paths still assert it, and the sentence is still the same.
     expect(quoteActions).toContain('if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."))');
-    expect(quoteActions.match(/assertQuotationAuthor\(role\)/g)?.length).toBe(2);
+    // W3-002-A moved the assertion into ONE shared preamble that both save paths must call, so
+    // the invariant is now "asserted once, reached twice" instead of "written out twice". Pinned
+    // on both halves: the guard is inside the preamble, and both save paths go through it.
+    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown) {");
+    expect(quoteActions).toContain("assertQuotationAuthor(ctx.role);");
+    expect(quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g)?.length).toBe(2);
+    // and no save path may quietly bypass it
+    expect(quoteActions).not.toMatch(/export async function saveQuotation(Version)?\([^)]*\)[^{]*\{\s*(\/\/[^\n]*\n\s*)*const \{[^}]*\} = await actionContext\(\)/);
   });
 
   it("savePartnerPaxTiers is Admin/Master-only and strictly validates the payload", () => {

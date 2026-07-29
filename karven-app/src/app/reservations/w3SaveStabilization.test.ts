@@ -17,6 +17,7 @@ const lineActions = stripComments(read("./serviceLineActions.ts"));
 const panel = stripComments(read("./[id]/DirectServicesPanel.tsx"));
 const quoteActions = stripComments(read("../quote/actions.ts"));
 const quoteClient = stripComments(read("../quote/QuoteClient.tsx"));
+const multiQuote = stripComments(read("../quote/multi/MultiQuoteClient.tsx"));
 const detailPage = stripComments(read("./[id]/page.tsx"));
 
 describe("W3-004-A — the heavy revalidate is gone from the service-line write path", () => {
@@ -59,6 +60,16 @@ describe("W3-004-A — deliberate refusals are marked, lost answers are not", ()
     expect(marked.length).toBeGreaterThanOrEqual(9);
   });
 
+  it("guards raised by SHARED code are marked too — at the call site, not at their definition", () => {
+    // actionContext's "Not signed in." / "…no office assigned…" write nothing, so amber
+    // "the save may have completed" would be false AND would hide a fixable cause. Marking it
+    // where it is defined would put the marker in front of every other screen in the app.
+    expect(lineActions).toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
+    // both WRITE paths go through it; `listServiceLines` is a read and keeps the plain call
+    expect((lineActions.match(/await saveContext\(\)/g) ?? []).length).toBe(2);
+    expect((lineActions.match(/await actionContext\(\);/g) ?? []).length).toBe(1);
+  });
+
   it("an RPC error is a refusal — the transaction rolled back, nothing was written", () => {
     expect(lineActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
     // and the raw message never goes out bare
@@ -70,7 +81,7 @@ describe("W3-004-A — the panel has three tones, not two", () => {
   it("carries a refusal tone and an unconfirmed tone as state, never sniffed from the text", () => {
     expect(panel).toContain("const [msgErr, setMsgErr] = useState(false);");
     expect(panel).toContain("const [msgWarn, setMsgWarn] = useState(false);");
-    expect(panel).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_SERVICE_LINE } from "@/lib/ui/saveOutcome";');
+    expect(panel).toContain('import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";');
   });
 
   it("a refusal is red and does NOT refresh; an unconfirmed save is amber and DOES", () => {
@@ -84,6 +95,9 @@ describe("W3-004-A — the panel has three tones, not two", () => {
     expect(panel).toContain('"border-red-300 bg-red-50 text-red-800"');
     expect(panel).toContain('"border-amber-300 bg-amber-50 text-amber-800"');
     expect((panel.match(/MSG_TONE\(msgErr, msgWarn\)/g) ?? []).length).toBe(2); // both message boxes
+    // tone is not carried by colour alone — a colour-blind operator gets the same signal
+    expect(panel).toContain('const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");');
+    expect((panel.match(/MSG_GLYPH\(msgErr, msgWarn\)/g) ?? []).length).toBe(2);
   });
 
   it("cancel follows the same rule as save", () => {
@@ -100,8 +114,18 @@ describe("W3-004-A — the panel has three tones, not two", () => {
     expect((panel.match(/setMsgWarn\(false\)/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 
-  it("no raw thrown text is printed any more", () => {
+  it("no raw thrown text is printed any more — including the optional catalogue copy", () => {
     expect(panel).not.toContain("setMsg(e instanceof Error ? e.message : String(e));");
+    // `saveExtra` still throws raw Postgres text, so the panel sanitises it before display.
+    expect(panel).toContain("catalogProblem = `Catalog save failed: ${safeDatabaseMessage(e instanceof Error ? e.message : String(e))}`;");
+  });
+
+  it("a SUCCESS no longer implies the list below it is proof", () => {
+    // The documented production repro is a false CONFIRMATION: the action resolved, the green
+    // line appeared, and the refresh that should have shown the row failed on its own leg.
+    // router.refresh() reports nothing, so the panel says what to do instead of pretending.
+    expect(panel).toContain("SAVED_BUT_VERIFY_LIST");
+    expect(panel).toContain('<span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>');
   });
 });
 
@@ -109,7 +133,7 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
   it("states the outcome instead of sniffing the word 'failed' out of its own message", () => {
     expect(quoteClient).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
     expect(quoteClient).not.toContain('savedMsg.includes("failed")');
-    expect(quoteClient).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";');
+    expect(quoteClient).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";');
   });
 
   it("an unconfirmed save shows the amber sentence, a refusal shows the server's own", () => {
@@ -129,18 +153,54 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
     expect(quoteClient).toContain('router.push("/quotations");');
   });
 
-  it("the three tones render as three colours, and a non-success is announced assertively", () => {
+  it("the three tones render as three colours AND three glyphs, in a durable live region", () => {
     expect(quoteClient).toContain('savedTone === "err"');
     expect(quoteClient).toContain('savedTone === "warn"');
-    expect(quoteClient).toContain('border-amber-300 bg-amber-50 text-amber-800');
-    expect(quoteClient).toContain('role={savedTone === "ok" ? "status" : "alert"}');
+    expect(quoteClient).toContain("border-amber-300 bg-amber-50 text-amber-800");
+    // colour alone is not a channel: red-800 and amber-800 on near-white are the same hue family
+    expect(quoteClient).toContain('{savedTone === "err" ? "⛔ " : savedTone === "warn" ? "⚠️ " : ""}');
+    // the region is mounted always and starts empty, or the announcement is swallowed
+    expect(quoteClient).toContain('<div className="w-full" role="status" aria-live="polite" aria-atomic="true">');
+  });
+
+  it("the OTHER caller of saveQuotation cannot print the internal marker", () => {
+    // /quote/multi calls the same action, so it sees the same marked refusals.
+    expect(multiQuote).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";');
+    expect(multiQuote).toContain('const refused = classifySaveError(e) === "refused";');
+    expect(multiQuote).toContain("setMsg(refused ? refusalMessage(e) : UNCONFIRMED_QUOTATION_SAVE);");
+    expect(multiQuote).not.toContain('setMsg(e instanceof Error ? e.message : "Error")');
   });
 
   it("quote refusals are marked server-side so they can still be shown red", () => {
-    expect(quoteActions).toContain('import { refuse, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
+    expect(quoteActions).toContain('import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
     expect(quoteActions).toContain('throw new Error(refuse("Finance is read-only for quotation authoring."));');
     expect(quoteActions).toContain('throw new Error(refuse("That partner belongs to another office."));');
     expect(quoteActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
+  });
+
+  it("the shared save preamble marks actionContext AND the sale-range approval guard", () => {
+    // `assertCanApproveSaleRanges` is reachable from the normal UI: the payload carries saleRanges
+    // for any role, so a Supervisor pressing "Save new version" on an approved quotation hits it.
+    // Unmarked it read as amber "may already be saved" — false, and it hid the actual reason.
+    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown) {");
+    expect(quoteActions).toContain("const ctx = await actionContext().catch((e) => { throw asRefusal(e); });");
+    expect(quoteActions).toContain("assertCanApproveSaleRanges(ctx.role, snapshot);");
+    expect(quoteActions).toContain("throw asRefusal(e);");
+    // both save paths go through it
+    expect((quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g) ?? []).length).toBe(2);
+  });
+
+  it("template saves are marked too, and a history-insert failure is deliberately NOT a refusal", () => {
+    expect(quoteActions).toContain('throw new Error(refuse("Template name is required."));');
+    expect(quoteActions).toContain('throw new Error(refuse("Template not found or not permitted."));');
+    // e2 happens AFTER the template row is already updated — marking it would claim, falsely,
+    // that nothing was written.
+    expect(quoteActions).toContain("if (e2) throw new Error(safeDatabaseMessage(e2.message));");
+  });
+
+  it("a template failure names Templates, never the quotations list", () => {
+    expect(quoteClient).toContain("UNCONFIRMED_TEMPLATE_SAVE");
+    expect(quoteClient).toContain("setSavedMsg(refused ? `Template save failed: ${refusalMessage(e)}` : UNCONFIRMED_TEMPLATE_SAVE);");
   });
 
   it("revalidatePath('/quotations') is deliberately KEPT in this slice", () => {

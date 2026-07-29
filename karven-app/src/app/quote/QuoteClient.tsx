@@ -26,7 +26,7 @@ import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealP
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { savePartnerPaxTiers } from "../partners/actions";
-import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
@@ -456,9 +456,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       }
     } catch (e) {
       // W3-002 — the version is INSERTED before `revalidatePath("/quotations")` runs, and that
-      // revalidate re-renders the whole quotations list inside this response. When it times out
-      // the answer comes back 503 with the version already created. Calling that "Save failed"
-      // is what produced duplicate v2/v3 rows: the operator pressed Save again.
+      // revalidate re-renders the whole quotations list inside this response. This slice does not
+      // claim to fix whatever makes that render fail (heavy force-dynamic routes are the likely
+      // root cause, and lightening them is a later slice) — it stops the failure from being
+      // reported as "the save failed" when the version already exists. That report is what
+      // produced duplicate v2/v3 rows: the operator pressed Save again.
       const refused = classifySaveError(e) === "refused";
       setSavedTone(refused ? "err" : "warn");
       setSavedMsg(refused ? `Save failed: ${refusalMessage(e)}` : UNCONFIRMED_QUOTATION_SAVE);
@@ -483,9 +485,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     } catch (e) {
       // Same hazard, same rule: `recalcTemplate` writes a new template version and then
       // revalidates, so a lost answer here also means "it may already exist".
+      // The sentence must name TEMPLATES, not Quotations — a template does not appear in the
+      // quotations list, and "go and check" is worthless if it points at the wrong screen.
       const refused = classifySaveError(e) === "refused";
       setSavedTone(refused ? "err" : "warn");
-      setSavedMsg(refused ? `Template save failed: ${refusalMessage(e)}` : UNCONFIRMED_QUOTATION_SAVE);
+      setSavedMsg(refused ? `Template save failed: ${refusalMessage(e)}` : UNCONFIRMED_TEMPLATE_SAVE);
     } finally {
       setSaving(false);
     }
@@ -937,21 +941,29 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 Generate Sales Itinerary ↗
               </a>
             )}
-            {savedMsg && (
-              <div
-                role={savedTone === "ok" ? "status" : "alert"}
-                aria-live={savedTone === "ok" ? "polite" : "assertive"}
-                className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${
-                  savedTone === "err"
-                    ? "border-red-300 bg-red-50 text-red-700"
-                    : savedTone === "warn"
-                      ? "border-amber-300 bg-amber-50 text-amber-800"
-                      : "border-emerald-300 bg-emerald-50 text-emerald-800"
-                }`}
-              >
-                {savedMsg}
-              </div>
-            )}
+            {/* W3-002-A — the live region is mounted ALWAYS and starts empty. A region that
+                appears already holding its text is treated as initial content by several screen
+                readers and never announced, which is exactly how a blind operator ends up pressing
+                Save twice. `aria-live` also stays fixed rather than flipping with the tone, which
+                assistive tech handles unreliably; urgency is carried by the glyph and the colour. */}
+            <div className="w-full" role="status" aria-live="polite" aria-atomic="true">
+              {savedMsg && (
+                <div
+                  className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${
+                    savedTone === "err"
+                      ? "border-red-300 bg-red-50 text-red-700"
+                      : savedTone === "warn"
+                        ? "border-amber-300 bg-amber-50 text-amber-800"
+                        : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {/* red and amber differ only in hue on a near-white background — unusable for a
+                      colour-blind operator on the two most opposite instructions in the screen. */}
+                  {savedTone === "err" ? "⛔ " : savedTone === "warn" ? "⚠️ " : ""}
+                  {savedMsg}
+                </div>
+              )}
+            </div>
           </div>
         </Card>
 

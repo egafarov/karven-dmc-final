@@ -5,7 +5,9 @@ import {
   DB_REFUSAL_TEXT,
   UNCONFIRMED_SERVICE_LINE,
   UNCONFIRMED_QUOTATION_SAVE,
+  UNCONFIRMED_TEMPLATE_SAVE,
   refuse,
+  asRefusal,
   classifySaveError,
   refusalMessage,
   isDatabaseInternalMessage,
@@ -98,7 +100,11 @@ describe("W3-002/004-A — database text is never shown raw", () => {
       "deadlock detected",
       'syntax error at or near "select"',
       'relation "public.nope" does not exist',
-      "PGRST116: JSON object requested",
+      // Real PostgREST sentences. The PGRST code lives in `error.code`, never in the message,
+      // so these are what actually reaches the browser.
+      "JSON object requested, multiple (or no) rows returned",
+      "Cannot coerce the result to a single JSON object",
+      "Could not find the function public.upsert_reservation_service_line(p_id, p_reservation_id) in the schema cache",
       "JWT expired",
     ]) {
       expect(isDatabaseInternalMessage(m), m).toBe(true);
@@ -112,6 +118,10 @@ describe("W3-002/004-A — database text is never shown raw", () => {
       "Tour has started — only Finance, Master or Admin can edit prices/costs.",
       "That partner belongs to another office.",
       "Per-person quantity must be greater than zero.",
+      // "does not exist" alone must NOT swallow an authored sentence that says what to fix
+      "PARTNER_NOT_FOUND: partner does not exist in this tenant",
+      "Template not found or not permitted.",
+      "Your profile has no office assigned — ask an admin to set it.",
     ]) {
       expect(isDatabaseInternalMessage(m), m).toBe(false);
       expect(safeDatabaseMessage(m)).toBe(m);
@@ -131,27 +141,51 @@ describe("W3-002/004-A — database text is never shown raw", () => {
 });
 
 describe("W3-002/004-A — the unconfirmed sentences do the three jobs they exist for", () => {
-  for (const [label, text] of [
+  const ALL = [
     ["service line", UNCONFIRMED_SERVICE_LINE],
     ["quotation", UNCONFIRMED_QUOTATION_SAVE],
-  ] as const) {
-    it(`${label}: says we do not know, says where to look, and warns that pressing again duplicates`, () => {
-      expect(text).toMatch(/did not confirm|may already/i);       // we do not know
+    ["template", UNCONFIRMED_TEMPLATE_SAVE],
+  ] as const;
+
+  for (const [label, text] of ALL) {
+    it(`${label}: says we do not know, says what to CHECK, and warns that pressing again duplicates`, () => {
+      expect(text).toMatch(/may have completed/i);                 // we do not know
       expect(text).toMatch(/check/i);                              // go and look
-      expect(text).toMatch(/twice|second line|two versions/i);     // pressing again is not free
-      // and it must never suggest that simply retrying is safe
-      expect(text).not.toMatch(/\btry again\b/i);
-      expect(text).not.toMatch(/\bsafe to retry\b/i);
+      expect(text).toMatch(/twice/i);                              // pressing again is not free
+      // Retry advice must always be CONDITIONED on checking first — never bare.
+      expect(text).toMatch(/check[^.]*before you press/i);
+      expect(text).not.toMatch(/\bsafe to retry\b|\bjust try again\b|\bsimply try again\b/i);
+    });
+
+    it(`${label}: promises nothing about a refresh it cannot guarantee`, () => {
+      // The refresh reads the same heavy route that is the suspected root cause of the failure,
+      // so claiming it already succeeded would move the false confidence rather than remove it.
+      expect(text).not.toMatch(/has been refreshed|is now up to date|list is current/i);
     });
   }
 
-  it("the service-line sentence tells the operator the list was already refreshed", () => {
-    expect(UNCONFIRMED_SERVICE_LINE).toContain("The list has been refreshed");
+  it("each sentence names its subject, so a non-native reader cannot parse it as an instruction", () => {
+    // "Save may have completed" reads to an RU/TR speaker as "you may still complete the save".
+    for (const [, text] of ALL) expect(text).toMatch(/^The save may have completed/);
   });
 
-  it("the quotation sentence does not promise a refresh the builder does not do", () => {
-    expect(UNCONFIRMED_QUOTATION_SAVE).not.toContain("has been refreshed");
+  it("each sentence names the button, not a vague 'again'", () => {
+    expect(UNCONFIRMED_SERVICE_LINE).toContain("press Add again");
+    expect(UNCONFIRMED_QUOTATION_SAVE).toContain("press Save again");
+    expect(UNCONFIRMED_TEMPLATE_SAVE).toContain("press Save again");
+  });
+
+  it("each sentence names the screen where THAT object actually lives", () => {
+    expect(UNCONFIRMED_SERVICE_LINE).toContain("Services list above");
     expect(UNCONFIRMED_QUOTATION_SAVE).toContain("Open Quotations in another tab");
+    expect(UNCONFIRMED_TEMPLATE_SAVE).toContain("Open Templates in another tab");
+    // …and never sends the operator to the wrong list
+    expect(UNCONFIRMED_TEMPLATE_SAVE).not.toContain("Quotations");
+    expect(UNCONFIRMED_QUOTATION_SAVE).not.toContain("Templates");
+  });
+
+  it("none of them claims the 503 itself is fixed", () => {
+    for (const [, text] of ALL) expect(text).not.toMatch(/fixed|resolved|no longer happens/i);
   });
 });
 
@@ -159,6 +193,27 @@ describe("W3-002/004-A — refuse()", () => {
   it("puts the marker first so classification cannot be fooled by the body", () => {
     expect(refuse("x").startsWith(REFUSAL_MARKER)).toBe(true);
     expect(refuse("x")).toBe(`${REFUSAL_MARKER} x`);
+  });
+
+  it("is idempotent — a guard re-wrapped by a caller does not grow a second marker", () => {
+    const once = refuse("Finance is read-only for quotation authoring.");
+    expect(refuse(once)).toBe(once);
+    expect(refusalMessage(new Error(refuse(once)))).toBe("Finance is read-only for quotation authoring.");
+    expect((refuse(once).match(new RegExp(REFUSAL_MARKER, "g")) ?? []).length).toBe(1);
+  });
+
+  it("asRefusal marks a guard thrown by SHARED code, and keeps its sentence", () => {
+    // actionContext / assertCanApproveSaleRanges are deterministic refusals that write nothing,
+    // but they are used by every screen — so they are marked at the call site, not at source.
+    const shared = new Error("Your profile has no office assigned — ask an admin to set it.");
+    expect(classifySaveError(asRefusal(shared))).toBe("refused");
+    expect(refusalMessage(asRefusal(shared))).toBe("Your profile has no office assigned — ask an admin to set it.");
+    // already-marked input survives one more wrap unchanged
+    const already = new Error(refuse("Finance is read-only for quotation authoring."));
+    expect(refusalMessage(asRefusal(already))).toBe("Finance is read-only for quotation authoring.");
+    // non-Error input still becomes a refusal, never an empty box
+    expect(classifySaveError(asRefusal("plain string"))).toBe("refused");
+    expect(refusalMessage(asRefusal(null))).toBe(DB_REFUSAL_TEXT);
   });
 
   it("round-trips: what refuse() writes, refusalMessage() reads back", () => {
