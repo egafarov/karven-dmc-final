@@ -6,6 +6,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { combineQuote, type Segment } from "@/lib/pricing/multi";
 import { sell as engineSell, type PricingInput } from "@/lib/pricing/engine";
+import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";
 import { saveQuotation } from "../actions";
 import { inp } from "@/components/ui";
 
@@ -51,6 +52,9 @@ export default function MultiQuoteClient() {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // W3-002-A — a refusal reads red, a save with no answer reads amber. Without this the box
+  // showed the raw thrown text, marker and all.
+  const [msgErr, setMsgErr] = useState(false);
 
   const patch = (id: number, f: Partial<Seg>) => setSegs((p) => p.map((s) => (s.id === id ? { ...s, ...f } : s)));
   const patchRow = (id: number, i: number, f: Partial<Row>) =>
@@ -85,7 +89,14 @@ export default function MultiQuoteClient() {
       const id = await saveQuotation({ title: title || "Multi-country quote", market: "group", snapshot });
       setMsg("Saved ✓");
       router.push(`/quotations/${id}/sales-itinerary`);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Error"); } finally { setBusy(false); }
+    } catch (e) {
+      // W3-002-A — this screen is the SECOND caller of `saveQuotation`, so it sees the same
+      // marked refusals the builder does. Printing `e.message` raw would show an operator the
+      // internal marker, and would call a save whose answer never came back a hard failure.
+      const refused = classifySaveError(e) === "refused";
+      setMsg(refused ? refusalMessage(e) : UNCONFIRMED_QUOTATION_SAVE);
+      setMsgErr(refused);
+    } finally { setBusy(false); }
   }
 
   return (
@@ -107,7 +118,11 @@ export default function MultiQuoteClient() {
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Quotation title (e.g. WG LMKIG11N 3-country)" className={inp + " min-w-64 flex-1"} />
           <button onClick={onSave} disabled={busy || combined.tiers.length === 0} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save quotation"}</button>
-          {msg && <span className="text-sm text-slate-600">{msg}</span>}
+          {msg && (
+            <span role="alert" className={`rounded-lg border px-3 py-2 text-sm ${msgErr ? "border-red-300 bg-red-50 text-red-800" : msg === "Saved ✓" ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-amber-300 bg-amber-50 text-amber-800"}`}>
+              {msgErr ? "⛔ " : msg === "Saved ✓" ? "" : "⚠️ "}{msg}
+            </span>
+          )}
         </div>
         <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">Sale currency is set by the office that creates the booking and is the same for the whole quote. <b>Manual</b> = enter each segment&apos;s per-pax sell (incl. its markup) in the sale currency. <b>From costs</b> = enter the segment&apos;s local-currency costs and our engine computes the per-pax price (assumes a USD sale).</p>
 

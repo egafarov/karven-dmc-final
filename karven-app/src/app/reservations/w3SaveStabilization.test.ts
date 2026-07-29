@@ -1,0 +1,251 @@
+// W3-002 / W3-004-A — source pins for the false-failure stabilization.
+//
+// The bug in one line: the write COMMITTED, the response died on the way back, the screen said
+// "failed", and the operator pressed save again. These pins exist so nobody can quietly restore
+// any of the three ingredients — the heavy revalidate inside the response, the two-tone message
+// box that has no word for "we do not know", or a raw database sentence in an operator's face.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const read = (rel: string) => readFileSync(resolve(HERE, rel), "utf8");
+const stripComments = (src: string) => src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
+
+const lineActions = stripComments(read("./serviceLineActions.ts"));
+const panel = stripComments(read("./[id]/DirectServicesPanel.tsx"));
+const quoteActions = stripComments(read("../quote/actions.ts"));
+const quoteClient = stripComments(read("../quote/QuoteClient.tsx"));
+const multiQuote = stripComments(read("../quote/multi/MultiQuoteClient.tsx"));
+const detailPage = stripComments(read("./[id]/page.tsx"));
+
+describe("W3-004-A — the heavy revalidate is gone from the service-line write path", () => {
+  it("neither service-line action calls revalidatePath any more", () => {
+    // This is the 503: the RPC commits, then Next re-renders the entire reservation detail page
+    // INSIDE the action response. That page is the heaviest read in the app.
+    expect(lineActions).not.toContain("revalidatePath");
+    expect(lineActions).not.toContain('from "next/cache"');
+  });
+
+  it("the RPC calls themselves are untouched — this slice changes no SQL contract", () => {
+    expect(lineActions).toContain('supabase.rpc("upsert_reservation_service_line", rpcParams(reservationId, id, input))');
+    expect(lineActions).toContain('supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId })');
+  });
+
+  it("the actions still return identifiers only — no payload was widened", () => {
+    expect(lineActions).toContain("export async function upsertServiceLine(reservationId: string, id: string | null, input: ServiceLineInput): Promise<string>");
+    expect(lineActions).toContain("return data as string;");
+    expect(lineActions).toContain("export async function cancelServiceLine(reservationId: string, id: string): Promise<void>");
+    // No exported action returns an object. (`rpcParams` does — it builds the RPC argument list —
+    // but it is a private helper, not a payload that crosses to the browser.)
+    const exported = [...lineActions.matchAll(/export async function \w+\([^)]*\):\s*Promise<([^>]*)>/g)].map((m) => m[1].trim());
+    expect(exported).toEqual(["string", "void", "ServiceLineRow[]"]);
+    for (const t of exported) expect(t).not.toMatch(/\{/);
+  });
+
+  it("the client still refreshes, so the screen is not left stale", () => {
+    expect(panel).toContain("router.refresh();");
+  });
+});
+
+describe("W3-004-A — deliberate refusals are marked, lost answers are not", () => {
+  it("every guard in the service-line actions is marked as a refusal", () => {
+    // A guard that forgets the marker degrades to amber "may have landed" — safe, but it stops
+    // telling the operator what to fix. Count them: every throw in this file must be marked.
+    const throws = lineActions.match(/throw new Error\(/g) ?? [];
+    const marked = lineActions.match(/throw new Error\(refuse\(/g) ?? [];
+    // `listServiceLines` is a READ, not a save path, and keeps its own plain throw.
+    expect(throws.length - marked.length).toBe(1);
+    expect(marked.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it("guards raised by SHARED code are marked too — at the call site, not at their definition", () => {
+    // actionContext's "Not signed in." / "…no office assigned…" write nothing, so amber
+    // "the save may have completed" would be false AND would hide a fixable cause. Marking it
+    // where it is defined would put the marker in front of every other screen in the app.
+    expect(lineActions).toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
+    // both WRITE paths go through it; `listServiceLines` is a read and keeps the plain call
+    expect((lineActions.match(/await saveContext\(\)/g) ?? []).length).toBe(2);
+    expect((lineActions.match(/await actionContext\(\);/g) ?? []).length).toBe(1);
+  });
+
+  it("an RPC error is a refusal — the transaction rolled back, nothing was written", () => {
+    expect(lineActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
+    // and the raw message never goes out bare
+    expect(lineActions).not.toContain("throw new Error(error.message)");
+  });
+});
+
+describe("W3-004-A — the panel has three tones, not two", () => {
+  it("carries a refusal tone and an unconfirmed tone as state, never sniffed from the text", () => {
+    expect(panel).toContain("const [msgErr, setMsgErr] = useState(false);");
+    expect(panel).toContain("const [msgWarn, setMsgWarn] = useState(false);");
+    expect(panel).toContain('import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";');
+  });
+
+  it("a refusal is red and does NOT refresh; an unconfirmed save is amber and DOES", () => {
+    expect(panel).toContain("const refused = outcome === \"refused\";");
+    expect(panel).toContain("setMsg(refused ? refusalMessage(e) : UNCONFIRMED_SERVICE_LINE);");
+    expect(panel).toContain("setMsgErr(refused);");
+    expect(panel).toContain("setMsgWarn(!refused);");
+    expect(panel).toContain("if (!refused) router.refresh();");
+    // three tones, and the amber one is actually consulted — not inferred from "not red"
+    expect(panel).toContain("const MSG_TONE = (isErr: boolean, isWarn: boolean) =>");
+    expect(panel).toContain('"border-red-300 bg-red-50 text-red-800"');
+    expect(panel).toContain('"border-amber-300 bg-amber-50 text-amber-800"');
+    expect((panel.match(/MSG_TONE\(msgErr, msgWarn\)/g) ?? []).length).toBe(2); // both message boxes
+    // tone is not carried by colour alone — a colour-blind operator gets the same signal
+    expect(panel).toContain('const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");');
+    expect((panel.match(/MSG_GLYPH\(msgErr, msgWarn\)/g) ?? []).length).toBe(2);
+  });
+
+  it("cancel follows the same rule as save", () => {
+    expect(panel).toContain('const refused = classifySaveError(e) === "refused";');
+    expect((panel.match(/UNCONFIRMED_SERVICE_LINE/g) ?? []).length).toBeGreaterThanOrEqual(3); // import + save + cancel
+  });
+
+  it("a validation problem the screen decided itself is red — the server was never called", () => {
+    expect(panel).toContain("if (problem) { setMsg(problem); setMsgErr(true); setMsgWarn(false); return; }");
+  });
+
+  it("every entry point clears the previous tone, so no box keeps a stale colour", () => {
+    expect((panel.match(/setMsgErr\(false\)/g) ?? []).length).toBeGreaterThanOrEqual(5);
+    expect((panel.match(/setMsgWarn\(false\)/g) ?? []).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("no raw thrown text is printed any more — including the optional catalogue copy", () => {
+    expect(panel).not.toContain("setMsg(e instanceof Error ? e.message : String(e));");
+    // `saveExtra` still throws raw Postgres text, so the panel sanitises it before display.
+    expect(panel).toContain("catalogProblem = `Catalog save failed: ${safeDatabaseMessage(e instanceof Error ? e.message : String(e))}`;");
+  });
+
+  it("a SUCCESS no longer implies the list below it is proof", () => {
+    // The documented production repro is a false CONFIRMATION: the action resolved, the green
+    // line appeared, and the refresh that should have shown the row failed on its own leg.
+    // router.refresh() reports nothing, so the panel says what to do instead of pretending.
+    expect(panel).toContain("SAVED_BUT_VERIFY_LIST");
+    expect(panel).toContain('<span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>');
+  });
+});
+
+describe("W3-002-A — the quotation builder stops calling a landed save a failure", () => {
+  it("states the outcome instead of sniffing the word 'failed' out of its own message", () => {
+    expect(quoteClient).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
+    expect(quoteClient).not.toContain('savedMsg.includes("failed")');
+    expect(quoteClient).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";');
+  });
+
+  it("an unconfirmed save shows the amber sentence, a refusal shows the server's own", () => {
+    expect(quoteClient).toContain('setSavedTone(refused ? "err" : "warn");');
+    expect(quoteClient).toContain("setSavedMsg(refused ? `Save failed: ${refusalMessage(e)}` : UNCONFIRMED_QUOTATION_SAVE);");
+  });
+
+  it("an unconfirmed save does NOT navigate away from the builder", () => {
+    // The push lives inside the try, AFTER the awaited save resolved. Nothing in the catch
+    // navigates, so an unanswered save leaves the operator on their work.
+    const catchStart = quoteClient.indexOf("} catch (e) {", quoteClient.indexOf("async function onSave()"));
+    const catchEnd = quoteClient.indexOf("} finally {", catchStart);
+    const catchBody = quoteClient.slice(catchStart, catchEnd);
+    expect(catchBody).not.toContain("router.push");
+    expect(catchBody).toContain("UNCONFIRMED_QUOTATION_SAVE");
+    // …and the success path still does navigate
+    expect(quoteClient).toContain('router.push("/quotations");');
+  });
+
+  it("the three tones render as three colours AND three glyphs, in a durable live region", () => {
+    expect(quoteClient).toContain('savedTone === "err"');
+    expect(quoteClient).toContain('savedTone === "warn"');
+    expect(quoteClient).toContain("border-amber-300 bg-amber-50 text-amber-800");
+    // colour alone is not a channel: red-800 and amber-800 on near-white are the same hue family
+    expect(quoteClient).toContain('{savedTone === "err" ? "⛔ " : savedTone === "warn" ? "⚠️ " : ""}');
+    // the region is mounted always and starts empty, or the announcement is swallowed
+    expect(quoteClient).toContain('<div className="w-full" role="status" aria-live="polite" aria-atomic="true">');
+  });
+
+  it("the OTHER caller of saveQuotation cannot print the internal marker", () => {
+    // /quote/multi calls the same action, so it sees the same marked refusals.
+    expect(multiQuote).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";');
+    expect(multiQuote).toContain('const refused = classifySaveError(e) === "refused";');
+    expect(multiQuote).toContain("setMsg(refused ? refusalMessage(e) : UNCONFIRMED_QUOTATION_SAVE);");
+    expect(multiQuote).not.toContain('setMsg(e instanceof Error ? e.message : "Error")');
+  });
+
+  it("quote refusals are marked server-side so they can still be shown red", () => {
+    expect(quoteActions).toContain('import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
+    expect(quoteActions).toContain('throw new Error(refuse("Finance is read-only for quotation authoring."));');
+    expect(quoteActions).toContain('throw new Error(refuse("That partner belongs to another office."));');
+    expect(quoteActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
+  });
+
+  it("the shared save preamble marks actionContext AND the sale-range approval guard", () => {
+    // `assertCanApproveSaleRanges` is reachable from the normal UI: the payload carries saleRanges
+    // for any role, so a Supervisor pressing "Save new version" on an approved quotation hits it.
+    // Unmarked it read as amber "may already be saved" — false, and it hid the actual reason.
+    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown) {");
+    expect(quoteActions).toContain("const ctx = await actionContext().catch((e) => { throw asRefusal(e); });");
+    expect(quoteActions).toContain("assertCanApproveSaleRanges(ctx.role, snapshot);");
+    expect(quoteActions).toContain("throw asRefusal(e);");
+    // both save paths go through it
+    expect((quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g) ?? []).length).toBe(2);
+  });
+
+  it("template saves are marked too, and a history-insert failure is deliberately NOT a refusal", () => {
+    expect(quoteActions).toContain('throw new Error(refuse("Template name is required."));');
+    expect(quoteActions).toContain('throw new Error(refuse("Template not found or not permitted."));');
+    // e2 happens AFTER the template row is already updated — marking it would claim, falsely,
+    // that nothing was written.
+    expect(quoteActions).toContain("if (e2) throw new Error(safeDatabaseMessage(e2.message));");
+  });
+
+  it("a template failure names Templates, never the quotations list", () => {
+    expect(quoteClient).toContain("UNCONFIRMED_TEMPLATE_SAVE");
+    expect(quoteClient).toContain("setSavedMsg(refused ? `Template save failed: ${refusalMessage(e)}` : UNCONFIRMED_TEMPLATE_SAVE);");
+  });
+
+  it("revalidatePath('/quotations') is deliberately KEPT in this slice", () => {
+    // Removing it is not provably safe for the quotations list here; the honest classification is
+    // the fix. Pinned so a later slice removes it on purpose, with its own evidence.
+    expect(quoteActions).toContain('revalidatePath("/quotations");');
+  });
+
+  it("changes no pricing arithmetic and no snapshot content", () => {
+    // The snapshot is still assembled from the same fields, and this slice adds no money math.
+    expect(quoteClient).toContain("savedAt: new Date().toISOString(),");
+    expect(quoteActions).toContain("stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation)");
+    expect(quoteActions).toContain("const version = nextVersion((chain ?? []).map((r) => Number(r.version)));");
+  });
+});
+
+describe("W3-002/004-A — nothing outside the save path moved", () => {
+  it("the reservation detail page is untouched, so quote-based pages still issue no extra query", () => {
+    expect(detailPage).toContain("const [{ data: directSuppliers }, { data: directCatalog }] = direct");
+    expect(detailPage).toContain(": [{ data: null }, { data: null }];");
+  });
+
+  it("the PR #77 supplier picker survives unchanged", () => {
+    expect(panel).toContain("props.suppliers.filter((s) => s.active || s.id === d.supplierId)");
+    expect(panel).toContain("supplierPool.filter((s) => s.category === cat || s.id === d.supplierId)");
+    expect(panel).toContain('aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}');
+    expect(panel).toContain("No payable suppliers registered for ${supplierBucketLabel(d.category)} yet.");
+    expect(panel).toContain('<Link href="/suppliers"');
+    expect(panel).toContain('const hotelBucket = supplierFilterCategory(d.category) === "hotel";');
+  });
+
+  it("no migration is referenced, and the reserved numbers are not claimed", () => {
+    for (const src of [lineActions, panel, quoteActions, quoteClient]) {
+      expect(src).not.toContain("supabase/migrations");
+      expect(src).not.toContain("0079");
+      expect(src).not.toContain("0080");
+    }
+  });
+
+  it("no security drift and no admin client", () => {
+    for (const src of [lineActions, panel, quoteActions, quoteClient]) {
+      const low = src.toLowerCase();
+      for (const banned of ["create policy", "alter policy", "drop policy", "alter table", "grant ", "revoke ", "service_role", "createadminclient"]) {
+        expect(low, banned).not.toContain(banned);
+      }
+    }
+  });
+});

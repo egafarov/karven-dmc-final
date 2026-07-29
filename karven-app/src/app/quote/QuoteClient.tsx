@@ -26,6 +26,7 @@ import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealP
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { savePartnerPaxTiers } from "../partners/actions";
+import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
@@ -223,6 +224,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   );
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  // W3-002 — the tone used to be sniffed out of the message text (a substring test for the word
+  // "failed"), which cannot tell a refusal from a save whose answer never came back. Those two need
+  // opposite reactions from the operator, so the outcome is now stated, not guessed:
+  // ok = the server answered · err = the server refused, nothing written · warn = no answer, it
+  // may already be saved, go and look before pressing Save again.
+  const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");
   const [savedId, setSavedId] = useState<string | null>(null); // P1-C: fresh-save id → "Generate Sales Itinerary" button (Q3)
 
   const patchStay = (i: number, fn: (s: UIStay) => void) =>
@@ -413,8 +420,9 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function onSave() {
     // CORE-2B B1.4 — never call the server while the duration is locally invalid (0/1 programme
     // day in an authoritative mode). Preserved-legacy no-ops stay valid (durationDecision.ok).
-    if (!durationDecision.ok) { setSavedMsg(`Save failed: ${durationDecision.message}`); return; }
-    setSaving(true); setSavedMsg(null);
+    // Refused by the screen itself — the server was never called, so nothing can have landed.
+    if (!durationDecision.ok) { setSavedTone("err"); setSavedMsg(`Save failed: ${durationDecision.message}`); return; }
+    setSaving(true); setSavedMsg(null); setSavedTone("ok");
     try {
       const saleRanges = buildSaleRangesForSave(); // S3c-1: approved ranges + frozen per-range prices (else null)
       const snapshot = {
@@ -434,22 +442,35 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       };
       if (loaded?.kind === "version") {
         const id = await saveQuotationVersion(loaded.id, payload);
+        setSavedTone("ok");
         setSavedMsg(`Saved new version ✓ (id ${id.slice(0, 8)}…). Opening Quotations…`);
+        // W3-002: this navigation happens ONLY after the server answered. An unconfirmed save must
+        // never push — leaving the operator on the builder, with their work still on screen, is
+        // what lets them check instead of guessing.
         router.push("/quotations");
       } else {
         const id = await saveQuotation(payload);
         setSavedId(id); // enables the Generate Sales Itinerary button (fresh saves only — Q3)
+        setSavedTone("ok");
         setSavedMsg("Quotation saved ✓ — open it in Quotations, or generate its Sales Itinerary.");
       }
     } catch (e) {
-      setSavedMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+      // W3-002 — the version is INSERTED before `revalidatePath("/quotations")` runs, and that
+      // revalidate re-renders the whole quotations list inside this response. This slice does not
+      // claim to fix whatever makes that render fail (heavy force-dynamic routes are the likely
+      // root cause, and lightening them is a later slice) — it stops the failure from being
+      // reported as "the save failed" when the version already exists. That report is what
+      // produced duplicate v2/v3 rows: the operator pressed Save again.
+      const refused = classifySaveError(e) === "refused";
+      setSavedTone(refused ? "err" : "warn");
+      setSavedMsg(refused ? `Save failed: ${refusalMessage(e)}` : UNCONFIRMED_QUOTATION_SAVE);
     } finally {
       setSaving(false);
     }
   }
 
   async function onSaveTemplate() {
-    setSaving(true); setSavedMsg(null);
+    setSaving(true); setSavedMsg(null); setSavedTone("ok");
     try {
       const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, program, ...headerMetaToSnapshotFields(meta), savedAt: new Date().toISOString() };
       if (props.templateRecalc && templateId) {
@@ -462,7 +483,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
       }
     } catch (e) {
-      setSavedMsg(`Template save failed: ${e instanceof Error ? e.message : String(e)}`);
+      // Same hazard, same rule: `recalcTemplate` writes a new template version and then
+      // revalidates, so a lost answer here also means "it may already exist".
+      // The sentence must name TEMPLATES, not Quotations — a template does not appear in the
+      // quotations list, and "go and check" is worthless if it points at the wrong screen.
+      const refused = classifySaveError(e) === "refused";
+      setSavedTone(refused ? "err" : "warn");
+      setSavedMsg(refused ? `Template save failed: ${refusalMessage(e)}` : UNCONFIRMED_TEMPLATE_SAVE);
     } finally {
       setSaving(false);
     }
@@ -914,7 +941,29 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 Generate Sales Itinerary ↗
               </a>
             )}
-            {savedMsg && <div role="status" aria-live="polite" className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${savedMsg.includes("failed") ? "border-red-300 bg-red-50 text-red-700" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>{savedMsg}</div>}
+            {/* W3-002-A — the live region is mounted ALWAYS and starts empty. A region that
+                appears already holding its text is treated as initial content by several screen
+                readers and never announced, which is exactly how a blind operator ends up pressing
+                Save twice. `aria-live` also stays fixed rather than flipping with the tone, which
+                assistive tech handles unreliably; urgency is carried by the glyph and the colour. */}
+            <div className="w-full" role="status" aria-live="polite" aria-atomic="true">
+              {savedMsg && (
+                <div
+                  className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold ${
+                    savedTone === "err"
+                      ? "border-red-300 bg-red-50 text-red-700"
+                      : savedTone === "warn"
+                        ? "border-amber-300 bg-amber-50 text-amber-800"
+                        : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {/* red and amber differ only in hue on a near-white background — unusable for a
+                      colour-blind operator on the two most opposite instructions in the screen. */}
+                  {savedTone === "err" ? "⛔ " : savedTone === "warn" ? "⚠️ " : ""}
+                  {savedMsg}
+                </div>
+              )}
+            </div>
           </div>
         </Card>
 
