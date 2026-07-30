@@ -153,10 +153,15 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-middle text-slate-800">
                       <td className="px-4 py-2 font-medium text-[#1b2c46]">
-                        <Link href={`/quote?from=${r.id}`} className="text-[#0c6f84] hover:underline">{r.title}</Link>
+                        {/* ROUTE-LIGHTENING A — row-unique hrefs only. The title link opens the QUOTE
+                            BUILDER, the second-heaviest route in the app, and this list is not paginated:
+                            a default <Link> would prefetch one per visible row on scroll. The toolbar
+                            links above share one href each and collapse in the router cache, so they keep
+                            their prefetch. Same rule as the /holds board (S3e-6). */}
+                        <Link href={`/quote?from=${r.id}`} prefetch={false} className="text-[#0c6f84] hover:underline">{r.title}</Link>
                         <span className="ml-1 text-xs text-slate-400">v{r.version}</span>
                         {r.quote_number && <span className="ml-2 font-mono text-xs text-slate-500">{r.quote_number}</span>}
-                        <Link href={`/quotations/${r.id}/sales-itinerary`} className="ml-2 text-xs text-slate-400 hover:text-[#0c6f84] hover:underline">doc ↗</Link>
+                        <Link href={`/quotations/${r.id}/sales-itinerary`} prefetch={false} className="ml-2 text-xs text-slate-400 hover:text-[#0c6f84] hover:underline">doc ↗</Link>
                       </td>
                       <td>{r.partner_name ?? "—"}</td>
                       <td className="text-xs">{formatDMYRange(r.start_date, r.end_date)}</td>

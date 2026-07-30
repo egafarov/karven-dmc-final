@@ -161,7 +161,17 @@ export default async function Dashboard() {
               <ul className="divide-y divide-slate-100">
                 {deadlineAlerts.map((x) => (
                   <li key={x.id} className="flex items-center justify-between py-2 text-sm">
-                    <Link href={`/reservations/${x.id}`} title={`${x.code} · ${x.title}`} className="min-w-0 flex-1 truncate pr-2 text-[#0c6f84] hover:underline">{x.code} · {x.title}</Link>
+                    {/* ROUTE-LIGHTENING A — row-unique href. The dashboard is the first page every
+                        operator loads in the morning, all of them at once, and these alert rows point
+                        at /reservations/[id], the heaviest route in the app AND one of the four that
+                        cost TWO prefetch requests rather than one (route tree, then a second request
+                        that renders down to reservations/[id]/loading.tsx).
+                        The navigation CARDS further down are NOT changed here — and NOT because their
+                        hrefs deduplicate: they are 21 DISTINCT hrefs (5 itinerary items + 16 module
+                        cards) and they really do fire ~21 prefetches on every dashboard load. Turning
+                        those off is a deliberate product decision about the app's primary navigation,
+                        not a mechanical sweep, so it is raised for the owner rather than taken here. */}
+                    <Link href={`/reservations/${x.id}`} prefetch={false} title={`${x.code} · ${x.title}`} className="min-w-0 flex-1 truncate pr-2 text-[#0c6f84] hover:underline">{x.code} · {x.title}</Link>
                     <span className="flex flex-wrap items-center justify-end gap-1">
                       {(x.alert.clock.state === "overdue" || x.alert.clock.state === "due_soon") && (
                         <span className={`rounded px-2 py-0.5 text-xs font-bold ${x.alert.clock.state === "overdue" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
@@ -190,6 +200,11 @@ export default async function Dashboard() {
               <ul className="divide-y divide-slate-100">
                 {unpaid.slice(0, 8).map((i) => (
                   <li key={i.id} className="flex items-center justify-between py-2 text-sm">
+                    {/* NOT changed, on purpose: this list is `unpaid.slice(0, 8)`. Eight bounded
+                        rows are not the unpaginated-list problem this slice is about, /invoices/[id]
+                        has no loading.tsx (so the prefetch is already short-circuited to router
+                        state — the cheapest shape there is), and turning it off would only make the
+                        click freeze longer with nothing on screen. Review caught this one. */}
                     <Link href={`/invoices/${i.id}`} className="text-[#0c6f84] hover:underline">{i.number} · {i.partner ?? "—"}</Link>
                     <span className="tabular-nums font-semibold text-[#1b2c46]">{usd(i.due)} <span className="text-xs font-normal text-slate-400">{i.status}</span></span>
                   </li>

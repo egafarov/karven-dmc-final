@@ -194,7 +194,24 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                        neither and sits under the house accent. */
                     <tr key={r.id} className="border-t border-slate-200 align-top text-slate-800 hover:bg-sky-50 focus-within:bg-sky-50">
                       <td className={`${CELL} font-mono text-xs font-semibold`}>
-                        <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link>
+                        {/* ROUTE-LIGHTENING A — `prefetch={false}` on every link whose href is UNIQUE PER ROW.
+                            A default <Link> prefetches when it enters the viewport, and this list is not
+                            paginated, so scrolling a few hundred reservations fires one RSC request per row
+                            per link — five here — against the same serverless pool that has to serve the
+                            genuinely heavy reservation render. Identical hrefs (the toolbar links above)
+                            collapse to one entry in the router cache and are therefore left alone: only
+                            row-unique hrefs multiply. Same rule, same reason as the /holds board (S3e-6).
+
+                            THE COST, stated honestly because review caught the first version overstating
+                            it: reservations/[id]/loading.tsx does NOT appear instantly any more. That
+                            skeleton lives in the [id] segment's payload, which is exactly what the
+                            prefetch used to have waiting. On click the operator now sees the nearest
+                            boundary the client already holds — reservations/loading.tsx, the LIST
+                            skeleton — for one round trip, and a screen reader hears "Loading
+                            reservations…" rather than "Loading reservation…". That is a real, small
+                            regression, accepted because the alternative it buys against is a 503.
+                            Giving voucher/ and guide-sheet/ their own loading.tsx would remove it. */}
+                        <Link href={`/reservations/${r.id}`} prefetch={false} className="text-[#0c6f84] hover:underline">{r.code}</Link>
                         <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
                       </td>
                       {/* NOT nowrap. A partner name is unbounded operator-entered text and was
@@ -280,10 +297,13 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                           <>
                             {/* B2.3.4.2 (D2) — issuing a NEW invoice is AMF-only; opening an existing one stays available */}
                             <button disabled={busy === r.id || (!r.hasInvoice && !canSeeFinance)} onClick={() => openInvoice(r.id)} title={!r.hasInvoice && !canSeeFinance ? "No invoice yet — only Admin/Master/Finance can issue one." : "Invoice"} className={`font-bold disabled:opacity-50 ${r.hasInvoice ? "text-emerald-600" : "text-slate-300 hover:text-[#0c6f84]"}`}>I</button>
-                            <Link href={`/reservations/${r.id}/final-itinerary`} title="Final Itinerary" className="font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
-                            <Link href={`/reservations/${r.id}/voucher`} title="Voucher" className="font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
-                            <Link href={`/reservations/${r.id}/rooming-list`} title="Rooming List" className="font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
-                            <Link href={`/reservations/${r.id}/guide-sheet`} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
+                            {/* The four document links are the clearest case in the app: four more
+                                row-unique prefetches each, on documents an operator opens once per
+                                reservation at most — and never from a scroll through the list. */}
+                            <Link href={`/reservations/${r.id}/final-itinerary`} prefetch={false} title="Final Itinerary" className="font-bold text-slate-400 hover:text-[#0c6f84]">F</Link>
+                            <Link href={`/reservations/${r.id}/voucher`} prefetch={false} title="Voucher" className="font-bold text-slate-400 hover:text-[#0c6f84]">V</Link>
+                            <Link href={`/reservations/${r.id}/rooming-list`} prefetch={false} title="Rooming List" className="font-bold text-slate-400 hover:text-[#0c6f84]">R</Link>
+                            <Link href={`/reservations/${r.id}/guide-sheet`} prefetch={false} title="Guide Operation Sheet" className="font-bold text-slate-400 hover:text-[#0c6f84]">G</Link>
                           </>
                         )}
                         </div>
