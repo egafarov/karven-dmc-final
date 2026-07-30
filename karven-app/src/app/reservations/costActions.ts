@@ -62,17 +62,40 @@ const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });
  *    code present → a decision → MARKED, red, "nothing was written" is true.
  *    code absent  → we never got an answer → UNMARKED, amber, "go and look before retrying".
  *
- *  And the text: only our OWN `raise` sentences (P0001, written by migrations 0037/0039/0073 for an
- *  operator to act on) are shown. Every other database sentence becomes the neutral one, because a
- *  message list can only ever name the leaks somebody already thought of — `numeric field overflow`
- *  and `canceling statement due to statement timeout` are both reachable from this screen and
- *  neither is in it. Deny-by-default is the only version that stays true as Postgres adds messages. */
+ *  And the TEXT is deny-by-default: a message list can only ever name the leaks somebody already
+ *  thought of — `numeric field overflow` and `canceling statement due to statement timeout` are
+ *  both reachable from this screen and neither is in DB_INTERNAL_SIGNS. So only the codes under
+ *  which KARVEN raises its OWN operator sentences are allowed through the sanitiser.
+ *
+ *  Those codes were READ OUT OF THE MIGRATIONS, not assumed — and there are two, not one:
+ *    P0001  a bare `raise exception` — 0039's correction-reason and not-found sentences;
+ *    23514  `raise … using errcode = 'check_violation'` — which is how 0037's ARCHIVED FINANCIAL
+ *           LOCK and 0073's service-line guards chose to raise.
+ *  Allowing only P0001 (the first version of this) silenced 0037 entirely: Finance correcting a
+ *  cost on an archived reservation was told "check the values and try again" — a loop no value
+ *  change can leave — instead of "add an adjustment/correction entry instead of editing", which is
+ *  the one instruction that works. Trust the migrations, not the shape they were expected to have.
+ *
+ *  Allow-listing 23514 does NOT open the door the sign list already closes: a genuine CHECK
+ *  violation still carries 'violates check constraint' / 'relation "', both of which
+ *  safeDatabaseMessage redacts. Only our authored sentences survive the round trip. */
+const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
+
+const authoredOrNeutral = (err: { message?: string | null; code?: string | null } | null | undefined): string =>
+  AUTHORED_DB_CODES.has(String(err?.code ?? "")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;
+
 function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {
   const code = String(err?.code ?? "");
-  const ours = code === "P0001";
-  const text = ours ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;
-  return code ? new Error(refuse(text)) : new Error(text);
+  return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(authoredOrNeutral(err));
 }
+
+/** A read that runs BEFORE any write on the same path. Its failure means the write was never
+ *  attempted, so "nothing was written" is unconditionally true and it is ALWAYS a refusal — code or
+ *  no code. Routing these through dbFailure told the operator a delete "may already be gone" when
+ *  the DELETE had never been issued, and an insert "may already be on the reservation" when nothing
+ *  had been inserted. On a money screen a false maybe is not a harmless one. */
+const preCheckFailure = (err: { message?: string | null; code?: string | null } | null | undefined): Error =>
+  new Error(refuse(authoredOrNeutral(err)));
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
 const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
@@ -110,7 +133,10 @@ function needsCorrectionReason(started: boolean, status: string): boolean {
  *  reservation (the only financial change archived bookings allow — see migration 0037). */
 function assertAdjustmentReason(status: string, reason: string | null | undefined): void {
   if (status === "archived" && !(reason && reason.trim()))
-    throw new Error(refuse("This reservation is archived — an adjustment entry requires a reason (fill the note)."));
+    // The sentence must not name a control that does not exist. Neither Add form on this screen
+    // carries a note field, so "fill the note" sent the operator hunting for a box that is not
+    // there and then pressing Add again. Name the state and the person who can act instead.
+    throw new Error(refuse("This reservation is archived — an adjustment entry can only be saved with a reason, and this form cannot take one yet. Ask Finance to record the adjustment."));
 }
 
 /** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet). */
@@ -118,14 +144,14 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
   const { supabase, userId } = await saveContext();
   const { data: r, error } = await supabase
     .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
-  if (error) throw dbFailure(error);
+  if (error) throw preCheckFailure(error);
 
   // FAIL CLOSED on the idempotency probe. `count` is null when this read fails, and `(null ?? 0) > 0`
   // is false — so a transient error here used to mean "no cost lines yet" and seeded the WHOLE
   // default sheet a second time, doubling every drafted amount. holdActions.createDefaultHolds
   // already fails closed for this exact reason; this is the cost-sheet twin of that rule.
   const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
-  if (ec) throw dbFailure(ec);
+  if (ec) throw preCheckFailure(ec);
   if ((count ?? 0) > 0) return 0;
 
   const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[] };
@@ -166,7 +192,7 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
   const { status } = await assertCanEditMoney(supabase, role, reservationId);
   assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
-  if (error) throw dbFailure(error);
+  if (error) throw preCheckFailure(error);
   const { error: ei } = await supabase.from("reservation_cost").insert({
     tenant_id: r.tenant_id, office_id: input.officeId || r.office_id, reservation_id: reservationId,
     supplier_id: input.supplierId || null, category: oneOf(input.category, COST_CATS, "other"),
@@ -221,9 +247,10 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
     const { data: linked, error: el } = await supabase
       .from("reservation_service_line").select("id").eq("cost_line_id", id).limit(1);
     // A failed PRE-CHECK read aborts before the delete, so nothing was written and retrying is
-    // safe — which is exactly what `refused` promises the operator. Marked for that reason, not
-    // because the database made a decision.
-    if (el) throw dbFailure(el);
+    // safe — which is exactly what `refused` promises. preCheckFailure, NOT dbFailure: a codeless
+    // failure here would otherwise have told the operator the line "may already be gone" when the
+    // DELETE below had never been issued at all.
+    if (el) throw preCheckFailure(el);
     if (linked?.length) throw new Error(refuse("This cost line belongs to a service line — cancel the service line instead."));
   }
   const { data, error } = await supabase.from("reservation_cost").delete().eq("id", id).select("id");
@@ -238,7 +265,7 @@ export async function addCommission(reservationId: string, input: CommissionInpu
   const { status } = await assertCanEditMoney(supabase, role, reservationId);
   assertAdjustmentReason(status, input.note);
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
-  if (error) throw dbFailure(error);
+  if (error) throw preCheckFailure(error);
   const { error: ei } = await supabase.from("reservation_commission").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     source: oneOf(input.source, COMM_SOURCES, "other"), description: cap(input.description, 300) || "Commission",

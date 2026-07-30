@@ -37,7 +37,10 @@ function uiConst(name: string): string {
 }
 const AMBER_EDIT = uiConst("UNCONFIRMED_COST_LINE");
 const AMBER_ADD = uiConst("UNCONFIRMED_COST_LINE_ADD");
+const AMBER_DRAFT = uiConst("UNCONFIRMED_COST_DRAFT");
+const AMBER_COMMISSION_ADD = uiConst("UNCONFIRMED_COMMISSION_ADD");
 const AMBER_DELETE = uiConst("UNCONFIRMED_COST_LINE_DELETE");
+const ALL_AMBER = { edit: AMBER_EDIT, add: AMBER_ADD, draft: AMBER_DRAFT, commission: AMBER_COMMISSION_ADD, delete: AMBER_DELETE };
 
 /** Every cost/commission mutation CC-26 owns. setOptionReleaseDate is deliberately NOT here. */
 const MONEY_ACTIONS = [
@@ -78,20 +81,48 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // field as a constraint violation, and never retries writes. Marking those as refusals would
     // promise "nothing was written" on the one failure that may well have committed.
     expect(actions).toContain("function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {");
-    expect(actions).toContain('const ours = code === "P0001";');
-    expect(actions).toContain("const text = ours ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
-    expect(actions).toContain("return code ? new Error(refuse(text)) : new Error(text);");
+    expect(actions).toContain("return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(authoredOrNeutral(err));");
     // and the comment must NOT re-assert the old, false rollback guarantee
     expect(actions).not.toContain("An RPC error means the transaction ROLLED BACK");
+  });
+
+  it("BOTH codes under which KARVEN raises its own sentences are allowed through", () => {
+    // Read out of the migrations, not assumed. 0037 (ARCHIVED FINANCIAL LOCK) and 0073 raise with
+    // `using errcode = 'check_violation'` → 23514; only 0039 raises bare P0001. An earlier version
+    // allowed P0001 alone and so replaced 0037's "add an adjustment/correction entry instead of
+    // editing" with "check the values and try again" — a loop no value change can leave.
+    expect(actions).toContain('const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);');
+    expect(actions).toContain("AUTHORED_DB_CODES.has(String(err?.code ?? \"\")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
+    const m0037 = readFileSync(join(process.cwd(), "supabase", "migrations", "0037_archived_financial_lock.sql"), "utf8");
+    expect(m0037, "0037 must still raise as check_violation — if it changes, the allow-list must too")
+      .toContain("using errcode = 'check_violation'");
+    // a GENUINE check violation is still redacted, because its Postgres text is in the sign list
+    expect(isDatabaseInternalMessage('new row for relation "reservation_cost" violates check constraint "x"')).toBe(true);
+    // …while 0037's own sentence passes through untouched
+    expect(isDatabaseInternalMessage("Reservation is archived — its financial values are locked. Add an adjustment/correction entry instead of editing.")).toBe(false);
+  });
+
+  it("PRE-CHECK reads are always refusals — the write was never attempted", () => {
+    // Routing these through dbFailure told the operator a delete "may already be gone" when the
+    // DELETE had never been issued, and an insert "may already be on the reservation" when nothing
+    // had been inserted. A false maybe on a money screen is not a harmless one.
+    expect(actions).toContain("const preCheckFailure = (err: { message?: string | null; code?: string | null } | null | undefined): Error =>");
+    expect(actions).toContain("new Error(refuse(authoredOrNeutral(err)));");
+    // every read that runs before a write on its path
+    // FIVE: createDefaultCostLines has two (the reservation read AND the idempotency probe),
+    // plus addCostLine, deleteCostLine and addCommission.
+    expect(allIndexes(actions, "throw preCheckFailure(").length, "every pre-check read must use it").toBe(5);
+    expect(body(actions, "deleteCostLine"), "the linked-service-line probe runs before the delete")
+      .toContain("if (el) throw preCheckFailure(el);");
   });
 
   it("NO cost/commission path throws a bare or raw-database error any more", () => {
     for (const fn of MONEY_ACTIONS) {
       const b = body(actions, fn);
-      const throws = b.match(/throw (?:new Error\([^)]*|dbFailure\([^)]*\))/g) ?? [];
+      const throws = b.match(/throw (?:new Error\([^)]*|dbFailure\([^)]*\)|preCheckFailure\([^)]*\))/g) ?? [];
       expect(throws.length, `${fn} should still refuse things`).toBeGreaterThan(0);
       for (const t of throws)
-        expect(t, `${fn} has an unmarked throw: ${t}`).toMatch(/refuse\(|dbFailure\(/);
+        expect(t, `${fn} has an unmarked throw: ${t}`).toMatch(/refuse\(|dbFailure\(|preCheckFailure\(/);
       // no path hands a driver message straight to the browser, under ANY variable name
       expect(b, `${fn} must not surface a raw driver message`).not.toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
       // …and no path re-wraps a raw driver message either
@@ -104,7 +135,10 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // money gate or the archived-adjustment rule silently turns amber "may have completed".
     expect(actions).toContain('throw new Error(refuse("Not found or not permitted."));');
     expect(actions).toContain('throw new Error(refuse("Tour has started — only Finance, Master or Admin can edit prices/costs."));');
-    expect(actions).toContain('throw new Error(refuse("This reservation is archived — an adjustment entry requires a reason (fill the note)."));');
+    // The sentence must never name a control the screen does not have: neither Add form carries a
+    // note field, so the old "(fill the note)" sent the operator hunting for a box that is not there.
+    expect(actions).not.toContain("(fill the note)");
+    expect(actions).toContain('throw new Error(refuse("This reservation is archived — an adjustment entry can only be saved with a reason, and this form cannot take one yet. Ask Finance to record the adjustment."));');
     expect(actions).toContain('throw new Error(refuse("The tour has started — a correction reason is required (it is recorded in the audit log)."));');
   });
 
@@ -113,8 +147,8 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // used to read as "no cost lines yet" and seeded the whole default sheet twice.
     const b = body(actions, "createDefaultCostLines");
     expect(b).toContain('const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true })');
-    expect(b).toContain("if (ec) throw dbFailure(ec);");
-    expect(b.indexOf("if (ec) throw dbFailure(ec);"), "the probe must be judged BEFORE the seed decision")
+    expect(b).toContain("if (ec) throw preCheckFailure(ec);");
+    expect(b.indexOf("if (ec) throw preCheckFailure(ec);"), "the probe must be judged BEFORE the seed decision")
       .toBeLessThan(b.indexOf("if ((count ?? 0) > 0) return 0;"));
   });
 
@@ -195,7 +229,9 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
   });
 
   it("each cost-line action reports SUCCESS in words, and names its object", () => {
-    expect(ui).toContain("setMsg(`Cost line saved: ${l.description}.`);");
+    // the echo names what the SERVER stores (blank → "Cost") and is bounded, so a pasted supplier
+    // note cannot drag the page down
+    expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg("Cost line deleted.");');
     expect(ui).toContain('setMsg("Cost line added.");');
     expect(ui).toContain('setMsg("Cost line office saved.");');
@@ -207,35 +243,68 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(ui).not.toContain('setMsg("Commission saved.");');
   });
 
-  it("ADD and DELETE get their OWN amber sentence — 'check the row' is wrong for both", () => {
+  it("each operation gets the sentence that names ITS OWN button", () => {
+    // "Press Add again" under a button labelled "Draft from quotation" sends the operator to the
+    // OTHER button on the same screen — the one that creates a stray line.
     expect(ui).toContain("}, UNCONFIRMED_COST_LINE_ADD);");
+    expect(ui).toContain("}, UNCONFIRMED_COST_DRAFT);");
+    expect(ui).toContain("}, UNCONFIRMED_COMMISSION_ADD);");
     expect(ui).toContain("}, UNCONFIRMED_COST_LINE_DELETE)");
-    expect(AMBER_ADD).toContain("check the list");
-    expect(AMBER_DELETE).toContain("check the list");
+    expect(AMBER_ADD, "must name the cost-line Add button").toContain("+ Add cost line");
+    expect(AMBER_DRAFT, "must name the draft button").toContain("Draft from quotation");
+    expect(AMBER_COMMISSION_ADD, "must name the commission Add button").toContain("+ Add commission");
+    expect(AMBER_DELETE, "must name the delete control").toContain("✕");
     expect(AMBER_EDIT).toContain("check the row");
+    // a duplicated COMMISSION inflates income, not cost — the cost wording would send the operator
+    // to a total that is correctly unchanged, and they would add the duplicate
+    expect(AMBER_COMMISSION_ADD).toContain("counts the income twice");
+    expect(AMBER_COMMISSION_ADD).not.toContain("total cost");
+    // the draft is idempotent AND fails closed, so it must NOT claim a retry costs money
+    expect(AMBER_DRAFT.toLowerCase()).not.toContain("twice");
   });
 
-  it("all three amber sentences say what to do, and why pressing again is not free", () => {
-    for (const [name, s] of [["edit", AMBER_EDIT], ["add", AMBER_ADD], ["delete", AMBER_DELETE]] as const) {
+  it("every amber sentence says what to do, and none claims the save failed", () => {
+    for (const [name, s] of Object.entries(ALL_AMBER)) {
       expect(s, `${name}: must admit uncertainty`).toMatch(/may have completed/);
       // "Reload the page", never the bare "refresh": the cost table is client state seeded once at
       // mount, so the in-app router.refresh() cannot change a single row.
-      expect(s, `${name}: must ask for a real page load`).toContain("Reload the page");
-      for (const wrong of ["failed", "not saved", "was not saved"])
-        expect(s.toLowerCase(), `${name}: must not claim failure`).not.toContain(wrong);
+      expect(s.toLowerCase(), `${name}: must ask for a real page load`).toContain("reload the page");
+      // It must never claim the SAVE failed — that false confidence is what makes an operator
+      // press the button again. Matched precisely: "anything you have typed and not saved" is a
+      // warning about the operator's OWN unsaved work and is exactly what we want them to read.
+      expect(s.toLowerCase(), `${name}: must not claim failure`).not.toContain("failed");
+      expect(s.toLowerCase(), `${name}: must not claim the save did not happen`)
+        .not.toMatch(/(the save|it) (was not|did not|could not|has not)/);
+      expect(s.toLowerCase(), `${name}: must not claim nothing was written`).not.toContain("nothing was");
+      // "hold" is a block of hotel rooms on this screen — never a verb
+      expect(s.toLowerCase(), `${name}: must not reuse the screen's domain noun`).not.toContain("hold");
     }
-    // the ADD sentence is the one where a retry costs money, so it must name that cost
+    // the two paths where a retry really does move money must say so
     expect(AMBER_ADD.toLowerCase()).toContain("twice");
+    expect(AMBER_COMMISSION_ADD.toLowerCase()).toContain("twice");
+    // the paths that can lose typed work warn about it before sending the operator to reload
+    for (const s of [AMBER_EDIT, AMBER_ADD])
+      expect(s, "a reload discards unsaved grid edits — say so first").toContain("not saved, then reload");
   });
 
-  it("the inline selectors cannot fire a second save over the first message", () => {
-    // Each wrapMoney opens with setMsg(null); two overlapping selector saves would wipe an amber
-    // warning before it could be read. Every money control is disabled while one is in flight.
+  it("NO money control can fire a second save over an unread message", () => {
+    // Each wrapMoney opens with setMsg(null); a second overlapping save wipes an amber warning
+    // before it can be read. The blur-saving reconciliation input was the one that escaped this.
     for (const s of [
       "value={l.office_id} disabled={busy || lock}",
       'value={l.variance_reason ?? "none"} disabled={busy || lock}',
       "defaultValue={c.status} disabled={busy || lock}",
-    ]) expect(ui, `selector must be disabled while busy: ${s}`).toContain(s);
+      "value={l.expected_amount} disabled={busy || lock}",
+    ]) expect(ui, `money control must be disabled while busy: ${s}`).toContain(s);
+    // and no money control may be gated on `lock` alone
+    expect(ui, "a money control still ignores `busy`").not.toMatch(/value=\{l\.(office_id|variance_reason|expected_amount)[^}]*\} disabled=\{lock\}/);
+  });
+
+  it("a REFUSED inline edit puts the control back — red says nothing was written", () => {
+    // Both selectors set the new value optimistically before the save. On a red refusal the row
+    // would otherwise keep showing a value the server rejected, directly contradicting the message.
+    expect(ui).toContain(".then((ok) => { if (!ok) setField(i, { office_id: prev }); });");
+    expect(ui).toContain(".then((ok) => { if (!ok) setField(i, { variance_reason: prev }); });");
   });
 
   it("the HOTEL HOLDS block is untouched — its pinned wiring still reads as before", () => {
@@ -300,15 +369,16 @@ describe("CC-26 · what the operator actually reads", () => {
     ]) {
       expect(isDatabaseInternalMessage(uncatalogued), `${uncatalogued} is NOT in the sign list`).toBe(false);
     }
-    // …which is exactly why dbFailure must not consult that list for non-P0001 codes
-    expect(actions).toContain("const text = ours ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
+    // …which is exactly why the sanitiser is only consulted for the two AUTHORED codes
+    expect(actions).toContain("AUTHORED_DB_CODES.has(String(err?.code ?? \"\")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
   });
 
   it("our OWN raised sentences survive — they say what to fix", () => {
     for (const ours of [
       "Tour has started — only Finance, Master or Admin can edit prices/costs.",
       "This cost line belongs to a service line — cancel the service line instead.",
-      "This reservation is archived — an adjustment entry requires a reason (fill the note).",
+      "This reservation is archived — an adjustment entry can only be saved with a reason, and this form cannot take one yet. Ask Finance to record the adjustment.",
+      "Reservation is archived — its financial values are locked. Add an adjustment/correction entry instead of editing.",
       "Not found or not permitted.",
     ]) {
       expect(isDatabaseInternalMessage(ours), ours).toBe(false);

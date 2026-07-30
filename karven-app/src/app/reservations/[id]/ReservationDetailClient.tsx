@@ -45,10 +45,10 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 
 // CC-26 — the amber sentences for a cost-line / commission save whose answer never came back.
 //
-// THREE of them, not one, and the reason is that "check the row" is only true for an EDIT. After an
-// ADD there is no row yet — the operator must scan the list for a duplicate. After a DELETE the row
-// should be GONE, so telling them to look at it points at the opposite of the truth. One sentence
-// covering all three would be wrong on two.
+// SEVERAL of them, not one, and the reason is that "check the row" is only true for an EDIT. After
+// an ADD there is no row yet — the operator must scan the table for a duplicate. After a DELETE the
+// row should be GONE, so telling them to look at it points at the opposite of the truth. One
+// sentence covering all of them would be wrong on most.
 //
 // They say "RELOAD THE PAGE", not "refresh", deliberately. The cost table renders from `lines`,
 // which is seeded ONCE at mount from props and is never re-seeded, so the `router.refresh()` this
@@ -62,17 +62,35 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 // here rather than in that module only because CC-26 is scoped not to change it — consolidating
 // them beside the service-line and quotation sentences is a worthwhile follow-up.
 
+// FOUR of them, and each names the BUTTON the operator would actually press next. "Press Add
+// again" under a button labelled "Draft from quotation" sends them to the OTHER button on the same
+// screen — the one that creates a stray line. And a duplicated commission inflates INCOME, not
+// cost, so a cost-worded warning makes the operator check a total that is correctly unchanged and
+// conclude nothing duplicated. The word "hold" is avoided throughout: on this screen a hold is a
+// block of hotel rooms.
+
 /** EDIT of an existing line (amount, office, variance reason, commission status). */
 export const UNCONFIRMED_COST_LINE =
-  "The save may have completed — the row may already hold the new value, and the value on screen may not be the saved one. Reload the page and check the row before you save it again.";
+  "The save may have completed — what you see on screen may not be what was saved. Note anything you have typed and not saved, then reload the page and check the row, because saving again can overwrite a newer value.";
 
-/** ADD / draft — the branch where pressing the button twice costs real money. */
+/** ADD of a cost line — the branch where pressing the button twice moves the total. */
 export const UNCONFIRMED_COST_LINE_ADD =
-  "The save may have completed — the line may already be on the reservation. Reload the page and check the list before you press Add again, because adding it twice counts the amount twice and the total cost becomes wrong.";
+  "The save may have completed — the line may already be on the reservation. Note anything you have typed and not saved, then reload the page and check the cost table before you press + Add cost line again, because adding it twice counts the amount twice.";
 
-/** DELETE — the row the operator would look for is the one that should have disappeared. */
+/** DRAFT FROM QUOTATION — names its own button, and does NOT claim a retry costs money:
+ *  createDefaultCostLines is idempotent and now fails closed, so a second press is safe. */
+export const UNCONFIRMED_COST_DRAFT =
+  "The draft may have completed — the cost lines may already be on the reservation. Reload the page and look at the cost table before you press Draft from quotation again.";
+
+/** ADD of a commission — INCOME, not cost. Saying "the total cost becomes wrong" would send the
+ *  operator to a total that is correctly unchanged, and they would add the duplicate. */
+export const UNCONFIRMED_COMMISSION_ADD =
+  "The save may have completed — the commission may already be on the reservation. Reload the page and check the Commissions table before you press + Add commission again, because adding it twice counts the income twice.";
+
+/** DELETE — the row the operator would look for is the one that should have disappeared, and after
+ *  a reload the rows move up, so the real hazard is deleting a DIFFERENT line. */
 export const UNCONFIRMED_COST_LINE_DELETE =
-  "The delete may have completed — the line may already be gone. Reload the page and check the list before you delete anything again.";
+  "The delete may have completed — the line may already be gone. Reload the page and check the list before you press ✕ again, because the rows move up and you can delete the wrong line.";
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
   // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
@@ -268,7 +286,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   });
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
-  const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COST_LINE_ADD);
+  const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COMMISSION_ADD);
 
   const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
   const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setMsg("Optional tour added."); });
@@ -362,8 +380,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     return landed;
   }
 
-  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); }, UNCONFIRMED_COST_LINE_ADD);
-  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${l.description}.`); });
+  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); }, UNCONFIRMED_COST_DRAFT);
+  // The echo names what the SERVER will store, not what is in the box: a blank description is saved
+  // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
+  // down when a supplier note is pasted in.
+  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}.`); });
   const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg("Cost line added."); }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`. */
@@ -848,7 +869,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { office_id: e.target.value }, correctionReason()); setMsg("Cost line office saved."); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; setField(i, { office_id: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); setMsg("Cost line office saved."); }).then((ok) => { if (!ok) setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2">
                       {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
                       <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
@@ -904,10 +925,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   return (
                     <tr key={l.id} className="border-t border-slate-100">
                       <td className="py-1 pr-2 text-slate-700">{l.description}</td>
-                      <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
+                      <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={busy || lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { variance_reason: e.target.value }, correctionReason()); setMsg("Cost line variance reason saved."); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; setField(i, { variance_reason: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); setMsg("Cost line variance reason saved."); }).then((ok) => { if (!ok) setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}
