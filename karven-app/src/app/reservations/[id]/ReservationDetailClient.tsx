@@ -20,6 +20,7 @@ import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REA
 import { guideBalances } from "@/lib/reservation/guidecash";
 import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
+import { classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
@@ -41,6 +42,37 @@ import type { TierOption } from "@/lib/reservation/truth";
 
 type Comm = { id: string; source: string; description: string; amount: number; currency: string; status: string };
 type Day = { id: string; day_no: number; day_date: string | null; title: string | null; summary: string | null; hotel: string | null; guide: string | null; transport: string | null; meals: string | null; notes: string | null };
+
+// CC-26 — the amber sentences for a cost-line / commission save whose answer never came back.
+//
+// THREE of them, not one, and the reason is that "check the row" is only true for an EDIT. After an
+// ADD there is no row yet — the operator must scan the list for a duplicate. After a DELETE the row
+// should be GONE, so telling them to look at it points at the opposite of the truth. One sentence
+// covering all three would be wrong on two.
+//
+// They say "RELOAD THE PAGE", not "refresh", deliberately. The cost table renders from `lines`,
+// which is seeded ONCE at mount from props and is never re-seeded, so the `router.refresh()` this
+// screen already runs cannot change a single cost row — the operator would "check the row", see
+// their own typed value, and conclude nothing saved. Only a real page load can answer the question.
+// (Re-seeding `lines` from props would be the better fix and is a separate slice; the wording must
+// not promise something this screen does not do in the meantime.)
+//
+// Each one ends with the CONSEQUENCE, like its siblings in lib/ui/saveOutcome.ts. That clause is
+// the whole value of amber: "try again" without it is how the duplicate gets created. They live
+// here rather than in that module only because CC-26 is scoped not to change it — consolidating
+// them beside the service-line and quotation sentences is a worthwhile follow-up.
+
+/** EDIT of an existing line (amount, office, variance reason, commission status). */
+export const UNCONFIRMED_COST_LINE =
+  "The save may have completed — the row may already hold the new value, and the value on screen may not be the saved one. Reload the page and check the row before you save it again.";
+
+/** ADD / draft — the branch where pressing the button twice costs real money. */
+export const UNCONFIRMED_COST_LINE_ADD =
+  "The save may have completed — the line may already be on the reservation. Reload the page and check the list before you press Add again, because adding it twice counts the amount twice and the total cost becomes wrong.";
+
+/** DELETE — the row the operator would look for is the one that should have disappeared. */
+export const UNCONFIRMED_COST_LINE_DELETE =
+  "The delete may have completed — the line may already be gone. Reload the page and check the list before you delete anything again.";
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
   // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
@@ -236,7 +268,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   });
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
-  const addCm = () => wrap(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); });
+  const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COST_LINE_ADD);
 
   const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
   const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setMsg("Optional tour added."); });
@@ -299,11 +331,44 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  to refresh. Kept as one helper so a client-side refusal cannot be tinted differently in one
    *  place and read as a success in another. */
   const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };
-  const generate = () => wrap(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); });
-  const saveLine = (l: Cost) => wrap(() => updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()));
-  const add = () => wrap(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg("Cost line added."); });
+
+  /** CC-26 — the MONEY-SCREEN wrapper. Same shape as `wrap`, different reading of a failure.
+   *
+   *  `wrap` is deliberately left untouched: it serves the hold block and every other panel here,
+   *  where the server can still say "it landed, but the follow-up failed" through the SAVED_BUT
+   *  sentinel, and where an unrecognised error is therefore genuinely a failure. costActions.ts
+   *  emits NO such sentinel — it either marks a refusal or it never answers — so on a cost line the
+   *  two possible failures are "we decided no" and "we do not know", and they need different tones.
+   *
+   *  Hence: marked → RED with the authored guard sentence (marker stripped, and never raw database
+   *  text). Anything else, INCLUDING an unknown error, → AMBER "may have completed, go and look".
+   *  Amber-by-default is the whole point. A refusal shown as amber costs the operator one refresh;
+   *  a lost answer shown as red costs a duplicate cost line, because the operator presses save
+   *  again. The cheap mistake is the one this chooses. */
+  async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<boolean> {
+    setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
+    let landed = true;
+    try { await fn(); }
+    catch (e) {
+      // Never true here: we only reach this on a throw. Returned as false in BOTH branches so no
+      // caller can read "not refused" as "saved" — on amber the outcome is genuinely unknown.
+      landed = false;
+      if (classifySaveError(e) === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }
+      else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }
+    }
+    // Same reason as `wrap`: refresh in `finally`, because a committed write can still be followed
+    // by a failed answer, and the operator must not be left reading a message beside a stale table.
+    finally { router.refresh(); setBusy(false); }
+    return landed;
+  }
+
+  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); }, UNCONFIRMED_COST_LINE_ADD);
+  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${l.description}.`); });
+  const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg("Cost line added."); }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
-  const del = (id: string) => confirmWrap("Delete this cost line?", () => deleteCostLine(id, r.id));
+  /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`. */
+  const confirmWrapMoney = (message: string, fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE) => { if (typeof window === "undefined" || window.confirm(message)) wrapMoney(fn, unconfirmed); };
+  const del = (id: string) => confirmWrapMoney("Delete this cost line?", async () => { await deleteCostLine(id, r.id); setMsg("Cost line deleted."); }, UNCONFIRMED_COST_LINE_DELETE);
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and
   // it STAYS one. But a confirmed hold BINDS its release date, and the earliest binding date becomes
   // the reservation's option deadline — so the tick can MOVE a deadline that the same role is told
@@ -783,7 +848,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { office_id: e.target.value }, correctionReason())); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { setField(i, { office_id: e.target.value }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { office_id: e.target.value }, correctionReason()); setMsg("Cost line office saved."); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2">
                       {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
                       <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
@@ -842,7 +907,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrap(() => updateCostLine(l.id, r.id, { variance_reason: e.target.value }, correctionReason())); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { setField(i, { variance_reason: e.target.value }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { variance_reason: e.target.value }, correctionReason()); setMsg("Cost line variance reason saved."); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}
@@ -981,8 +1046,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} disabled={lock} onChange={(e) => wrap(() => updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()))} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
-                    <td className="text-right"><button onClick={() => confirmWrap("Delete this commission line?", () => deleteCommission(c.id, r.id))} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
+                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); setMsg("Commission status saved."); })} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="text-right"><button onClick={() => confirmWrapMoney("Delete this commission line?", async () => { await deleteCommission(c.id, r.id); setMsg("Commission deleted."); }, UNCONFIRMED_COST_LINE_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}
                 {props.commissions.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-500">No commissions yet.</td></tr>}
