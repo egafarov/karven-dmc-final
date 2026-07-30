@@ -35,28 +35,41 @@ describe("coerceSaleRanges — tolerant, additive, never throws", () => {
     expect(coerceSaleRanges({ ranges: goodSR.ranges })).toBeUndefined();
   });
 
-  it("drops ranges with bad dates / empty results; undefined if none survive", () => {
-    const one = coerceSaleRanges({ window: goodSR.window, ranges: [
+  // D0 (2026-07-29) — this used to keep the readable ranges and silently drop the rest. That left
+  // the partner document with priced date blocks and a SILENT HOLE over the dropped range's dates:
+  // part of the validity window simply had no price and nothing said so. A partial commercial split
+  // is worse than none, so the whole split is refused and the document falls back to the legacy
+  // single price table, which covers the entire tour.
+  it("refuses the WHOLE split when ANY range is unreadable or price-less (no silent hole)", () => {
+    const withPriceless = coerceSaleRanges({ window: goodSR.window, ranges: [
       { from: "2026-07-10", to: "2026-07-20", results: [R(40, 665)] },
-      { from: "bad", to: "2026-07-25", results: [R(40, 665)] },      // bad from → dropped
-      { from: "2026-07-21", to: "2026-07-25", results: [] },          // no usable price → dropped
-      { from: "2026-07-30", to: "2026-07-20", results: [R(1, 1)] },   // from>to → dropped
-    ] })!;
-    expect(one.ranges).toHaveLength(1);
+      { from: "2026-07-21", to: "2026-07-25", results: [] },          // no usable price
+    ] });
+    expect(withPriceless).toBeUndefined();
+
+    const withBadDates = coerceSaleRanges({ window: goodSR.window, ranges: [
+      { from: "2026-07-10", to: "2026-07-20", results: [R(40, 665)] },
+      { from: "bad", to: "2026-07-25", results: [R(40, 665)] },       // unreadable dates
+      { from: "2026-07-30", to: "2026-07-20", results: [R(1, 1)] },   // from > to
+    ] });
+    expect(withBadDates).toBeUndefined();
+
     expect(coerceSaleRanges({ window: goodSR.window, ranges: [{ from: "bad", to: "bad", results: [] }] })).toBeUndefined();
+    expect(coerceSaleRanges(goodSR)!.ranges).toHaveLength(2); // an all-good split still round-trips
   });
 
   it("coerces result fields (pax/sell required, sellLocal/note optional) and trims labels", () => {
     const sr = coerceSaleRanges({ window: goodSR.window, ranges: [
       { from: "2026-07-10", to: "2026-07-20", label: "  peak  ", results: [
         { pax: 40, sell: 665, sellLocal: 611.5, note: "coach" },
-        { pax: "x", sell: 700 },   // bad pax → dropped
-        { pax: 10 },               // no sell → dropped
+        // D0 — a malformed tier row no longer disappears quietly; it refuses the whole split (below).
+
       ] },
     ] })!;
     expect(sr.ranges[0].label).toBe("peak");
     expect(sr.ranges[0].results).toHaveLength(1);
     expect(sr.ranges[0].results[0]).toEqual({ pax: 40, sell: 665, sellLocal: 611.5, note: "coach" });
+    expect(coerceSaleRanges({ window: goodSR.window, ranges: [{ from: "2026-07-10", to: "2026-07-20", results: [{ pax: 40, sell: 665 }, { pax: "x", sell: 700 }] }] })).toBeUndefined();
   });
 
   it("saleRangesFromSnapshot reads the key off a snapshot (undefined when legacy/absent)", () => {
@@ -160,5 +173,51 @@ describe("applyPicksToSnapshot preserves the approved saleRanges (quote → rese
     const out = applyPicksToSnapshot(snap, { 0: 1 }); // pick the alternate
     expect(out.saleRanges).toEqual(goodSR);                 // preserved unchanged
     expect((out.stays as { hotelName: string }[])[0].hotelName).toBe("Hilton"); // pick applied
+  });
+});
+
+describe("D0 — frozen prices, partner-visible labels, and the no-silent-hole rule", () => {
+  it("the document prints the FROZEN prices and never recalculates them from live data", () => {
+    // `legacyResults` here are deliberately different numbers: if the document ever recomputed a
+    // price at read time, these would leak through instead of the approved, stored figures.
+    const blocks = priceBlocksForDocument({ saleRanges: goodSR }, [R(40, 1), R(10, 2)]);
+    expect(blocks.map((b) => b.results.map((r) => r.sell))).toEqual([[665, 911], [700]]);
+  });
+
+  it("a whitespace-only label never reaches the document — neither on write nor on read", () => {
+    const built = makeSaleRanges(
+      { from: "2026-07-10", to: "2026-07-20" },
+      [{ start: "2026-07-10", end: "2026-07-20", label: "   " }],
+      () => [R(40, 665)],
+    );
+    expect(built.ranges[0].label).toBeUndefined();
+
+    const stored = coerceSaleRanges({ window: goodSR.window, ranges: [
+      { from: "2026-07-10", to: "2026-08-10", label: "  \t ", results: [R(40, 665)] },
+    ] })!;
+    expect(stored.ranges[0].label).toBeUndefined();
+    expect(priceBlocksForDocument({ saleRanges: stored }, [])[0].label).toBeUndefined();
+  });
+
+  it("a real label survives to the document exactly as the operator typed it (trimmed)", () => {
+    const blocks = priceBlocksForDocument({ saleRanges: goodSR }, []);
+    expect(blocks[1].label).toBe("shoulder");
+  });
+
+  it("an approved split that lost a range prints NO price — never a partial split, never a cheaper one", () => {
+    const holed = { window: goodSR.window, ranges: [goodSR.ranges[0], { from: "2026-07-21", to: "2026-08-10", results: [] }] };
+    const blocks = priceBlocksForDocument({ saleRanges: holed }, [R(40, 665), R(10, 911)]);
+    expect(blocks).toEqual([{ results: [] }]); // falling back to the legacy table would print the tour-START price for the whole window
+    expect(priceBlocksForDocument({ stays: [] }, [R(40, 665)])[0].results).toEqual([R(40, 665)]); // a LEGACY quote is untouched
+    expect(coerceSaleRanges({ window: goodSR.window, ranges: [{ from: "2026-07-10", to: "2026-08-10", results: [R(40, 665), { pax: 10 }] }] })).toBeUndefined(); // a lost pax TIER is refused too
+  });
+
+  it("the server, not the client, owns the approval provenance", () => {
+    const forged = { saleRanges: { ...goodSR, approvedBy: "someone-else", approvedByOffice: "other-office", approvedAt: "1999-01-01T00:00:00.000Z" } };
+    const out = stampSaleRangesApproval(forged, { userId: "u-1", officeId: "off-1", at: "2026-07-29T10:00:00.000Z" }) as Record<string, unknown>;
+    const sr = out.saleRanges as Record<string, unknown>;
+    expect(sr.approvedBy).toBe("u-1");
+    expect(sr.approvedByOffice).toBe("off-1");
+    expect(sr.approvedAt).toBe("2026-07-29T10:00:00.000Z");
   });
 });

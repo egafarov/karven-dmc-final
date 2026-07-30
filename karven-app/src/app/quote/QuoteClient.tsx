@@ -9,7 +9,7 @@ import {
   hotelAgg, ssCost, netCost, sell, sellLocal, marginPct, warnings as engineWarnings, VEH_CAP,
 } from "@/lib/pricing/engine";
 import { type Market, type Board, type RateRow, type StopSaleRow } from "@/lib/rates/resolve";
-import { type Stay, buildQuoteHotels, addDaysStr } from "@/lib/quote/build";
+import { type Stay, buildQuoteHotels, addDaysStr, unpricedNights } from "@/lib/quote/build";
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
 import { MAX_ALTS, findDuplicateOptions, type HotelAlt } from "@/lib/quote/hotelOptions";
@@ -35,8 +35,9 @@ import { buildItineraryHotelRates, defaultValidityWindow } from "@/lib/pricing-r
 import { rangeHotelCosts } from "@/lib/pricing-range/rangeHotelCost";
 import { deriveHotelDateRanges } from "@/lib/pricing-range/deriveHotelDateRanges";
 import { type DateRange } from "@/lib/pricing-range/dateRange";
-import { type CommercialRange } from "@/lib/pricing-range/mergeAdjacent";
+import { type CommercialRange, partsOf, validateCommercialChain, departuresInRange } from "@/lib/pricing-range/mergeAdjacent";
 import { makeSaleRanges, type SaleRanges, type SaleRangeResult } from "@/lib/quote/saleRanges";
+import { highestPerTier } from "@/lib/quote/mergedRangePrice";
 import { type Blackout } from "@/lib/blackout";
 
 /* ---------- helpers ---------- */
@@ -47,6 +48,10 @@ const VEHS: VehKey[] = ["sedan", "sprinter", "midi", "bus"];
 const MARKETS: Market[] = ["group", "individual"];
 const BOARDS = ["any", "RO", "BB", "HB", "FB"] as const;
 const MANUAL = "__manual__";
+/** D0 — how many departures we are willing to price when resolving "the highest price in this
+ *  range". A validity window longer than this is refused outright rather than sampled: sampling
+ *  would quietly reintroduce the very defect D0 removes. 400 days covers any real offer validity. */
+const D0_MAX_DEPARTURE_SCAN_DAYS = 400;
 
 type Hotel = { id: string; name: string; city: string | null; country: string | null; currency: string; stars: number | null };
 type RawRate = Record<string, unknown> & { id: string; supplier_id: string };
@@ -286,8 +291,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       win: s3bWin,
       ranges: s3bDerivedNow ? s3bDerivedNow.ranges.map((r) => `${r.start}/${r.end}`) : null,
       fx, tiers, overrides, lines, leaders, saleCurrency,
+      // D0 — the derived DATES do not move when a stay's hotel, board or nights change, nor when
+      // the offer validity moves, yet all of those move the frozen figures. Without them here an
+      // "Approved ✓" banner could outlive the numbers it approved.
+      stays, offerWindow: s3bWindow, veh,
     }),
-    [s3bWin, s3bDerivedNow, fx, tiers, overrides, lines, leaders, saleCurrency],
+    [s3bWin, s3bDerivedNow, fx, tiers, overrides, lines, leaders, saleCurrency, stays, s3bWindow, veh],
   );
   const s3bSeenStamp = useRef(s3bApprovalStamp);
   useEffect(() => {
@@ -334,7 +343,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // each range (hotels are the only date-variable cost; everything else is fixed) reusing the
   // EXISTING engine + rate resolution. The primary range departs on the tour start, so its prices
   // equal the canonical `results` above — the canonical single set is left untouched.
-  const resultsForDeparture = (departure: string): SaleRangeResult[] => {
+  const departurePricing = (departure: string): { unpricedDates: string[]; results: SaleRangeResult[] } => {
     const cks: string[] = []; let acc = 0;
     for (const st of stays) { cks.push(addDaysStr(departure, acc) ?? departure); acc += Math.max(0, Math.floor(st.nights)); }
     const apiStays: Stay[] = stays.map((st, i) => ({
@@ -347,17 +356,63 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     }));
     const b = buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
     const inp: PricingInput = { ...input, hotels: b.hotels };
-    return tiers.map((t, i) => ({ pax: t.pax, sell: sell(i, inp), sellLocal: sellLocal(i, inp), note: t.note ?? "" }));
+    // D0 — a night with no hotel rate is priced at 0 by the engine, with only a warning. Such a
+    // departure is cheap for the WRONG reason, so it must never be allowed to set — or to drag
+    // down — the frozen price of a range. Detected from the STRUCTURED per-night source, never
+    // from the warning prose: a guard a reword can switch off is not a guard.
+    return { unpricedDates: unpricedNights(b), results: tiers.map((t, i) => ({ pax: t.pax, sell: sell(i, inp), sellLocal: sellLocal(i, inp), note: t.note ?? "" })) };
+  };
+
+  // D0 — what the panel shows the approver must be the PARTNER price the save will really freeze,
+  // from the same engine and the same departure scan — not a hotel-cost proxy. Lead tier only: it
+  // is the headline figure of the offer. null = the range is too long to scan honestly.
+  const s3bPricesFor = (range: { start: string; end: string }): { date: string; pax: number; sell: number; unpricedDates: string[] }[] | null => {
+    const departures = departuresInRange(range, D0_MAX_DEPARTURE_SCAN_DAYS);
+    if (!departures) return null;
+    return departures.map((d) => {
+      const p = departurePricing(d);
+      return { date: d, pax: p.results[0]?.pax ?? 0, sell: p.results[0]?.sell ?? 0, unpricedDates: p.unpricedDates };
+    });
   };
   // Persist saleRanges ONLY when the owner office has an ACTIVE approval AND every itinerary date is
   // covered (F4). A stale/blocked approval yields null → nothing is written to the snapshot.
+  // D0 also refuses a split that no longer describes the whole validity window (gap / overlap /
+  // short cover): a half-covering split would leave the partner document with priced blocks and a
+  // silent hole, so nothing is written and the operator re-approves a sound split.
   const buildSaleRangesForSave = (): SaleRanges | null => {
     if (!approvedRanges || approvedRanges.length === 0 || !s3bWin) return null;
     if (!s3bDerivedNow || !s3bDerivedNow.ok || !s3bDerivedNow.fullyCovered) return null;
+    if (validateCommercialChain(approvedRanges, s3bWin)) return null;
+    // D0 — an approval loaded from an OLDER hotel-rate layout may no longer tile onto today's
+    // derived split. Guessing a departure for such a range is exactly the defect D0 removes, so
+    // NOTHING is written and the panel asks the operator to Reset to derived and approve again.
+    if (approvedRanges.some((r) => partsOf(r, s3bDerivedNow.ranges).length === 0)) return null;
+    // D0 — the HIGHEST price is taken over EVERY departure inside a range, not over one sample per
+    // hotel-rate period: a stay can cross a rate boundary on a later night, so a price step can
+    // land on a date that is nobody's period start. A range too long to scan is REFUSED, never
+    // sampled — a sampled maximum is the old defect with extra steps.
+    const pricedByRange = new Map<string, SaleRangeResult[]>();
+    for (const r of approvedRanges) {
+      const departures = departuresInRange(r, D0_MAX_DEPARTURE_SCAN_DAYS);
+      if (!departures) return null;
+      const pricings = departures.map((d) => departurePricing(d));
+      // D0 — one unpriced night anywhere in the range and NOTHING is written: a 0-priced night
+      // makes its departure look cheap, which would hide the real maximum behind a false one.
+      if (pricings.some((p) => p.unpricedDates.length > 0)) return null;
+      pricedByRange.set(`${r.start}/${r.end}`, highestPerTier(pricings.map((p) => p.results)));
+    }
     return makeSaleRanges(
       { from: s3bWin.start, to: s3bWin.end },
       approvedRanges,
-      (r) => resultsForDeparture(r.start),
+      // D0 (owner decision A) — a MERGED range is sold at the HIGHEST price inside its span, never
+      // at its start date's price. The candidate set is EVERY departure inside the range, scanned
+      // in the loop above with the EXISTING engine; an unmerged range has the same single winner
+      // it always had whenever its hotel rates really are flat across the range.
+      (r) => {
+        // every range was priced above, before makeSaleRanges, so a range that cannot be priced
+        // honestly refuses the WHOLE save instead of reaching this point with a guess.
+        return pricedByRange.get(`${r.start}/${r.end}`) ?? [];
+      },
       new Date().toISOString(),
     );
   };
@@ -802,6 +857,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
           onApprovedChange={setApprovedRanges}
           approved={approvedRanges != null}
           initialCommercial={approvedRanges ?? undefined}
+          pricesFor={s3bPricesFor}
+          priceKey={s3bApprovalStamp}
         />
 
         {/* SERVICES (compact) + FX */}
