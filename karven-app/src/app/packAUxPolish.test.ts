@@ -51,7 +51,9 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
       'setMsg("Traveler added.")',
       'setMsg("Commission added.")',
       'setMsg("Optional tour added.")',
-      'setMsg("Cost line added.")',
+      // CC-26: still announced on the shared channel, now with the notice that the cost table
+      // below is client state and cannot show the new line until the page is reloaded.
+      'setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`)',
       'setMsg("Supplier payment recorded.")',
       'setMsg("Co-work segment added.")',
       'setMsg("Cash movement recorded.")',
