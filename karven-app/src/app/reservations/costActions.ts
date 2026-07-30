@@ -84,9 +84,18 @@ const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
 const authoredOrNeutral = (err: { message?: string | null; code?: string | null } | null | undefined): string =>
   AUTHORED_DB_CODES.has(String(err?.code ?? "")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;
 
+/** The sentence on the UNMARKED (lost-answer) branch. It is deliberately NOT `DB_REFUSAL_TEXT`,
+ *  which opens with "Nothing was written." — the exact promise this whole module exists to stop
+ *  making, and the one claim that is false precisely here. The browser substitutes its own amber
+ *  sentence and never prints this, so nobody reads it today; the Error OBJECT must still not carry
+ *  a false claim, because the next thing to read it (a log line, an error boundary, a future
+ *  caller that forgets to substitute) would reproduce the original duplicate-row bug verbatim. */
+const LOST_ANSWER_TEXT =
+  "KARVEN did not get an answer from the database. This change may or may not have been saved — reload the page and check before trying again.";
+
 function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {
   const code = String(err?.code ?? "");
-  return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(authoredOrNeutral(err));
+  return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(LOST_ANSWER_TEXT);
 }
 
 /** A read that runs BEFORE any write on the same path. Its failure means the write was never

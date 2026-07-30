@@ -116,6 +116,26 @@ export const UNCONFIRMED_COST_LINE_DELETE =
 export const UNCONFIRMED_COMMISSION_DELETE =
   "The delete may have completed — the commission may already be gone. Reload the page and check the Commissions table before you press that row's Remove button again, or you may delete the wrong one.";
 
+/** Appended to a REFUSAL on the two controls whose on-screen value CANNOT be put back.
+ *
+ *  A refused inline edit leaves the operator looking at the value they typed while the database
+ *  still holds the old one — and red says "nothing was written", which they read as being about the
+ *  DATABASE, not about the box in front of them. On a cost amount or a commission status that is
+ *  how a figure nobody ever saved gets read back off a money screen an hour later and copied into
+ *  a supplier statement.
+ *
+ *  It is NOT added to the office and variance-reason selects: those revert themselves on a refusal
+ *  (see the `res === "refused"` callbacks below), so telling their operator the screen is stale
+ *  would be false. Nor to add/draft/delete, where there is no edited-in-place value to be stale.
+ *
+ *  Why the two edit paths cannot simply revert like the selects do: the cost-line fields are free
+ *  text in `lines`, and putting a value back mid-typing fights the operator's cursor; the
+ *  commission status select is UNCONTROLLED (`defaultValue`), so nothing this screen can set will
+ *  move it. Re-seeding `lines` from props — the separate slice already named above — would let both
+ *  revert properly and make this sentence unnecessary. */
+export const REFUSED_SCREEN_VALUE_STALE =
+  "The value on screen was not saved — reload the page to see the saved value.";
+
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
   // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
   payment_term_code: string | null; payment_method: string | null; prepayment_days_before_arrival: number | null; credit_days: number | null; return_home_date: string | null };
@@ -387,7 +407,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  Amber-by-default is the whole point. A refusal shown as amber costs the operator one refresh;
    *  a lost answer shown as red costs a duplicate cost line, because the operator presses save
    *  again. The cheap mistake is the one this chooses. */
-  async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<SaveOutcome> {
+  async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE, staleOnRefusal = false): Promise<SaveOutcome> {
     setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
     let outcome: SaveOutcome = "saved";
     try { await fn(); }
@@ -398,7 +418,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
       // tells the operator the opposite of the truth, on the one field (co-work office) that
       // decides which office owes the supplier.
       outcome = classifySaveError(e);
-      if (outcome === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }
+      // `staleOnRefusal` is set only where the screen CANNOT put the old value back, so the red
+      // "nothing was written" is followed by the one thing it does not otherwise say: that the box
+      // the operator is looking at is now the only place that number exists.
+      if (outcome === "refused") { setMsg(staleOnRefusal ? `${refusalMessage(e)} ${REFUSED_SCREEN_VALUE_STALE}` : refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }
       else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }
     }
     // Same reason as `wrap`: refresh in `finally`, because a committed write can still be followed
@@ -411,10 +434,18 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.
-  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); });
+  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE, true);
   const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
-  /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`. */
+  /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`.
+   *
+   *  `typeof window === "undefined" ||` SKIPS the dialog rather than blocking, and that is only
+   *  defensible because this branch is unreachable by any real caller: the ✕ buttons exist solely
+   *  in a browser, and the branch is here so the module still renders during SSR and under a
+   *  jsdom-less test. DO NOT COPY THIS SHAPE anywhere a server can invoke the callback — there it
+   *  deletes money with no confirmation at all and looks deliberate. It is also not a guard: the
+   *  authority to delete a cost line lives in assertCanEditMoney and in RLS. This dialog is a
+   *  last-chance prompt for a human, and nothing on the server may rely on it having been shown. */
   const confirmWrapMoney = (message: string, fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE) => { if (typeof window === "undefined" || window.confirm(message)) wrapMoney(fn, unconfirmed); };
   // The deleted row stays on screen until a reload, so saying only "deleted" invites a second ✕ —
   // which lands on a row that is already gone and answers with a red "not found or not permitted".
@@ -1103,7 +1134,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT)} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="text-right"><button onClick={() => confirmWrapMoney(`Delete the commission "${(c.description || "Commission").slice(0, 60)}"?`, async () => { await deleteCommission(c.id, r.id); setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}

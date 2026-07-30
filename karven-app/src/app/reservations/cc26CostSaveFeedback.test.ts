@@ -42,6 +42,7 @@ const AMBER_COMMISSION_ADD = uiConst("UNCONFIRMED_COMMISSION_ADD");
 const AMBER_DELETE = uiConst("UNCONFIRMED_COST_LINE_DELETE");
 const AMBER_COMMISSION_EDIT = uiConst("UNCONFIRMED_COMMISSION_EDIT");
 const AMBER_COMMISSION_DELETE = uiConst("UNCONFIRMED_COMMISSION_DELETE");
+const STALE_ON_REFUSAL = uiConst("REFUSED_SCREEN_VALUE_STALE");
 const ALL_AMBER = {
   edit: AMBER_EDIT, add: AMBER_ADD, draft: AMBER_DRAFT,
   commissionAdd: AMBER_COMMISSION_ADD, commissionEdit: AMBER_COMMISSION_EDIT,
@@ -87,9 +88,26 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // field as a constraint violation, and never retries writes. Marking those as refusals would
     // promise "nothing was written" on the one failure that may well have committed.
     expect(actions).toContain("function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {");
-    expect(actions).toContain("return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(authoredOrNeutral(err));");
+    expect(actions).toContain("return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(LOST_ANSWER_TEXT);");
     // and the comment must NOT re-assert the old, false rollback guarantee
     expect(actions).not.toContain("An RPC error means the transaction ROLLED BACK");
+  });
+
+  it("the LOST-ANSWER error object does not itself claim that nothing was written", () => {
+    // The codeless branch used to throw DB_REFUSAL_TEXT, which opens "Nothing was written." Nobody
+    // reads it today (the browser substitutes its own amber sentence), but an Error carrying the
+    // one claim this module exists to avoid is a loaded gun: the next log line, error boundary or
+    // caller that prints `e.message` reproduces the original duplicate-money bug exactly.
+    const m = actions.match(/const LOST_ANSWER_TEXT =\s*\n?\s*"([^"]+)"/);
+    expect(m, "LOST_ANSWER_TEXT must exist as a literal").toBeTruthy();
+    const text = m![1];
+    expect(text).not.toContain("Nothing was written");
+    expect(text.toLowerCase()).toContain("may or may not");
+    expect(DB_REFUSAL_TEXT, "…and DB_REFUSAL_TEXT is still the one that DOES promise it")
+      .toContain("Nothing was written.");
+    // unmarked → the browser reads it as unconfirmed, never as a refusal
+    expect(classifySaveError(new Error(text))).toBe("unconfirmed");
+    expect(text.startsWith(REFUSAL_MARKER)).toBe(false);
   });
 
   it("BOTH codes under which KARVEN raises its own sentences are allowed through", () => {
@@ -201,9 +219,9 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(ui).toContain('import { classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";');
     // returns the OUTCOME, not a boolean: a boolean collapsed "refused" and "unconfirmed" into one
     // false, and the revert callers then rolled the screen back on a write that may have committed
-    expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<SaveOutcome> {");
+    expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE, staleOnRefusal = false): Promise<SaveOutcome> {");
     expect(ui).toContain("outcome = classifySaveError(e);");
-    expect(ui).toContain('if (outcome === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }');
+    expect(ui).toContain('if (outcome === "refused") { setMsg(staleOnRefusal ? `${refusalMessage(e)} ${REFUSED_SCREEN_VALUE_STALE}` : refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }');
     expect(ui).toContain("else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }");
     expect(ui).toContain('const SAVED_BUT = "The hold was saved, but";');
     expect(ui).toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
@@ -215,6 +233,38 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     expect(ui.slice(start, end)).toContain("finally { router.refresh(); setBusy(false); }");
+  });
+
+  it("a REFUSED edit that cannot be reverted says so — and only where reverting is impossible", () => {
+    // A refused inline edit leaves the typed value on screen while the database keeps the old one.
+    // Red says "nothing was written", which the operator reads as being about the DATABASE, not
+    // about the box in front of them — and an amount nobody saved gets copied into a statement.
+    expect(STALE_ON_REFUSAL).toBe("The value on screen was not saved — reload the page to see the saved value.");
+
+    // ON: the cost-line save (free text held in `lines`) and the commission status select (an
+    // UNCONTROLLED `defaultValue` — nothing this screen sets can move it back).
+    const staleSites = allIndexes(ui, ", true)");
+    expect(staleSites.length, "exactly two call sites may claim a stale screen value").toBe(2);
+    expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE, true);");
+    expect(ui).toContain("`Commission status saved: ${(c.description || \"Commission\").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)}");
+
+    // OFF: the two selects that DO revert themselves — saying the screen is stale there is false.
+    for (const reverting of ["office_id: prev", "variance_reason: prev"])
+      expect(ui, `${reverting} reverts, so it must not also claim a stale screen value`).toContain(reverting);
+    const officeCall = ui.slice(ui.indexOf("Office saved for cost line"));
+    expect(officeCall.slice(0, 200), "the office select must not pass staleOnRefusal").not.toContain(", true)");
+
+    // and the sentence is APPENDED to the refusal, never shown instead of it
+    expect(ui).toContain("staleOnRefusal ? `${refusalMessage(e)} ${REFUSED_SCREEN_VALUE_STALE}` : refusalMessage(e)");
+  });
+
+  it("the money confirm helper documents its SSR bypass so nobody copies it server-side", () => {
+    // `typeof window === "undefined" ||` SKIPS the dialog. Unreachable here, deletes money silently
+    // anywhere a server can call the callback.
+    expect(ui).toContain('const confirmWrapMoney = (message: string, fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE) => { if (typeof window === "undefined" || window.confirm(message)) wrapMoney(fn, unconfirmed); };');
+    const doc = ui.slice(Math.max(0, ui.indexOf("const confirmWrapMoney") - 900), ui.indexOf("const confirmWrapMoney"));
+    expect(doc, "the bypass must carry a do-not-copy warning").toContain("DO NOT COPY THIS SHAPE");
+    expect(doc, "…and must say it is not a guard").toMatch(/assertCanEditMoney|RLS/);
   });
 
   it("EVERY cost/commission call site goes through the money wrapper — all occurrences", () => {
