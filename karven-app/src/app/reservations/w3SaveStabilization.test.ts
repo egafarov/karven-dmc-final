@@ -94,10 +94,15 @@ describe("W3-004-A — the panel has three tones, not two", () => {
     expect(panel).toContain("const MSG_TONE = (isErr: boolean, isWarn: boolean) =>");
     expect(panel).toContain('"border-red-300 bg-red-50 text-red-800"');
     expect(panel).toContain('"border-amber-300 bg-amber-50 text-amber-800"');
-    expect((panel.match(/MSG_TONE\(msgErr, msgWarn\)/g) ?? []).length).toBe(2); // both message boxes
+    // A11Y-DIRECT-SERVICE-MSG-TONE folded the two duplicated message boxes into ONE `msgBox`
+    // element that is rendered into whichever live region its tone belongs to, so the tone is now
+    // applied in a single place instead of two. The guarantee is unchanged — every visible message
+    // still takes its colour from MSG_TONE and nothing hardcodes red or amber; the channel rules
+    // are pinned in a11yDirectServiceMsgTone.test.ts.
+    expect((panel.match(/MSG_TONE\(msgErr, msgWarn\)/g) ?? []).length).toBe(1); // the one shared box
     // tone is not carried by colour alone — a colour-blind operator gets the same signal
     expect(panel).toContain('const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");');
-    expect((panel.match(/MSG_GLYPH\(msgErr, msgWarn\)/g) ?? []).length).toBe(2);
+    expect((panel.match(/MSG_GLYPH\(msgErr, msgWarn\)/g) ?? []).length).toBe(1); // same single box
   });
 
   it("cancel follows the same rule as save", () => {

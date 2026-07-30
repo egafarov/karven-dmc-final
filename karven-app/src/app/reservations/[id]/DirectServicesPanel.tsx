@@ -27,8 +27,9 @@ import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SER
 /** W3-004-A — three tones for one box.
  *  red ⛔   = the server refused; nothing was written; fix it and press again.
  *  amber ⚠️ = saved-but-incomplete, or no answer at all; check the record before pressing again.
- *  slate    = a defensive default. No current path reaches it (every setMsg sets a tone), and it
- *             exists so a future caller that forgets cannot silently borrow red or amber.
+ *  slate    = NEUTRAL — a catalog prefill hint: advice about a field, not an outcome. It is also
+ *             the safe default, so a future caller that forgets a tone cannot silently borrow red
+ *             or amber. It is announced POLITELY; the two loud tones interrupt (see MSG_ASSERTIVE).
  *  The glyph matters as much as the colour: the hold panel already carries one (s3e2 pins it),
  *  and colour alone is not a channel for a colour-blind operator.
  *
@@ -44,6 +45,24 @@ const MSG_TONE = (isErr: boolean, isWarn: boolean) =>
       ? "border-amber-300 bg-amber-50 text-amber-800"
       : "border-slate-300 bg-slate-50 text-slate-700";
 const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");
+/** A11Y-DIRECT-SERVICE-MSG-TONE — the tone decides the CHANNEL too, not only the colour.
+ *  A screen-reader user gets neither the colour nor the glyph. Announce all three tones the same
+ *  way and the three collapse back into one for exactly the operator who can least afford it.
+ *
+ *  err  (refusal)     → ASSERTIVE. Nothing was written and the screen did not change; the operator
+ *                       is about to act on stale evidence. Interrupting is the whole point.
+ *  warn (unconfirmed) → ASSERTIVE too, deliberately. This is the "it may already be on the
+ *                       reservation" line. Queued politely behind the current phrase it arrives
+ *                       AFTER the operator has pressed Add again — which is precisely the duplicate
+ *                       service line W3-004-A exists to prevent. Politeness here costs money.
+ *  neutral (a hint)   → POLITE. A catalog prefill note is advice about a field, not an outcome.
+ *                       Interrupting for it teaches the operator to tune out the very channel that
+ *                       later has to carry a refusal. */
+const MSG_ASSERTIVE = (isErr: boolean, isWarn: boolean) => isErr || isWarn;
+/** The tone in WORDS, for the reader that gets neither the colour nor the glyph. Red and amber both
+ *  interrupt, so the channel alone cannot tell them apart — and they demand opposite reactions:
+ *  a refusal is safe to retry, an unconfirmed write is the one you must NOT retry. */
+const MSG_SR_PREFIX = (isErr: boolean, isWarn: boolean) => (isErr ? "Refused. " : isWarn ? "Not confirmed. " : "");
 
 export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
 export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
@@ -171,9 +190,21 @@ export default function DirectServicesPanel(props: {
     if (c.supplier) hints.push(`Catalog says the supplier is “${c.supplier}” — pick the matching supplier from the directory below.`);
     if (c.unit !== "PP" && c.unit !== "PG") hints.push(`Catalog price is per ${c.unit} — the prefill is a one-off total, adjust it for your count.`);
     if (!ccyOk) hints.push(`Catalog currency ${rawCcy} is not in the picker — set to USD, correct it if needed.`);
-    // Prefill hints are advice, not a refusal — amber, and they must never inherit the red of a
-    // previous refusal still sitting in the box.
-    setMsgErr(false); setMsgWarn(hints.length > 0);
+    // A11Y-DIRECT-SERVICE-MSG-TONE — a prefill hint is NEITHER of the two loud tones. It used to
+    // borrow amber, which in this panel means "your save may already be on the reservation, look
+    // before you press again" — a sentence about a currency prefill has no business wearing it, and
+    // wearing it twice teaches the operator that amber is background noise. Neutral slate + the
+    // polite channel: it must still never inherit the red of a refusal left in the box.
+    //
+    // And a hint must never SILENTLY evict an outcome. Arrowing this closed <select> with a keyboard
+    // fires `change` on every key, so a catalog row with nothing to say used to wipe the refusal or
+    // the "may already be saved" line and announce NOTHING in its place — a live region does not
+    // announce a removal, so the sentence simply vanished. Only that silent case is held back: a row
+    // that DOES have something to say still replaces the box, because the new sentence is announced
+    // and it is the one that describes what the operator just did. The draft prefill above already
+    // ran in every case.
+    if (hints.length === 0 && (msgErr || msgWarn)) return;
+    setMsgErr(false); setMsgWarn(false);
     setMsg(hints.length ? hints.join(" ") : null);
   }
 
@@ -256,6 +287,33 @@ export default function DirectServicesPanel(props: {
     }
     finally { setBusy(false); }
   }
+
+  // A11Y-DIRECT-SERVICE-MSG-TONE — one element, rendered into whichever live region its tone
+  // belongs to. Both regions are mounted ALWAYS and start empty: a live region that first appears
+  // already holding its text is treated as initial content by several screen readers and is never
+  // announced at all — the same trap the success region below already documents. Two fixed regions
+  // rather than one region whose `role` switches, because a role changed after mount is not
+  // reliably picked up either. The visible box is identical in both, so nothing moves on screen.
+  const msgAssertive = MSG_ASSERTIVE(msgErr, msgWarn);
+  // The editor's own mount condition, named once. The message regions below the table must be the
+  // exact complement of it: gating them on `editingId === null` alone left the state
+  // `locked && editingId !== null` covered by NEITHER pair, and `locked` is time-based, so a
+  // refresh during a hanging save can flip it while the editor is open. The unconfirmed
+  // "this may already be on the reservation" line then rendered nowhere at all — the one message
+  // whose loss costs a duplicate service line.
+  const editorOpen = !props.locked && editingId !== null;
+  const msgBox = msg ? (
+    <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>
+      {/* The glyph is decoration for the eye: emoji speech depends on the synthesizer and NVDA's
+          symbol level, and eSpeak-NG drops ⛔ and ⚠️ outright — which would leave red and amber
+          arriving as the SAME assertive sentence with the same prefix. The screen reader gets a
+          word instead, because "refused" (safe to retry) and "not confirmed" (retry duplicates
+          money) demand opposite reactions. */}
+      <span aria-hidden="true">{MSG_GLYPH(msgErr, msgWarn)}</span>
+      <span className="sr-only">{MSG_SR_PREFIX(msgErr, msgWarn)}</span>
+      {msg}
+    </div>
+  ) : null;
 
   const qtyCell = (basis: string, qty: number, unit: number, ccy: string) =>
     basis === "pp" ? `${effectiveQty(basis, qty)} × ${money(unit)} = ${ccy} ${money(lineTotal(basis, qty, unit))}` : `${ccy} ${money(lineTotal(basis, qty, unit))}`;
@@ -485,7 +543,8 @@ export default function DirectServicesPanel(props: {
             )}
           </div>
 
-          {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
+          <div role="alert" aria-live="assertive" aria-atomic="true">{msgAssertive ? msgBox : null}</div>
+          <div role="status" aria-live="polite" aria-atomic="true">{msgAssertive ? null : msgBox}</div>
 
           <div className="mt-4 flex items-center gap-2">
             <button onClick={save} disabled={busy}
@@ -523,7 +582,8 @@ export default function DirectServicesPanel(props: {
           </div>
         )}
       </div>
-      {msg && editingId === null && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
+      <div role="alert" aria-live="assertive" aria-atomic="true">{!editorOpen && msgAssertive ? msgBox : null}</div>
+      <div role="status" aria-live="polite" aria-atomic="true">{!editorOpen && !msgAssertive ? msgBox : null}</div>
     </section>
   );
 }
