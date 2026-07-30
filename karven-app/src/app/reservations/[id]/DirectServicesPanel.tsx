@@ -167,6 +167,21 @@ export default function DirectServicesPanel(props: {
   // and contract. Sending an operator to the wrong screen is a small thing that costs a whole
   // support call, so the empty state routes the hotel bucket to where the work actually is.
   const hotelBucket = supplierFilterCategory(d.category) === "hotel";
+  // A11Y round 3 - what the live region says, and deliberately NOT the paragraph itself. Round 2
+  // put the whole ~60-word explanation inside an `aria-atomic` polite region; because that text
+  // interpolates the search term, EVERY keystroke in the search box re-spoke all of it, and every
+  // arrow on the Category select did the same. Eight characters typed = eight full
+  // re-announcements over the operator's own typing echo, which made supplier search unusable by
+  // ear - for exactly the operator round 2 was written for. This summary is keyed on the REASON,
+  // not on the term, so re-typing says nothing new. The full paragraph stays on screen and stays
+  // reachable through the select's `aria-describedby` and the normal reading order.
+  const pickerEmptySummary = !pickerEmpty
+    ? ""
+    : searchHidesAll
+      ? "No supplier matches your search."
+      : showAllSuppliers
+        ? "No payable suppliers are registered yet."
+        : `No payable suppliers are registered for ${supplierBucketLabel(d.category)} yet.`;
 
   const active = props.lines.filter((l) => l.status !== "cancelled");
   const cancelled = props.lines.filter((l) => l.status === "cancelled");
@@ -220,11 +235,22 @@ export default function DirectServicesPanel(props: {
     // And a hint must never SILENTLY evict an outcome. Arrowing this closed <select> with a keyboard
     // fires `change` on every key, so a catalog row with nothing to say used to wipe the refusal or
     // the "may already be saved" line and announce NOTHING in its place — a live region does not
-    // announce a removal, so the sentence simply vanished. Only that silent case is held back: a row
-    // that DOES have something to say still replaces the box, because the new sentence is announced
-    // and it is the one that describes what the operator just did. The draft prefill above already
-    // ran in every case.
-    if (hints.length === 0 && (msgErr || msgWarn)) return;
+    // announce a removal, so the sentence simply vanished. ROUND 3 widened this: NO hint may
+    // replace an outcome, not just a hint that has nothing of its own to say - the guard below
+    // says why, and what that costs. The draft prefill above still runs in every case.
+    // A11Y round 3 - WIDENED again, reversing the round-1 narrowing, on evidence the earlier
+    // reviewer did not have: a CLOSED native <select> fires `change` on every arrow key and on
+    // every type-ahead letter, so arrowing PAST a row is not a deliberate pick at all. Under the
+    // narrow guard one incidental arrow key deleted the amber "this may already be on the
+    // reservation - do not press Add again" sentence and put a polite currency note in its place.
+    // That sentence is the only thing on screen preventing a duplicate service line, and the path
+    // to losing it is reachable by keyboard alone.
+    // The trade is explicit, not overlooked: while an outcome is showing, a prefill hint is now
+    // suppressed, so a "catalog price is per DAY" note can be missed. The prefilled numbers stay
+    // visible in the fields; the lost outcome sentence would not be anywhere. The real fix is an
+    // explicit Apply button beside the catalog select, so the keyboard and the mouse do the same
+    // thing - that changes the interaction and is an owner decision, not a silent edit.
+    if (msgErr || msgWarn) return;
     setMsgErr(false); setMsgWarn(false);
     setMsg(hints.length ? hints.join(" ") : null);
   }
@@ -503,7 +529,7 @@ export default function DirectServicesPanel(props: {
                   directory" this text exists to prevent, prevented for sighted operators only.
                   Always-mounted wrapper for the same reason as the message regions; the
                   `aria-describedby` below still covers the on-focus path. */}
-              <div role="status" aria-live="polite" aria-atomic="true">
+              <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>
               {pickerEmpty && (
                 <p id="direct-supplier-empty" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
                   {searchHidesAll ? (
@@ -549,11 +575,13 @@ export default function DirectServicesPanel(props: {
                   )}
                 </p>
               )}
-              </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
+            {/* A11Y round 3 - "Sale price basis" and "Net cost basis" are four near-identical
+                controls in two piles. Naming each pile as a group means a screen reader announces
+                which side of the money the operator is in when they enter it. */}
+            <div role="group" aria-labelledby="direct-sale-heading" className="rounded-lg border border-slate-200 bg-white p-3">
+              <div id="direct-sale-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
               <div className="flex flex-wrap items-center gap-2">
                 <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis">
                   <option value="pp">per person</option>
@@ -562,7 +590,7 @@ export default function DirectServicesPanel(props: {
                 {d.sellBasis === "pp" && (
                   <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" aria-describedby="direct-sale-total" />
                 )}
-                <span className="text-slate-400">×</span>
+                <span aria-hidden="true" className="text-slate-400">×</span>
                 <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" aria-describedby="direct-sale-total" />
                 {/* A11Y round 2 (WCAG 1.3.1) - the "=" and the visual adjacency were the ONLY thing
                     saying this number is the product of the three controls beside it. A screen
@@ -574,8 +602,8 @@ export default function DirectServicesPanel(props: {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
+            <div role="group" aria-labelledby="direct-cost-heading" className="rounded-lg border border-slate-200 bg-white p-3">
+              <div id="direct-cost-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
               <div className="flex flex-wrap items-center gap-2">
                 <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis">
                   <option value="pp">per person</option>
@@ -584,7 +612,7 @@ export default function DirectServicesPanel(props: {
                 {d.costBasis === "pp" && (
                   <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" aria-describedby="direct-cost-total" />
                 )}
-                <span className="text-slate-400">×</span>
+                <span aria-hidden="true" className="text-slate-400">×</span>
                 <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" aria-describedby="direct-cost-total" />
                 <select value={d.costCurrency} onChange={(e) => set("costCurrency", e.target.value)} className={inp} aria-label="Net cost currency">
                   {!(COST_CURRENCIES as readonly string[]).includes(d.costCurrency) && <option value={d.costCurrency}>{d.costCurrency}</option>}

@@ -150,11 +150,17 @@ describe("A11Y review round — the three findings fixed in-scope", () => {
     const pick = PANEL.slice(PANEL.indexOf("function applyPick("), PANEL.indexOf("async function save()"));
     // ONLY the silent case is held back: a row with nothing to say cannot wipe an outcome, but a
     // row that DOES have something to say still replaces the box - that replacement is announced.
-    expect(pick).toContain("if (hints.length === 0 && (msgErr || msgWarn)) return;");
-    expect(pick).not.toContain("if (msgErr || msgWarn) return;"); // the too-broad first attempt
-    // the guard must sit BEFORE the message is written, and AFTER the draft prefill
-    expect(pick.indexOf("if (hints.length === 0 && (msgErr || msgWarn)) return;")).toBeLessThan(pick.indexOf("setMsg(hints.length"));
-    expect(pick.indexOf("setD((p) => ({")).toBeLessThan(pick.indexOf("if (hints.length === 0 && (msgErr || msgWarn)) return;"));
+    // ROUND 3 reversed the round-1 narrowing. A CLOSED native <select> fires `change` on every
+    // arrow key and every type-ahead letter, so arrowing PAST a row is not a deliberate pick at
+    // all - and under the narrow guard one incidental arrow key deleted the "may already be on the
+    // reservation" sentence, the only thing on screen stopping a duplicate service line, and put a
+    // polite currency note in its place. The cost of widening is disclosed in the panel: while an
+    // outcome is showing, a prefill hint is suppressed.
+    expect(pick).toContain("if (msgErr || msgWarn) return;");
+    expect(pick).not.toContain("if (hints.length === 0 && (msgErr || msgWarn)) return;");
+    // the guard must sit BEFORE the message is written, and AFTER the draft prefill, which still runs
+    expect(pick.indexOf("if (msgErr || msgWarn) return;")).toBeLessThan(pick.indexOf("setMsg(hints.length"));
+    expect(pick.indexOf("setD((p) => ({")).toBeLessThan(pick.indexOf("if (msgErr || msgWarn) return;"));
   });
 
   it("red and amber are distinguishable WITHOUT colour and WITHOUT emoji speech", () => {
@@ -194,9 +200,16 @@ describe("A11Y round 2 - the announcement gaps the second review pass found", ()
   });
 
   it("the empty supplier picker and the lock are ANNOUNCED, not only drawn", () => {
-    // always-mounted wrapper with the conditional content INSIDE it, both times
-    expect(PANEL).toMatch(/<div role="status" aria-live="polite" aria-atomic="true">\s*\r?\n\s*\{pickerEmpty && \(/);
+    // The locked notice keeps the round-2 shape: its text is static, so wrapping it is safe.
     expect(PANEL).toMatch(/<div role="status" aria-live="polite" aria-atomic="true">\s*\r?\n\s*\{props\.locked && <p /);
+    // The picker explanation does NOT: round 2 put the whole ~60-word paragraph in an aria-atomic
+    // region, and because it interpolates the search term every keystroke re-spoke all of it.
+    // Round 3 announces a short summary keyed on the REASON and leaves the paragraph on screen.
+    expect(PANEL).toContain('<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>');
+    expect(PANEL).toContain("const pickerEmptySummary = !pickerEmpty");
+    // the summary must not echo the search term - that is the whole point
+    const summaryBlock = PANEL.slice(PANEL.indexOf("const pickerEmptySummary ="), PANEL.indexOf("const active ="));
+    expect(summaryBlock).not.toContain("supplierSearchTerm");
     // the on-focus path is untouched - two other suites pin this exact attribute
     expect(PANEL).toContain('aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}');
     expect(PANEL).toContain('id="direct-supplier-empty"');
@@ -238,6 +251,46 @@ describe("A11Y round 2 - the announcement gaps the second review pass found", ()
   });
 
   it("round 2 is still app-only - no server action, no DB, no policy, no migration", () => {
+    for (const forbidden of ["supabase", "createClient", ".insert(", ".upsert(", "service_role", "createAdminClient"]) {
+      expect(PANEL, `panel must not contain "${forbidden}"`).not.toContain(forbidden);
+    }
+  });
+});
+
+describe("A11Y round 3 - the keyboard and contrast passes, and one round-2 regression", () => {
+  it("the empty-picker announcement no longer floods on every keystroke", () => {
+    // Round 2 regression, found by the keyboard lens: the paragraph interpolates the search term
+    // and sat inside an aria-atomic polite region, so typing "Marriott" re-spoke ~60 words eight
+    // times over the operator's own typing echo. The summary is keyed on the reason instead.
+    expect(PANEL).toContain('<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>');
+    expect(PANEL).toContain('"No supplier matches your search."');
+    expect(PANEL).toContain('"No payable suppliers are registered yet."');
+    // the long paragraph is OUT of the live region but still on screen and still described
+    expect(PANEL).toContain('id="direct-supplier-empty"');
+    expect(PANEL).toContain('aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}');
+    expect(PANEL).not.toMatch(/aria-atomic="true">\s*\r?\n\s*\{pickerEmpty && \(/);
+  });
+
+  it("an arrow key on the catalog select can never delete the anti-duplicate sentence", () => {
+    const pick = PANEL.slice(PANEL.indexOf("function applyPick("), PANEL.indexOf("async function save()"));
+    expect(pick).toContain("if (msgErr || msgWarn) return;");
+    expect(pick).not.toContain("if (hints.length === 0 && (msgErr || msgWarn)) return;");
+  });
+
+  it("the decorative multiplication glyphs are hidden from the reading order", () => {
+    // two of them, one per money block; they sit between two inputs and mean nothing spoken
+    expect(PANEL.match(/<span aria-hidden="true" className="text-slate-400">/g) ?? []).toHaveLength(2);
+    expect(PANEL).not.toContain('<span className="text-slate-400">');
+  });
+
+  it("the sale and net-cost blocks are named groups, not two similar piles of fields", () => {
+    expect(PANEL).toContain('<div role="group" aria-labelledby="direct-sale-heading"');
+    expect(PANEL).toContain('<div role="group" aria-labelledby="direct-cost-heading"');
+    expect(PANEL).toContain('<div id="direct-sale-heading"');
+    expect(PANEL).toContain('<div id="direct-cost-heading"');
+  });
+
+  it("round 3 is still app-only - no server action, no DB, no policy, no migration", () => {
     for (const forbidden of ["supabase", "createClient", ".insert(", ".upsert(", "service_role", "createAdminClient"]) {
       expect(PANEL, `panel must not contain "${forbidden}"`).not.toContain(forbidden);
     }
