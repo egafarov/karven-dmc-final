@@ -9,15 +9,22 @@ import {
   HOLD_ROOM_TYPE_LABELS, HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE,
   holdRoomTypeLabel, holdRoomTypeValue,
   HOLD_STATUS_LABELS, HOLD_STATUS_TONES, holdStatusOf, holdStatusLabel, holdStatusTone,
-  HOLD_DUE_SOON_DAYS, holdDeadlineStatus, holdRoomsCaption, heldRooms, holdBinds,
+  HOLD_DUE_SOON_DAYS, holdDeadlineStatus, holdRoomsCaption, heldRooms, holdBinds, holdNamesDeadline,
   HOLD_ROOMS_MIN, readRoomsInput,
 } from "./holdDisplay";
 import { HOLD_ROOM_TYPES, HOLD_STATUSES, parseRoomType } from "./holdGuards";
 import { optionReleaseStatus } from "./option";
 import { holdDeadlineAlert } from "./holdAlerts";
-import { heldRooms as heldRoomsSource, holdBinds as holdBindsSource, type Hold } from "./holds";
+import {
+  heldRooms as heldRoomsSource, holdBinds as holdBindsSource,
+  holdNamesDeadline as holdNamesDeadlineSource, type Hold,
+} from "./holds";
 
-const hold = (o: Partial<Hold> = {}): Hold => ({ confirmed: false, release_date: null, rooms: 0, ...o });
+// `rooms: 1`, not 0. HOLD-SEED-0-ROOMS[A] made the per-hold clock gate on holdNamesDeadline —
+// binding AND still standing on rooms — so a fixture that held nothing would silence every clock
+// assertion below and pass for the wrong reason. A hold under test holds a room unless it says
+// otherwise; the zero case is exercised deliberately, by name, further down.
+const hold = (o: Partial<Hold> = {}): Hold => ({ confirmed: false, release_date: null, rooms: 1, ...o });
 const TODAY = "2026-07-09";
 
 describe("hold room types — the words an operator says to a hotel", () => {
@@ -168,8 +175,13 @@ describe("rooms given back — said once, and only where it is true", () => {
     expect(holdRoomsCaption(hold({ status: "released", rooms: 10, rooms_released: 10 }))).toBe("10 of 10 given back");
     expect(holdRoomsCaption(hold({ status: "cancelled", confirmed: true, rooms: 8, rooms_released: 2 }))).toBe("2 of 8 given back");
   });
-  it("re-exports the ONE reading of binds/heldRooms — the screen cannot drift from the deadline", () => {
+  it("re-exports the ONE reading of binds/namesDeadline/heldRooms — the screen cannot drift", () => {
+    // Identity, not equivalence: the screen must call the SAME functions the deadline calls.
+    // holdNamesDeadline joined this list in HOLD-SEED-0-ROOMS[A] — it is the reading every DATE and
+    // CLOCK on a hold must use, and pinning it here is what stops a screen quietly reverting to
+    // holdBinds and counting down on rooms nobody holds.
     expect(holdBinds).toBe(holdBindsSource);
+    expect(holdNamesDeadline).toBe(holdNamesDeadlineSource);
     expect(heldRooms).toBe(heldRoomsSource);
   });
 });
@@ -242,5 +254,44 @@ describe("reading a rooms box — an empty answer is not the number nought", () 
     readRoomsInput("0", h.rooms);
     expect(JSON.stringify(h)).toBe(before);
     expect(heldRooms(h)).toBe(9);
+  });
+});
+
+// ── HOLD-SEED-0-ROOMS[A] — the row clock goes quiet when the row holds nothing ────────────────
+// The reservation-level deadline stopped taking its date from a zero-room hold; the per-hold chip
+// has to go quiet on exactly the same rows, or one screen shows "⛔ Overdue" two lines under
+// "no release deadline set". These pin that the two now move together.
+describe("HOLD-SEED-0-ROOMS: no rooms held, no countdown shown", () => {
+  const PAST = "2020-01-01";
+
+  it("a 'held' row standing on zero rooms gets no clock, however overdue its date looks", () => {
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: PAST, rooms: 0 }), TODAY))
+      .toEqual({ state: "none", daysLeft: null });
+    // legacy shape — confirmed boolean, no status
+    expect(holdDeadlineStatus("option", hold({ confirmed: true, release_date: PAST, rooms: 0 }), TODAY))
+      .toEqual({ state: "none", daysLeft: null });
+  });
+
+  it("an allotment released down to nothing stops counting, status notwithstanding", () => {
+    const emptied = hold({ status: "held", release_date: PAST, rooms: 20, rooms_released: 20 });
+    expect(holdDeadlineStatus("option", emptied, TODAY)).toEqual({ state: "none", daysLeft: null });
+    // one room still standing keeps the clock running — the rule is "nothing held", not
+    // "something was given back"
+    const almost = hold({ status: "held", release_date: PAST, rooms: 20, rooms_released: 19 });
+    expect(holdDeadlineStatus("option", almost, TODAY).state).toBe("overdue");
+  });
+
+  it("the row and the reservation deadline agree — same reading, both quiet together", () => {
+    const empty = hold({ status: "held", release_date: PAST, rooms: 0 });
+    expect(holdNamesDeadline(empty)).toBe(false);
+    expect(holdDeadlineStatus("option", empty, TODAY).state).toBe("none");
+    // …and the lifecycle answer is deliberately UNCHANGED, so the authorization guards that read
+    // holdBinds with a placeholder room count keep working. See holds.test.ts for the full pin.
+    expect(holdBinds(empty)).toBe(true);
+  });
+
+  it("a row that still holds rooms is untouched by any of this", () => {
+    expect(holdDeadlineStatus("option", hold({ status: "held", release_date: PAST, rooms: 3 }), TODAY).state)
+      .toBe("overdue");
   });
 });

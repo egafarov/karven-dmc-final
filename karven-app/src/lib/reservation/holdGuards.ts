@@ -24,7 +24,7 @@
 // The ONE reading of "does this hold still bind the deadline". Imported rather than restated so
 // the guard below and deriveOptionRelease can never drift apart. holds.ts is pure and imports
 // nothing, so there is no cycle.
-import { holdBinds } from "./holds";
+import { holdBinds, heldRooms } from "./holds";
 
 /** Room types — mirrors the 0078 CHECK constraint reservation_hold_room_type_check. */
 export const HOLD_ROOM_TYPES = ["sngl", "dbl", "twn", "dbl_exb", "trpl", "other"] as const;
@@ -237,6 +237,62 @@ export function assertHoldNotUnheld(
 ): void {
   const a = unholdAction(row, patch);
   if (a !== null) assertHoldAction(role, a);
+}
+
+// ── 2b) A HOLD OF NOTHING CANNOT BE CONFIRMED ─────────────────────────────────────────────
+// HOLD-SEED-0-ROOMS[B], owner decision 2026-07-29. Ticking "Confirmed" says the hotel is holding
+// rooms for us. On a line standing on ZERO rooms that sentence is not true, and the row it creates
+// is the exact state [A] taught the deadline to ignore: it reads "Held", it names no deadline, and
+// it appears on no panel. Rather than seed a fake room or leave the silence, the state is refused
+// at the moment it would be created — while the operator is looking at the row and can fix it.
+//
+// The rooms box already refuses 0 on the way in (holdDisplay.HOLD_ROOMS_MIN / readRoomsInput,
+// "A hold needs at least 1 room."). This is the same ruling applied to the OTHER door: the seeded
+// rows created by createDefaultHolds() carry rooms: 0 legitimately, and Confirm was the one path
+// that could turn one into real inventory without a room count ever being typed.
+//
+// SCOPE, deliberately narrow:
+//   • only a patch that PUTS the hold into 'held' is judged — an existing 0-room held row can
+//     still be edited, released or cancelled, so nothing already in the database is trapped;
+//   • seeded rows are neither deleted nor altered, and createDefaultHolds still seeds rooms: 0;
+//   • entering rooms and confirming in ONE patch is allowed — the count that lands is what counts.
+
+/** The one sentence an operator reads when a hold is confirmed with nothing on it. */
+export const HOLD_CONFIRM_NEEDS_ROOMS = "Enter room count before confirming this hold.";
+
+/** The current-row room columns this guard reads. */
+export interface HoldRoomsState { rooms?: number | null; rooms_released?: number | null }
+
+/** Does this patch put the hold INTO 'held'?
+ *
+ *  Mirrors normalizeHoldState's precedence EXACTLY: `status` wins wherever it is present, and the
+ *  legacy `confirmed` boolean is read only when it does not. A patch touching neither leaves the
+ *  state alone and is therefore not a confirmation — which is what keeps an existing 0-room held
+ *  row editable instead of frozen. hasOwnProperty, not `in`: a patch parsed from JSON can own
+ *  inherited-looking keys. */
+export function patchConfirmsHold(patch: Record<string, unknown>): boolean {
+  if (Object.prototype.hasOwnProperty.call(patch, "status")) return parseHoldStatus(patch.status) === "held";
+  if (Object.prototype.hasOwnProperty.call(patch, "confirmed")) return patch.confirmed === true;
+  return false;
+}
+
+/** Rooms the hold will STAND on once this patch lands — the patch's own numbers where it carries
+ *  them, the row's where it does not. heldRooms() is reused rather than restated so this guard and
+ *  the option deadline can never disagree about what an empty hold is. */
+export function roomsAfterPatch(row: HoldRoomsState, patch: Record<string, unknown>): number {
+  const rooms = Object.prototype.hasOwnProperty.call(patch, "rooms")
+    ? parseRooms(patch.rooms) : Number(row.rooms) || 0;
+  const rooms_released = Object.prototype.hasOwnProperty.call(patch, "rooms_released")
+    ? parseRooms(patch.rooms_released, "Released rooms") : Number(row.rooms_released) || 0;
+  return heldRooms({ confirmed: false, release_date: null, rooms, rooms_released });
+}
+
+/** Throws when a patch would confirm a hold that stands on no rooms. Call with the CURRENT row and
+ *  the NORMALIZED patch, alongside the authorization guards above. */
+export function assertHoldRoomsBeforeConfirm(row: HoldRoomsState, patch: Record<string, unknown>): void {
+  if (!patchConfirmsHold(patch)) return;
+  if (roomsAfterPatch(row, patch) > 0) return;
+  throw new Error(HOLD_CONFIRM_NEEDS_ROOMS);
 }
 
 // ── 3) WHAT SHAPE THE DATA MUST HAVE ──────────────────────────────────────────────────────
