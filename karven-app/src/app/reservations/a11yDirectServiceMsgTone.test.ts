@@ -46,12 +46,21 @@ describe("A11Y — the tone chooses the channel, not one channel for everything"
     expect(RENDER).toContain('<div role="status" aria-live="polite" aria-atomic="true">{!editorOpen && !msgAssertive ? msgBox : null}</div>');
   });
 
-  it("mounts every live region ALWAYS and empty — a region that appears holding text is silent", () => {
-    // 2 message locations x 2 channels + the pre-existing success region = 5 always-mounted regions
-    const alertRegions = PANEL.match(/<div role="alert" aria-live="assertive" aria-atomic="true">/g) ?? [];
-    const politeRegions = PANEL.match(/<div role="status" aria-live="polite" aria-atomic="true">/g) ?? [];
+  it("mounts the section-level live regions up-front and empty, so none announces its own arrival", () => {
+    // Every live region in the panel, enumerated so this can never decay into a magic number:
+    //   assertive (2) - the editor message slot, and the below-table message slot.
+    //   polite    (6) - those same two slots, the Pack C success region, and the three added by
+    //                   A11Y round 2: the locked notice, the empty supplier picker, and the
+    //                   sr-only in-flight "working" region.
+    // The character class after `aria-atomic` deliberately also matches a region that carries a
+    // className: a pin that silently stopped counting a region because someone appended an
+    // attribute would be worse than no pin at all.
+    // NB the pair INSIDE the editor is mounted with the editor, not always - that limitation is
+    // recorded in the panel beside the section-level pair and is not closed by this slice.
+    const alertRegions = PANEL.match(/<div role="alert" aria-live="assertive" aria-atomic="true"[ >]/g) ?? [];
+    const politeRegions = PANEL.match(/<div role="status" aria-live="polite" aria-atomic="true"[ >]/g) ?? [];
     expect(alertRegions).toHaveLength(2);
-    expect(politeRegions).toHaveLength(3);
+    expect(politeRegions).toHaveLength(6);
     // the region wrapper must NOT itself be behind `msg &&` — that is the trap being closed
     expect(PANEL).not.toMatch(/\{msg && <div role="(alert|status)"/);
   });
@@ -156,5 +165,81 @@ describe("A11Y review round — the three findings fixed in-scope", () => {
     expect(PANEL).toContain('<span aria-hidden="true">{MSG_GLYPH(msgErr, msgWarn)}</span>');
     // the neutral tone deliberately gets no word - politeness is its signal
     expect(PANEL).toMatch(/isWarn \? "Not confirmed\. " : ""/);
+  });
+});
+
+describe("A11Y round 2 - the announcement gaps the second review pass found", () => {
+  it("an identical message repeated is still announced (WCAG 4.1.3)", () => {
+    // `setMsg(x)` while the state already holds x is a no-op in React, so the DOM never mutates
+    // and a live region has nothing to announce. The client-side validation refusal returns EARLY,
+    // above save()'s `setMsg(null)` reset, so pressing Add twice with the same empty name spoke
+    // once and then went silent while the button stayed enabled and the screen did not move.
+    expect(PANEL).toContain("const [msgState, setMsgState] = useState<{ text: string | null; seq: number }>({ text: null, seq: 0 });");
+    expect(PANEL).toContain("const msg = msgState.text;");
+    expect(PANEL).toContain("const setMsg = (text: string | null) => setMsgState((prev) => ({ text, seq: prev.seq + 1 }));");
+    // the nonce is worth nothing unless the rendered element actually carries it
+    expect(PANEL).toContain("<div key={msgState.seq} className={");
+    // call sites keep the plain setMsg(value) shape - three test files pin them
+    expect(PANEL).toContain("if (problem) { setMsg(problem); setMsgErr(true); setMsgWarn(false); return; }");
+    expect(PANEL).toContain("setBusy(true); setMsg(null); setOk(null);");
+    // `ok` deliberately gets NO nonce: every path that sets it crosses setOk(null) first
+    expect(PANEL).toContain("const [ok, setOk] = useState<string | null>(null);");
+  });
+
+  it("the in-flight save and cancel are no longer silent", () => {
+    expect(PANEL).toContain("aria-busy={busy}");
+    expect(PANEL).toContain('<div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{busy ? ');
+    // polite on purpose: a refusal arriving after it must still interrupt it
+    expect(PANEL).not.toContain('<div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">');
+  });
+
+  it("the empty supplier picker and the lock are ANNOUNCED, not only drawn", () => {
+    // always-mounted wrapper with the conditional content INSIDE it, both times
+    expect(PANEL).toMatch(/<div role="status" aria-live="polite" aria-atomic="true">\s*\r?\n\s*\{pickerEmpty && \(/);
+    expect(PANEL).toMatch(/<div role="status" aria-live="polite" aria-atomic="true">\s*\r?\n\s*\{props\.locked && <p /);
+    // the on-focus path is untouched - two other suites pin this exact attribute
+    expect(PANEL).toContain('aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}');
+    expect(PANEL).toContain('id="direct-supplier-empty"');
+  });
+
+  it("required fields say so to assistive tech, including the CONDITIONAL one", () => {
+    expect(PANEL).toContain('aria-required="true"');
+    expect(PANEL).toContain("aria-required={lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0}");
+    // exposed as a STATE, never by rewriting the accessible name: a name changed after mount is
+    // not reliably re-announced, the same trap the fixed region roles are built around
+    expect(PANEL).toContain('aria-label="Supplier"');
+  });
+
+  it("the computed line totals are tied to the fields that produce them", () => {
+    expect(PANEL).toContain('<span id="direct-sale-total"');
+    expect(PANEL).toContain('<span id="direct-cost-total"');
+    expect(PANEL.match(/aria-describedby="direct-sale-total"/g) ?? []).toHaveLength(2);
+    expect(PANEL.match(/aria-describedby="direct-cost-total"/g) ?? []).toHaveLength(2);
+  });
+
+  it("the verify-the-list line is shown under a SAVE only, never under a CANCEL", () => {
+    // SAVED_BUT_VERIFY_LIST reads "If you do not see it in the list above, reload the page - do
+    // not add it again". After a CANCEL that is exactly backwards: not seeing the line in the
+    // active list IS the success condition, and the operator never added anything. The green box
+    // is aria-atomic, so a screen-reader operator heard only that contradiction.
+    expect(PANEL).toContain("const [okVerify, setOkVerify] = useState(false);");
+    expect(PANEL).toContain('{okVerify && <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>}');
+    expect(PANEL).toContain("setOkVerify(true);");
+    expect(PANEL).toContain("setOkVerify(false); setOk(");
+    // the pinned success sentences themselves are untouched
+    expect(PANEL).toContain('else setOk(isNew ? "Service added." : "Service saved.");');
+  });
+
+  it("the row actions and the irreversible confirm name the line they act on", () => {
+    expect(PANEL).toContain("aria-label={`edit ${l.name}`}");
+    expect(PANEL).toContain("aria-label={`cancel ${l.name}`}");
+    expect(PANEL).toContain('window.confirm(`Cancel the service line "${props.lines.find((x) => x.id === id)?.name ?? "this service"}"?');
+    expect(PANEL).not.toContain('window.confirm("Cancel this service line?');
+  });
+
+  it("round 2 is still app-only - no server action, no DB, no policy, no migration", () => {
+    for (const forbidden of ["supabase", "createClient", ".insert(", ".upsert(", "service_role", "createAdminClient"]) {
+      expect(PANEL, `panel must not contain "${forbidden}"`).not.toContain(forbidden);
+    }
   });
 });

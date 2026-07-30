@@ -79,13 +79,34 @@ export default function DirectServicesPanel(props: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // A11Y-DIRECT-SERVICE-MSG-TONE round 2 (WCAG 4.1.3) - the same sentence twice was announced
+  // ONCE. `setMsg(x)` while the state already holds x is a no-op in React: no state change, no
+  // re-render, no DOM mutation - and a live region announces DOM mutations, not intentions.
+  // The server-error path escapes this by accident, because save() clears the box with
+  // setMsg(null) before it calls the server, so an identical refusal still crosses null on the
+  // way back. The CLIENT-side validation path does not: it returns early, ABOVE that reset.
+  // Repro: open the editor, leave `Service name` empty, press Add - "Refused. Service name is
+  // required." is announced. Press Add again without changing anything - total silence, while
+  // the button stays enabled and nothing on screen moves. A blind operator reads that as a dead
+  // button and starts looking for a different way to save. `seq` gives every push a distinct
+  // `key`, so the region sees a real replacement and speaks again. Call sites keep the plain
+  // `setMsg(value)` shape on purpose: three test files pin them, and a message channel is the
+  // wrong place to make every caller remember a second argument.
+  // `ok` deliberately does NOT need this. Every path that sets it passes through setOk(null)
+  // first - save() resets it beside setMsg(null), and openNew/openEdit clear it - so a repeated
+  // "Service added." always crosses null and is announced each time.
+  const [msgState, setMsgState] = useState<{ text: string | null; seq: number }>({ text: null, seq: 0 });
+  const msg = msgState.text;
+  const setMsg = (text: string | null) => setMsgState((prev) => ({ text, seq: prev.seq + 1 }));
   // Pack C — a SECOND, green channel, separate from the amber `msg` box above. Saving used to be
   // silent: the editor closed and nothing else happened, so an edit that changed a note or a date
   // looked exactly like a click that did nothing, and operators re-saved to be sure. `msg` could
   // not carry the good news — it is the amber `role="alert"` box that reports refusals, validation
   // and catalog warnings, and dressing a success in it teaches people to read amber as "fine".
   const [ok, setOk] = useState<string | null>(null);
+  // Which success `ok` is carrying: a SAVE (the verify-the-list line belongs under it) or a
+  // CANCEL (it does not - see the note in save()). A11Y round 2.
+  const [okVerify, setOkVerify] = useState(false);
   // W3-004-A — the amber box had to carry two different meanings: "we refused this" and
   // "this may already be saved". They demand opposite reactions, so they get opposite colours.
   // Red = the server decided against it, nothing was written, correct it and press again.
@@ -247,6 +268,13 @@ export default function DirectServicesPanel(props: {
       // One outcome, one box. A green line beside an amber "catalog save failed" would invite the
       // reader to take the green half and stop, so a half-landed save stays amber and says both
       // parts in one sentence — the line IS on the reservation, the catalog copy is not.
+      // A11Y round 2 (WCAG 3.3.1) - SAVED_BUT_VERIFY_LIST reads "If you do not see it in the list
+      // above, reload the page - do not add it again." That is true after a SAVE. Under a CANCEL
+      // success it is exactly backwards: NOT seeing the line in the active list is the success
+      // condition, and "do not add it again" describes an action the operator never took. The
+      // green box is `aria-atomic`, so a screen-reader operator heard the cancel confirmation and
+      // that contradiction as one sentence, with no table to glance at.
+      setOkVerify(true);
       setMsgWarn(!!catalogProblem);
       if (catalogProblem) setMsg(`Service saved. ${catalogProblem}`);
       else setOk(isNew ? "Service added." : "Service saved.");
@@ -272,9 +300,13 @@ export default function DirectServicesPanel(props: {
 
   async function cancelLine(id: string) {
     if (busy) return;
-    if (!window.confirm("Cancel this service line? It cannot be reactivated — its supplier cost row is cancelled with it.")) return;
+    // A11Y round 2 - the last checkpoint before an action the dialog itself calls irreversible.
+    // On a reservation with eight lines the buttons read "cancel, cancel, cancel" and the dialog
+    // said "this service line", so an operator navigating by button list had no way to catch a
+    // mis-targeted row. Naming it costs nothing and is the only place left to catch the mistake.
+    if (!window.confirm(`Cancel the service line "${props.lines.find((x) => x.id === id)?.name ?? "this service"}"? It cannot be reactivated — its supplier cost row is cancelled with it.`)) return;
     setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
-    try { await cancelServiceLine(props.reservationId, id); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
+    try { await cancelServiceLine(props.reservationId, id); setOkVerify(false); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
     catch (e) {
       // Same three-state rule as save(): a cancel that was never confirmed may already have gone
       // through, and pressing cancel again on a line that is already cancelled is not harmless —
@@ -289,7 +321,9 @@ export default function DirectServicesPanel(props: {
   }
 
   // A11Y-DIRECT-SERVICE-MSG-TONE — one element, rendered into whichever live region its tone
-  // belongs to. Both regions are mounted ALWAYS and start empty: a live region that first appears
+  // belongs to. The SECTION-LEVEL pair at the very end of this file is mounted always and starts
+  // empty. The pair INSIDE the editor is not - it lives and dies with the editor, which is a known
+  // limitation recorded beside it below. A live region that first appears
   // already holding its text is treated as initial content by several screen readers and is never
   // announced at all — the same trap the success region below already documents. Two fixed regions
   // rather than one region whose `role` switches, because a role changed after mount is not
@@ -303,7 +337,7 @@ export default function DirectServicesPanel(props: {
   // whose loss costs a duplicate service line.
   const editorOpen = !props.locked && editingId !== null;
   const msgBox = msg ? (
-    <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>
+    <div key={msgState.seq} className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>
       {/* The glyph is decoration for the eye: emoji speech depends on the synthesizer and NVDA's
           symbol level, and eSpeak-NG drops ⛔ and ⚠️ outright — which would leave red and amber
           arriving as the SAME assertive sentence with the same prefix. The screen reader gets a
@@ -362,8 +396,8 @@ export default function DirectServicesPanel(props: {
                   <td className="py-2 text-right">
                     {!props.locked && editingId === null && (
                       <span className="inline-flex gap-2">
-                        <button onClick={() => openEdit(l)} disabled={busy} className="text-xs font-semibold text-[#16a9c7] hover:underline disabled:opacity-50">edit</button>
-                        <button onClick={() => cancelLine(l.id)} disabled={busy} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">cancel</button>
+                        <button onClick={() => openEdit(l)} disabled={busy} aria-label={`edit ${l.name}`} className="text-xs font-semibold text-[#16a9c7] hover:underline disabled:opacity-50">edit</button>
+                        <button onClick={() => cancelLine(l.id)} disabled={busy} aria-label={`cancel ${l.name}`} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">cancel</button>
                       </span>
                     )}
                   </td>
@@ -387,10 +421,19 @@ export default function DirectServicesPanel(props: {
         </div>
       )}
 
+      {/* A11Y round 2 (WCAG 4.1.3) - `locked` is time-based and a router.refresh() can flip it
+          while the operator is working; the `editorOpen` note above already depends on that being
+          reachable. When it flips true, in ONE commit the editor unmounts with whatever was typed
+          in it, "+ Add service" disappears, every row loses its edit/cancel pair, and this
+          sentence appears - silently. The operator mid-entry was told nothing about why the
+          fields went away. Always-mounted wrapper: a page that LOADS locked mounts the region
+          already holding the text and correctly stays silent, because no status changed. */}
+      <div role="status" aria-live="polite" aria-atomic="true">
       {props.locked && <p className="mt-3 text-xs text-slate-400">Editing is locked — the tour has started, or the reservation is cancelled/archived. After start only Finance, Master or Admin may edit prices/costs.</p>}
+      </div>
 
       {!props.locked && editingId !== null && (
-        <div ref={editorRef} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div ref={editorRef} aria-busy={busy} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{editingId === "" ? "New service" : "Edit service"}</div>
 
           {editingId === "" && props.catalog.length > 0 && (
@@ -406,7 +449,11 @@ export default function DirectServicesPanel(props: {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Service name *</span>
-              <input value={d.name} onChange={(e) => set("name", e.target.value)} className={inp + " w-full"} placeholder="e.g. Airport transfer, F1 tickets, Gala dinner" />
+              {/* A11Y round 2 (WCAG 3.3.2) - the visible label carries a "*" that NVDA and JAWS do
+                  not speak at their default punctuation level, so the field announced as a plain
+                  "Service name, edit" and the operator learned it was mandatory only by being
+                  refused. */}
+              <input value={d.name} onChange={(e) => set("name", e.target.value)} className={inp + " w-full"} aria-required="true" placeholder="e.g. Airport transfer, F1 tickets, Gala dinner" />
             </label>
             <label className="block">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Category</span>
@@ -422,7 +469,14 @@ export default function DirectServicesPanel(props: {
             <div className="sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
               <div className="flex flex-wrap items-center gap-2">
+                {/* A11Y round 2 (WCAG 3.3.2 / 4.1.2) - this is the one field whose requirement is
+                    DYNAMIC: the visible label flips to "*" the moment a net cost is entered, and
+                    the validator then refuses the save without it. Assistive tech was told neither
+                    state. Exposed as `aria-required` and NOT as a changed accessible NAME on
+                    purpose - a name that changes after mount is not reliably re-announced, the
+                    same trap the fixed region roles above are built around. */}
                 <select value={d.supplierId} onChange={(e) => set("supplierId", e.target.value)} className={inp + " min-w-[220px] flex-1"} aria-label="Supplier"
+                  aria-required={lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0}
                   aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}>
                   <option value="">— no supplier —</option>
                   {filteredSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>)}
@@ -438,6 +492,18 @@ export default function DirectServicesPanel(props: {
                   an operational record, and only becomes selectable here once someone registers it as
                   the payee. Saying that, with the way out, costs one line and saves a support call —
                   and the line total above already makes a supplier MANDATORY once a cost is entered. */}
+              {/* A11Y round 2 (WCAG 4.1.3) - this explanation was drawn and never announced. It is
+                  the `aria-describedby` of the select, which is read only when the SELECT takes
+                  focus - but every action that empties the picker happens with focus somewhere
+                  else: the search box, the Category select, the "show all" checkbox. A description
+                  that changes while its own element is not focused is announced by no screen
+                  reader. So an operator who typed a search term matching nothing heard only their
+                  own keystrokes, then found one option in the combo box and no reason for it -
+                  exactly the "hunting for a bug that is really an empty payable-supplier
+                  directory" this text exists to prevent, prevented for sighted operators only.
+                  Always-mounted wrapper for the same reason as the message regions; the
+                  `aria-describedby` below still covers the on-focus path. */}
+              <div role="status" aria-live="polite" aria-atomic="true">
               {pickerEmpty && (
                 <p id="direct-supplier-empty" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
                   {searchHidesAll ? (
@@ -483,6 +549,7 @@ export default function DirectServicesPanel(props: {
                   )}
                 </p>
               )}
+              </div>
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-3">
@@ -493,11 +560,17 @@ export default function DirectServicesPanel(props: {
                   <option value="total">total</option>
                 </select>
                 {d.sellBasis === "pp" && (
-                  <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" />
+                  <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" aria-describedby="direct-sale-total" />
                 )}
                 <span className="text-slate-400">×</span>
-                <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" />
-                <span className="text-sm font-semibold tabular-nums text-slate-700">= {props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
+                <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" aria-describedby="direct-sale-total" />
+                {/* A11Y round 2 (WCAG 1.3.1) - the "=" and the visual adjacency were the ONLY thing
+                    saying this number is the product of the three controls beside it. A screen
+                    reader in forms mode never reaches it, so an operator could leave the pax-
+                    prefilled quantity at 40, type 25 meaning a 25 total, and commit a 40x error
+                    with no verification step available to them. Naming it as the description of
+                    both inputs means tabbing into either one reads the current total. */}
+                <span id="direct-sale-total" className="text-sm font-semibold tabular-nums text-slate-700">= {props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
               </div>
             </div>
 
@@ -509,15 +582,15 @@ export default function DirectServicesPanel(props: {
                   <option value="total">total</option>
                 </select>
                 {d.costBasis === "pp" && (
-                  <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" />
+                  <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" aria-describedby="direct-cost-total" />
                 )}
                 <span className="text-slate-400">×</span>
-                <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" />
+                <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" aria-describedby="direct-cost-total" />
                 <select value={d.costCurrency} onChange={(e) => set("costCurrency", e.target.value)} className={inp} aria-label="Net cost currency">
                   {!(COST_CURRENCIES as readonly string[]).includes(d.costCurrency) && <option value={d.costCurrency}>{d.costCurrency}</option>}
                   {COST_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <span className="text-sm font-semibold tabular-nums text-slate-700">= {d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
+                <span id="direct-cost-total" className="text-sm font-semibold tabular-nums text-slate-700">= {d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
               </div>
             </div>
 
@@ -578,10 +651,27 @@ export default function DirectServicesPanel(props: {
                 stale table as proof it had not saved and pressed Add again. `router.refresh()`
                 returns nothing we can test, so the honest move is to stop this line implying the
                 table below is evidence, and to name the safe recovery. */}
-            <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>
+            {okVerify && <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>}
           </div>
         )}
       </div>
+      {/* A11Y round 2 (WCAG 4.1.3) - the in-flight save and cancel were completely silent.
+          `disabled={busy}` drops focus from the pressed button to <body> in every browser, so the
+          "Saving..." label swap cannot be announced: the element carrying it is neither focused
+          nor inside a live region. Between pressing Add and the answer arriving - the 5-30s of the
+          very 503 this panel exists to survive - a screen-reader operator heard nothing and could
+          not tell whether the press had registered. Always mounted and empty, so it announces the
+          transition and not its own arrival; POLITE, so the assertive refusal that may follow
+          still interrupts it. Screen-reader only - the visible button already reads "Saving...".
+          It covers cancelLine() too, which has no visible busy text of its own at all. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{busy ? "Working - waiting for the server. Do not press again." : ""}</div>
+      {/* KNOWN LIMITATION, deliberately not changed in this slice: this pair is always mounted,
+          but the pair inside the editor is not. If `props.locked` flips while a message is on
+          screen the box migrates between the two pairs, which can announce it twice (locked ON)
+          or, in the other direction, mount a region already holding text and announce it never
+          (locked OFF). Both fixes - one channel with the visible box moved out of the editor, or
+          an aria-hidden visible box plus one sr-only channel - change either the layout or which
+          element assistive tech reads, so they are an owner decision, not a silent refactor. */}
       <div role="alert" aria-live="assertive" aria-atomic="true">{!editorOpen && msgAssertive ? msgBox : null}</div>
       <div role="status" aria-live="polite" aria-atomic="true">{!editorOpen && !msgAssertive ? msgBox : null}</div>
     </section>
