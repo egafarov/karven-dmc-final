@@ -27,8 +27,9 @@ import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SER
 /** W3-004-A — three tones for one box.
  *  red ⛔   = the server refused; nothing was written; fix it and press again.
  *  amber ⚠️ = saved-but-incomplete, or no answer at all; check the record before pressing again.
- *  slate    = a defensive default. No current path reaches it (every setMsg sets a tone), and it
- *             exists so a future caller that forgets cannot silently borrow red or amber.
+ *  slate    = NEUTRAL — a catalog prefill hint: advice about a field, not an outcome. It is also
+ *             the safe default, so a future caller that forgets a tone cannot silently borrow red
+ *             or amber. It is announced POLITELY; the two loud tones interrupt (see MSG_ASSERTIVE).
  *  The glyph matters as much as the colour: the hold panel already carries one (s3e2 pins it),
  *  and colour alone is not a channel for a colour-blind operator.
  *
@@ -44,6 +45,24 @@ const MSG_TONE = (isErr: boolean, isWarn: boolean) =>
       ? "border-amber-300 bg-amber-50 text-amber-800"
       : "border-slate-300 bg-slate-50 text-slate-700";
 const MSG_GLYPH = (isErr: boolean, isWarn: boolean) => (isErr ? "⛔ " : isWarn ? "⚠️ " : "");
+/** A11Y-DIRECT-SERVICE-MSG-TONE — the tone decides the CHANNEL too, not only the colour.
+ *  A screen-reader user gets neither the colour nor the glyph. Announce all three tones the same
+ *  way and the three collapse back into one for exactly the operator who can least afford it.
+ *
+ *  err  (refusal)     → ASSERTIVE. Nothing was written and the screen did not change; the operator
+ *                       is about to act on stale evidence. Interrupting is the whole point.
+ *  warn (unconfirmed) → ASSERTIVE too, deliberately. This is the "it may already be on the
+ *                       reservation" line. Queued politely behind the current phrase it arrives
+ *                       AFTER the operator has pressed Add again — which is precisely the duplicate
+ *                       service line W3-004-A exists to prevent. Politeness here costs money.
+ *  neutral (a hint)   → POLITE. A catalog prefill note is advice about a field, not an outcome.
+ *                       Interrupting for it teaches the operator to tune out the very channel that
+ *                       later has to carry a refusal. */
+const MSG_ASSERTIVE = (isErr: boolean, isWarn: boolean) => isErr || isWarn;
+/** The tone in WORDS, for the reader that gets neither the colour nor the glyph. Red and amber both
+ *  interrupt, so the channel alone cannot tell them apart — and they demand opposite reactions:
+ *  a refusal is safe to retry, an unconfirmed write is the one you must NOT retry. */
+const MSG_SR_PREFIX = (isErr: boolean, isWarn: boolean) => (isErr ? "Refused. " : isWarn ? "Not confirmed. " : "");
 
 export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
 export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
@@ -60,13 +79,34 @@ export default function DirectServicesPanel(props: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // A11Y-DIRECT-SERVICE-MSG-TONE round 2 (WCAG 4.1.3) - the same sentence twice was announced
+  // ONCE. `setMsg(x)` while the state already holds x is a no-op in React: no state change, no
+  // re-render, no DOM mutation - and a live region announces DOM mutations, not intentions.
+  // The server-error path escapes this by accident, because save() clears the box with
+  // setMsg(null) before it calls the server, so an identical refusal still crosses null on the
+  // way back. The CLIENT-side validation path does not: it returns early, ABOVE that reset.
+  // Repro: open the editor, leave `Service name` empty, press Add - "Refused. Service name is
+  // required." is announced. Press Add again without changing anything - total silence, while
+  // the button stays enabled and nothing on screen moves. A blind operator reads that as a dead
+  // button and starts looking for a different way to save. `seq` gives every push a distinct
+  // `key`, so the region sees a real replacement and speaks again. Call sites keep the plain
+  // `setMsg(value)` shape on purpose: three test files pin them, and a message channel is the
+  // wrong place to make every caller remember a second argument.
+  // `ok` deliberately does NOT need this. Every path that sets it passes through setOk(null)
+  // first - save() resets it beside setMsg(null), and openNew/openEdit clear it - so a repeated
+  // "Service added." always crosses null and is announced each time.
+  const [msgState, setMsgState] = useState<{ text: string | null; seq: number }>({ text: null, seq: 0 });
+  const msg = msgState.text;
+  const setMsg = (text: string | null) => setMsgState((prev) => ({ text, seq: prev.seq + 1 }));
   // Pack C — a SECOND, green channel, separate from the amber `msg` box above. Saving used to be
   // silent: the editor closed and nothing else happened, so an edit that changed a note or a date
   // looked exactly like a click that did nothing, and operators re-saved to be sure. `msg` could
   // not carry the good news — it is the amber `role="alert"` box that reports refusals, validation
   // and catalog warnings, and dressing a success in it teaches people to read amber as "fine".
   const [ok, setOk] = useState<string | null>(null);
+  // Which success `ok` is carrying: a SAVE (the verify-the-list line belongs under it) or a
+  // CANCEL (it does not - see the note in save()). A11Y round 2.
+  const [okVerify, setOkVerify] = useState(false);
   // W3-004-A — the amber box had to carry two different meanings: "we refused this" and
   // "this may already be saved". They demand opposite reactions, so they get opposite colours.
   // Red = the server decided against it, nothing was written, correct it and press again.
@@ -127,6 +167,25 @@ export default function DirectServicesPanel(props: {
   // and contract. Sending an operator to the wrong screen is a small thing that costs a whole
   // support call, so the empty state routes the hotel bucket to where the work actually is.
   const hotelBucket = supplierFilterCategory(d.category) === "hotel";
+  // A11Y round 3 - what the live region says, and deliberately NOT the paragraph itself. Round 2
+  // put the whole ~60-word explanation inside an `aria-atomic` polite region; because that text
+  // interpolates the search term, EVERY keystroke in the search box re-spoke all of it, and every
+  // arrow on the Category select did the same. Eight characters typed = eight full
+  // re-announcements over the operator's own typing echo, which made supplier search unusable by
+  // ear - for exactly the operator round 2 was written for. This summary is keyed on the REASON,
+  // not on the term, so re-typing says nothing new. The full paragraph stays on screen and stays
+  // reachable through the select's `aria-describedby` and the normal reading order.
+  // A11Y round 4 - also empty while the editor is closed. The region that speaks this now lives at
+  // section level and is mounted for the whole life of the panel, so the value has to carry the
+  // "is there even an editor" condition itself. Written out rather than reusing `editorOpen`,
+  // which is declared further down, next to the render.
+  const pickerEmptySummary = !pickerEmpty || props.locked || editingId === null
+    ? ""
+    : searchHidesAll
+      ? "No supplier matches your search."
+      : showAllSuppliers
+        ? "No payable suppliers are registered yet."
+        : `No payable suppliers are registered for ${supplierBucketLabel(d.category)} yet.`;
 
   const active = props.lines.filter((l) => l.status !== "cancelled");
   const cancelled = props.lines.filter((l) => l.status === "cancelled");
@@ -171,9 +230,32 @@ export default function DirectServicesPanel(props: {
     if (c.supplier) hints.push(`Catalog says the supplier is “${c.supplier}” — pick the matching supplier from the directory below.`);
     if (c.unit !== "PP" && c.unit !== "PG") hints.push(`Catalog price is per ${c.unit} — the prefill is a one-off total, adjust it for your count.`);
     if (!ccyOk) hints.push(`Catalog currency ${rawCcy} is not in the picker — set to USD, correct it if needed.`);
-    // Prefill hints are advice, not a refusal — amber, and they must never inherit the red of a
-    // previous refusal still sitting in the box.
-    setMsgErr(false); setMsgWarn(hints.length > 0);
+    // A11Y-DIRECT-SERVICE-MSG-TONE — a prefill hint is NEITHER of the two loud tones. It used to
+    // borrow amber, which in this panel means "your save may already be on the reservation, look
+    // before you press again" — a sentence about a currency prefill has no business wearing it, and
+    // wearing it twice teaches the operator that amber is background noise. Neutral slate + the
+    // polite channel: it must still never inherit the red of a refusal left in the box.
+    //
+    // And a hint must never SILENTLY evict an outcome. Arrowing this closed <select> with a keyboard
+    // fires `change` on every key, so a catalog row with nothing to say used to wipe the refusal or
+    // the "may already be saved" line and announce NOTHING in its place — a live region does not
+    // announce a removal, so the sentence simply vanished. ROUND 3 widened this: NO hint may
+    // replace an outcome, not just a hint that has nothing of its own to say - the guard below
+    // says why, and what that costs. The draft prefill above still runs in every case.
+    // A11Y round 3 - WIDENED again, reversing the round-1 narrowing, on evidence the earlier
+    // reviewer did not have: a CLOSED native <select> fires `change` on every arrow key and on
+    // every type-ahead letter, so arrowing PAST a row is not a deliberate pick at all. Under the
+    // narrow guard one incidental arrow key deleted the amber "this may already be on the
+    // reservation - do not press Add again" sentence and put a polite currency note in its place.
+    // That sentence is the only thing on screen preventing a duplicate service line, and the path
+    // to losing it is reachable by keyboard alone.
+    // The trade is explicit, not overlooked: while an outcome is showing, a prefill hint is now
+    // suppressed, so a "catalog price is per DAY" note can be missed. The prefilled numbers stay
+    // visible in the fields; the lost outcome sentence would not be anywhere. The real fix is an
+    // explicit Apply button beside the catalog select, so the keyboard and the mouse do the same
+    // thing - that changes the interaction and is an owner decision, not a silent edit.
+    if (msgErr || msgWarn) return;
+    setMsgErr(false); setMsgWarn(false);
     setMsg(hints.length ? hints.join(" ") : null);
   }
 
@@ -216,6 +298,13 @@ export default function DirectServicesPanel(props: {
       // One outcome, one box. A green line beside an amber "catalog save failed" would invite the
       // reader to take the green half and stop, so a half-landed save stays amber and says both
       // parts in one sentence — the line IS on the reservation, the catalog copy is not.
+      // A11Y round 2 (WCAG 3.3.1) - SAVED_BUT_VERIFY_LIST reads "If you do not see it in the list
+      // above, reload the page - do not add it again." That is true after a SAVE. Under a CANCEL
+      // success it is exactly backwards: NOT seeing the line in the active list is the success
+      // condition, and "do not add it again" describes an action the operator never took. The
+      // green box is `aria-atomic`, so a screen-reader operator heard the cancel confirmation and
+      // that contradiction as one sentence, with no table to glance at.
+      setOkVerify(true);
       setMsgWarn(!!catalogProblem);
       if (catalogProblem) setMsg(`Service saved. ${catalogProblem}`);
       else setOk(isNew ? "Service added." : "Service saved.");
@@ -241,9 +330,13 @@ export default function DirectServicesPanel(props: {
 
   async function cancelLine(id: string) {
     if (busy) return;
-    if (!window.confirm("Cancel this service line? It cannot be reactivated — its supplier cost row is cancelled with it.")) return;
+    // A11Y round 2 - the last checkpoint before an action the dialog itself calls irreversible.
+    // On a reservation with eight lines the buttons read "cancel, cancel, cancel" and the dialog
+    // said "this service line", so an operator navigating by button list had no way to catch a
+    // mis-targeted row. Naming it costs nothing and is the only place left to catch the mistake.
+    if (!window.confirm(`Cancel the service line "${props.lines.find((x) => x.id === id)?.name ?? "this service"}"? It cannot be reactivated — its supplier cost row is cancelled with it.`)) return;
     setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
-    try { await cancelServiceLine(props.reservationId, id); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
+    try { await cancelServiceLine(props.reservationId, id); setOkVerify(false); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
     catch (e) {
       // Same three-state rule as save(): a cancel that was never confirmed may already have gone
       // through, and pressing cancel again on a line that is already cancelled is not harmless —
@@ -256,6 +349,35 @@ export default function DirectServicesPanel(props: {
     }
     finally { setBusy(false); }
   }
+
+  // A11Y-DIRECT-SERVICE-MSG-TONE — one element, rendered into whichever live region its tone
+  // belongs to. The SECTION-LEVEL pair at the very end of this file is mounted always and starts
+  // empty. The pair INSIDE the editor is not - it lives and dies with the editor, which is a known
+  // limitation recorded beside it below. A live region that first appears
+  // already holding its text is treated as initial content by several screen readers and is never
+  // announced at all — the same trap the success region below already documents. Two fixed regions
+  // rather than one region whose `role` switches, because a role changed after mount is not
+  // reliably picked up either. The visible box is identical in both, so nothing moves on screen.
+  const msgAssertive = MSG_ASSERTIVE(msgErr, msgWarn);
+  // The editor's own mount condition, named once. The message regions below the table must be the
+  // exact complement of it: gating them on `editingId === null` alone left the state
+  // `locked && editingId !== null` covered by NEITHER pair, and `locked` is time-based, so a
+  // refresh during a hanging save can flip it while the editor is open. The unconfirmed
+  // "this may already be on the reservation" line then rendered nowhere at all — the one message
+  // whose loss costs a duplicate service line.
+  const editorOpen = !props.locked && editingId !== null;
+  const msgBox = msg ? (
+    <div key={msgState.seq} className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>
+      {/* The glyph is decoration for the eye: emoji speech depends on the synthesizer and NVDA's
+          symbol level, and eSpeak-NG drops ⛔ and ⚠️ outright — which would leave red and amber
+          arriving as the SAME assertive sentence with the same prefix. The screen reader gets a
+          word instead, because "refused" (safe to retry) and "not confirmed" (retry duplicates
+          money) demand opposite reactions. */}
+      <span aria-hidden="true">{MSG_GLYPH(msgErr, msgWarn)}</span>
+      <span className="sr-only">{MSG_SR_PREFIX(msgErr, msgWarn)}</span>
+      {msg}
+    </div>
+  ) : null;
 
   const qtyCell = (basis: string, qty: number, unit: number, ccy: string) =>
     basis === "pp" ? `${effectiveQty(basis, qty)} × ${money(unit)} = ${ccy} ${money(lineTotal(basis, qty, unit))}` : `${ccy} ${money(lineTotal(basis, qty, unit))}`;
@@ -304,8 +426,8 @@ export default function DirectServicesPanel(props: {
                   <td className="py-2 text-right">
                     {!props.locked && editingId === null && (
                       <span className="inline-flex gap-2">
-                        <button onClick={() => openEdit(l)} disabled={busy} className="text-xs font-semibold text-[#16a9c7] hover:underline disabled:opacity-50">edit</button>
-                        <button onClick={() => cancelLine(l.id)} disabled={busy} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">cancel</button>
+                        <button onClick={() => openEdit(l)} disabled={busy} aria-label={`edit ${l.name}`} className="text-xs font-semibold text-[#16a9c7] hover:underline disabled:opacity-50">edit</button>
+                        <button onClick={() => cancelLine(l.id)} disabled={busy} aria-label={`cancel ${l.name}`} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">cancel</button>
                       </span>
                     )}
                   </td>
@@ -329,16 +451,30 @@ export default function DirectServicesPanel(props: {
         </div>
       )}
 
+      {/* A11Y round 2 (WCAG 4.1.3) - `locked` is time-based and a router.refresh() can flip it
+          while the operator is working; the `editorOpen` note above already depends on that being
+          reachable. When it flips true, in ONE commit the editor unmounts with whatever was typed
+          in it, "+ Add service" disappears, every row loses its edit/cancel pair, and this
+          sentence appears - silently. The operator mid-entry was told nothing about why the
+          fields went away. Always-mounted wrapper: a page that LOADS locked mounts the region
+          already holding the text and correctly stays silent, because no status changed. */}
+      <div role="status" aria-live="polite" aria-atomic="true">
       {props.locked && <p className="mt-3 text-xs text-slate-400">Editing is locked — the tour has started, or the reservation is cancelled/archived. After start only Finance, Master or Admin may edit prices/costs.</p>}
+      </div>
 
       {!props.locked && editingId !== null && (
-        <div ref={editorRef} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div ref={editorRef} aria-busy={busy} className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{editingId === "" ? "New service" : "Edit service"}</div>
 
           {editingId === "" && props.catalog.length > 0 && (
             <label className="mb-3 block">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Quick-pick from catalog (optional)</span>
-              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-full"}>
+              {/* A11Y round 4 (WCAG 3.3.2) - nothing warned that choosing a row REPLACES typed work:
+                  applyPick overwrites the service name, the category and the whole net-cost block.
+                  A sighted operator at least watches the fields change; a screen-reader operator was
+                  told nothing. */}
+              <span id="direct-quickpick-note" className="sr-only">Choosing a row replaces the service name, the category and the whole net cost block.</span>
+              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-full"} aria-describedby="direct-quickpick-note">
                 <option value="">— type manually or pick a catalog service —</option>
                 {props.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}{c.city ? ` · ${c.city}` : ""} ({c.currency} {money(Number(c.cost) || 0)}/{c.unit})</option>)}
               </select>
@@ -348,7 +484,11 @@ export default function DirectServicesPanel(props: {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Service name *</span>
-              <input value={d.name} onChange={(e) => set("name", e.target.value)} className={inp + " w-full"} placeholder="e.g. Airport transfer, F1 tickets, Gala dinner" />
+              {/* A11Y round 2 (WCAG 3.3.2) - the visible label carries a "*" that NVDA and JAWS do
+                  not speak at their default punctuation level, so the field announced as a plain
+                  "Service name, edit" and the operator learned it was mandatory only by being
+                  refused. */}
+              <input value={d.name} onChange={(e) => set("name", e.target.value)} className={inp + " w-full"} aria-required="true" placeholder="e.g. Airport transfer, F1 tickets, Gala dinner" />
             </label>
             <label className="block">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Category</span>
@@ -361,15 +501,35 @@ export default function DirectServicesPanel(props: {
               <input type="date" value={d.serviceDate} onChange={(e) => set("serviceDate", e.target.value)} className={inp + " w-full"} />
             </label>
 
-            <div className="sm:col-span-2">
-              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
+            {/* A11Y round 4 (WCAG 3.3.2 / 2.5.3) - the visible label was an orphan <span>: not a
+                <label>, not referenced by anything, so the whole conditional instruction
+                "(optional - no supplier cost)" reached no assistive-tech user, and the "show all"
+                checkbox announced with no context at all - show all WHAT. Naming the group with
+                that same span delivers the parenthetical on entry and keeps the pinned
+                `aria-label="Supplier"` on the select untouched, because a NAME that changes after
+                mount is the thing round 2 deliberately avoided. */}
+            <div role="group" aria-labelledby="direct-supplier-heading" className="sm:col-span-2">
+              <span id="direct-supplier-heading" className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
               <div className="flex flex-wrap items-center gap-2">
+                {/* A11Y round 2 (WCAG 3.3.2 / 4.1.2) - this is the one field whose requirement is
+                    DYNAMIC: the visible label flips to "*" the moment a net cost is entered, and
+                    the validator then refuses the save without it. Assistive tech was told neither
+                    state. Exposed as `aria-required` and NOT as a changed accessible NAME on
+                    purpose - a name that changes after mount is not reliably re-announced, the
+                    same trap the fixed region roles above are built around. */}
                 <select value={d.supplierId} onChange={(e) => set("supplierId", e.target.value)} className={inp + " min-w-[220px] flex-1"} aria-label="Supplier"
+                  aria-required={lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0}
                   aria-describedby={pickerEmpty ? "direct-supplier-empty" : undefined}>
                   <option value="">— no supplier —</option>
                   {filteredSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>)}
                 </select>
-                <input value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} placeholder="search…" aria-label="Search suppliers" className={inp + " w-32"} />
+                {/* A11Y round 5 (WCAG 3.3.2) - the placeholder was the only visible instruction and
+                    it disappears on the first keystroke; nothing anywhere said what the box matches
+                    or how wide it reaches. It searches name AND city, and only inside the current
+                    category unless "show all" is on - which is exactly why an operator can type a
+                    supplier they know exists and get nothing back. */}
+                <span id="direct-supplier-search-note" className="sr-only">Searches supplier name and city. Only the current category unless the show all box is ticked.</span>
+                <input value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} placeholder="search…" aria-label="Search suppliers" aria-describedby="direct-supplier-search-note" className={inp + " w-32"} />
                 <label className="flex items-center gap-1 text-xs text-slate-600">
                   <input type="checkbox" checked={showAllSuppliers} onChange={(e) => setShowAllSuppliers(e.target.checked)} />
                   show all
@@ -380,6 +540,18 @@ export default function DirectServicesPanel(props: {
                   an operational record, and only becomes selectable here once someone registers it as
                   the payee. Saying that, with the way out, costs one line and saves a support call —
                   and the line total above already makes a supplier MANDATORY once a cost is entered. */}
+              {/* A11Y round 2 (WCAG 4.1.3) - this explanation was drawn and never announced. It is
+                  the `aria-describedby` of the select, which is read only when the SELECT takes
+                  focus - but every action that empties the picker happens with focus somewhere
+                  else: the search box, the Category select, the "show all" checkbox. A description
+                  that changes while its own element is not focused is announced by no screen
+                  reader. So an operator who typed a search term matching nothing heard only their
+                  own keystrokes, then found one option in the combo box and no reason for it -
+                  exactly the "hunting for a bug that is really an empty payable-supplier
+                  directory" this text exists to prevent, prevented for sighted operators only.
+                  The region that ANNOUNCES it is deliberately not here - see the section-level
+                  regions at the end of this file, and the round 4 note beside them. The
+                  `aria-describedby` below still covers the on-focus path. */}
               {pickerEmpty && (
                 <p id="direct-supplier-empty" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
                   {searchHidesAll ? (
@@ -427,39 +599,69 @@ export default function DirectServicesPanel(props: {
               )}
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
+            {/* A11Y round 3 - "Sale price basis" and "Net cost basis" are four near-identical
+                controls in two piles. Naming each pile as a group means a screen reader announces
+                which side of the money the operator is in when they enter it. */}
+            <div role="group" aria-labelledby="direct-sale-heading" className="rounded-lg border border-slate-200 bg-white p-3">
+              <div id="direct-sale-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
               <div className="flex flex-wrap items-center gap-2">
-                <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis">
+                {/* A11Y round 5 (WCAG 3.3.2 / 3.2.2) - choosing "total" REMOVES the quantity input
+                    from the form. A sighted operator watches it go; a screen-reader operator finds
+                    a field missing on the next tab with nothing having been said. The description
+                    warns before the choice instead of reporting after it. */}
+                <span id="direct-basis-note" className="sr-only">Choosing total removes the quantity field; the line is then priced as one amount.</span>
+                <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis" aria-describedby="direct-basis-note">
                   <option value="pp">per person</option>
                   <option value="total">total</option>
                 </select>
+                {/* A11Y round 4 (WCAG 3.3.2 / 3.3.3) - two defects in the quantity input below.
+                      `min={0}` was announced by NVDA and JAWS as "minimum 0" while
+                      validateServiceLineDraft refuses anything that is not greater than zero, and
+                      there is no <form> here so nothing enforced it either: the only instruction
+                      available before pressing Add was actively wrong.
+                      And the refusal reads "Sale: per-person quantity must be greater than zero."
+                      while the field announced as "Sale: number of people" - the message named a
+                      control that did not exist in the accessibility tree, so the operator it was
+                      written for could not find it in the form-field list. `title` is dropped: it
+                      loses to aria-label for the name and only produced a mouse tooltip saying
+                      something different from the spoken one. */}
                 {d.sellBasis === "pp" && (
-                  <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" />
+                  <input type="number" min={1} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} aria-label="Sale: per-person quantity" aria-describedby="direct-sale-total" />
                 )}
-                <span className="text-slate-400">×</span>
-                <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" />
-                <span className="text-sm font-semibold tabular-nums text-slate-700">= {props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
+                <span aria-hidden="true" className="text-slate-400">×</span>
+                <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" aria-describedby="direct-sale-total" />
+                {/* A11Y round 2 (WCAG 1.3.1) - the "=" and the visual adjacency were the ONLY thing
+                    saying this number is the product of the three controls beside it. A screen
+                    reader in forms mode never reaches it, so an operator could leave the pax-
+                    prefilled quantity at 40, type 25 meaning a 25 total, and commit a 40x error
+                    with no verification step available to them. Naming it as the description of
+                    both inputs means tabbing into either one reads the current total. */}
+                {/* A11Y round 4 - round 2 wired this span onto four inputs as their description but
+                    left it nameless: tabbing in announced "Sale price per unit, edit, 50, USD
+                    2,000.00" - an unlabelled number in a form full of numbers. The "=" carried the
+                    meaning visually and is not spoken at NVDA's default punctuation level, so it
+                    goes to the eye only and a word carries it for everyone else. */}
+                <span id="direct-sale-total" className="text-sm font-semibold tabular-nums text-slate-700"><span aria-hidden="true">= </span><span className="sr-only">Sale line total: </span>{props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
+            <div role="group" aria-labelledby="direct-cost-heading" className="rounded-lg border border-slate-200 bg-white p-3">
+              <div id="direct-cost-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
               <div className="flex flex-wrap items-center gap-2">
-                <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis">
+                <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis" aria-describedby="direct-basis-note">
                   <option value="pp">per person</option>
                   <option value="total">total</option>
                 </select>
                 {d.costBasis === "pp" && (
-                  <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" />
+                  <input type="number" min={1} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} aria-label="Net cost: per-person quantity" aria-describedby="direct-cost-total" />
                 )}
-                <span className="text-slate-400">×</span>
-                <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" />
+                <span aria-hidden="true" className="text-slate-400">×</span>
+                <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" aria-describedby="direct-cost-total" />
                 <select value={d.costCurrency} onChange={(e) => set("costCurrency", e.target.value)} className={inp} aria-label="Net cost currency">
                   {!(COST_CURRENCIES as readonly string[]).includes(d.costCurrency) && <option value={d.costCurrency}>{d.costCurrency}</option>}
                   {COST_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <span className="text-sm font-semibold tabular-nums text-slate-700">= {d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
+                <span id="direct-cost-total" className="text-sm font-semibold tabular-nums text-slate-700"><span aria-hidden="true">= </span><span className="sr-only">Net cost line total: </span>{d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
               </div>
             </div>
 
@@ -474,7 +676,11 @@ export default function DirectServicesPanel(props: {
 
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Note</span>
-              <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} placeholder="optional" />
+              {/* A11Y round 5 (WCAG 3.3.2) - "optional" lived only in a placeholder, which is not in
+                  the accessible name and vanishes on the first keystroke. Every other field in this
+                  editor states its requirement; this one left the operator guessing. */}
+              <span id="direct-note-optional" className="sr-only">Optional.</span>
+              <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} aria-describedby="direct-note-optional" placeholder="optional" />
             </label>
 
             {editingId === "" && props.canSaveCatalog && (
@@ -485,7 +691,8 @@ export default function DirectServicesPanel(props: {
             )}
           </div>
 
-          {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
+          <div role="alert" aria-live="assertive" aria-atomic="true">{msgAssertive ? msgBox : null}</div>
+          <div role="status" aria-live="polite" aria-atomic="true">{msgAssertive ? null : msgBox}</div>
 
           <div className="mt-4 flex items-center gap-2">
             <button onClick={save} disabled={busy}
@@ -519,11 +726,39 @@ export default function DirectServicesPanel(props: {
                 stale table as proof it had not saved and pressed Add again. `router.refresh()`
                 returns nothing we can test, so the honest move is to stop this line implying the
                 table below is evidence, and to name the safe recovery. */}
-            <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>
+            {okVerify && <span className="mt-1 block font-normal text-emerald-900">{SAVED_BUT_VERIFY_LIST}</span>}
           </div>
         )}
       </div>
-      {msg && editingId === null && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>{MSG_GLYPH(msgErr, msgWarn)}{msg}</div>}
+      {/* A11Y round 2 (WCAG 4.1.3) - the in-flight save and cancel were completely silent.
+          `disabled={busy}` drops focus from the pressed button to <body> in every browser, so the
+          "Saving..." label swap cannot be announced: the element carrying it is neither focused
+          nor inside a live region. Between pressing Add and the answer arriving - the 5-30s of the
+          very 503 this panel exists to survive - a screen-reader operator heard nothing and could
+          not tell whether the press had registered. Always mounted and empty, so it announces the
+          transition and not its own arrival; POLITE, so the assertive refusal that may follow
+          still interrupts it. Screen-reader only - the visible button already reads "Saving...".
+          It covers cancelLine() too, which has no visible busy text of its own at all. */}
+      {/* A11Y round 4 - ROUND 3 GOT THIS WRONG. It put this region inside the editor grid and its
+          comment claimed it was always mounted; the test suite then pinned that claim. It was not:
+          it mounted and unmounted with the editor. A new line starts with category "other", and on
+          a tenant with no supplier filed under Other the region appeared ALREADY holding "No
+          payable suppliers are registered for Other yet." - text present at mount, which several
+          screen readers treat as initial content and never announce. The operator reached the
+          Supplier combo box, found one option, and was given no reason: exactly the failure the
+          sentence exists to prevent. Here it outlives the editor, so opening one is a real change
+          from empty to text. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{busy ? "Working - waiting for the server. Do not press again." : ""}</div>
+      {/* KNOWN LIMITATION, deliberately not changed in this slice: this pair is always mounted,
+          but the pair inside the editor is not. If `props.locked` flips while a message is on
+          screen the box migrates between the two pairs, which can announce it twice (locked ON)
+          or, in the other direction, mount a region already holding text and announce it never
+          (locked OFF). Both fixes - one channel with the visible box moved out of the editor, or
+          an aria-hidden visible box plus one sr-only channel - change either the layout or which
+          element assistive tech reads, so they are an owner decision, not a silent refactor. */}
+      <div role="alert" aria-live="assertive" aria-atomic="true">{!editorOpen && msgAssertive ? msgBox : null}</div>
+      <div role="status" aria-live="polite" aria-atomic="true">{!editorOpen && !msgAssertive ? msgBox : null}</div>
     </section>
   );
 }
