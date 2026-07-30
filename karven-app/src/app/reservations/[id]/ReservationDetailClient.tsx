@@ -20,7 +20,7 @@ import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REA
 import { guideBalances } from "@/lib/reservation/guidecash";
 import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
-import { classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
@@ -62,35 +62,59 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 // here rather than in that module only because CC-26 is scoped not to change it — consolidating
 // them beside the service-line and quotation sentences is a worthwhile follow-up.
 
-// FOUR of them, and each names the BUTTON the operator would actually press next. "Press Add
-// again" under a button labelled "Draft from quotation" sends them to the OTHER button on the same
-// screen — the one that creates a stray line. And a duplicated commission inflates INCOME, not
-// cost, so a cost-worded warning makes the operator check a total that is correctly unchanged and
-// conclude nothing duplicated. The word "hold" is avoided throughout: on this screen a hold is a
-// block of hotel rooms.
+// Each names the BUTTON the operator would actually press next. "Press Add again" under a button
+// labelled "Draft from quotation" sends them to the OTHER button on the same screen — the one that
+// creates a stray line. A duplicated commission inflates INCOME, not cost, so a cost-worded warning
+// makes the operator check a total that is correctly unchanged and conclude nothing duplicated. The
+// word "hold" is avoided throughout: on this screen a hold is a block of hotel rooms.
+//
+// Each also names the table PRINTED ON THE SCREEN ("Supplier cost lines", "Commissions"), never a
+// "cost table" that appears nowhere; and the object is always a COST LINE, never a bare "line" —
+// on this screen a "service line" is a different thing the operator is told elsewhere not to touch.
+// The instruction that can lose typed work comes FIRST, because under time pressure only the first
+// and last clause get read.
 
-/** EDIT of an existing line (amount, office, variance reason, commission status). */
+/** The cost table is client state seeded ONCE at mount and never re-seeded, so nothing this screen
+ *  does can add, remove or update a cost row. Appended to the cost-line SUCCESS messages too: a
+ *  green line above a table that cannot show the change is the false CONFIRMATION half of W3-004,
+ *  and the direct-services panel beside it already says its own version of this under every save. */
+export const COST_TABLE_NEEDS_RELOAD =
+  "The Supplier cost lines table does not update by itself — reload the page to see it.";
+
+/** EDIT of a cost line (amount, description, office, variance reason). */
 export const UNCONFIRMED_COST_LINE =
-  "The save may have completed — what you see on screen may not be what was saved. Note anything you have typed and not saved, then reload the page and check the row, because saving again can overwrite a newer value.";
+  "Write down anything you typed but did not save. The save may have completed — the screen may not show what was saved. Reload the page and check the cost line in the Supplier cost lines table before you save it again.";
 
-/** ADD of a cost line — the branch where pressing the button twice moves the total. */
+/** ADD of a cost line. It inserts an EMPTY line (amount 0), so a second press does NOT move the
+ *  total — saying it did would send the operator to a total that is guaranteed not to move, from
+ *  which they would conclude nothing saved and press again. The real cost is a stray empty line. */
 export const UNCONFIRMED_COST_LINE_ADD =
-  "The save may have completed — the line may already be on the reservation. Note anything you have typed and not saved, then reload the page and check the cost table before you press + Add cost line again, because adding it twice counts the amount twice.";
+  "Write down anything you typed but did not save. The save may have completed — an empty New cost line may already be on the reservation. Reload the page and count the New cost lines before you press + Add cost line again, or you will be left with a stray empty line.";
 
-/** DRAFT FROM QUOTATION — names its own button, and does NOT claim a retry costs money:
- *  createDefaultCostLines is idempotent and now fails closed, so a second press is safe. */
+/** DRAFT FROM QUOTATION — names its own button. It does NOT claim a retry costs money:
+ *  createDefaultCostLines is idempotent and fails closed, so a second press is safe. */
 export const UNCONFIRMED_COST_DRAFT =
-  "The draft may have completed — the cost lines may already be on the reservation. Reload the page and look at the cost table before you press Draft from quotation again.";
+  "The draft may have completed — the cost lines may already be on the reservation. Reload the page and look at the Supplier cost lines table before you press Draft from quotation again.";
 
 /** ADD of a commission — INCOME, not cost. Saying "the total cost becomes wrong" would send the
- *  operator to a total that is correctly unchanged, and they would add the duplicate. */
+ *  operator to a total that is correctly unchanged, and they would add the duplicate. The typed
+ *  figures are the only money on this form, and a reload destroys them, so that warning leads. */
 export const UNCONFIRMED_COMMISSION_ADD =
-  "The save may have completed — the commission may already be on the reservation. Reload the page and check the Commissions table before you press + Add commission again, because adding it twice counts the income twice.";
+  "Write down the amount you typed. The save may have completed — the commission may already be on the reservation. Reload the page and check the Commissions table before you press + Add commission again, or the income is added twice.";
 
-/** DELETE — the row the operator would look for is the one that should have disappeared, and after
- *  a reload the rows move up, so the real hazard is deleting a DIFFERENT line. */
+/** EDIT of a commission status. The Commissions table renders from a server prop, so it DOES
+ *  refresh — but the value the operator is looking at may still not be the stored one. */
+export const UNCONFIRMED_COMMISSION_EDIT =
+  "The save may have completed — the status on screen may not be the status that was saved. Reload the page and check the Commissions table before you change it again.";
+
+/** DELETE of a cost line. The deleted row STAYS on screen until a reload (client state), so the
+ *  operator who presses ✕ again gets a zero-row refusal on a delete that already succeeded. */
 export const UNCONFIRMED_COST_LINE_DELETE =
-  "The delete may have completed — the line may already be gone. Reload the page and check the list before you press ✕ again, because the rows move up and you can delete the wrong line.";
+  "The delete may have completed — the cost line may already be gone, but it stays on screen until you reload. Reload the page and check the Supplier cost lines table before you press that row's Remove button again, or you may delete the wrong cost line.";
+
+/** DELETE of a commission — its own sentence: a different table, and one that DOES refresh. */
+export const UNCONFIRMED_COMMISSION_DELETE =
+  "The delete may have completed — the commission may already be gone. Reload the page and check the Commissions table before you press that row's Remove button again, or you may delete the wrong one.";
 
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
   // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
@@ -363,33 +387,38 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  Amber-by-default is the whole point. A refusal shown as amber costs the operator one refresh;
    *  a lost answer shown as red costs a duplicate cost line, because the operator presses save
    *  again. The cheap mistake is the one this chooses. */
-  async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<boolean> {
+  async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<SaveOutcome> {
     setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
-    let landed = true;
+    let outcome: SaveOutcome = "saved";
     try { await fn(); }
     catch (e) {
-      // Never true here: we only reach this on a throw. Returned as false in BOTH branches so no
-      // caller can read "not refused" as "saved" — on amber the outcome is genuinely unknown.
-      landed = false;
-      if (classifySaveError(e) === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }
+      // Returns the OUTCOME, not a boolean. A boolean collapsed "refused" and "unconfirmed" into
+      // one false, and the callers that undo an optimistic edit then rolled the screen back on an
+      // UNCONFIRMED save — a write that may well have committed. Putting the old value back there
+      // tells the operator the opposite of the truth, on the one field (co-work office) that
+      // decides which office owes the supplier.
+      outcome = classifySaveError(e);
+      if (outcome === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }
       else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }
     }
     // Same reason as `wrap`: refresh in `finally`, because a committed write can still be followed
     // by a failed answer, and the operator must not be left reading a message beside a stale table.
     finally { router.refresh(); setBusy(false); }
-    return landed;
+    return outcome;
   }
 
-  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost lines from the quotation.` : "Cost lines already exist."); }, UNCONFIRMED_COST_DRAFT);
+  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost line(s) from the quotation. ${COST_TABLE_NEEDS_RELOAD}` : `Cost lines already exist on this reservation. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_DRAFT);
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.
-  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}.`); });
-  const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg("Cost line added."); }, UNCONFIRMED_COST_LINE_ADD);
+  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); });
+  const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`. */
   const confirmWrapMoney = (message: string, fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE) => { if (typeof window === "undefined" || window.confirm(message)) wrapMoney(fn, unconfirmed); };
-  const del = (id: string) => confirmWrapMoney("Delete this cost line?", async () => { await deleteCostLine(id, r.id); setMsg("Cost line deleted."); }, UNCONFIRMED_COST_LINE_DELETE);
+  // The deleted row stays on screen until a reload, so saying only "deleted" invites a second ✕ —
+  // which lands on a row that is already gone and answers with a red "not found or not permitted".
+  const del = (id: string, what: string) => confirmWrapMoney(`Delete the cost line "${(what || "Cost").slice(0, 60)}"?`, async () => { await deleteCostLine(id, r.id); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. It stays on screen until you reload the page.`); }, UNCONFIRMED_COST_LINE_DELETE);
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and
   // it STAYS one. But a confirmed hold BINDS its release date, and the earliest binding date becomes
   // the reservation's option deadline — so the tick can MOVE a deadline that the same role is told
@@ -524,8 +553,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             saw a guard message ("Finance may not change hotel holds.") in the same grey box as a
             success — the one place this slice's whole value is communicated. */}
         {msg && (
-          <div role={msgErr || msgWarn ? "alert" : "status"} aria-live={msgErr || msgWarn ? "assertive" : "polite"}
+          // CC-26: `aria-atomic` and a SPOKEN tone word. Red and amber both interrupt, so the
+          // channel alone cannot tell them apart — and they demand opposite reactions. The glyph is
+          // the only tone marker a screen reader had, and several synthesizers drop it. The
+          // always-mounted two-region pattern PR #82 gave the direct-services panel is the better fix,
+          // but the role/aria-live expression and the glyph line below are pinned verbatim by the
+          // S3e-2/S3e-3 hold guards, so that restructure belongs to a slice that may edit them.
+          <div role={msgErr || msgWarn ? "alert" : "status"} aria-live={msgErr || msgWarn ? "assertive" : "polite"} aria-atomic="true"
             className={`rounded-lg border px-3 py-2 text-sm ${msgErr ? "border-red-300 bg-red-50 font-semibold text-red-800" : msgWarn ? "border-amber-300 bg-amber-50 font-semibold text-amber-900" : "border-slate-200 bg-white text-slate-700"}`}>
+            <span className="sr-only">{msgErr ? "Refused. " : msgWarn ? "Not confirmed. " : ""}</span>
             {msgErr ? "⛔ " : msgWarn ? "⚠️ " : ""}{msg}
           </div>
         )}
@@ -846,7 +882,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
         {lock && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-            🔒 Tour has started — prices and costs are locked for your role. Only <b>Master</b> or <b>Admin</b> can edit them now.
+            🔒 Tour has started — prices and costs are locked for your role. Only <b>Finance</b>, <b>Master</b> or <b>Admin</b> can edit them now.
           </div>
         )}
 
@@ -869,7 +905,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; setField(i, { office_id: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); setMsg("Cost line office saved."); }).then((ok) => { if (!ok) setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; setField(i, { office_id: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`); }).then((res) => { if (res === "refused") setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2">
                       {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
                       <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
@@ -880,7 +916,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td><select value={l.status} onChange={(e) => setField(i, { status: e.target.value })} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="whitespace-nowrap text-right">
                       <button onClick={() => saveLine(l)} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
-                      <button onClick={() => del(l.id)} disabled={busy || lock || linkedCost.has(l.id)} title={linkedCost.has(l.id) ? "Owned by a service line — cancel the service line in the panel above instead." : undefined} className="ml-1 text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button>
+                      <button onClick={() => del(l.id, l.description)} disabled={busy || lock || linkedCost.has(l.id)} title={linkedCost.has(l.id) ? "Owned by a service line — cancel the service line in the panel above instead." : undefined} className="ml-1 text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button>
                     </td>
                   </tr>
                 ))}
@@ -928,7 +964,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={busy || lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; setField(i, { variance_reason: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); setMsg("Cost line variance reason saved."); }).then((ok) => { if (!ok) setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; setField(i, { variance_reason: next }); wrapMoney(async () => { await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}
@@ -1067,8 +1103,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); setMsg("Commission status saved."); })} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
-                    <td className="text-right"><button onClick={() => confirmWrapMoney("Delete this commission line?", async () => { await deleteCommission(c.id, r.id); setMsg("Commission deleted."); }, UNCONFIRMED_COST_LINE_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
+                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT)} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="text-right"><button onClick={() => confirmWrapMoney(`Delete the commission "${(c.description || "Commission").slice(0, 60)}"?`, async () => { await deleteCommission(c.id, r.id); setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}
                 {props.commissions.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-500">No commissions yet.</td></tr>}

@@ -40,7 +40,13 @@ const AMBER_ADD = uiConst("UNCONFIRMED_COST_LINE_ADD");
 const AMBER_DRAFT = uiConst("UNCONFIRMED_COST_DRAFT");
 const AMBER_COMMISSION_ADD = uiConst("UNCONFIRMED_COMMISSION_ADD");
 const AMBER_DELETE = uiConst("UNCONFIRMED_COST_LINE_DELETE");
-const ALL_AMBER = { edit: AMBER_EDIT, add: AMBER_ADD, draft: AMBER_DRAFT, commission: AMBER_COMMISSION_ADD, delete: AMBER_DELETE };
+const AMBER_COMMISSION_EDIT = uiConst("UNCONFIRMED_COMMISSION_EDIT");
+const AMBER_COMMISSION_DELETE = uiConst("UNCONFIRMED_COMMISSION_DELETE");
+const ALL_AMBER = {
+  edit: AMBER_EDIT, add: AMBER_ADD, draft: AMBER_DRAFT,
+  commissionAdd: AMBER_COMMISSION_ADD, commissionEdit: AMBER_COMMISSION_EDIT,
+  delete: AMBER_DELETE, commissionDelete: AMBER_COMMISSION_DELETE,
+};
 
 /** Every cost/commission mutation CC-26 owns. setOptionReleaseDate is deliberately NOT here. */
 const MONEY_ACTIONS = [
@@ -134,11 +140,16 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // These are module-private, so the per-export scan above cannot see them. Unmark either and the
     // money gate or the archived-adjustment rule silently turns amber "may have completed".
     expect(actions).toContain('throw new Error(refuse("Not found or not permitted."));');
-    expect(actions).toContain('throw new Error(refuse("Tour has started — only Finance, Master or Admin can edit prices/costs."));');
+    // Names the SAME three roles as the on-screen lock banner, and says what to do. The banner
+    // listed only Master/Admin while phase.PRIVILEGED has always included finance.
+    expect(actions).toContain('throw new Error(refuse("The tour has started — only Finance, Master or Admin can change prices and costs now. Ask one of them to make this change."));');
+    expect(ui, "the lock banner must name the same three roles as the refusal")
+      .toContain("Only <b>Finance</b>, <b>Master</b> or <b>Admin</b> can edit them now.");
     // The sentence must never name a control the screen does not have: neither Add form carries a
     // note field, so the old "(fill the note)" sent the operator hunting for a box that is not there.
     expect(actions).not.toContain("(fill the note)");
-    expect(actions).toContain('throw new Error(refuse("This reservation is archived — an adjustment entry can only be saved with a reason, and this form cannot take one yet. Ask Finance to record the adjustment."));');
+    // …and it must not tell a role to ask ITSELF: the guard fires for every role, Finance included.
+    expect(actions).toContain('throw new Error(refuse("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment."));');
     expect(actions).toContain('throw new Error(refuse("The tour has started — a correction reason is required (it is recorded in the audit log)."));');
   });
 
@@ -169,7 +180,9 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
 
   it("BUSINESS RULES are untouched — only the words and the tone changed", () => {
     expect(actions).toContain("if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))");
-    expect(actions).toContain("This cost line belongs to a service line — cancel the service line instead.");
+    // same verb and same WHERE as the tooltip on the disabled ✕ — two wordings for one rule is how
+    // an operator concludes they are two different rules
+    expect(actions).toContain("This cost line is owned by a service line — go to the Services panel above and cancel the service line instead.");
     expect(actions).toContain("const { direct } = await assertCanEditMoney(");
     expect(actions).toContain('supabase.rpc("correct_reservation_cost"');
     expect(actions).toContain('supabase.rpc("correct_reservation_commission"');
@@ -185,9 +198,12 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
 
 describe("CC-26 · UI second — three tones, amber by default on a money row", () => {
   it("the money wrapper classifies, and the shared hold wrapper is left alone", () => {
-    expect(ui).toContain('import { classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";');
-    expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<boolean> {");
-    expect(ui).toContain('if (classifySaveError(e) === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }');
+    expect(ui).toContain('import { classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";');
+    // returns the OUTCOME, not a boolean: a boolean collapsed "refused" and "unconfirmed" into one
+    // false, and the revert callers then rolled the screen back on a write that may have committed
+    expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE): Promise<SaveOutcome> {");
+    expect(ui).toContain("outcome = classifySaveError(e);");
+    expect(ui).toContain('if (outcome === "refused") { setMsg(refusalMessage(e)); setMsgErr(true); setMsgWarn(false); }');
     expect(ui).toContain("else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }");
     expect(ui).toContain('const SAVED_BUT = "The hold was saved, but";');
     expect(ui).toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
@@ -231,16 +247,32 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
   it("each cost-line action reports SUCCESS in words, and names its object", () => {
     // the echo names what the SERVER stores (blank → "Cost") and is bounded, so a pasted supplier
     // note cannot drag the page down
-    expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}.`);');
-    expect(ui).toContain('setMsg("Cost line deleted.");');
-    expect(ui).toContain('setMsg("Cost line added.");');
-    expect(ui).toContain('setMsg("Cost line office saved.");');
-    expect(ui).toContain('setMsg("Cost line variance reason saved.");');
+    expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`);');
+    expect(ui).toContain('setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`);');
+    expect(ui).toContain('setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
+    expect(ui).toContain('setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
+    expect(ui).toContain('setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`);');
+    expect(ui).toContain('setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg("Commission added.");');
-    expect(ui).toContain('setMsg("Commission status saved.");');
-    expect(ui).toContain('setMsg("Commission deleted.");');
     // "Commission saved." would overstate a patch that only carried { status }
     expect(ui).not.toContain('setMsg("Commission saved.");');
+    // "1 cost lines" — the hold twin two panels up already says "line(s)"
+    expect(ui).toContain("cost line(s) from the quotation");
+  });
+
+  it("a SUCCESS on the cost table admits the table cannot show it", () => {
+    // `lines` is seeded once at mount and never re-seeded (no useEffect in this file), so
+    // router.refresh() cannot add, remove or update one cost row. A bare green "Cost line added."
+    // above an unchanged table is the false CONFIRMATION half of W3-004 — the operator presses the
+    // button again. The direct-services panel already says its own version of this.
+    expect(ui).not.toContain("useEffect");
+    expect(uiConst("COST_TABLE_NEEDS_RELOAD")).toContain("does not update by itself");
+    for (const success of [
+      "setMsg(`Cost line saved:", "setMsg(`Cost line added.", "setMsg(n ? `Drafted",
+    ]) expect(ui.slice(ui.indexOf(success), ui.indexOf(success) + 400), `${success} must carry the reload notice`)
+      .toContain("COST_TABLE_NEEDS_RELOAD");
+    // …and the DELETE says the opposite, because the row STAYS until a reload
+    expect(ui).toContain("It stays on screen until you reload the page.");
   });
 
   it("each operation gets the sentence that names ITS OWN button", () => {
@@ -253,14 +285,25 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(AMBER_ADD, "must name the cost-line Add button").toContain("+ Add cost line");
     expect(AMBER_DRAFT, "must name the draft button").toContain("Draft from quotation");
     expect(AMBER_COMMISSION_ADD, "must name the commission Add button").toContain("+ Add commission");
-    expect(AMBER_DELETE, "must name the delete control").toContain("✕");
-    expect(AMBER_EDIT).toContain("check the row");
+    // "✕" is announced as "Remove button" by a screen reader and is silent at NVDA's default
+    // symbol level, so the sentence names the accessible label, not the glyph
+    expect(AMBER_DELETE, "must name the delete control as it is announced").toContain("Remove button");
+    expect(AMBER_EDIT).toContain("check the cost line in the Supplier cost lines table");
     // a duplicated COMMISSION inflates income, not cost — the cost wording would send the operator
     // to a total that is correctly unchanged, and they would add the duplicate
-    expect(AMBER_COMMISSION_ADD).toContain("counts the income twice");
+    expect(AMBER_COMMISSION_ADD).toContain("the income is added twice");
     expect(AMBER_COMMISSION_ADD).not.toContain("total cost");
     // the draft is idempotent AND fails closed, so it must NOT claim a retry costs money
     expect(AMBER_DRAFT.toLowerCase()).not.toContain("twice");
+    // `add` inserts an EMPTY line (amount 0), so a second press does NOT move the total —
+    // claiming it did would send the operator to a number guaranteed not to move
+    expect(ui, "the Add button really does insert an empty line").toContain('addCostLine(r.id, { description: "New cost", amount: 0,');
+    for (const falseClaim of ["counts the amount twice", "total cost becomes wrong", "the cost is added twice"])
+      expect(AMBER_ADD, `the Add sentence must not claim the total moves: ${falseClaim}`).not.toContain(falseClaim);
+    expect(AMBER_ADD, "…it must name the real cost — a stray empty line").toContain("stray empty line");
+    // every table named must be a heading that is actually printed on the screen
+    for (const heading of ["Supplier cost lines", "Commissions"])
+      expect(ui, `${heading} must be a real on-screen heading`).toContain(heading);
   });
 
   it("every amber sentence says what to do, and none claims the save failed", () => {
@@ -279,12 +322,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
       // "hold" is a block of hotel rooms on this screen — never a verb
       expect(s.toLowerCase(), `${name}: must not reuse the screen's domain noun`).not.toContain("hold");
     }
-    // the two paths where a retry really does move money must say so
-    expect(AMBER_ADD.toLowerCase()).toContain("twice");
+    // the commission ADD is the one path where a retry really does move money — it must say so
     expect(AMBER_COMMISSION_ADD.toLowerCase()).toContain("twice");
-    // the paths that can lose typed work warn about it before sending the operator to reload
-    for (const s of [AMBER_EDIT, AMBER_ADD])
-      expect(s, "a reload discards unsaved grid edits — say so first").toContain("not saved, then reload");
+    // the paths that can lose typed work say so FIRST — under time pressure only the first and the
+    // last clause get read, and a reload discards every other edited row in the grid
+    for (const s of [AMBER_EDIT, AMBER_ADD, AMBER_COMMISSION_ADD])
+      expect(s.slice(0, 40), "the warning about unsaved typing must lead").toMatch(/^Write down/);
   });
 
   it("NO money control can fire a second save over an unread message", () => {
@@ -303,8 +346,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
   it("a REFUSED inline edit puts the control back — red says nothing was written", () => {
     // Both selectors set the new value optimistically before the save. On a red refusal the row
     // would otherwise keep showing a value the server rejected, directly contradicting the message.
-    expect(ui).toContain(".then((ok) => { if (!ok) setField(i, { office_id: prev }); });");
-    expect(ui).toContain(".then((ok) => { if (!ok) setField(i, { variance_reason: prev }); });");
+    // ONLY on "refused". Reverting on "unconfirmed" would roll the screen back on a write that may
+    // well have committed — and on the co-work office field that decides which office owes the
+    // supplier, showing the old value is the opposite of the truth.
+    expect(ui).toContain('.then((res) => { if (res === "refused") setField(i, { office_id: prev }); });');
+    expect(ui).toContain('.then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); });');
+    expect(ui, "a boolean would collapse refused and unconfirmed into one false").not.toContain("if (!ok) setField(");
   });
 
   it("the HOTEL HOLDS block is untouched — its pinned wiring still reads as before", () => {

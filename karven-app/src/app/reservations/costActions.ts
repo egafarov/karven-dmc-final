@@ -119,7 +119,10 @@ async function assertCanEditMoney(
   if (!r) throw new Error(refuse("Not found or not permitted."));
   const today = new Date().toISOString().slice(0, 10);
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
-    throw new Error(refuse("Tour has started — only Finance, Master or Admin can edit prices/costs."));
+    // Names the SAME three roles the on-screen lock banner names, and says what to do. The banner
+    // used to list only Master and Admin while phase.PRIVILEGED has included finance all along —
+    // a Supervisor read it and escalated abroad instead of asking the Finance colleague next door.
+    throw new Error(refuse("The tour has started — only Finance, Master or Admin can change prices and costs now. Ask one of them to make this change."));
   return { status: r.status as string, started: tourStarted(r.status as string, r.start_date as string | null, today), direct: isDirectReservation(r) };
 }
 
@@ -136,7 +139,10 @@ function assertAdjustmentReason(status: string, reason: string | null | undefine
     // The sentence must not name a control that does not exist. Neither Add form on this screen
     // carries a note field, so "fill the note" sent the operator hunting for a box that is not
     // there and then pressing Add again. Name the state and the person who can act instead.
-    throw new Error(refuse("This reservation is archived — an adjustment entry can only be saved with a reason, and this form cannot take one yet. Ask Finance to record the adjustment."));
+    // Fires for EVERY role, because no Add form on this screen sends a note — so it must not tell
+    // one of those roles to ask itself. Two short sentences, no subordinate clauses: this is the
+    // hardest sentence on the screen for a second-language reader.
+    throw new Error(refuse("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment."));
 }
 
 /** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet). */
@@ -251,7 +257,9 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
     // failure here would otherwise have told the operator the line "may already be gone" when the
     // DELETE below had never been issued at all.
     if (el) throw preCheckFailure(el);
-    if (linked?.length) throw new Error(refuse("This cost line belongs to a service line — cancel the service line instead."));
+    // Same verb and same WHERE as the tooltip on the disabled ✕ (ReservationDetailClient) — two
+    // wordings for one rule is how an operator concludes they are two different rules.
+    if (linked?.length) throw new Error(refuse("This cost line is owned by a service line — go to the Services panel above and cancel the service line instead."));
   }
   const { data, error } = await supabase.from("reservation_cost").delete().eq("id", id).select("id");
   if (error) throw dbFailure(error);
