@@ -44,6 +44,14 @@ export interface BuiltQuote {
   warnings: string[];
 }
 
+/** D0 — the nights the engine priced at 0 because NO rate and no manual price covered them.
+ *  Read off the STRUCTURED per-night `source`, never off the warning text: a warning is prose that
+ *  someone will reword one day, and a price guard that a reword can silently switch off is not a
+ *  guard. Returns the dates, so a caller can name them instead of saying "something is wrong". */
+export function unpricedNights(built: BuiltQuote): string[] {
+  return built.nights.filter((n) => n.source === "none").map((n) => n.date);
+}
+
 export const addDaysStr = (s: string, n: number): string => {
   const d = new Date(s + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);

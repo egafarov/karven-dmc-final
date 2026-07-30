@@ -18,6 +18,8 @@ const PANEL = read("components", "pricing-range", "DateRangePreviewPanel.tsx");
 const MERGE = read("lib", "pricing-range", "mergeAdjacent.ts");
 const PRICE = read("lib", "quote", "mergedRangePrice.ts");
 const DOC = read("app", "quotations", "[id]", "sales-itinerary", "page.tsx");
+const BUILD = read("lib", "quote", "build.ts");
+const MERGE_PRICE_DOC = PRICE;
 
 describe("D0 - the merged range is priced by the HIGHEST departure, not by its start date", () => {
   it("the builder scans EVERY departure in the range and picks the highest per tier", () => {
@@ -40,10 +42,18 @@ describe("D0 - the merged range is priced by the HIGHEST departure, not by its s
   it("a departure with a 0-priced night can neither set nor drag down a frozen price", () => {
     // The engine prices a night with no rate at 0 and only warns. Such a departure looks cheap for
     // the wrong reason, so it must never end up inside the candidate set of a saved range.
-    expect(CLIENT).toContain('const unpriced = b.warnings.some((w) => w.includes("priced at 0"));');
-    expect(CLIENT).toContain("if (pricings.some((p) => p.unpriced)) return null;");
+    // MAJOR-1: read off the STRUCTURED per-night source, never off the warning prose - a guard a
+    // reword can switch off is not a guard. Behaviour proven in lib/quote/buildUnpricedNights.test.ts.
+    expect(BUILD).toContain("export function unpricedNights(built: BuiltQuote): string[]");
+    expect(BUILD).toContain('built.nights.filter((n) => n.source === "none")');
+    expect(CLIENT).toContain("unpricedDates: unpricedNights(b)");
+    expect(CLIENT).not.toContain('w.includes("priced at 0")');
+    expect(CLIENT).toContain("if (pricings.some((p) => p.unpricedDates.length > 0)) return null;");
     expect(PANEL).toContain("const hasUnpricedNights = analysis.some((a) => a.unpricedNights);");
     expect(PANEL).toContain("have a hotel night with no rate");
+    // and the reason NAMES the dates, capped, instead of counting them
+    expect(PANEL).toContain("allBadDates.slice(0, 3).join(\", \")");
+    expect(PANEL).toContain("more` : \"\"");
   });
 
   it("the picker is PURE - it selects among engine outputs and never prices anything itself", () => {
@@ -129,11 +139,11 @@ describe("D0 - the operator is told the rule, and the real figures, BEFORE appro
   });
 
   it("shows the PARTNER price the save will freeze, from the same scan - not a cost proxy", () => {
-    expect(PANEL).toContain("pricesFor?: (range: DateRange) => { date: string; sell: number; unpriced: boolean }[] | null;");
+    expect(PANEL).toContain("pricesFor?: (range: DateRange) => { date: string; pax: number; sell: number; unpricedDates: string[] }[] | null;");
     expect(CLIENT).toContain("const s3bPricesFor = (range: { start: string; end: string })");
     expect(CLIENT).toContain("pricesFor={s3bPricesFor}");
     expect(PANEL).toContain("will use the higher price from");
-    expect(PANEL).toContain("per person, instead of");
+    expect(PANEL).toContain("for a group of {a.dearest.pax}, instead of");
   });
 
   it("every row shows the PARTNER price that will be frozen, and the cost column says which period it is", () => {
@@ -144,6 +154,20 @@ describe("D0 - the operator is told the rule, and the real figures, BEFORE appro
     expect(PANEL).toContain("vs first range");
     expect(PANEL).toContain('{a.dearest ? usd(a.dearest.sell) : "-"}');
     expect(PANEL).toContain("<span className=\"block text-[11px] font-normal text-sky-800\">from {a.dearest.date}</span>");
+  });
+
+  it("names the TIER the shown date belongs to, and says other group sizes freeze on their own date", () => {
+    // MAJOR-2: the save freezes a winner PER pax tier, so one date can never explain every tier.
+    expect(PANEL).toContain("for a group of {a.dearest.pax}");
+    expect(PANEL).toContain("Every other group size freezes at");
+    expect(PANEL).toContain("its OWN highest price inside this range, and that price can fall on a different date");
+    expect(PANEL).toContain("is the price for a group of {leadPax}");
+    expect(MERGE_PRICE_DOC).toContain("DIFFERENT tiers may win on DIFFERENT dates");
+  });
+
+  it("a sub-dollar difference is not rounded into two identical numbers", () => {
+    expect(PANEL).toContain("const usd2 = (x: number) =>");
+    expect(PANEL).toContain("(a.upliftUSD < 1 ? usd2 : usd)");
   });
 
   it("the merged-range announcement lives in a region that is always mounted", () => {
@@ -172,6 +196,10 @@ describe("D0 - anti-leak: none of this reaches the partner document", () => {
     for (const operatorOnly of [
       "periods merged", "Unmerge", "highest price", "will use the higher price from",
       "Hotel cost / pp", "Reset to derived", "Approve commercial ranges", "You cannot approve",
+      // added with the pre-merge findings fix: the new operator vocabulary must stay operator-only.
+      // NB "Group size" and the prose "the partner pays" DO legitimately live on the document, so
+      // these pins are the exact operator strings, not loose fragments of them.
+      "Partner pays / pp", "for a group of", "hotel night with no rate", "group size is frozen",
     ]) {
       expect(DOC, `sales itinerary must not contain "${operatorOnly}"`).not.toContain(operatorOnly);
     }

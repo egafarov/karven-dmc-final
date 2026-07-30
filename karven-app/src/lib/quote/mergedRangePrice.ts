@@ -17,9 +17,14 @@ import { type SaleRangeResult } from "./saleRanges";
 
 /** Pick, per pax tier, the highest-selling candidate departure inside a merged range.
  *
- *  `candidates[c][i]` is what the existing engine returns for tier `i` at candidate departure `c`
- *  — the representative start date of each derived hotel-rate period inside the range, in date
- *  order. One candidate = an unmerged range, and its numbers are returned unchanged.
+ *  `candidates[c][i]` is what the existing engine returns for tier `i` at candidate departure `c`.
+ *  The caller passes EVERY departure inside the range, in date order — not one representative date
+ *  per hotel-rate period: a stay can cross a rate boundary on a later night, so a price step can
+ *  land on a date that is nobody's period start. One candidate = a range with a single departure,
+ *  and its numbers are returned unchanged.
+ *
+ *  Each tier is resolved on its own row, so DIFFERENT tiers may win on DIFFERENT dates. Any screen
+ *  that names "the" winning date must say which tier it is naming.
  *
  *  `sell` and `sellLocal` always come from the SAME candidate, so the two currencies can never be
  *  taken from different dates. Ties keep the EARLIEST candidate, so merging equally-priced periods

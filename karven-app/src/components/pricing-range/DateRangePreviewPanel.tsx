@@ -39,13 +39,16 @@ export interface DateRangePreviewPanelProps {
   initialCommercial?: CommercialRange[];
   /** D0: the PARTNER price at every departure inside a range (lead tier), from the parent's engine
    *  - the same scan the save path uses. null = the range is too long to price date by date. */
-  pricesFor?: (range: DateRange) => { date: string; sell: number; unpriced: boolean }[] | null;
+  pricesFor?: (range: DateRange) => { date: string; pax: number; sell: number; unpricedDates: string[] }[] | null;
   /** D0: changes whenever anything that moves a price moves; the panel re-prices only then. */
   priceKey?: string;
 }
 
 const usd = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const signed = (x: number) => (x > 0 ? `+${usd(x)}` : x < 0 ? usd(x) : "same");
+/** D0 - cents matter when two departures differ by less than a dollar: rounding both to whole
+ *  dollars would print the SAME number twice and make a real difference look like none. */
+const usd2 = (x: number) => x.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** S3c-3 — the blackout echo is an AVAILABILITY note: cap the inline list so a busy window
  *  (or a long validity window) cannot flood the panel and bury the pricing table. */
@@ -104,15 +107,21 @@ export default function DateRangePreviewPanel({
     const stale = parts.length === 0;
     const probe = probes[i] ?? null;
     const first = probe && probe.length > 0 ? probe[0].sell : null;
-    let dearest: { date: string; sell: number } | null = null;
+    const leadPax = probe && probe.length > 0 ? probe[0].pax : null;
+    let dearest: { date: string; pax: number; sell: number } | null = null;
     if (probe) { for (const p of probe) { if (!dearest || p.sell > dearest.sell) dearest = p; } }
     const upliftUSD = dearest && first !== null ? dearest.sell - first : 0;
-    const unpricedNights = probe ? probe.some((p) => p.unpriced) : false;
-    return { parts, stale, merged: parts.length > 1, first, dearest, upliftUSD, unpricedNights, unscannable: !!pricesFor && probe === null };
+    // D0 - the exact dates whose hotel nights the engine could not price. Named, not counted:
+    // "something is wrong somewhere in September" is not an instruction anybody can follow.
+    const badDates = probe ? Array.from(new Set(probe.flatMap((p) => p.unpricedDates))).sort() : [];
+    return { parts, stale, merged: parts.length > 1, first, leadPax, dearest, upliftUSD, badDates, unpricedNights: badDates.length > 0, unscannable: !!pricesFor && probe === null };
   });
   const staleSplit = analysis.some((a) => a.stale);
   const unscannable = analysis.some((a) => a.unscannable);
   const hasUnpricedNights = analysis.some((a) => a.unpricedNights);
+  const allBadDates = Array.from(new Set(analysis.flatMap((a) => a.badDates))).sort();
+  const badDatesText = allBadDates.slice(0, 3).join(", ") + (allBadDates.length > 3 ? ` +${allBadDates.length - 3} more` : "");
+  const leadPax = analysis.find((a) => a.leadPax !== null)?.leadPax ?? null;
   // D0 - a live region must already be in the DOM to be announced, so this one is always mounted.
   const d0LiveSummary = analysis.filter((a) => a.merged).length > 0
     ? `${analysis.filter((a) => a.merged).length} merged range(s): the partner pays the highest price inside each one.`
@@ -125,7 +134,7 @@ export default function DateRangePreviewPanel({
   const approveBlockedReason = blocked
     ? "Some hotel dates have no rate. Add the missing rates first."
     : hasUnpricedNights
-      ? "Some departures inside a range have a hotel night with no rate. Add the missing rates, or make the validity window shorter."
+      ? `These dates have a hotel night with no rate: ${badDatesText}. Add the missing rates, or make the validity window shorter.`
     : staleSplit
       ? "One range no longer matches the current hotel price periods. Press Reset to derived, then approve again."
       : unscannable
@@ -303,6 +312,12 @@ export default function DateRangePreviewPanel({
             The partner reads this label. It is printed on the Sales Itinerary next to the dates.
             KARVEN never labels a range High or Low by itself.
           </p>
+          {leadPax !== null && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              &quot;Partner pays / pp&quot; is the price for a group of {leadPax}. Every other group size is frozen at its
+              own highest price inside the same range, which can fall on a different date.
+            </p>
+          )}
 
           <div role="status" aria-live="polite" className="sr-only">{d0LiveSummary}</div>
           {analysis.some((a) => a.merged || a.stale || a.unscannable) && (
@@ -325,8 +340,10 @@ export default function DateRangePreviewPanel({
                       <span className="font-semibold text-rose-700">is too long for KARVEN to price date by date. Make the validity window shorter.</span>
                     ) : a.dearest && a.first !== null && a.upliftUSD > 0 ? (
                       <>will use the higher price from <span className="font-medium">{a.dearest.date}</span>:{" "}
-                        <span className="font-medium">{usd(a.dearest.sell)}</span> per person, instead of {usd(a.first)}{" "}
-                        (+{usd(a.upliftUSD)} per person).</>
+                        <span className="font-medium">{(a.upliftUSD < 1 ? usd2 : usd)(a.dearest.sell)}</span> per person
+                        for a group of {a.dearest.pax}, instead of {(a.upliftUSD < 1 ? usd2 : usd)(a.first)}{" "}
+                        (+{(a.upliftUSD < 1 ? usd2 : usd)(a.upliftUSD)} per person). Every other group size freezes at
+                        its OWN highest price inside this range, and that price can fall on a different date.</>
                     ) : a.dearest ? (
                       <>covers {a.parts.length} hotel price periods with the same price &mdash; the price does not change.</>
                     ) : (
