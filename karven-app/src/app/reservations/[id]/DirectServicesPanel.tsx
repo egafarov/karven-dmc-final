@@ -523,7 +523,13 @@ export default function DirectServicesPanel(props: {
                   <option value="">— no supplier —</option>
                   {filteredSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>)}
                 </select>
-                <input value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} placeholder="search…" aria-label="Search suppliers" className={inp + " w-32"} />
+                {/* A11Y round 5 (WCAG 3.3.2) - the placeholder was the only visible instruction and
+                    it disappears on the first keystroke; nothing anywhere said what the box matches
+                    or how wide it reaches. It searches name AND city, and only inside the current
+                    category unless "show all" is on - which is exactly why an operator can type a
+                    supplier they know exists and get nothing back. */}
+                <span id="direct-supplier-search-note" className="sr-only">Searches supplier name and city. Only the current category unless the show all box is ticked.</span>
+                <input value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} placeholder="search…" aria-label="Search suppliers" aria-describedby="direct-supplier-search-note" className={inp + " w-32"} />
                 <label className="flex items-center gap-1 text-xs text-slate-600">
                   <input type="checkbox" checked={showAllSuppliers} onChange={(e) => setShowAllSuppliers(e.target.checked)} />
                   show all
@@ -599,7 +605,12 @@ export default function DirectServicesPanel(props: {
             <div role="group" aria-labelledby="direct-sale-heading" className="rounded-lg border border-slate-200 bg-white p-3">
               <div id="direct-sale-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Sale to client · {props.saleCurrency} <span className="font-normal normal-case text-slate-400">(reservation currency)</span></div>
               <div className="flex flex-wrap items-center gap-2">
-                <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis">
+                {/* A11Y round 5 (WCAG 3.3.2 / 3.2.2) - choosing "total" REMOVES the quantity input
+                    from the form. A sighted operator watches it go; a screen-reader operator finds
+                    a field missing on the next tab with nothing having been said. The description
+                    warns before the choice instead of reporting after it. */}
+                <span id="direct-basis-note" className="sr-only">Choosing total removes the quantity field; the line is then priced as one amount.</span>
+                <select value={d.sellBasis} onChange={(e) => set("sellBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Sale price basis" aria-describedby="direct-basis-note">
                   <option value="pp">per person</option>
                   <option value="total">total</option>
                 </select>
@@ -637,7 +648,7 @@ export default function DirectServicesPanel(props: {
             <div role="group" aria-labelledby="direct-cost-heading" className="rounded-lg border border-slate-200 bg-white p-3">
               <div id="direct-cost-heading" className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Net cost to supplier</div>
               <div className="flex flex-wrap items-center gap-2">
-                <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis">
+                <select value={d.costBasis} onChange={(e) => set("costBasis", e.target.value as "pp" | "total")} className={inp} aria-label="Net cost basis" aria-describedby="direct-basis-note">
                   <option value="pp">per person</option>
                   <option value="total">total</option>
                 </select>
@@ -665,7 +676,11 @@ export default function DirectServicesPanel(props: {
 
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Note</span>
-              <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} placeholder="optional" />
+              {/* A11Y round 5 (WCAG 3.3.2) - "optional" lived only in a placeholder, which is not in
+                  the accessible name and vanishes on the first keystroke. Every other field in this
+                  editor states its requirement; this one left the operator guessing. */}
+              <span id="direct-note-optional" className="sr-only">Optional.</span>
+              <input value={d.note} onChange={(e) => set("note", e.target.value)} className={inp + " w-full"} aria-describedby="direct-note-optional" placeholder="optional" />
             </label>
 
             {editingId === "" && props.canSaveCatalog && (

@@ -367,3 +367,45 @@ describe("A11Y round 4 - the error-identification pass, and the round-3 region t
     }
   });
 });
+
+describe("A11Y round 5 - the instructions that lived only in a placeholder, or nowhere", () => {
+  it("the supplier search says what it matches and how wide it reaches", () => {
+    // The placeholder was the only visible instruction and it vanishes on the first keystroke.
+    // Nothing said the box matches name AND city, and only inside the current category unless
+    // "show all" is on - which is exactly why an operator can type a supplier they know exists
+    // and get an empty list back.
+    expect(PANEL).toContain('<span id="direct-supplier-search-note" className="sr-only">');
+    expect(PANEL).toContain('aria-describedby="direct-supplier-search-note"');
+  });
+
+  it("the price-basis selects warn that 'total' REMOVES the quantity field", () => {
+    // choosing total unmounts the qty input; a sighted operator watches it go, a screen-reader
+    // operator finds a field missing on the next tab with nothing having been said
+    expect(PANEL).toContain('<span id="direct-basis-note" className="sr-only">');
+    // both selects share the one note
+    expect(PANEL.match(/aria-describedby="direct-basis-note"/g) ?? []).toHaveLength(2);
+    expect(PANEL).toContain('aria-label="Sale price basis" aria-describedby="direct-basis-note"');
+    expect(PANEL).toContain('aria-label="Net cost basis" aria-describedby="direct-basis-note"');
+  });
+
+  it("the Note field states that it is optional outside the placeholder", () => {
+    expect(PANEL).toContain('<span id="direct-note-optional" className="sr-only">Optional.</span>');
+    expect(PANEL).toContain('aria-describedby="direct-note-optional"');
+  });
+
+  it("every aria-describedby in the panel points at an id that actually exists", () => {
+    // a dangling reference is silently ignored by assistive tech, so it fails as quietly as
+    // having written nothing at all - the one failure mode source pins can still catch
+    const referenced = [...PANEL.matchAll(/aria-describedby="([^"{]+)"/g)].map((m) => m[1]);
+    expect(referenced.length).toBeGreaterThan(5);
+    for (const id of new Set(referenced)) {
+      expect(PANEL, `aria-describedby="${id}" has no matching id=`).toContain(`id="${id}"`);
+    }
+  });
+
+  it("round 5 is still app-only - no server action, no DB, no policy, no migration", () => {
+    for (const forbidden of ["supabase", "createClient", ".insert(", ".upsert(", "service_role", "createAdminClient"]) {
+      expect(PANEL, `panel must not contain "${forbidden}"`).not.toContain(forbidden);
+    }
+  });
+});
