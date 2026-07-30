@@ -175,7 +175,11 @@ export default function DirectServicesPanel(props: {
   // ear - for exactly the operator round 2 was written for. This summary is keyed on the REASON,
   // not on the term, so re-typing says nothing new. The full paragraph stays on screen and stays
   // reachable through the select's `aria-describedby` and the normal reading order.
-  const pickerEmptySummary = !pickerEmpty
+  // A11Y round 4 - also empty while the editor is closed. The region that speaks this now lives at
+  // section level and is mounted for the whole life of the panel, so the value has to carry the
+  // "is there even an editor" condition itself. Written out rather than reusing `editorOpen`,
+  // which is declared further down, next to the render.
+  const pickerEmptySummary = !pickerEmpty || props.locked || editingId === null
     ? ""
     : searchHidesAll
       ? "No supplier matches your search."
@@ -465,7 +469,12 @@ export default function DirectServicesPanel(props: {
           {editingId === "" && props.catalog.length > 0 && (
             <label className="mb-3 block">
               <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Quick-pick from catalog (optional)</span>
-              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-full"}>
+              {/* A11Y round 4 (WCAG 3.3.2) - nothing warned that choosing a row REPLACES typed work:
+                  applyPick overwrites the service name, the category and the whole net-cost block.
+                  A sighted operator at least watches the fields change; a screen-reader operator was
+                  told nothing. */}
+              <span id="direct-quickpick-note" className="sr-only">Choosing a row replaces the service name, the category and the whole net cost block.</span>
+              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-full"} aria-describedby="direct-quickpick-note">
                 <option value="">— type manually or pick a catalog service —</option>
                 {props.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}{c.city ? ` · ${c.city}` : ""} ({c.currency} {money(Number(c.cost) || 0)}/{c.unit})</option>)}
               </select>
@@ -492,8 +501,15 @@ export default function DirectServicesPanel(props: {
               <input type="date" value={d.serviceDate} onChange={(e) => set("serviceDate", e.target.value)} className={inp + " w-full"} />
             </label>
 
-            <div className="sm:col-span-2">
-              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
+            {/* A11Y round 4 (WCAG 3.3.2 / 2.5.3) - the visible label was an orphan <span>: not a
+                <label>, not referenced by anything, so the whole conditional instruction
+                "(optional - no supplier cost)" reached no assistive-tech user, and the "show all"
+                checkbox announced with no context at all - show all WHAT. Naming the group with
+                that same span delivers the parenthetical on entry and keeps the pinned
+                `aria-label="Supplier"` on the select untouched, because a NAME that changes after
+                mount is the thing round 2 deliberately avoided. */}
+            <div role="group" aria-labelledby="direct-supplier-heading" className="sm:col-span-2">
+              <span id="direct-supplier-heading" className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Supplier {lineTotal(d.costBasis, d.costQty, d.costUnitPrice) > 0 ? "*" : "(optional — no supplier cost)"}</span>
               <div className="flex flex-wrap items-center gap-2">
                 {/* A11Y round 2 (WCAG 3.3.2 / 4.1.2) - this is the one field whose requirement is
                     DYNAMIC: the visible label flips to "*" the moment a net cost is entered, and
@@ -527,9 +543,9 @@ export default function DirectServicesPanel(props: {
                   own keystrokes, then found one option in the combo box and no reason for it -
                   exactly the "hunting for a bug that is really an empty payable-supplier
                   directory" this text exists to prevent, prevented for sighted operators only.
-                  Always-mounted wrapper for the same reason as the message regions; the
+                  The region that ANNOUNCES it is deliberately not here - see the section-level
+                  regions at the end of this file, and the round 4 note beside them. The
                   `aria-describedby` below still covers the on-focus path. */}
-              <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>
               {pickerEmpty && (
                 <p id="direct-supplier-empty" className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
                   {searchHidesAll ? (
@@ -587,8 +603,19 @@ export default function DirectServicesPanel(props: {
                   <option value="pp">per person</option>
                   <option value="total">total</option>
                 </select>
+                {/* A11Y round 4 (WCAG 3.3.2 / 3.3.3) - two defects in the quantity input below.
+                      `min={0}` was announced by NVDA and JAWS as "minimum 0" while
+                      validateServiceLineDraft refuses anything that is not greater than zero, and
+                      there is no <form> here so nothing enforced it either: the only instruction
+                      available before pressing Add was actively wrong.
+                      And the refusal reads "Sale: per-person quantity must be greater than zero."
+                      while the field announced as "Sale: number of people" - the message named a
+                      control that did not exist in the accessibility tree, so the operator it was
+                      written for could not find it in the form-field list. `title` is dropped: it
+                      loses to aria-label for the name and only produced a mouse tooltip saying
+                      something different from the spoken one. */}
                 {d.sellBasis === "pp" && (
-                  <input type="number" min={0} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Sale: number of people" aria-describedby="direct-sale-total" />
+                  <input type="number" min={1} value={d.sellQty} onChange={(e) => set("sellQty", Number(e.target.value))} className={inp + " w-20"} aria-label="Sale: per-person quantity" aria-describedby="direct-sale-total" />
                 )}
                 <span aria-hidden="true" className="text-slate-400">×</span>
                 <input type="number" min={0} step="0.01" value={d.sellUnitPrice} onChange={(e) => set("sellUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Sale price per unit" aria-describedby="direct-sale-total" />
@@ -598,7 +625,12 @@ export default function DirectServicesPanel(props: {
                     prefilled quantity at 40, type 25 meaning a 25 total, and commit a 40x error
                     with no verification step available to them. Naming it as the description of
                     both inputs means tabbing into either one reads the current total. */}
-                <span id="direct-sale-total" className="text-sm font-semibold tabular-nums text-slate-700">= {props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
+                {/* A11Y round 4 - round 2 wired this span onto four inputs as their description but
+                    left it nameless: tabbing in announced "Sale price per unit, edit, 50, USD
+                    2,000.00" - an unlabelled number in a form full of numbers. The "=" carried the
+                    meaning visually and is not spoken at NVDA's default punctuation level, so it
+                    goes to the eye only and a word carries it for everyone else. */}
+                <span id="direct-sale-total" className="text-sm font-semibold tabular-nums text-slate-700"><span aria-hidden="true">= </span><span className="sr-only">Sale line total: </span>{props.saleCurrency} {money(lineTotal(d.sellBasis, d.sellQty, d.sellUnitPrice))}</span>
               </div>
             </div>
 
@@ -610,7 +642,7 @@ export default function DirectServicesPanel(props: {
                   <option value="total">total</option>
                 </select>
                 {d.costBasis === "pp" && (
-                  <input type="number" min={0} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} title="people" aria-label="Net cost: number of people" aria-describedby="direct-cost-total" />
+                  <input type="number" min={1} value={d.costQty} onChange={(e) => set("costQty", Number(e.target.value))} className={inp + " w-20"} aria-label="Net cost: per-person quantity" aria-describedby="direct-cost-total" />
                 )}
                 <span aria-hidden="true" className="text-slate-400">×</span>
                 <input type="number" min={0} step="0.01" value={d.costUnitPrice} onChange={(e) => set("costUnitPrice", Number(e.target.value))} className={inp + " w-28"} aria-label="Net cost per unit" aria-describedby="direct-cost-total" />
@@ -618,7 +650,7 @@ export default function DirectServicesPanel(props: {
                   {!(COST_CURRENCIES as readonly string[]).includes(d.costCurrency) && <option value={d.costCurrency}>{d.costCurrency}</option>}
                   {COST_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <span id="direct-cost-total" className="text-sm font-semibold tabular-nums text-slate-700">= {d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
+                <span id="direct-cost-total" className="text-sm font-semibold tabular-nums text-slate-700"><span aria-hidden="true">= </span><span className="sr-only">Net cost line total: </span>{d.costCurrency} {money(lineTotal(d.costBasis, d.costQty, d.costUnitPrice))}</span>
               </div>
             </div>
 
@@ -692,6 +724,16 @@ export default function DirectServicesPanel(props: {
           transition and not its own arrival; POLITE, so the assertive refusal that may follow
           still interrupts it. Screen-reader only - the visible button already reads "Saving...".
           It covers cancelLine() too, which has no visible busy text of its own at all. */}
+      {/* A11Y round 4 - ROUND 3 GOT THIS WRONG. It put this region inside the editor grid and its
+          comment claimed it was always mounted; the test suite then pinned that claim. It was not:
+          it mounted and unmounted with the editor. A new line starts with category "other", and on
+          a tenant with no supplier filed under Other the region appeared ALREADY holding "No
+          payable suppliers are registered for Other yet." - text present at mount, which several
+          screen readers treat as initial content and never announce. The operator reached the
+          Supplier combo box, found one option, and was given no reason: exactly the failure the
+          sentence exists to prevent. Here it outlives the editor, so opening one is a real change
+          from empty to text. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{pickerEmptySummary}</div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{busy ? "Working - waiting for the server. Do not press again." : ""}</div>
       {/* KNOWN LIMITATION, deliberately not changed in this slice: this pair is always mounted,
           but the pair inside the editor is not. If `props.locked` flips while a message is on

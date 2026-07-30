@@ -296,3 +296,74 @@ describe("A11Y round 3 - the keyboard and contrast passes, and one round-2 regre
     }
   });
 });
+
+describe("A11Y round 4 - the error-identification pass, and the round-3 region that was not always mounted", () => {
+  it("the empty-picker region really is mounted for the life of the panel, not the editor", () => {
+    // ROUND 3 GOT THIS WRONG and this suite certified the mistake: the region sat inside the editor
+    // grid while its comment - and the census below - called it always-mounted. A new line starts
+    // with category "other", so on a tenant with nothing filed under Other the region appeared
+    // ALREADY holding its sentence, which several screen readers treat as initial content and never
+    // announce. Position is the whole fix, so position is what this pins.
+    const regionAt = PANEL.indexOf('className="sr-only">{pickerEmptySummary}</div>');
+    const editorOpensAt = PANEL.indexOf("{!props.locked && editingId !== null && (");
+    const successBlockAt = PANEL.indexOf("{ok && editingId === null && (");
+    expect(regionAt).toBeGreaterThan(-1);
+    expect(editorOpensAt).toBeGreaterThan(-1);
+    expect(successBlockAt).toBeGreaterThan(-1);
+    // after the section-level success block => after the editor block has closed
+    expect(regionAt).toBeGreaterThan(successBlockAt);
+    expect(regionAt).toBeGreaterThan(editorOpensAt);
+    // and the VALUE now carries the "is there even an editor" condition, since the region no longer does
+    expect(PANEL).toContain("const pickerEmptySummary = !pickerEmpty || props.locked || editingId === null");
+  });
+
+  it("the quantity fields stop announcing a minimum the validator refuses", () => {
+    // NVDA and JAWS speak a spin button's min. `min={0}` said zero was acceptable while
+    // validateServiceLineDraft requires greater than zero, and there is no <form> to enforce it -
+    // the only instruction available before pressing Add was wrong.
+    expect(PANEL).toContain('<input type="number" min={1} value={d.sellQty}');
+    expect(PANEL).toContain('<input type="number" min={1} value={d.costQty}');
+    // the unit prices keep min={0} - zero IS valid there
+    expect(PANEL).toContain('<input type="number" min={0} step="0.01" value={d.sellUnitPrice}');
+    expect(PANEL).toContain('<input type="number" min={0} step="0.01" value={d.costUnitPrice}');
+  });
+
+  it("the refusal names a field that exists in the accessibility tree", () => {
+    // the validator says "Sale: per-person quantity must be greater than zero." while the field
+    // announced as "Sale: number of people" - no control by that name was in the form-field list
+    expect(PANEL).toContain('aria-label="Sale: per-person quantity"');
+    expect(PANEL).toContain('aria-label="Net cost: per-person quantity"');
+    expect(PANEL).not.toContain('aria-label="Sale: number of people"');
+    expect(PANEL).not.toContain('aria-label="Net cost: number of people"');
+    // `title` lost to aria-label for the name and only produced a conflicting mouse tooltip
+    expect(PANEL).not.toContain('title="people"');
+  });
+
+  it("the supplier cluster is a named group, so 'show all' is not contextless", () => {
+    expect(PANEL).toContain('<div role="group" aria-labelledby="direct-supplier-heading" className="sm:col-span-2">');
+    expect(PANEL).toContain('<span id="direct-supplier-heading"');
+    // the select's own pinned name is deliberately untouched - a name changed after mount is the
+    // thing round 2 avoided; the group heading delivers the conditional instruction instead
+    expect(PANEL).toContain('aria-label="Supplier"');
+  });
+
+  it("the computed totals have a NAME, not just an equals sign", () => {
+    expect(PANEL).toContain('<span className="sr-only">Sale line total: </span>');
+    expect(PANEL).toContain('<span className="sr-only">Net cost line total: </span>');
+    expect(PANEL).toContain('<span aria-hidden="true">= </span>');
+    // the ids four inputs point at must survive the nesting
+    expect(PANEL).toContain('<span id="direct-sale-total"');
+    expect(PANEL).toContain('<span id="direct-cost-total"');
+  });
+
+  it("the quick-pick says that it REPLACES typed work", () => {
+    expect(PANEL).toContain('<span id="direct-quickpick-note" className="sr-only">');
+    expect(PANEL).toContain('aria-describedby="direct-quickpick-note"');
+  });
+
+  it("round 4 is still app-only - no server action, no DB, no policy, no migration", () => {
+    for (const forbidden of ["supabase", "createClient", ".insert(", ".upsert(", "service_role", "createAdminClient"]) {
+      expect(PANEL, `panel must not contain "${forbidden}"`).not.toContain(forbidden);
+    }
+  });
+});
