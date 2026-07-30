@@ -50,7 +50,9 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
     for (const s of [
       'setMsg("Traveler added.")',
       'setMsg("Commission added.")',
-      'setMsg("Optional tour added.")',
+      // D1-A: the same shared channel, now naming the optional that landed - an operator
+      // adds several in a row and "Optional tour added." never said which one was saved.
+      'setMsg(`Optional added: ${(op.name || "Optional").slice(0, 60)}.`)',
       // CC-26: still announced on the shared channel, now with the notice that the cost table
       // below is client state and cannot show the new line until the page is reloaded.
       'setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`)',

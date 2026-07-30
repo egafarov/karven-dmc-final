@@ -48,6 +48,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     { data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments },
     { data: commissions }, { data: days }, { data: holds }, { data: optionals }, { data: guideCash },
     { data: allBlackouts }, { data: noteRows },
+    { data: optionalCatalog }, { data: optionalCatalogCosts }, { data: landmarks },
   ] = await Promise.all([
     supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name"),
     supabase.from("office").select("id, code, name").order("code"),
@@ -65,6 +66,15 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note"),
     supabase.from("reservation_note").select("id, body, visibility, created_at, created_by, office_id").eq("reservation_id", id).order("created_at", { ascending: false }),
+    // D1-A - the two reusable catalogues the Optional tours block picks from. Tenant reference
+    // data, small and already readable by anyone who can open this page (0047 / 0041 select
+    // policies are tenant-wide), so they join the batch above rather than adding a round trip.
+    // They are NOT direct-only: every reservation has the optionals block, unlike the Services
+    // panel. Inactive rows are left out - a catalogue entry withdrawn from sale should not be
+    // offered for a new booking; rows already ON a reservation are unaffected, they are copies.
+    supabase.from("optional_catalog").select("id, name, city, type, description, price_pp, currency, min_pax, guide_kind, guide_val, tl_kind, tl_val, op_kind, op_val, validity_note").eq("active", true).order("name"),
+    supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency"),
+    supabase.from("landmark").select("id, name, city, type, paid, fee, currency, duration_min, closed_days, museum_guide_required, museum_guide_cost, museum_guide_currency, description").eq("active", true).order("city").order("name"),
   ]);
   const role = (prof?.role as string) ?? "regular";
   const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
@@ -333,6 +343,9 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
       holds={holds ?? []}
       optionals={optionals ?? []}
+      optionalCatalog={optionalCatalog ?? []}
+      optionalCatalogCosts={optionalCatalogCosts ?? []}
+      landmarks={landmarks ?? []}
       guideCash={guideCash ?? []}
       brands={brands ?? []}
       blackouts={blackouts}

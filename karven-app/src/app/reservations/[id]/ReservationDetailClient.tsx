@@ -14,6 +14,7 @@ import { canHoldAction } from "@/lib/reservation/holdGuards";
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
 import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds, readRoomsInput } from "@/lib/reservation/holdDisplay";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
+import { pickCatalogOptional, pickLandmark, type CatalogOptional, type CatalogOptionalCost, type CatalogLandmark, type PickResult } from "@/lib/reservation/optionalPick";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { formatDMYRange } from "@/lib/format/date";
 import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REASONS } from "@/lib/reservation/costsheet";
@@ -133,6 +134,31 @@ export const UNCONFIRMED_COMMISSION_DELETE =
  *  commission status select is UNCONTROLLED (`defaultValue`), so nothing this screen can set will
  *  move it. Re-seeding `lines` from props — the separate slice already named above — would let both
  *  revert properly and make this sentence unnecessary. */
+/** D1-A - the OPTIONAL TOURS block joins the CC-26 vocabulary. Three sentences, not one, for the
+ *  same reason the cost sheet needed three: what the operator should go and look at differs per
+ *  action, and "check the row" is false after an add (there is no row yet) or after a remove.
+ *
+ *  Why this block needed it at all: it used `wrap`, the HOLD wrapper, which reads any unrecognised
+ *  error as a hard failure because the hold server can still say "it landed, but". optionalActions
+ *  says no such thing - it either answers or it does not - so a lost answer was shown in red as
+ *  "it failed", and the operator pressed Add again. An optional feeds the operational P&L, so the
+ *  second row does not just look wrong, it moves the profit.
+ *
+ *  Unlike the cost table, this table renders straight from the server props, so a refresh really
+ *  does put it right; the sentences say "reload" only where reloading is what actually helps. */
+export const UNCONFIRMED_OPTIONAL_ADD =
+  "The optional may already be saved. Reload the page and look at the Optional tours & extras table before you add it again, or the same optional may be counted twice in the profit.";
+
+/** EDIT of one field. The row's inputs are uncontrolled, so a refresh does NOT put the box back to
+ *  the stored value - the operator keeps looking at what they typed, saved or not. */
+export const UNCONFIRMED_OPTIONAL_EDIT =
+  "The change may already be saved, and the value in the box may not be the saved one. Reload the page and check the Optional tours & extras table before you change it again.";
+
+/** REMOVE. This table does refresh from the server, so the row really does go - which is exactly
+ *  why the sentence must not repeat the cost sheet's "it stays on screen until you reload". */
+export const UNCONFIRMED_OPTIONAL_DELETE =
+  "The optional may already be removed. Reload the page and check the Optional tours & extras table before you press Remove again, or you may remove a different one.";
+
 export const REFUSED_SCREEN_VALUE_STALE =
   "The value on screen was not saved — reload the page to see the saved value.";
 
@@ -154,7 +180,7 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
   // PR-2 (direct reservations): server-rendered Services panel slot. Provided ONLY for direct
   // reservations (quotation_id NULL); quote-based pages pass nothing and render exactly as before.
   directServices?: ReactNode;
@@ -208,6 +234,22 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const commUSD = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
   const cancelledRes = r.status === "cancelled";
   const optionals = props.optionals ?? [];
+  // D1-A - the two catalogues, and what a pick could not bring across. `pickNotes` is the whole
+  // point of the feature: a prefill that stays silent about a group-basis cost or a fixed
+  // commission it could not convert hands the operator a margin that looks decided and is not.
+  const optionalCatalog = props.optionalCatalog ?? [];
+  const optionalCatalogCosts = props.optionalCatalogCosts ?? [];
+  const landmarkCatalog = props.landmarks ?? [];
+  const catalogueEmpty = optionalCatalog.length === 0 && landmarkCatalog.length === 0;
+  const [pickId, setPickId] = useState("");
+  const [pickNotes, setPickNotes] = useState<string[]>([]);
+  // Conversions that DID happen, kept apart from `pickNotes` on purpose: folding "this is fine,
+  // and here is the arithmetic" into the amber warning list is how an operator learns to skim it.
+  const [pickConverted, setPickConverted] = useState<string[]>([]);
+  // The catalogue's own words. Kept out of the visible form on purpose - the form has no Note box,
+  // and adding one is a wider change than this slice - but shown read-only below the picker so the
+  // operator sees exactly the text the save will store.
+  const [pickNote, setPickNote] = useState("");
   const optTotals = optionalsTotals(optionals, props.fx);
   const optProfitUSD = cancelledRes ? 0 : optTotals.profitUSD; // optionals' net DMC profit = operational income
   const pl = reservationPL(props.revenueUSD, costUSD, commUSD + optProfitUSD);
@@ -333,8 +375,31 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COMMISSION_ADD);
 
   const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
-  const addOp = () => wrap(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0 }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setMsg("Optional tour added."); });
-  const optField = (id: string, patch: Record<string, unknown>) => wrap(() => updateOptional(id, r.id, patch));
+  // D1-A - wrapMoney, not wrap. An optional feeds the operational P&L, optionalActions marks no
+  // refusal, and a lost answer read as "it failed" is how the same optional gets added twice.
+  const addOp = () => wrapMoney(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0, note: pickNote || undefined }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setPickId(""); clearPickOutput(); setMsg(`Optional added: ${(op.name || "Optional").slice(0, 60)}.`); }, UNCONFIRMED_OPTIONAL_ADD);
+  /** Everything a pick PRODUCED - not the selection itself, which applyPick owns. */
+  function clearPickOutput() { setPickNotes([]); setPickConverted([]); setPickNote(""); }
+  /** D1-A - fill the add row from a catalogue entry. PREFILL ONLY: nothing is written until the
+   *  operator presses Add, and everything the catalogue could not express is put on screen instead
+   *  of being dropped. The value is "o:<id>" or "l:<id>" so one select can offer both lists
+   *  without the two id spaces ever colliding. */
+  function applyPick(value: string) {
+    setPickId(value);
+    if (!value) { clearPickOutput(); return; }
+    const kind = value.slice(0, 1);
+    const id = value.slice(2);
+    let res: PickResult | null = null;
+    if (kind === "l") { const l = landmarkCatalog.find((x) => x.id === id); if (l) res = pickLandmark(l); }
+    else { const c = optionalCatalog.find((x) => x.id === id); if (c) res = pickCatalogOptional(c, optionalCatalogCosts); }
+    if (!res) { clearPickOutput(); return; }
+    const d = res.draft;
+    setOp({ name: d.name, channel: d.channel, price_pp: String(d.price_pp), cost_pp: String(d.cost_pp), currency: d.currency, min_pax: String(d.min_pax), pax: String(d.pax), guide_pct: String(d.guide_pct), tl_pct: String(d.tl_pct) });
+    setPickNote(d.note);
+    setPickConverted(res.converted);
+    setPickNotes(res.notCarried);
+  }
+  const optField = (id: string, patch: Record<string, unknown>) => wrapMoney(() => updateOptional(id, r.id, patch), UNCONFIRMED_OPTIONAL_EDIT, true);
 
   const guideCash = props.guideCash ?? [];
   const gBalances = guideBalances(guideCash, props.fx);
@@ -1178,13 +1243,71 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td><input type="number" step="any" defaultValue={o.guide_pct} onBlur={(ev) => optField(o.id, { guide_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
                       <td><input type="number" step="any" defaultValue={o.tl_pct} onBlur={(ev) => optField(o.id, { tl_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
                       <td className="text-right font-semibold tabular-nums text-[#1b2c46]">{showProfit ? (e.runs ? `${o.currency} ${e.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : "below min") : "—"}</td>
-                      <td className="text-right"><button onClick={() => confirmWrap("Remove this optional?", () => deleteOptional(o.id, r.id))} disabled={busy} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button></td>
+                      <td className="text-right"><button onClick={() => confirmWrapMoney(`Remove the optional "${(o.name || "Optional").slice(0, 60)}"?`, () => deleteOptional(o.id, r.id), UNCONFIRMED_OPTIONAL_DELETE)} disabled={busy} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button></td>
                     </tr>
                   );
                 })}
                 {optionals.length === 0 && <tr><td colSpan={11} className="py-3 text-center text-slate-500">No optional tours yet.</td></tr>}
               </tbody>
             </table>
+          </div>
+          {/* D1-A - pick from the catalogue instead of retyping. Two lists in one select, because
+              they mean different things and the operator must see which they took: a catalogue
+              optional already has a SELLING price; a landmark has only an entrance fee, which is a
+              COST. The pure mapping and its refusals live in lib/reservation/optionalPick.ts. */}
+          {catalogueEmpty ? (
+            <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+              Nothing to pick from yet. Fill in your <Link href="/optionals" className="font-semibold text-[#0c6f84] underline">optional tours catalogue</Link> and your <Link href="/landmarks" className="font-semibold text-[#0c6f84] underline">landmark list</Link> once, and every reservation after that can take the prices from them instead of typing them again.
+            </p>
+          ) : (
+          <div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="text-xs text-slate-600">
+              <span className="mb-1 block font-semibold uppercase tracking-wide text-slate-500">Fill from the catalogue</span>
+              {/* No aria-label: this <label> already names the select, and an aria-label would
+                  REPLACE the visible words with slightly different ones (WCAG 2.5.3 Label in
+                  Name) - which breaks voice control, where people say what they can see. */}
+              <select value={pickId} onChange={(e) => applyPick(e.target.value)} className={inp + " w-72"}>
+                <option value="">- type it in by hand -</option>
+                {optionalCatalog.length > 0 && (
+                  <optgroup label="Optional tours and meals">
+                    {optionalCatalog.map((c) => <option key={`o:${c.id}`} value={`o:${c.id}`}>{c.name}{c.city ? ` - ${c.city}` : ""}</option>)}
+                  </optgroup>
+                )}
+                {landmarkCatalog.length > 0 && (
+                  <optgroup label="Landmark entrance fees">
+                    {landmarkCatalog.map((l) => <option key={`l:${l.id}`} value={`l:${l.id}`}>{l.name}{l.city ? ` - ${l.city}` : ""}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <p className="max-w-xl text-xs leading-relaxed text-slate-600">
+              Picking only fills the boxes below. Nothing is saved until you press <b>+ Add optional</b>. Check the numbers first: the catalogue is a starting point, not a decision.
+            </p>
+          </div>
+          )}
+          {/* ONE always-mounted live region for everything a pick produced. Always-mounted is
+              the whole trick: a region that appears at the same moment as its first sentence
+              is announced unreliably, so the ELEMENT stays and only its CONTENT is gated.
+              aria-atomic re-reads all of it, which is right here - one pick replaces all
+              three parts at once, and half of a money warning is worse than none. */}
+          <div role="status" aria-live="polite" aria-atomic="true">
+            {pickNote && (
+              <p className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-600">
+                <b>This note will be saved with the optional:</b> {pickNote}
+              </p>
+            )}
+            {/* Neutral, not amber: these DID come across. They are shown because the
+                arithmetic changed shape on the way in, and the operator is owed the working. */}
+            {pickConverted.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs leading-relaxed text-slate-700">
+                {pickConverted.map((t, i) => <li key={i}>{t}</li>)}
+              </ul>
+            )}
+            {pickNotes.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 rounded-lg border border-amber-300 bg-amber-50 py-2 pl-8 pr-3 text-xs leading-relaxed text-amber-800">
+                {pickNotes.map((t, i) => <li key={i}>{t}</li>)}
+              </ul>
+            )}
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
             <input placeholder="Name" value={op.name} onChange={(e) => setOp({ ...op, name: e.target.value })} className={inp + " w-40"} />
