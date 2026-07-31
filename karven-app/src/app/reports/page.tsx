@@ -382,24 +382,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               <tbody>
                 {visible.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 text-slate-800">
-                    {/* ROUTE-LIGHTENING A — row-unique href, unpaginated report table: a default
-                        <Link> fires one RSC prefetch per visible row straight at the heaviest
-                        route in the app, and one of the four that cost TWO prefetch requests
-                        rather than one (route tree, then a render down to the [id] boundary).
-                        This page owns no loading boundary, so switching the link off left the
-                        click with NO feedback — the navigation cannot commit until the server
-                        answers and the URL does not change meanwhile. Review called that out;
-                        src/app/loading.tsx now covers it, a root boundary being the only one
-                        that catches a jump into an unrelated route subtree.
-                        The sortable column headers above are NOT changed — but NOT because they
-                        deduplicate. Review checked: sortHref() emits ELEVEN DISTINCT hrefs, they
-                        sit above the fold, and every sort click rewrites all eleven and re-fires
-                        them, each running src/proxy.ts and its supabase.auth.getUser() first.
-                        They are left alone because they are the primary control of this page and
-                        their count is FIXED by the column list, not by the number of rows — the
-                        same fixed-count reason the toolbar links keep theirs. Whether to turn
-                        them off anyway is a product call, raised separately rather than taken. */}
-                    <td className="py-1.5 font-mono text-xs"><Link href={`/reservations/${r.id}`} prefetch={false} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
+                    <td className="py-1.5 font-mono text-xs"><Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link></td>
                     <td className="text-xs font-semibold text-slate-600">{r.officeCode}</td>
                     <td>{r.partner_name ?? "—"}</td>
                     <td className="text-xs">{r.start_date}</td>
