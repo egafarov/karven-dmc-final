@@ -82,10 +82,7 @@ export default function ConstructorClient({ plans, lib, plan, items }: { plans: 
                     <td className="px-3 py-2 font-semibold text-[#1b2c46]">{p.name}</td>
                     <td className="text-xs text-slate-500">{draftSummary(p)}</td>
                     <td className="px-3 py-2 text-right">
-                      {/* ROUTE-LIGHTENING A — row-unique href into the QUOTE BUILDER (fourteen queries).
-                          The single "Use in a quotation" button on the editor below keeps its prefetch:
-                          it is one link, not one per row. Same rule as the /holds board (S3e-6). */}
-                      <Link href={constructorQuoteHref(p.id)} prefetch={false} onClick={(e) => e.stopPropagation()} aria-label={`Use "${p.name}" in a quotation`} className="mr-3 rounded border border-[#16a9c7] bg-white px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:bg-[#e6f7fb] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">Use</Link>
+                      <Link href={constructorQuoteHref(p.id)} onClick={(e) => e.stopPropagation()} aria-label={`Use "${p.name}" in a quotation`} className="mr-3 rounded border border-[#16a9c7] bg-white px-2 py-0.5 text-xs font-semibold text-[#0c6f84] hover:bg-[#e6f7fb] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">Use</Link>
                       <span className="text-[#0c6f84]">open ›</span>
                     </td>
                   </tr>

@@ -48,14 +48,7 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
                 {rows.map((t) => (
                   <tr key={t.id} className="border-t border-slate-100 align-middle text-slate-800">
                     <td className="py-2 font-medium text-[#1b2c46]">
-                      {/* ROUTE-LIGHTENING A — TWO row-unique hrefs across three links: "Use →" opens the
-                          QUOTE BUILDER (fourteen queries), and /templates/{id} is rendered twice (name and
-                          "history"), which the router cache would collapse to one request anyway. Both
-                          links carry the prop so the rule reads the same at every call site rather than
-                          leaving one exception a later reader has to re-derive. The toolbar links above
-                          share one href each, collapse in the router cache, and keep their prefetch.
-                          Same rule as the /holds board (S3e-6). */}
-                      <Link href={`/templates/${t.id}`} prefetch={false} className="hover:text-[#0c6f84] hover:underline">{t.name}</Link>
+                      <Link href={`/templates/${t.id}`} className="hover:text-[#0c6f84] hover:underline">{t.name}</Link>
                       {t.halal_friendly ? <span className="ml-1 rounded bg-emerald-50 px-1 text-[10px] font-bold text-emerald-700">halal</span> : null}
                       {t.notes ? <span className="ml-1 text-xs text-slate-400">· {t.notes}</span> : null}
                     </td>
@@ -65,8 +58,8 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
                     <td className="text-right tabular-nums">{t.stays}</td>
                     <td className="text-right tabular-nums">{t.from_pp != null ? `$${t.from_pp.toLocaleString("en-US")}` : "—"}</td>
                     <td className="whitespace-nowrap">
-                      <Link href={`/quote?template=${t.id}`} prefetch={false} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">Use →</Link>
-                      <Link href={`/templates/${t.id}`} prefetch={false} className="ml-2 text-xs text-slate-500 hover:text-[#0c6f84]">history</Link>
+                      <Link href={`/quote?template=${t.id}`} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">Use →</Link>
+                      <Link href={`/templates/${t.id}`} className="ml-2 text-xs text-slate-500 hover:text-[#0c6f84]">history</Link>
                       <button onClick={() => del(t.id)} disabled={busy === t.id} className="ml-2 text-xs text-slate-400 hover:text-red-600 disabled:opacity-50">delete</button>
                     </td>
                   </tr>
