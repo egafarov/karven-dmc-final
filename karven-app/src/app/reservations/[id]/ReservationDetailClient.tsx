@@ -183,7 +183,7 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; activeCountryCode?: string | null; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; activeCountryCode?: string | null; catalogUnavailable?: boolean; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
   // PR-2 (direct reservations): server-rendered Services panel slot. Provided ONLY for direct
   // reservations (quotation_id NULL); quote-based pages pass nothing and render exactly as before.
   directServices?: ReactNode;
@@ -266,6 +266,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // Which optional the warnings still on screen were SAVED with. Empty while the operator is
   // still choosing; set at Add, so the warnings do not vanish at the moment they start to matter.
   const [addedFor, setAddedFor] = useState("");
+  // Derived fields the OPERATOR has typed over. A pick computes Cost/pp, Guide% and TL%, but the
+  // moment a human sets one of them by hand it is theirs: a later price or currency correction
+  // must recompute AROUND it, never over it. Reset whenever a new pick takes charge of the row.
+  const [touched, setTouched] = useState<{ cost_pp?: boolean; guide_pct?: boolean; tl_pct?: boolean }>({});
   // The catalogue's own words. Kept out of the visible form on purpose - the form has no Note box,
   // and adding one is a wider change than this slice - but shown read-only below the picker so the
   // operator sees exactly the text the save will store.
@@ -402,7 +406,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // is for the whole group, divide it yourself" - so dropping them at Add is exactly how a wrong
   // Cost/pp becomes permanent. optional_tour is read by no partner document, so carrying them in
   // the note leaks nothing; the note is capped server-side and the description yields first.
-  const addOp = () => { const addName = (op.name || "Optional").slice(0, 60); const addWarnings = pickNotes; return wrapMoney(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0, note: noteWithWarnings(pickNote, addWarnings) || undefined }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setPickId(""); setPickNote(""); setPickConverted([]); setAddedFor(addWarnings.length ? addName : ""); setMsg(`Optional added: ${addName}.`); }, UNCONFIRMED_OPTIONAL_ADD); };
+  const addOp = () => { const addName = (op.name || "Optional").slice(0, 60); const addWarnings = pickId ? pickNotes : []; return wrapMoney(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0, note: noteWithWarnings(pickNote, addWarnings) || undefined }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setPickId(""); setPickNote(""); setPickConverted([]); setTouched({}); setAddedFor(addWarnings.length ? addName : ""); setMsg(`Optional added: ${addName}.`); }, UNCONFIRMED_OPTIONAL_ADD); };
   /** Everything a pick PRODUCED - not the selection itself, which applyPick owns. */
   function clearPickOutput() { setPickNotes([]); setPickConverted([]); setPickNote(""); setAddedFor(""); }
   /** D1-A - fill the add row from a catalogue entry. PREFILL ONLY: nothing is written until the
@@ -423,6 +427,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     setPickNote(d.note);
     setPickConverted(res.converted);
     setPickNotes(res.notCarried);
+    setTouched({});
+  }
+  /** A hand edit of a PLAIN field. With no pick active, whatever a previous pick left on screen
+   *  is not about the row being typed now - so it goes, rather than being saved onto the next
+   *  optional. That leak is exactly how one optional's warning ended up on a different row. */
+  function editOp(patch: Partial<typeof op>) {
+    setOp({ ...op, ...patch });
+    if (!pickId) clearPickOutput();
+  }
+  /** A hand edit of a field a pick DERIVES. Marked as the operator's, so a later price or
+   *  currency correction recomputes around it instead of quietly replacing their number. */
+  function editOpDerived(field: "cost_pp" | "guide_pct" | "tl_pct", value: string) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    editOp({ [field]: value } as Partial<typeof op>);
   }
   /** D1-A - the operator may correct the price or the currency AFTER picking, and both feed the
    *  arithmetic: a FIXED catalogue commission becomes a percentage OF THE PRICE, and catalogue
@@ -431,11 +449,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  screen would show one number and the saved row would pay another. So the SAME catalogue row
    *  is recomputed against what the operator now says.
    *
-   *  Only DERIVED fields move; what the operator typed is never overwritten. Cost/pp follows a
-   *  CURRENCY change only, because which cost lines qualify depends on the currency, not the
-   *  price. If the catalogue row has since gone, the pick is dropped rather than left half-true. */
+   *  Only DERIVED fields move, and never one the operator has typed over themselves (`touched`).
+   *  Cost/pp additionally follows a CURRENCY change only, because which catalogue cost lines
+   *  qualify depends on the currency and not on the price. If the catalogue row has since gone,
+   *  the pick is dropped rather than left half-true. */
   function repick(next: typeof op, changed: "price" | "currency") {
-    if (!pickId) { setOp(next); return; }
+    if (!pickId) { setOp(next); clearPickOutput(); return; }
     const kind = pickId.slice(0, 1);
     const id = pickId.slice(2);
     const override = { price_pp: parseFloat(next.price_pp) || 0, currency: next.currency };
@@ -444,7 +463,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     else { const c = optionalCatalog.find((x) => x.id === id); if (c) res = pickCatalogOptional(c, optionalCatalogCosts, override); }
     if (!res) { setOp(next); setPickId(""); clearPickOutput(); return; }
     const d = res.draft;
-    setOp({ ...next, guide_pct: String(d.guide_pct), tl_pct: String(d.tl_pct), ...(changed === "currency" ? { cost_pp: String(d.cost_pp) } : {}) });
+    // Never write over a field the operator has taken charge of. Cost/pp additionally follows a
+    // CURRENCY change only - which catalogue cost lines qualify is a currency question, never a
+    // price one - and when it is not recomputed the dropped lines are still reported below.
+    const derived: Partial<typeof op> = {};
+    if (!touched.guide_pct) derived.guide_pct = String(d.guide_pct);
+    if (!touched.tl_pct) derived.tl_pct = String(d.tl_pct);
+    if (changed === "currency" && !touched.cost_pp) derived.cost_pp = String(d.cost_pp);
+    setOp({ ...next, ...derived });
     setPickNote(d.note);
     setPickConverted(res.converted);
     setPickNotes(res.notCarried);
@@ -1306,7 +1332,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               they mean different things and the operator must see which they took: a catalogue
               optional already has a SELLING price; a landmark has only an entrance fee, which is a
               COST. The pure mapping and its refusals live in lib/reservation/optionalPick.ts. */}
-          {catalogueEmpty ? (
+          {props.catalogUnavailable ? (
+            <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+              The catalogue could not be read just now, so there is nothing to pick from. That is <b>not</b> the same as an empty catalogue: reload the page before you decide anything, and type the optional in by hand meanwhile.
+            </p>
+          ) : catalogueEmpty ? (
             <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
               Nothing to pick from yet. Fill in your <Link href="/optionals" className="font-semibold text-[#0c6f84] underline">optional tours catalogue</Link> and your <Link href="/landmarks" className="font-semibold text-[#0c6f84] underline">landmark list</Link> once, and every reservation after that can take the prices from them instead of typing them again.
             </p>
@@ -1364,15 +1394,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             )}
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-            <input placeholder="Name" value={op.name} onChange={(e) => setOp({ ...op, name: e.target.value })} className={inp + " w-40"} />
-            <select value={op.channel} onChange={(e) => setOp({ ...op, channel: e.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select>
+            <input placeholder="Name" value={op.name} onChange={(e) => editOp({ name: e.target.value })} className={inp + " w-40"} />
+            <select value={op.channel} onChange={(e) => editOp({ channel: e.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select>
             <input type="number" step="any" placeholder="Price/pp" value={op.price_pp} onChange={(e) => repick({ ...op, price_pp: e.target.value }, "price")} className={inp + " w-20 text-right"} />
-            <input type="number" step="any" placeholder="Cost/pp" value={op.cost_pp} onChange={(e) => setOp({ ...op, cost_pp: e.target.value })} className={inp + " w-20 text-right"} />
+            <input type="number" step="any" placeholder="Cost/pp" value={op.cost_pp} onChange={(e) => editOpDerived("cost_pp", e.target.value)} className={inp + " w-20 text-right"} />
             <input placeholder="Cur" value={op.currency} onChange={(e) => repick({ ...op, currency: e.target.value }, "currency")} className={inp + " w-14"} />
-            <input type="number" placeholder="Min" value={op.min_pax} onChange={(e) => setOp({ ...op, min_pax: e.target.value })} className={inp + " w-14 text-right"} />
-            <input type="number" placeholder="Pax" value={op.pax} onChange={(e) => setOp({ ...op, pax: e.target.value })} className={inp + " w-14 text-right"} />
-            <input type="number" step="any" placeholder="Guide%" value={op.guide_pct} onChange={(e) => setOp({ ...op, guide_pct: e.target.value })} className={inp + " w-16 text-right"} />
-            <input type="number" step="any" placeholder="TL%" value={op.tl_pct} onChange={(e) => setOp({ ...op, tl_pct: e.target.value })} className={inp + " w-14 text-right"} />
+            <input type="number" placeholder="Min" value={op.min_pax} onChange={(e) => editOp({ min_pax: e.target.value })} className={inp + " w-14 text-right"} />
+            <input type="number" placeholder="Pax" value={op.pax} onChange={(e) => editOp({ pax: e.target.value })} className={inp + " w-14 text-right"} />
+            <input type="number" step="any" placeholder="Guide%" value={op.guide_pct} onChange={(e) => editOpDerived("guide_pct", e.target.value)} className={inp + " w-16 text-right"} />
+            <input type="number" step="any" placeholder="TL%" value={op.tl_pct} onChange={(e) => editOpDerived("tl_pct", e.target.value)} className={inp + " w-14 text-right"} />
             <button onClick={addOp} disabled={busy || !op.name.trim()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add optional</button>
           </div>
         </section>

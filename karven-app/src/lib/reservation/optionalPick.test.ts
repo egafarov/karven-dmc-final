@@ -122,11 +122,14 @@ describe("D1-A pick — a catalogue optional", () => {
 
 describe("D1-A pick — a landmark entrance", () => {
   it("puts the fee in COST, leaves the SELLING price at zero, and says why", () => {
-    const { draft, notCarried } = pickLandmark(LM);
+    const { draft, converted, notCarried } = pickLandmark(LM);
     expect(draft.cost_pp).toBe(24);
     expect(draft.currency).toBe("AZN");
     expect(draft.price_pp).toBe(0);   // the fee is what we PAY; the sell is a decision
-    expect(notCarried[0]).toContain("COST per person");
+    // The fee going into COST is a conversion that HAPPENED, and it stays true once a price is
+    // set - so it is reported as a conversion. Only the missing price is a warning, and only
+    // while it is actually missing.
+    expect(converted[0]).toContain("COST per person");
     expect(notCarried[0]).toContain("Set your own selling price");
   });
 
@@ -274,5 +277,93 @@ describe("D1-A — the warnings are SAVED with the row, not only shown", () => {
     expect(note).toContain("CHECK:");
     expect(note).toContain("whole group");
     expect(note.length).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("D1-A BLOCKER — one optional's warnings must never be saved onto another", () => {
+  // The sequence that produced it: pick something with a warning and Add it (its warnings stay on
+  // screen on purpose — they are unfinished work), then type a DIFFERENT optional by hand and Add
+  // that one too. The second row inherited the first row's warning and stamped it into its note,
+  // so a booking carried a "divide this cost yourself" instruction about a cost it never had.
+  //
+  // The rule the client implements — `const addWarnings = pickId ? pickNotes : []` — is stated
+  // here as a function so the behaviour is proved, not merely pinned as a string.
+  const warningsForSave = (pickActive: boolean, notes: readonly string[]): readonly string[] =>
+    (pickActive ? notes : []);
+
+  const pickedWithWarning = () =>
+    pickCatalogOptional(OPT, [{ optional_id: "opt-1", label: "lunch", basis: "group", amount: 400, currency: "USD" }]);
+
+  it("a manual Add after a catalogue Add saves no warning from the previous optional", () => {
+    const picked = pickedWithWarning();
+    expect(picked.notCarried.length).toBeGreaterThan(0);
+
+    // First row — a live pick, so its own warnings travel with it.
+    const firstNote = noteWithWarnings(picked.draft.note, warningsForSave(true, picked.notCarried));
+    expect(firstNote).toContain("CHECK:");
+    expect(firstNote).toContain("whole group");
+
+    // Second row — typed by hand, no pick active. Nothing of the first row may come with it.
+    const secondNote = noteWithWarnings("", warningsForSave(false, picked.notCarried));
+    expect(secondNote).toBe("");
+    expect(secondNote).not.toContain("CHECK:");
+    expect(secondNote).not.toContain("whole group");
+  });
+
+  it("a manual Add still keeps its own typed description", () => {
+    // Clearing the leftover warnings must not also throw away what the operator wrote.
+    expect(noteWithWarnings("Airport transfer, late arrival", warningsForSave(false, ["stale"])))
+      .toBe("Airport transfer, late arrival");
+  });
+});
+
+describe("D1-A — a landmark warning must stop being shown once it is false", () => {
+  it("asks for a selling price only while there is none", () => {
+    const unpriced = pickLandmark(LM);
+    expect(unpriced.notCarried.join(" ")).toContain("Set your own selling price");
+
+    const priced = pickLandmark(LM, { price_pp: 40 });
+    expect(
+      priced.notCarried.join(" "),
+      "the operator has priced it — repeating the instruction is simply false",
+    ).not.toContain("Set your own selling price");
+  });
+
+  it("still says the fee was carried as a COST, priced or not", () => {
+    // That fact does not stop being true when a price is set, so it belongs with the CONVERSIONS
+    // rather than with the warnings — which is also what finally gives pickLandmark a use for them.
+    for (const res of [pickLandmark(LM), pickLandmark(LM, { price_pp: 40 })]) {
+      expect(res.converted.join(" ")).toContain("carried as the COST per person");
+      expect(res.draft.cost_pp).toBe(24);
+    }
+  });
+
+  it("a free landmark that has been priced warns about nothing at all", () => {
+    const free = pickLandmark({ ...LM, paid: false, fee: 0 }, { price_pp: 10 });
+    expect(free.draft.cost_pp).toBe(0);
+    expect(free.draft.price_pp).toBe(10);
+    expect(free.notCarried).toEqual([]);
+    expect(free.converted).toEqual([]);
+  });
+});
+
+describe("D1-A — the note budget drops WHOLE warnings, never half of one", () => {
+  it("keeps as many complete warnings as fit and drops the rest", () => {
+    const long = "y".repeat(400); // 407 with the CHECK: prefix
+    const note = noteWithWarnings("", [long, long, long, long]);
+    expect(note.length).toBeLessThanOrEqual(1000);
+    const parts = note.split(" · ");
+    expect(parts.length, "407 + 3 + 407 fits; a third would not").toBe(2);
+    for (const part of parts) expect(part).toBe(`CHECK: ${long}`);
+  });
+
+  it("never emits a warning cut mid-sentence, even against a huge description", () => {
+    // A cut warning is worse than an absent one: it still reads as a complete instruction.
+    const w = "The catalogue cost is for the whole group. Divide it yourself.";
+    const note = noteWithWarnings("d".repeat(2000), [w, w, w]);
+    expect(note.length).toBeLessThanOrEqual(1000);
+    const marks = note.split(" · ").filter((p) => p.startsWith("CHECK: "));
+    expect(marks.length).toBe(3);
+    for (const mark of marks) expect(mark).toBe(`CHECK: ${w}`);
   });
 });

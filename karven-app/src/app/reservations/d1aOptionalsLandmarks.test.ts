@@ -102,11 +102,11 @@ describe("D1-A - optionals & landmarks foundation", () => {
     // The cost rows carry the AMOUNTS a prefill needs and nothing that names a third party. The
     // reservation screen opens for every role, and its props are serialised into the browser, so a
     // column fetched "just in case" is a column published to everyone who can open a booking.
-    // The cost query is no longer in the batch at all - it is keyed on the active catalogue ids
-    // (pinned by the review-fix test below). It still must not name a third party.
-    const costSel = page.slice(page.indexOf('supabase.from("optional_catalog_cost")'));
-    expect(costSel.length, "the cost query must exist").toBeGreaterThan(50);
-    expect(costSel.slice(0, 200), "supplier is not rendered anywhere, so it must not be fetched").not.toContain("supplier");
+    // The cost columns now ride INSIDE the catalogue query as an embed. They still must not name
+    // a third party: the embed lists exactly the columns a prefill needs and no more.
+    const costSel = page.slice(page.indexOf("optional_catalog_cost(optional_id"));
+    expect(costSel.length, "the embedded cost select must exist").toBeGreaterThan(50);
+    expect(costSel.slice(0, 90), "supplier is not rendered anywhere, so it must not be fetched").not.toContain("supplier");
     expect(pick, "the pick type must not describe a column the page does not fetch").not.toContain("supplier?:");
   });
 
@@ -183,7 +183,7 @@ describe("D1-A — review fixes", () => {
     expect(ui).toContain("res = pickCatalogOptional(c, optionalCatalogCosts, override)");
     // Cost/pp follows a CURRENCY change only: which cost lines qualify is a currency question,
     // never a price one. Recomputing it on every price keystroke would erase a hand-typed cost.
-    expect(ui).toContain('...(changed === "currency" ? { cost_pp: String(d.cost_pp) } : {})');
+    expect(ui).toContain('if (changed === "currency" && !touched.cost_pp) derived.cost_pp = String(d.cost_pp);');
     // ...and the pure module genuinely accepts the override rather than the client faking it
     expect(pick).toContain("override: PickOverride = {}");
     expect(pick).toContain("export interface PickOverride");
@@ -229,15 +229,34 @@ describe("D1-A — review fixes", () => {
     expect(page).toContain("offices={officeRows.map((o) => ({ id: o.id, code: o.code, name: o.name }))}");
   });
 
-  it("catalogue cost rows are read BY KEY, not tenant-wide, on every reservation open", () => {
-    // The first version read every optional_catalog_cost row in the tenant on every detail load,
-    // for rows the picker could never reach. `optional_id` is indexed (0047), so this is a keyed
-    // read - and no read at all when there is no catalogue to pick from.
-    expect(page).toContain("const activeOptionalIds = (optionalCatalog ?? []).map((c) => c.id as string);");
-    expect(page).toContain('.in("optional_id", activeOptionalIds)');
-    expect(page).toContain("const optionalCostRes = activeOptionalIds.length");
-    expect(page, "an unbounded tenant-wide cost read must not come back")
-      .not.toContain('supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency"),');
+  it("catalogue cost rows ride along INSIDE their catalogue row, in one query", () => {
+    // Three shapes, each wrong in its own way: a tenant-wide read of every cost row on every
+    // detail load; then a keyed `?in=(...)` whose URL grows with the catalogue until something in
+    // front of the database truncates it and the costs come back short - which reads exactly like
+    // "this optional has no costs" and overstates its margin. The embed has neither problem and
+    // costs no extra round trip. RLS still applies to the embedded table.
+    expect(page).toContain("optional_catalog_cost(optional_id, label, basis, amount, currency)");
+    expect(page).toContain("catalogRows.flatMap((row) => row.optional_catalog_cost ?? [])");
+    for (const gone of [').in("optional_id"', "activeOptionalIds", 'supabase.from("optional_catalog_cost")'])
+      expect(page, `${gone} would bring back a second, unbounded cost read`).not.toContain(gone);
+    // and the nested copy is not serialised to the browser alongside the flattened one
+    expect(page).toContain("delete flat.optional_catalog_cost;");
+  });
+
+  it("a FAILED catalogue read is never shown as an empty catalogue", () => {
+    // "there is nothing to pick" and "we could not find out what there is" are different facts.
+    // Collapsing them hands the operator a picker whose costs are quietly missing, and a prefill
+    // with absent costs overstates every margin it fills in.
+    expect(page).toContain("{ data: optionalCatalog, error: optionalCatalogError }");
+    expect(page).toContain("{ data: landmarks, error: landmarkError }");
+    expect(page).toContain("const catalogUnavailable = !!optionalCatalogError || !!landmarkError;");
+    expect(page).toContain("optionalCatalog={catalogUnavailable ? [] : optionalCatalogRows}");
+    expect(page).toContain("optionalCatalogCosts={catalogUnavailable ? [] : optionalCatalogCosts}");
+    expect(page).toContain("catalogUnavailable={catalogUnavailable}");
+    // ...and the screen says WHICH of the two it is, instead of inviting the operator to go and
+    // fill in a catalogue that may well be full already.
+    expect(ui).toContain("The catalogue could not be read just now");
+    expect(ui).toContain("not</b> the same as an empty catalogue");
   });
 
   it("still amber-by-construction: the review fixes added no red refusal path", () => {
@@ -247,5 +266,74 @@ describe("D1-A — review fixes", () => {
     expect(ui).toContain("}, UNCONFIRMED_OPTIONAL_ADD); };");
     for (const name of ["UNCONFIRMED_OPTIONAL_ADD", "UNCONFIRMED_OPTIONAL_EDIT", "UNCONFIRMED_OPTIONAL_DELETE"])
       expect(uiConst(name).toLowerCase(), `${name} must never claim nothing was written`).not.toContain("nothing was");
+  });
+});
+
+describe("D1-A — blocker fixes", () => {
+  it("a hand edit with NO pick active clears what the previous pick left behind", () => {
+    // THE BLOCKER. After a picked optional is added its warnings deliberately stay on screen, so
+    // the next optional — typed by hand — inherited them and saved one row's warning onto another.
+    // Two halves to the fix: only a LIVE pick may contribute warnings, and any hand edit with no
+    // pick active drops what is left over so the screen and the save agree.
+    expect(ui).toContain("const addWarnings = pickId ? pickNotes : [];");
+    expect(ui).toContain("function editOp(patch: Partial<typeof op>)");
+    const editBody = ui.slice(ui.indexOf("function editOp(patch: Partial<typeof op>)"), ui.indexOf("function editOpDerived("));
+    expect(editBody.length, "editOp must come before editOpDerived").toBeGreaterThan(40);
+    expect(editBody).toContain("if (!pickId) clearPickOutput();");
+    // every plain field of the add row goes through it rather than calling setOp directly
+    for (const field of ["name", "channel", "min_pax", "pax"])
+      expect(ui, `${field} must go through editOp`).not.toContain(`onChange={(e) => setOp({ ...op, ${field}: e.target.value })}`);
+    // ...and the price/currency path clears it too when no pick is active
+    expect(ui).toContain('if (!pickId) { setOp(next); clearPickOutput(); return; }');
+  });
+
+  it("a hand-edited derived field is never recomputed over", () => {
+    // Cost/pp, Guide% and TL% are what a pick DERIVES. The moment a human types one it is theirs:
+    // a later price or currency correction must recompute AROUND it, not replace their number.
+    expect(ui).toContain('function editOpDerived(field: "cost_pp" | "guide_pct" | "tl_pct", value: string)');
+    expect(ui).toContain("setTouched((prev) => ({ ...prev, [field]: true }));");
+    expect(ui).toContain("if (!touched.guide_pct) derived.guide_pct = String(d.guide_pct);");
+    expect(ui).toContain("if (!touched.tl_pct) derived.tl_pct = String(d.tl_pct);");
+    expect(ui).toContain('if (changed === "currency" && !touched.cost_pp) derived.cost_pp = String(d.cost_pp);');
+    // the three derived inputs actually use it...
+    for (const field of ["cost_pp", "guide_pct", "tl_pct"])
+      expect(ui, `${field} must be marked as the operator's when typed`).toContain(`editOpDerived("${field}", e.target.value)`);
+    // ...and a NEW pick takes charge of the whole row again
+    expect(ui).toContain("setTouched({});");
+  });
+});
+
+describe("D1-B invariant — the saved note is INTERNAL and must never reach a document", () => {
+  // optional_tour.note now carries the operator's unfinished-work warnings ("this catalogue cost
+  // is for the whole group, divide it yourself"). Those are OUR working notes, not the partner's,
+  // and they sit next to cost figures. D1-B will put optionals on documents; this is the guard
+  // rail it must not quietly step over.
+  //
+  // THE INVARIANT: never render optional_tour.note on a partner-facing surface.
+  const DOCUMENT_SURFACES: string[][] = [
+    ["app", "reservations", "[id]", "voucher", "page.tsx"],
+    ["app", "reservations", "[id]", "final-itinerary", "page.tsx"],
+    ["app", "reservations", "[id]", "rooming-list", "page.tsx"],
+    ["app", "reservations", "[id]", "guide-sheet", "page.tsx"],
+    ["app", "quotations", "[id]", "sales-itinerary", "page.tsx"],
+  ];
+
+  it("no document surface reads optional_tour at all", () => {
+    for (const parts of DOCUMENT_SURFACES) {
+      const src = read(...parts);
+      expect(
+        src.length,
+        `${parts.join("/")} must exist — if a document route is renamed, this list has to follow it`,
+      ).toBeGreaterThan(0);
+      expect(src, `${parts.join("/")} must not read optional_tour: its note is internal`).not.toContain("optional_tour");
+    }
+  });
+
+  it("and no document surface pulls in the optionals pick module", () => {
+    for (const parts of DOCUMENT_SURFACES) {
+      const src = read(...parts);
+      for (const banned of ["optionalPick", "noteWithWarnings", "UNCONFIRMED_OPTIONAL"])
+        expect(src, `${parts.join("/")} must not import ${banned}`).not.toContain(banned);
+    }
   });
 });

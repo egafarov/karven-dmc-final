@@ -134,14 +134,31 @@ function joinNote(parts: (string | null | undefined)[]): string {
  *  `optional_tour` is read by no voucher, invoice or itinerary generator, so nothing here can
  *  reach a partner document.
  *
- *  When the two together exceed what the server stores, the DESCRIPTION is trimmed and the
- *  warnings are kept whole: half a warning is worse than half a description. */
+ *  When the two together exceed what the server stores the WARNINGS win: the description is
+ *  trimmed first, and if even the warnings do not all fit, whole ones are dropped from the END.
+ *  A warning cut mid-sentence is worse than an absent one, because it still reads as complete -
+ *  "...is 400.00 for the whole gr" tells the operator nothing and looks like it did. */
 export function noteWithWarnings(note: string, notCarried: readonly string[]): string {
-  const warn = notCarried.map((w) => `CHECK: ${w}`).join(" · ");
-  if (!warn) return capNote((note ?? "").trim());
   const desc = (note ?? "").trim();
-  const room = NOTE_MAX - warn.length - 3; // 3 = the " · " that would join them
-  if (!desc || room <= 0) return capNote(warn);
+  const marks = notCarried.map((w) => `CHECK: ${w}`);
+  if (!marks.length) return capNote(desc);
+
+  // Fit whole warnings, in order, and stop at the first one that will not fit.
+  const kept: string[] = [];
+  let used = 0;
+  for (const mark of marks) {
+    const cost = kept.length ? mark.length + 3 : mark.length; // 3 = the " · " joiner
+    if (used + cost > NOTE_MAX) break;
+    kept.push(mark);
+    used += cost;
+  }
+  // Degenerate case: a SINGLE warning longer than the whole note. A cut warning still beats no
+  // warning at all, so this one branch accepts the cut rather than storing silence.
+  if (!kept.length) return capNote(marks[0]);
+
+  const warn = kept.join(" · ");
+  const room = NOTE_MAX - warn.length - 3;
+  if (!desc || room <= 0) return warn;
   return desc.length <= room ? `${desc} · ${warn}` : `${desc.slice(0, room)} · ${warn}`;
 }
 
@@ -263,11 +280,23 @@ export function pickLandmark(row: CatalogLandmark, override: PickOverride = {}):
   const paid = row.paid !== false;
   const fee = paid ? round2(n(row.fee)) : 0;
 
-  notCarried.push(
-    fee > 0
-      ? `The entrance fee ${money(fee, catalogueCurrency)} was entered as the COST per person. Set your own selling price — a landmark has no price of its own.`
-      : `This landmark has no entrance fee. Set the selling price and any cost yourself.`,
-  );
+  // The fee IS carried - into COST. That is a conversion that happened, so it belongs with the
+  // conversions, and it stays true whether or not a selling price has been set yet.
+  if (fee > 0) {
+    converted.push(
+      `The entrance fee ${money(fee, catalogueCurrency)} was carried as the COST per person, not as a price — a landmark has no selling price of its own.`,
+    );
+  }
+  // ...and only a row that STILL has no price needs to be told to set one. Once the operator has
+  // priced it, repeating "set your own selling price" is simply false, and a warning that is
+  // visibly wrong is how an operator learns to ignore the amber list.
+  if (pricePP <= 0) {
+    notCarried.push(
+      fee > 0
+        ? `This row has no selling price yet. Set your own selling price — the entrance fee is what the entrance COSTS you, not what you charge for it.`
+        : `This landmark has no entrance fee. Set the selling price and any cost yourself.`,
+    );
+  }
 
   // The operator may have changed the row's currency after picking. The fee number stays what the
   // catalogue said, so under a different currency it now MEANS something else. Never silently

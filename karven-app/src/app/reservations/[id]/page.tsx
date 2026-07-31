@@ -6,6 +6,7 @@ import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
 import { resolveCatalogCountryCode } from "@/lib/catalog/countryScope";
+import type { CatalogOptional, CatalogOptionalCost } from "@/lib/reservation/optionalPick";
 import { attentionFlags } from "@/lib/reservation/cockpit";
 import { holdDeadlineAlert, holdAlertText } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
@@ -49,7 +50,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     { data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments },
     { data: commissions }, { data: days }, { data: holds }, { data: optionals }, { data: guideCash },
     { data: allBlackouts }, { data: noteRows },
-    { data: optionalCatalog }, { data: landmarks },
+    { data: optionalCatalog, error: optionalCatalogError }, { data: landmarks, error: landmarkError },
   ] = await Promise.all([
     supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name"),
     supabase.from("office").select("id, code, name, countries").order("code"),
@@ -75,20 +76,27 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     // offered for a new booking; rows already ON a reservation are unaffected, they are copies.
     // `country` is FREE TEXT on both (0077 explicitly excluded optionals/landmarks from the
     // controlled country_code). It is used to LABEL and to ORDER the picker, never to filter.
-    supabase.from("optional_catalog").select("id, name, city, country, type, description, price_pp, currency, min_pax, guide_kind, guide_val, tl_kind, tl_val, op_kind, op_val, validity_note").eq("active", true).order("name"),
+    supabase.from("optional_catalog").select("id, name, city, country, type, description, price_pp, currency, min_pax, guide_kind, guide_val, tl_kind, tl_val, op_kind, op_val, validity_note, optional_catalog_cost(optional_id, label, basis, amount, currency)").eq("active", true).order("name"),
     supabase.from("landmark").select("id, name, city, country, type, paid, fee, currency, duration_min, closed_days, museum_guide_required, museum_guide_cost, museum_guide_currency, description").eq("active", true).order("city").order("name"),
   ]);
 
-  // D1-A - cost lines ONLY for catalogue entries that are actually offered. Reading every
-  // optional_catalog_cost row in the tenant on every reservation open is a whole-table read for
-  // rows the picker can never reach; `optional_id` is indexed (0047), so this is a keyed read
-  // instead. It costs ONE sequential round trip, because the ids are not known until the
-  // catalogue query above returns - and no round trip at all when the catalogue is empty.
-  const activeOptionalIds = (optionalCatalog ?? []).map((c) => c.id as string);
-  const optionalCostRes = activeOptionalIds.length
-    ? await supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency").in("optional_id", activeOptionalIds)
-    : null;
-  const optionalCatalogCosts = optionalCostRes?.data ?? [];
+  // D1-A - the cost lines come back NESTED inside their own catalogue row (a PostgREST embed
+  // over the 0047 foreign key). No second round trip, and no ?in=(...) URL that grows with the
+  // catalogue until something in front of the database truncates it. RLS still applies to the
+  // embedded table, so this reads exactly what a separate query would have read.
+  //
+  // The error is checked EXPLICITLY, because the two failure modes are not the same thing: an
+  // empty catalogue means "there is nothing to pick", a FAILED read means "we do not know what
+  // there is". Treating the second as the first would hand the operator a picker whose costs are
+  // quietly missing, and a prefill with absent costs overstates every margin it fills in.
+  const catalogUnavailable = !!optionalCatalogError || !!landmarkError;
+  const catalogRows = (optionalCatalog ?? []) as unknown as (CatalogOptional & { optional_catalog_cost?: CatalogOptionalCost[] | null })[];
+  const optionalCatalogCosts: CatalogOptionalCost[] = catalogRows.flatMap((row) => row.optional_catalog_cost ?? []);
+  const optionalCatalogRows: CatalogOptional[] = catalogRows.map((row) => {
+    const flat: CatalogOptional & { optional_catalog_cost?: unknown } = { ...row };
+    delete flat.optional_catalog_cost; // the nested copy must not be serialised to the browser twice
+    return flat;
+  });
 
   // D1-A - which country is this booking actually operating in? `reservation` has NO country
   // column of its own (checked across every migration), so this is DERIVED and never guessed:
@@ -370,9 +378,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
       holds={holds ?? []}
       optionals={optionals ?? []}
-      optionalCatalog={optionalCatalog ?? []}
-      optionalCatalogCosts={optionalCatalogCosts ?? []}
-      landmarks={landmarks ?? []}
+      optionalCatalog={catalogUnavailable ? [] : optionalCatalogRows}
+      optionalCatalogCosts={catalogUnavailable ? [] : optionalCatalogCosts}
+      landmarks={catalogUnavailable ? [] : (landmarks ?? [])}
+      catalogUnavailable={catalogUnavailable}
       activeCountryCode={activeCountryCode}
       guideCash={guideCash ?? []}
       brands={brands ?? []}
