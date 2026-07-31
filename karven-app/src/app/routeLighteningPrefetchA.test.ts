@@ -18,18 +18,33 @@ import { join } from "node:path";
 //    recursively render the component tree up until we encounter that loading component, and then
 //    stop."
 //
-// PPR is off (next.config.ts is an empty NextConfig), there is no middleware, the only layout is
-// the static root one, and there is no `generateMetadata` anywhere — so a prefetch in this app
-// never reaches a page's data fetching. Not on any route.
+// PPR is off (next.config.ts is an empty NextConfig), the only layout is the static root one, and
+// there is no `generateMetadata` anywhere — so a prefetch in this app never reaches a page's data
+// fetching. Not on any route.
 //
-// WHAT A PREFETCH DOES COST HERE — corrected after review, because the first draft of this file
-// said "one HTTP request" and that is wrong for exactly the routes this slice targets:
+// THERE IS MIDDLEWARE, THOUGH, and the first draft of this file wrongly said there was none.
+// Next 16 renamed the convention: it is `src/proxy.ts`, not `middleware.ts`, which is why a search
+// for the old filename came back empty. Its matcher excludes only `_next/static`, `_next/image`,
+// the favicon and image files — so it runs on EVERY RSC prefetch request, and it awaits
+// `updateSession()` -> `supabase.auth.getUser()`, a network call to Supabase Auth, before Next
+// renders anything at all. Review caught this, and it makes the case for the slice STRONGER, not
+// weaker: a prefetch is not a cheap static payload, it is an auth round trip plus whatever Next
+// does next.
+//
+// WHAT A PREFETCH DOES COST HERE — also corrected after review, because the first draft said "one
+// HTTP request" and that is wrong for exactly the routes this slice targets:
 //   * Route with NO loading boundary in its tree -> ONE request, answered with router state only.
 //   * Route WITH a loading boundary -> TWO requests: the route tree, then a second one under
 //     FetchStrategy.LoadingBoundary (`client/components/segment-cache/scheduler.js`, taken because
 //     `supportsPerSegmentPrefetching` is false with PPR off) that renders down to the boundary.
 //     /reservations/[id], /partners/[id], /reservations/[id]/final-itinerary and
 //     /reservations/[id]/rooming-list are all in this second, more expensive class.
+//   * Every one of those requests is preceded by the proxy hop described above.
+// NOTE that `src/app/loading.tsx` (added by the same review round, so a click into an unrelated
+// route subtree is not left with a dead screen) means EVERY route now has a boundary in its tree,
+// so the short-circuit branch no longer applies anywhere. That costs a second request on the links
+// that still prefetch — and buys a render of two static files, which is the cheapest render in the
+// app. The trade is stated in that file.
 // Also corrected: prefetching is NOT unbounded. `scheduler.js` caps concurrent prefetches at 4,
 // and `links.js` cancels a queued task when its link leaves the viewport. Scrolling fast past 300
 // rows does not fire 1500 requests; it fires roughly one per link that comes to rest, four at a
@@ -90,10 +105,38 @@ function linkTags(src: string): { tag: string; at: number }[] {
   return out;
 }
 
-const hrefOf = (tag: string): string => {
-  const m = tag.match(/href=(\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*")/);
-  return m ? m[1] : "(none)";
-};
+/** The href expression of a `<Link …>` tag — brace-counted, the same way `linkTags` scans the tag.
+ *
+ *  Returns `null` when the tag HAS an href the parser could not delimit. Callers must FAIL on that,
+ *  never skip it. This is the bug review found: the old regex allowed at most one level of nesting,
+ *  so an href containing a nested template hole (`` `/a/${f(`${x}`)}` ``) did not match, `hrefOf`
+ *  quietly answered "(none)", and the link dropped straight out of the per-row scan — silently
+ *  exempting exactly the kind of complex row link the scan exists to catch. A guard that cannot
+ *  read a line must say so, not wave it through. */
+function hrefOf(tag: string): string | null {
+  const k = tag.indexOf("href=");
+  if (k === -1) return null;
+  const i = k + "href=".length;
+  const q = tag[i];
+  if (q === '"' || q === "'") {
+    const end = tag.indexOf(q, i + 1);
+    return end === -1 ? null : tag.slice(i, end + 1);
+  }
+  if (q !== "{") return null;
+  // `${` contributes its own `{` and its closing `}`, so template holes stay balanced and nesting
+  // works to any depth.
+  let depth = 0;
+  for (let j = i; j < tag.length; j++) {
+    if (tag[j] === "{") depth++;
+    else if (tag[j] === "}" && --depth === 0) return tag.slice(i, j + 1);
+  }
+  return null;
+}
+
+/** Tags whose href this guard genuinely cannot classify and that a human has signed off as fixed
+ *  (one link, not one per row). EMPTY today — every `<Link>` in the touched files parses. It exists
+ *  so that the only way past the parser is an explicit, reviewed entry. */
+const UNPARSEABLE_HREF_EXCEPTIONS: Record<string, string[]> = {};
 
 /** file -> the exact href literals that must NOT prefetch, and HOW MANY times each must appear.
  *  The count is pinned, not merely presence: `hits.length > 0` let a deleted duplicate through
@@ -123,10 +166,20 @@ const ROW_UNIQUE: Record<string, Array<[string, number]>> = {
 /** Row-unique links that deliberately KEEP their prefetch, with the reason. Anything the generic
  *  scan finds must be listed here, so a future exception has to be argued in writing. */
 const DELIBERATE_EXCEPTIONS: Record<string, string[]> = {
-  // `unpaid.slice(0, 8)` — eight bounded rows are not the unpaginated-list problem, /invoices/[id]
-  // has no loading boundary so its prefetch is already the cheapest shape there is, and turning it
-  // off would only lengthen a click that shows nothing meanwhile. Review reverted this one.
+  // FIXED COUNT — the same reason the navigation cards, the sort headers and the toolbars keep
+  // theirs. `unpaid.slice(0, 8)` can never render more than eight of these however many invoices
+  // exist, so the link does not multiply with the data. The rule turns prefetch off where the row
+  // count is UNBOUNDED; a hard cap of eight is outside it. Review reverted this one.
   "app/dashboard/page.tsx": ["href={`/invoices/${i.id}`}"],
+  // FIXED COUNT — the "clear filters" link in the report's filter form: one per page, rendered
+  // only while `filtersActive`. It interpolates the current period, so it trips the `${` heuristic
+  // even though it multiplies with nothing.
+  //
+  // Worth recording HOW this entry came to exist: it was not found by reading the file. The old
+  // one-level regex could not parse its nested template holes, silently answered "(none)", and
+  // dropped the link out of the scan entirely. Fixing the parser (review's finding 3) surfaced it
+  // on the first run — which is the point of failing loudly instead of skipping.
+  "app/reports/page.tsx": ["href={`/reports?from=${from}&to=${to}"],
 };
 
 describe("Route-lightening A — pinned row-unique links do not prefetch", () => {
@@ -149,10 +202,25 @@ describe("Route-lightening A — the rule holds for links nobody has written yet
   // someone adds a sixth document icon to the reservations row and the guard stays green. This
   // scan is the load-bearing one — it states the rule as a property rather than a list.
   for (const file of TOUCHED) {
-    it(`${file} — every <Link> with a per-row href carries prefetch={false}`, () => {
+    it(`${file} — every <Link> href parses, and per-row hrefs carry prefetch={false}`, () => {
       const allowed = DELIBERATE_EXCEPTIONS[file] ?? [];
-      for (const { tag } of linkTags(read(...file.split("/")))) {
+      const unparseableOk = UNPARSEABLE_HREF_EXCEPTIONS[file] ?? [];
+      const tags = linkTags(read(...file.split("/")));
+      expect(tags.length, `${file}: no <Link> found at all — did the file move?`).toBeGreaterThan(0);
+      for (const { tag } of tags) {
+        if (!tag.includes("href=")) continue; // a <Link> with no href is not a navigation
         const href = hrefOf(tag);
+        // FAIL, do not skip. An href this guard cannot delimit is the one shape most likely to be
+        // a complicated per-row link, and silently exempting it is how the rule rots.
+        if (href === null) {
+          expect(
+            unparseableOk.some((a) => tag.includes(a)),
+            `${file}: this <Link> has an href the guard cannot parse. Classify it by hand and add ` +
+              `it to UNPARSEABLE_HREF_EXCEPTIONS with a reason, or give it prefetch={false} — ` +
+              `do not let it fall out of the scan: ${tag.slice(0, 140)}`,
+          ).toBe(true);
+          continue;
+        }
         // `${` means the href is interpolated per row. A bare call such as
         // constructorQuoteHref(p.id) is covered by the pinned list above instead.
         if (!href.includes("${")) continue;
@@ -164,6 +232,21 @@ describe("Route-lightening A — the rule holds for links nobody has written yet
       }
     });
   }
+
+  it("the href parser survives nesting that defeated the first version", () => {
+    // Review's finding 3, pinned as a behaviour rather than a promise. The old regex allowed one
+    // level of braces; each of these has more, and each must come back whole.
+    const cases: Array<[string, string | null]> = [
+      ['<Link href="/quote" className="x">', '"/quote"'],
+      ["<Link href={`/a/${r.id}`}>", "{`/a/${r.id}`}"],
+      ["<Link href={`/a/${f(`${x.y}`)}/b`} prefetch={false}>", "{`/a/${f(`${x.y}`)}/b`}"],
+      ["<Link href={g({ a: { b: 1 } })}>", "{g({ a: { b: 1 } })}"],
+      ["<Link href={`/a/${r.id}`} onClick={(e) => e.stopPropagation()}>", "{`/a/${r.id}`}"],
+      ["<Link className='x'>", null], // no href at all
+      ["<Link href={`/a/${r.id}", null], // truncated — must report failure, not guess
+    ];
+    for (const [tag, want] of cases) expect(hrefOf(tag), tag).toBe(want);
+  });
 });
 
 describe("Route-lightening A — fixed-count links keep prefetching", () => {
@@ -193,6 +276,10 @@ describe("Route-lightening A — fixed-count links keep prefetching", () => {
 
 describe("Route-lightening A — the boundaries that make a click bearable must stay", () => {
   const LOADING = [
+    // The ROOT boundary, added by the review round. It is the only one that covers a click from
+    // /dashboard or /reports into /reservations/[id] — a jump between unrelated route subtrees,
+    // where no other boundary exists and the screen was left dead until the server answered.
+    "app/loading.tsx",
     "app/reservations/loading.tsx",
     "app/reservations/[id]/loading.tsx",
     "app/reservations/[id]/final-itinerary/loading.tsx",
@@ -235,6 +322,24 @@ describe("Route-lightening A — scope", () => {
         `${f} belongs to the D1 lane and must not be edited by this slice`,
       ).not.toContain("ROUTE-LIGHTENING A");
     }
+  });
+
+  it("the proxy really does run on prefetches — the fact this guard's rationale rests on", () => {
+    // The first draft claimed "there is no middleware", having searched for the Next 15 filename.
+    // Next 16 calls it proxy.ts. If this ever stops being true the cost model above changes, so it
+    // is pinned rather than asserted in prose.
+    const proxy = readFileSync(join(SRC, "proxy.ts"), "utf8");
+    expect(proxy, "src/proxy.ts must still export the proxy entry point").toMatch(
+      /export\s+async\s+function\s+proxy/,
+    );
+    // The matcher excludes only static assets — every page/RSC request, prefetch included, goes
+    // through it. If someone narrows it, the auth-hop-per-prefetch argument weakens and this
+    // should be re-read rather than silently inherited.
+    expect(proxy, "the proxy matcher must still cover page routes").toContain("_next/static");
+    const helper = readFileSync(join(SRC, "lib", "supabase", "middleware.ts"), "utf8");
+    expect(helper, "the proxy still awaits an auth round trip per request").toContain(
+      "supabase.auth.getUser()",
+    );
   });
 
   it("the /holds precedent this slice generalises is one link, not two coincidences", () => {

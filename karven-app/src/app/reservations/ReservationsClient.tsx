@@ -196,20 +196,31 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                       <td className={`${CELL} font-mono text-xs font-semibold`}>
                         {/* ROUTE-LIGHTENING A — `prefetch={false}` on every link whose href is UNIQUE PER ROW.
                             A default <Link> prefetches when it enters the viewport, and this list is not
-                            paginated, so scrolling a few hundred reservations fires one RSC request per row
-                            per link — five here — against the same serverless pool that has to serve the
-                            genuinely heavy reservation render. Identical hrefs (the toolbar links above)
-                            collapse to one entry in the router cache and are therefore left alone: only
-                            row-unique hrefs multiply. Same rule, same reason as the /holds board (S3e-6).
+                            paginated. Identical hrefs (the toolbar links above) collapse to one entry in
+                            the router cache and are therefore left alone: only row-unique hrefs multiply.
+                            Same rule, same reason as the /holds board (S3e-6).
 
-                            THE COST, stated honestly because review caught the first version overstating
-                            it: reservations/[id]/loading.tsx does NOT appear instantly any more. That
-                            skeleton lives in the [id] segment's payload, which is exactly what the
-                            prefetch used to have waiting. On click the operator now sees the nearest
-                            boundary the client already holds — reservations/loading.tsx, the LIST
-                            skeleton — for one round trip, and a screen reader hears "Loading
-                            reservations…" rather than "Loading reservation…". That is a real, small
-                            regression, accepted because the alternative it buys against is a 503.
+                            WHAT IT ACTUALLY COSTS — the first draft of this comment said "one RSC request
+                            per row per link, five here", and review showed that is not how the scheduler
+                            behaves. The honest model:
+                              · prefetches run at most FOUR at a time, and a queued task is CANCELLED when
+                                its link leaves the viewport — so a fast scroll past 300 rows does not fire
+                                1500 requests, it fires roughly one per link that comes to rest;
+                              · the four routes these rows point at all sit under reservations/[id]/, which
+                                owns a loading boundary, so each costs TWO requests (route tree, then a
+                                render down to that boundary) rather than one;
+                              · and EVERY one of those requests first runs src/proxy.ts, which awaits
+                                supabase.auth.getUser() — a network call to Supabase Auth per prefetch,
+                                before Next renders anything at all.
+                            That last point is why this is worth doing: the cost is not a cheap static
+                            payload, it is an auth round trip plus a boundary render, multiplied by the
+                            links that settle in the viewport.
+
+                            THE PRICE PAID: reservations/[id]/loading.tsx no longer appears instantly — it
+                            lives in the [id] segment payload the prefetch used to hold. The click now
+                            shows the nearest boundary the client already has (reservations/loading.tsx,
+                            the LIST skeleton) for one round trip, and a screen reader hears "Loading
+                            reservations…" rather than "Loading reservation…". Small, real, accepted.
                             Giving voucher/ and guide-sheet/ their own loading.tsx would remove it. */}
                         <Link href={`/reservations/${r.id}`} prefetch={false} className="text-[#0c6f84] hover:underline">{r.code}</Link>
                         <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
