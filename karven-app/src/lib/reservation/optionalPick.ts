@@ -21,6 +21,10 @@ export interface CatalogOptional {
   id: string;
   name: string;
   city?: string | null;
+  /** FREE TEXT (0047). optional_catalog was EXPLICITLY excluded from the 0077 controlled
+   *  `country_code` columns, so this is the only country this catalogue has. It is resolved to a
+   *  code in the picker for ORDERING and labelling only — never to filter a row out. */
+  country?: string | null;
   type?: string | null;            // 'excursion' | 'meal'
   description?: string | null;
   price_pp?: number | null;
@@ -52,6 +56,8 @@ export interface CatalogLandmark {
   id: string;
   name: string;
   city?: string | null;
+  /** FREE TEXT (0041) — same story as optional_catalog above: excluded from 0077, ordering only. */
+  country?: string | null;
   type?: string | null;
   paid?: boolean | null;
   fee?: number | null;
@@ -62,6 +68,18 @@ export interface CatalogLandmark {
   museum_guide_cost?: number | null;
   museum_guide_currency?: string | null;
   description?: string | null;
+}
+
+/** What the OPERATOR has since typed over the prefill.
+ *
+ *  Both of these are inputs to the arithmetic, not decorations: a guide/TL commission held in the
+ *  catalogue as a fixed amount becomes a percentage OF THE PRICE, and catalogue cost lines are
+ *  only summed when their currency matches the row's. So when the operator corrects either one
+ *  after picking, the pick has to be recomputed against what they now say — otherwise the
+ *  percentages, the cost, and the sentences on screen describe a price that is no longer there. */
+export interface PickOverride {
+  price_pp?: number;
+  currency?: string;
 }
 
 /** The subset of `optional_tour` a pick can fill. Mirrors optionalActions.OptionalInput. */
@@ -107,6 +125,26 @@ function joinNote(parts: (string | null | undefined)[]): string {
   return capNote(parts.map((p) => (p ?? "").trim()).filter(Boolean).join(" · "));
 }
 
+/** The note actually STORED on the reservation optional: the catalogue's own words plus the
+ *  warnings the pick produced.
+ *
+ *  A warning that lives only in the browser dies at the next page load, and these particular
+ *  warnings are unfinished work — "this catalogue cost is for the whole group, divide it
+ *  yourself". Whoever opens the reservation next needs to see them, so they travel with the row.
+ *  `optional_tour` is read by no voucher, invoice or itinerary generator, so nothing here can
+ *  reach a partner document.
+ *
+ *  When the two together exceed what the server stores, the DESCRIPTION is trimmed and the
+ *  warnings are kept whole: half a warning is worse than half a description. */
+export function noteWithWarnings(note: string, notCarried: readonly string[]): string {
+  const warn = notCarried.map((w) => `CHECK: ${w}`).join(" · ");
+  if (!warn) return capNote((note ?? "").trim());
+  const desc = (note ?? "").trim();
+  const room = NOTE_MAX - warn.length - 3; // 3 = the " · " that would join them
+  if (!desc || room <= 0) return capNote(warn);
+  return desc.length <= room ? `${desc} · ${warn}` : `${desc.slice(0, room)} · ${warn}`;
+}
+
 /** Guide / TL commission. The catalogue stores either a percentage or a fixed amount per person;
  *  the reservation row has only a percentage. A fixed amount converts EXACTLY when there is a
  *  selling price to take a percentage of — and not at all when the price is zero, because x/0 is
@@ -140,12 +178,19 @@ function commissionPct(
   return 0;
 }
 
-/** Pick a catalogue optional (and its cost lines) into a reservation optional. */
-export function pickCatalogOptional(row: CatalogOptional, costs: CatalogOptionalCost[] = []): PickResult {
+/** Pick a catalogue optional (and its cost lines) into a reservation optional.
+ *
+ *  `override` carries what the operator has typed since picking. Recomputing against it is what
+ *  keeps the percentages, the cost and the sentences describing the SAME price. */
+export function pickCatalogOptional(
+  row: CatalogOptional,
+  costs: CatalogOptionalCost[] = [],
+  override: PickOverride = {},
+): PickResult {
   const converted: string[] = [];
   const notCarried: string[] = [];
-  const currency = cur(row.currency);
-  const pricePP = round2(n(row.price_pp));
+  const currency = override.currency !== undefined ? cur(override.currency) : cur(row.currency);
+  const pricePP = override.price_pp !== undefined ? round2(n(override.price_pp)) : round2(n(row.price_pp));
 
   // Only this optional's own cost lines, and only the ones this row can actually hold.
   const mine = costs.filter((c) => c.optional_id === row.id);
@@ -209,17 +254,29 @@ export function pickCatalogOptional(row: CatalogOptional, costs: CatalogOptional
  *  A landmark fee is what KARVEN PAYS to get the group in. It is a COST. Copying it into Price/pp
  *  would sell the entrance at exactly cost and show a zero margin as if that were a decision
  *  somebody made. The selling price is left at zero and the operator is told to set it. */
-export function pickLandmark(row: CatalogLandmark): PickResult {
+export function pickLandmark(row: CatalogLandmark, override: PickOverride = {}): PickResult {
+  const converted: string[] = [];
   const notCarried: string[] = [];
-  const currency = cur(row.currency);
+  const catalogueCurrency = cur(row.currency);
+  const currency = override.currency !== undefined ? cur(override.currency) : catalogueCurrency;
+  const pricePP = override.price_pp !== undefined ? round2(n(override.price_pp)) : 0;
   const paid = row.paid !== false;
   const fee = paid ? round2(n(row.fee)) : 0;
 
   notCarried.push(
     fee > 0
-      ? `The entrance fee ${money(fee, currency)} was entered as the COST per person. Set your own selling price — a landmark has no price of its own.`
+      ? `The entrance fee ${money(fee, catalogueCurrency)} was entered as the COST per person. Set your own selling price — a landmark has no price of its own.`
       : `This landmark has no entrance fee. Set the selling price and any cost yourself.`,
   );
+
+  // The operator may have changed the row's currency after picking. The fee number stays what the
+  // catalogue said, so under a different currency it now MEANS something else. Never silently
+  // reinterpreted, because that is a cost figure feeding the P&L.
+  if (fee > 0 && currency !== catalogueCurrency) {
+    notCarried.push(
+      `The entrance fee was recorded in ${catalogueCurrency} and this row is now in ${currency}. The number was NOT converted — check Cost/pp and convert it yourself.`,
+    );
+  }
 
   // The catalogue does not say whether the museum's own guide is charged per person or per visit,
   // and the two differ by the size of the group. Adding it to a per-person cost on a guess would
@@ -242,7 +299,7 @@ export function pickLandmark(row: CatalogLandmark): PickResult {
     draft: {
       name: (row.name ?? "").trim() || "Landmark",
       channel: "on_site",
-      price_pp: 0,
+      price_pp: pricePP,
       cost_pp: fee,
       currency,
       min_pax: 0,
@@ -257,7 +314,7 @@ export function pickLandmark(row: CatalogLandmark): PickResult {
         row.description,
       ]),
     },
-    converted: [],
+    converted,
     notCarried,
   };
 }

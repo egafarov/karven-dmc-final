@@ -93,8 +93,8 @@ describe("D1-A - optionals & landmarks foundation", () => {
   it("the page sends the catalogue, active-only, without naming the supplier behind it", () => {
     // Active-only matches what the constructor and quote pages already do: a retired catalogue
     // entry must not be pickable on a live reservation.
-    const optSel = page.slice(page.indexOf('supabase.from("optional_catalog")'), page.indexOf('supabase.from("optional_catalog_cost")'));
-    expect(optSel.length, "the optional_catalog query must come before its cost query").toBeGreaterThan(50);
+    const optSel = page.slice(page.indexOf('supabase.from("optional_catalog")'), page.indexOf('supabase.from("landmark")'));
+    expect(optSel.length, "the optional_catalog query must come before the landmark query").toBeGreaterThan(50);
     expect(optSel).toContain('.eq("active", true)');
     const lmSel = page.slice(page.indexOf('supabase.from("landmark")'));
     expect(lmSel.slice(0, 400)).toContain('.eq("active", true)');
@@ -102,9 +102,11 @@ describe("D1-A - optionals & landmarks foundation", () => {
     // The cost rows carry the AMOUNTS a prefill needs and nothing that names a third party. The
     // reservation screen opens for every role, and its props are serialised into the browser, so a
     // column fetched "just in case" is a column published to everyone who can open a booking.
-    const costSel = page.slice(page.indexOf('supabase.from("optional_catalog_cost")'), page.indexOf('supabase.from("landmark")'));
-    expect(costSel.length, "the cost query must sit between the catalogue and landmark queries").toBeGreaterThan(50);
-    expect(costSel, "supplier is not rendered anywhere, so it must not be fetched").not.toContain("supplier");
+    // The cost query is no longer in the batch at all - it is keyed on the active catalogue ids
+    // (pinned by the review-fix test below). It still must not name a third party.
+    const costSel = page.slice(page.indexOf('supabase.from("optional_catalog_cost")'));
+    expect(costSel.length, "the cost query must exist").toBeGreaterThan(50);
+    expect(costSel.slice(0, 200), "supplier is not rendered anywhere, so it must not be fetched").not.toContain("supplier");
     expect(pick, "the pick type must not describe a column the page does not fetch").not.toContain("supplier?:");
   });
 
@@ -160,10 +162,90 @@ describe("D1-A - optionals & landmarks foundation", () => {
 
   it("the note that will be saved is shown before it is saved, and both sides cap it the same", () => {
     expect(ui).toContain("This note will be saved with the optional:");
-    expect(ui).toContain("note: pickNote || undefined");
+    expect(ui).toContain("note: noteWithWarnings(pickNote, addWarnings) || undefined");
     // If the screen showed 1500 characters and the server stored 1000, the operator would believe
     // they had saved a validity rule that was silently cut in half.
     expect(actions).toContain("cap(input.note, 1000)");
     expect(pick).toContain("const NOTE_MAX = 1000;");
+  });
+});
+
+describe("D1-A — review fixes", () => {
+  it("changing the price or the currency recomputes the pick instead of leaving it stale", () => {
+    // Both feed the arithmetic. While these two inputs called setOp directly, the form kept
+    // percentages taken from a price that was no longer in the box - the screen showed one number
+    // and the saved row paid another.
+    expect(ui).toContain('onChange={(e) => repick({ ...op, price_pp: e.target.value }, "price")}');
+    expect(ui).toContain('onChange={(e) => repick({ ...op, currency: e.target.value }, "currency")}');
+    expect(ui).toContain('function repick(next: typeof op, changed: "price" | "currency")');
+    // the recompute goes back to the SAME catalogue row, against what the operator now says
+    expect(ui).toContain("res = pickLandmark(l, override)");
+    expect(ui).toContain("res = pickCatalogOptional(c, optionalCatalogCosts, override)");
+    // Cost/pp follows a CURRENCY change only: which cost lines qualify is a currency question,
+    // never a price one. Recomputing it on every price keystroke would erase a hand-typed cost.
+    expect(ui).toContain('...(changed === "currency" ? { cost_pp: String(d.cost_pp) } : {})');
+    // ...and the pure module genuinely accepts the override rather than the client faking it
+    expect(pick).toContain("override: PickOverride = {}");
+    expect(pick).toContain("export interface PickOverride");
+  });
+
+  it("the warnings survive Add — in the saved note AND on the screen", () => {
+    expect(ui).toContain("note: noteWithWarnings(pickNote, addWarnings) || undefined");
+    // A successful add must NOT wipe the warnings it has just saved: they are unfinished work.
+    const addStart = ui.indexOf("const addOp = () =>");
+    expect(addStart, "addOp must exist").toBeGreaterThan(0);
+    const addBlock = ui.slice(addStart, ui.indexOf("UNCONFIRMED_OPTIONAL_ADD); };", addStart));
+    expect(addBlock.length, "the addOp statement must be found whole").toBeGreaterThan(100);
+    expect(addBlock, "a successful add must not wipe the warnings it just saved").not.toContain("clearPickOutput()");
+    expect(addBlock).toContain('setAddedFor(addWarnings.length ? addName : "")');
+    // ...and the screen says where they now live, so they read as saved rather than as leftovers.
+    expect(ui).toContain("Saved in the note of <b>{addedFor}</b>");
+    expect(pick).toContain("export function noteWithWarnings(");
+  });
+
+  it("country LABELS and ORDERS the picker, and never filters it", () => {
+    expect(ui).toContain("sortByCountryRelevance(withCountry(optionalCatalog), props.activeCountryCode)");
+    expect(ui).toContain("sortByCountryRelevance(withCountry(landmarkCatalog), props.activeCountryCode)");
+    expect(ui).toContain("resolveCatalogCountryCode(row.country)");
+    expect(ui).toContain("placeLabel(c.city, c.country_code, c.country)");
+    expect(ui).toContain("placeLabel(l.city, l.country_code, l.country)");
+    // NO hard filter. A group crossing Azerbaijan and Georgia must still reach the other
+    // country's catalogue; ordering is a convenience, hiding a row is a wrong booking.
+    for (const banned of [".filter((c) => c.country", ".filter((l) => l.country", "isCrossCountry"])
+      expect(ui, `${banned} would hide a cross-border catalogue row`).not.toContain(banned);
+    // and both catalogues actually fetch the column the label needs
+    expect(page).toContain('supabase.from("optional_catalog").select("id, name, city, country,');
+    expect(page).toContain('supabase.from("landmark").select("id, name, city, country,');
+  });
+
+  it("the reservation's own country is DERIVED, never invented", () => {
+    // `reservation` has no country column (checked across every migration), so the context is
+    // spelled out: the lead co-work segment, else a single-country office, else null. A null
+    // context leaves the catalogue order exactly as it was.
+    expect(page).toContain("const leadSegment = segRows.find((s) => s.is_lead) ?? segRows[0];");
+    expect(page).toContain("ownOfficeCountries.length === 1 ? resolveCatalogCountryCode(ownOfficeCountries[0]) : null");
+    expect(page).toContain("activeCountryCode={activeCountryCode}");
+    // the office's country list is used on the server and NOT shipped to the browser
+    expect(page).toContain("offices={officeRows.map((o) => ({ id: o.id, code: o.code, name: o.name }))}");
+  });
+
+  it("catalogue cost rows are read BY KEY, not tenant-wide, on every reservation open", () => {
+    // The first version read every optional_catalog_cost row in the tenant on every detail load,
+    // for rows the picker could never reach. `optional_id` is indexed (0047), so this is a keyed
+    // read - and no read at all when there is no catalogue to pick from.
+    expect(page).toContain("const activeOptionalIds = (optionalCatalog ?? []).map((c) => c.id as string);");
+    expect(page).toContain('.in("optional_id", activeOptionalIds)');
+    expect(page).toContain("const optionalCostRes = activeOptionalIds.length");
+    expect(page, "an unbounded tenant-wide cost read must not come back")
+      .not.toContain('supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency"),');
+  });
+
+  it("still amber-by-construction: the review fixes added no red refusal path", () => {
+    // The production marker gate came back INCONCLUSIVE, so nothing added here may promise the
+    // operator a red "nothing was written" that has never been observed reaching a browser.
+    expect(actions, "the refusal marker is still unproven in production").not.toContain("KARVEN_REFUSED");
+    expect(ui).toContain("}, UNCONFIRMED_OPTIONAL_ADD); };");
+    for (const name of ["UNCONFIRMED_OPTIONAL_ADD", "UNCONFIRMED_OPTIONAL_EDIT", "UNCONFIRMED_OPTIONAL_DELETE"])
+      expect(uiConst(name).toLowerCase(), `${name} must never claim nothing was written`).not.toContain("nothing was");
   });
 });

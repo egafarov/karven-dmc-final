@@ -5,6 +5,7 @@ import { quotedRevenueUSD, costLineUSD } from "@/lib/reservation/pl";
 import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
+import { resolveCatalogCountryCode } from "@/lib/catalog/countryScope";
 import { attentionFlags } from "@/lib/reservation/cockpit";
 import { holdDeadlineAlert, holdAlertText } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
@@ -48,10 +49,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     { data: inv }, { data: costs }, { data: supplierPayments }, { data: travelers }, { data: clientPayments },
     { data: commissions }, { data: days }, { data: holds }, { data: optionals }, { data: guideCash },
     { data: allBlackouts }, { data: noteRows },
-    { data: optionalCatalog }, { data: optionalCatalogCosts }, { data: landmarks },
+    { data: optionalCatalog }, { data: landmarks },
   ] = await Promise.all([
     supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name"),
-    supabase.from("office").select("id, code, name").order("code"),
+    supabase.from("office").select("id, code, name, countries").order("code"),
     supabase.from("reservation_segment").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("profile").select("role").eq("id", user.id).single(),
     supabase.from("invoice").select("lines, status, number, currency").eq("reservation_id", id).maybeSingle(),
@@ -72,10 +73,36 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     // They are NOT direct-only: every reservation has the optionals block, unlike the Services
     // panel. Inactive rows are left out - a catalogue entry withdrawn from sale should not be
     // offered for a new booking; rows already ON a reservation are unaffected, they are copies.
-    supabase.from("optional_catalog").select("id, name, city, type, description, price_pp, currency, min_pax, guide_kind, guide_val, tl_kind, tl_val, op_kind, op_val, validity_note").eq("active", true).order("name"),
-    supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency"),
-    supabase.from("landmark").select("id, name, city, type, paid, fee, currency, duration_min, closed_days, museum_guide_required, museum_guide_cost, museum_guide_currency, description").eq("active", true).order("city").order("name"),
+    // `country` is FREE TEXT on both (0077 explicitly excluded optionals/landmarks from the
+    // controlled country_code). It is used to LABEL and to ORDER the picker, never to filter.
+    supabase.from("optional_catalog").select("id, name, city, country, type, description, price_pp, currency, min_pax, guide_kind, guide_val, tl_kind, tl_val, op_kind, op_val, validity_note").eq("active", true).order("name"),
+    supabase.from("landmark").select("id, name, city, country, type, paid, fee, currency, duration_min, closed_days, museum_guide_required, museum_guide_cost, museum_guide_currency, description").eq("active", true).order("city").order("name"),
   ]);
+
+  // D1-A - cost lines ONLY for catalogue entries that are actually offered. Reading every
+  // optional_catalog_cost row in the tenant on every reservation open is a whole-table read for
+  // rows the picker can never reach; `optional_id` is indexed (0047), so this is a keyed read
+  // instead. It costs ONE sequential round trip, because the ids are not known until the
+  // catalogue query above returns - and no round trip at all when the catalogue is empty.
+  const activeOptionalIds = (optionalCatalog ?? []).map((c) => c.id as string);
+  const optionalCostRes = activeOptionalIds.length
+    ? await supabase.from("optional_catalog_cost").select("optional_id, label, basis, amount, currency").in("optional_id", activeOptionalIds)
+    : null;
+  const optionalCatalogCosts = optionalCostRes?.data ?? [];
+
+  // D1-A - which country is this booking actually operating in? `reservation` has NO country
+  // column of its own (checked across every migration), so this is DERIVED and never guessed:
+  // the lead co-work segment country, else the owning office country when that office works in
+  // exactly one. Anything ambiguous stays null - and a null context leaves the catalogue order
+  // untouched, because sortByCountryRelevance orders and never removes.
+  const segRows = (segments ?? []) as { country?: string | null; is_lead?: boolean }[];
+  const leadSegment = segRows.find((s) => s.is_lead) ?? segRows[0];
+  const officeRows = (offices ?? []) as { id: string; code: string; name: string; countries?: string[] | null }[];
+  const ownOfficeCountries = (officeRows.find((o) => o.id === (r.office_id as string))?.countries ?? []).filter(Boolean);
+  const activeCountryCode =
+    resolveCatalogCountryCode(leadSegment?.country) ??
+    (ownOfficeCountries.length === 1 ? resolveCatalogCountryCode(ownOfficeCountries[0]) : null);
+
   const role = (prof?.role as string) ?? "regular";
   const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
   const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
@@ -346,10 +373,11 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       optionalCatalog={optionalCatalog ?? []}
       optionalCatalogCosts={optionalCatalogCosts ?? []}
       landmarks={landmarks ?? []}
+      activeCountryCode={activeCountryCode}
       guideCash={guideCash ?? []}
       brands={brands ?? []}
       blackouts={blackouts}
-      offices={offices ?? []}
+      offices={officeRows.map((o) => ({ id: o.id, code: o.code, name: o.name }))}
       segments={segments ?? []}
       showProfit={showProfit}
       notes={notes}

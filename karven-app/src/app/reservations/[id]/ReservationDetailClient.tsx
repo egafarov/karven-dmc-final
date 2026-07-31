@@ -14,7 +14,10 @@ import { canHoldAction } from "@/lib/reservation/holdGuards";
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
 import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds, readRoomsInput } from "@/lib/reservation/holdDisplay";
 import { optionalEcon, optionalsTotals } from "@/lib/reservation/optionals";
-import { pickCatalogOptional, pickLandmark, type CatalogOptional, type CatalogOptionalCost, type CatalogLandmark, type PickResult } from "@/lib/reservation/optionalPick";
+import { pickCatalogOptional, pickLandmark, noteWithWarnings, type CatalogOptional, type CatalogOptionalCost, type CatalogLandmark, type PickResult } from "@/lib/reservation/optionalPick";
+// Country on a catalogue row is ORDERING ONLY - this module states that as its invariant and
+// deliberately provides no hard filter, so a cross-border optional stays selectable.
+import { sortByCountryRelevance, resolveCatalogCountryCode, catalogCountryLabel } from "@/lib/catalog/countryScope";
 import { blackoutPlace, type Blackout } from "@/lib/blackout";
 import { formatDMYRange } from "@/lib/format/date";
 import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REASONS } from "@/lib/reservation/costsheet";
@@ -180,7 +183,7 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; activeCountryCode?: string | null; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
   // PR-2 (direct reservations): server-rendered Services panel slot. Provided ONLY for direct
   // reservations (quotation_id NULL); quote-based pages pass nothing and render exactly as before.
   directServices?: ReactNode;
@@ -241,11 +244,28 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const optionalCatalogCosts = props.optionalCatalogCosts ?? [];
   const landmarkCatalog = props.landmarks ?? [];
   const catalogueEmpty = optionalCatalog.length === 0 && landmarkCatalog.length === 0;
+  // D1-A - country here LABELS and ORDERS, it never filters. sortByCountryRelevance floats the
+  // booking own country to the top and leaves every other row exactly where it was, so an
+  // optional in the neighbouring country is one scroll away instead of gone. `country` on these
+  // two catalogues is FREE TEXT - 0077 excluded optionals/landmarks from the controlled
+  // country_code - so it is resolved with the same deterministic rule the S2 backfill used, and
+  // anything unrecognised resolves to null rather than to a guess.
+  const withCountry = <T extends { country?: string | null }>(rows: T[]) =>
+    rows.map((row) => ({ ...row, country_code: resolveCatalogCountryCode(row.country) }));
+  const pickOptionals = sortByCountryRelevance(withCountry(optionalCatalog), props.activeCountryCode);
+  const pickLandmarkRows = sortByCountryRelevance(withCountry(landmarkCatalog), props.activeCountryCode);
+  /** "Baku, Azerbaijan" / "Baku" / "Azerbaijan" / "" - never a stray comma. Falls back to the raw
+   *  free text when the country is not one the code list recognises, so nothing is hidden. */
+  const placeLabel = (city?: string | null, code?: string | null, raw?: string | null) =>
+    [(city ?? "").trim(), catalogCountryLabel(code) || (raw ?? "").trim()].filter(Boolean).join(", ");
   const [pickId, setPickId] = useState("");
   const [pickNotes, setPickNotes] = useState<string[]>([]);
   // Conversions that DID happen, kept apart from `pickNotes` on purpose: folding "this is fine,
   // and here is the arithmetic" into the amber warning list is how an operator learns to skim it.
   const [pickConverted, setPickConverted] = useState<string[]>([]);
+  // Which optional the warnings still on screen were SAVED with. Empty while the operator is
+  // still choosing; set at Add, so the warnings do not vanish at the moment they start to matter.
+  const [addedFor, setAddedFor] = useState("");
   // The catalogue's own words. Kept out of the visible form on purpose - the form has no Note box,
   // and adding one is a wider change than this slice - but shown read-only below the picker so the
   // operator sees exactly the text the save will store.
@@ -377,9 +397,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [op, setOp] = useState({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" });
   // D1-A - wrapMoney, not wrap. An optional feeds the operational P&L, optionalActions marks no
   // refusal, and a lost answer read as "it failed" is how the same optional gets added twice.
-  const addOp = () => wrapMoney(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0, note: pickNote || undefined }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setPickId(""); clearPickOutput(); setMsg(`Optional added: ${(op.name || "Optional").slice(0, 60)}.`); }, UNCONFIRMED_OPTIONAL_ADD);
+  // D1-A - the warnings a pick produced are SAVED WITH THE ROW (noteWithWarnings) and stay on
+  // screen under the name of the optional they belong to. They are unfinished work - "this cost
+  // is for the whole group, divide it yourself" - so dropping them at Add is exactly how a wrong
+  // Cost/pp becomes permanent. optional_tour is read by no partner document, so carrying them in
+  // the note leaks nothing; the note is capped server-side and the description yields first.
+  const addOp = () => { const addName = (op.name || "Optional").slice(0, 60); const addWarnings = pickNotes; return wrapMoney(async () => { await addOptional(r.id, { name: op.name || "Optional", channel: op.channel, price_pp: parseFloat(op.price_pp) || 0, cost_pp: parseFloat(op.cost_pp) || 0, currency: op.currency, min_pax: parseInt(op.min_pax) || 0, pax: parseInt(op.pax) || 0, guide_pct: parseFloat(op.guide_pct) || 0, tl_pct: parseFloat(op.tl_pct) || 0, note: noteWithWarnings(pickNote, addWarnings) || undefined }); setOp({ name: "", channel: "on_site", price_pp: "", cost_pp: "", currency: "USD", min_pax: "", pax: "", guide_pct: "", tl_pct: "" }); setPickId(""); setPickNote(""); setPickConverted([]); setAddedFor(addWarnings.length ? addName : ""); setMsg(`Optional added: ${addName}.`); }, UNCONFIRMED_OPTIONAL_ADD); };
   /** Everything a pick PRODUCED - not the selection itself, which applyPick owns. */
-  function clearPickOutput() { setPickNotes([]); setPickConverted([]); setPickNote(""); }
+  function clearPickOutput() { setPickNotes([]); setPickConverted([]); setPickNote(""); setAddedFor(""); }
   /** D1-A - fill the add row from a catalogue entry. PREFILL ONLY: nothing is written until the
    *  operator presses Add, and everything the catalogue could not express is put on screen instead
    *  of being dropped. The value is "o:<id>" or "l:<id>" so one select can offer both lists
@@ -398,6 +423,32 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     setPickNote(d.note);
     setPickConverted(res.converted);
     setPickNotes(res.notCarried);
+  }
+  /** D1-A - the operator may correct the price or the currency AFTER picking, and both feed the
+   *  arithmetic: a FIXED catalogue commission becomes a percentage OF THE PRICE, and catalogue
+   *  cost lines are only summed when their currency matches the row. Leaving the old percentages
+   *  and the old sentences in place would describe a price that is no longer on the form - the
+   *  screen would show one number and the saved row would pay another. So the SAME catalogue row
+   *  is recomputed against what the operator now says.
+   *
+   *  Only DERIVED fields move; what the operator typed is never overwritten. Cost/pp follows a
+   *  CURRENCY change only, because which cost lines qualify depends on the currency, not the
+   *  price. If the catalogue row has since gone, the pick is dropped rather than left half-true. */
+  function repick(next: typeof op, changed: "price" | "currency") {
+    if (!pickId) { setOp(next); return; }
+    const kind = pickId.slice(0, 1);
+    const id = pickId.slice(2);
+    const override = { price_pp: parseFloat(next.price_pp) || 0, currency: next.currency };
+    let res: PickResult | null = null;
+    if (kind === "l") { const l = landmarkCatalog.find((x) => x.id === id); if (l) res = pickLandmark(l, override); }
+    else { const c = optionalCatalog.find((x) => x.id === id); if (c) res = pickCatalogOptional(c, optionalCatalogCosts, override); }
+    if (!res) { setOp(next); setPickId(""); clearPickOutput(); return; }
+    const d = res.draft;
+    setOp({ ...next, guide_pct: String(d.guide_pct), tl_pct: String(d.tl_pct), ...(changed === "currency" ? { cost_pp: String(d.cost_pp) } : {}) });
+    setPickNote(d.note);
+    setPickConverted(res.converted);
+    setPickNotes(res.notCarried);
+    setAddedFor("");
   }
   const optField = (id: string, patch: Record<string, unknown>) => wrapMoney(() => updateOptional(id, r.id, patch), UNCONFIRMED_OPTIONAL_EDIT, true);
 
@@ -1270,12 +1321,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 <option value="">- type it in by hand -</option>
                 {optionalCatalog.length > 0 && (
                   <optgroup label="Optional tours and meals">
-                    {optionalCatalog.map((c) => <option key={`o:${c.id}`} value={`o:${c.id}`}>{c.name}{c.city ? ` - ${c.city}` : ""}</option>)}
+                    {pickOptionals.map((c) => { const where = placeLabel(c.city, c.country_code, c.country); return <option key={`o:${c.id}`} value={`o:${c.id}`}>{c.name}{where ? ` - ${where}` : ""}</option>; })}
                   </optgroup>
                 )}
                 {landmarkCatalog.length > 0 && (
                   <optgroup label="Landmark entrance fees">
-                    {landmarkCatalog.map((l) => <option key={`l:${l.id}`} value={`l:${l.id}`}>{l.name}{l.city ? ` - ${l.city}` : ""}</option>)}
+                    {pickLandmarkRows.map((l) => { const where = placeLabel(l.city, l.country_code, l.country); return <option key={`l:${l.id}`} value={`l:${l.id}`}>{l.name}{where ? ` - ${where}` : ""}</option>; })}
                   </optgroup>
                 )}
               </select>
@@ -1303,6 +1354,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {pickConverted.map((t, i) => <li key={i}>{t}</li>)}
               </ul>
             )}
+            {addedFor && pickNotes.length > 0 && (
+              <p className="mt-2 text-xs font-semibold text-amber-800">Saved in the note of <b>{addedFor}</b> - still to do:</p>
+            )}
             {pickNotes.length > 0 && (
               <ul className="mt-2 list-disc space-y-1 rounded-lg border border-amber-300 bg-amber-50 py-2 pl-8 pr-3 text-xs leading-relaxed text-amber-800">
                 {pickNotes.map((t, i) => <li key={i}>{t}</li>)}
@@ -1312,9 +1366,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
             <input placeholder="Name" value={op.name} onChange={(e) => setOp({ ...op, name: e.target.value })} className={inp + " w-40"} />
             <select value={op.channel} onChange={(e) => setOp({ ...op, channel: e.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select>
-            <input type="number" step="any" placeholder="Price/pp" value={op.price_pp} onChange={(e) => setOp({ ...op, price_pp: e.target.value })} className={inp + " w-20 text-right"} />
+            <input type="number" step="any" placeholder="Price/pp" value={op.price_pp} onChange={(e) => repick({ ...op, price_pp: e.target.value }, "price")} className={inp + " w-20 text-right"} />
             <input type="number" step="any" placeholder="Cost/pp" value={op.cost_pp} onChange={(e) => setOp({ ...op, cost_pp: e.target.value })} className={inp + " w-20 text-right"} />
-            <input placeholder="Cur" value={op.currency} onChange={(e) => setOp({ ...op, currency: e.target.value })} className={inp + " w-14"} />
+            <input placeholder="Cur" value={op.currency} onChange={(e) => repick({ ...op, currency: e.target.value }, "currency")} className={inp + " w-14"} />
             <input type="number" placeholder="Min" value={op.min_pax} onChange={(e) => setOp({ ...op, min_pax: e.target.value })} className={inp + " w-14 text-right"} />
             <input type="number" placeholder="Pax" value={op.pax} onChange={(e) => setOp({ ...op, pax: e.target.value })} className={inp + " w-14 text-right"} />
             <input type="number" step="any" placeholder="Guide%" value={op.guide_pct} onChange={(e) => setOp({ ...op, guide_pct: e.target.value })} className={inp + " w-16 text-right"} />

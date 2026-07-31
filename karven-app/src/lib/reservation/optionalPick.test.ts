@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  pickCatalogOptional, pickLandmark,
+  pickCatalogOptional, pickLandmark, noteWithWarnings,
   type CatalogOptional, type CatalogOptionalCost, type CatalogLandmark,
 } from "./optionalPick";
 import { optionalEcon } from "./optionals";
@@ -183,5 +183,96 @@ describe("D1-A pick — the shape the reservation actually stores", () => {
     for (const forbidden of ["supabase", "createClient", "use server", "useState", "fetch(", "revalidatePath"]) {
       expect(src, `optionalPick.ts must not contain "${forbidden}"`).not.toContain(forbidden);
     }
+  });
+});
+
+describe("D1-A pick — the operator corrects the price or the currency AFTER picking", () => {
+  // Both are inputs to the arithmetic, not decorations. A pick that is never recomputed leaves the
+  // screen showing percentages taken from a price that is no longer in the box, and the row then
+  // pays something the operator was never shown.
+  const FIXED: CatalogOptional = { ...OPT, price_pp: 30, guide_kind: "fixed", guide_val: 7, tl_kind: "pct", tl_val: 0 };
+
+  it("recomputes a FIXED guide commission against the new price", () => {
+    const before = pickCatalogOptional(FIXED, []);
+    expect(before.draft.guide_pct).toBe(23.33); // 7.00 of 30.00
+    const after = pickCatalogOptional(FIXED, [], { price_pp: 70 });
+    expect(after.draft.price_pp).toBe(70);
+    expect(after.draft.guide_pct).toBe(10); // 7.00 of 70.00
+    // ...and the sentence follows the number instead of describing the price that has gone.
+    expect(after.converted.join(" ")).toContain("USD 70.00");
+    expect(after.converted.join(" ")).not.toContain("USD 30.00");
+  });
+
+  it("drops the commission to zero, and says why, when the price is cleared", () => {
+    const after = pickCatalogOptional(FIXED, [], { price_pp: 0 });
+    expect(after.draft.guide_pct).toBe(0);
+    expect(after.converted).toEqual([]);
+    expect(after.notCarried.join(" ")).toContain("no selling price yet");
+  });
+
+  it("re-tests every catalogue cost line against the NEW currency", () => {
+    const costs: CatalogOptionalCost[] = [
+      { optional_id: "opt-1", label: "boat", basis: "pp", amount: 12, currency: "USD" },
+      { optional_id: "opt-1", label: "drinks", basis: "pp", amount: 5, currency: "EUR" },
+    ];
+    const asUsd = pickCatalogOptional(OPT, costs);
+    expect(asUsd.draft.cost_pp).toBe(12);
+    expect(asUsd.notCarried.join(" ")).toContain("drinks");
+
+    const asEur = pickCatalogOptional(OPT, costs, { currency: "eur" });
+    expect(asEur.draft.currency).toBe("EUR");
+    expect(asEur.draft.cost_pp).toBe(5); // now the EUR line is the one that fits...
+    expect(asEur.notCarried.join(" ")).toContain("boat"); // ...and the USD one is the one reported
+  });
+
+  it("never silently reinterprets a landmark fee under a new currency", () => {
+    const same = pickLandmark(LM);
+    expect(same.draft.cost_pp).toBe(24);
+    expect(same.notCarried.join(" ")).not.toContain("NOT converted");
+
+    const moved = pickLandmark(LM, { currency: "USD" });
+    expect(moved.draft.cost_pp).toBe(24); // the NUMBER is untouched...
+    expect(moved.draft.currency).toBe("USD");
+    expect(moved.notCarried.join(" ")).toContain("recorded in AZN"); // ...and that is said out loud
+    expect(moved.notCarried.join(" ")).toContain("NOT converted");
+  });
+
+  it("keeps the operator's own selling price on a landmark", () => {
+    const priced = pickLandmark(LM, { price_pp: 40 });
+    expect(priced.draft.price_pp).toBe(40);
+    expect(priced.draft.cost_pp).toBe(24);
+  });
+});
+
+describe("D1-A — the warnings are SAVED with the row, not only shown", () => {
+  it("puts the catalogue's words and the warnings into one note", () => {
+    const note = noteWithWarnings("Tbilisi · excursion", ["Divide the group cost yourself."]);
+    expect(note).toContain("Tbilisi · excursion");
+    expect(note).toContain("CHECK: Divide the group cost yourself.");
+  });
+
+  it("returns just the description when there is nothing to warn about", () => {
+    expect(noteWithWarnings("Tbilisi", [])).toBe("Tbilisi");
+    expect(noteWithWarnings("", [])).toBe("");
+  });
+
+  it("keeps the WARNING whole and trims the description when the server cap bites", () => {
+    // The server stores 1000 characters. Half a description is a cosmetic loss; half a warning
+    // about a cost that still has to be divided is a wrong Cost/pp that nobody is told about.
+    const warning = "The catalogue cost is for the whole group. Divide it yourself.";
+    const note = noteWithWarnings("x".repeat(1200), [warning]);
+    expect(note.length).toBeLessThanOrEqual(1000);
+    expect(note.endsWith(`CHECK: ${warning}`)).toBe(true);
+  });
+
+  it("is what a real pick would actually store, end to end", () => {
+    const res = pickCatalogOptional(OPT, [
+      { optional_id: "opt-1", label: "lunch", basis: "group", amount: 400, currency: "USD" },
+    ]);
+    const note = noteWithWarnings(res.draft.note, res.notCarried);
+    expect(note).toContain("Tbilisi");
+    expect(note).toContain("CHECK:");
+    expect(note).toContain("whole group");
+    expect(note.length).toBeLessThanOrEqual(1000);
   });
 });
