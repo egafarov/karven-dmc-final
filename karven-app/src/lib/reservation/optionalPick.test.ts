@@ -367,3 +367,79 @@ describe("D1-A — the note budget drops WHOLE warnings, never half of one", () 
     for (const mark of marks) expect(mark).toBe(`CHECK: ${w}`);
   });
 });
+
+describe("D1-A — what a pick actually puts into the add-row form", () => {
+  // These are the exact numbers observed on the PR #84 Vercel preview (2026-07-31) once the page
+  // was hydrated, pinned here so the fill can never silently drift. Each key below is the form
+  // input the operator sees, in the order the add row shows them:
+  //   Name | Channel | Price/pp | Cost/pp | Cur | Min | Pax | Guide% | TL%
+  const formOf = (d: {
+    name: string; channel: string; price_pp: number; cost_pp: number; currency: string;
+    min_pax: number; pax: number; guide_pct: number; tl_pct: number;
+  }) => ({
+    Name: d.name, Channel: d.channel, Price: d.price_pp, Cost: d.cost_pp,
+    Cur: d.currency, Min: d.min_pax, Pax: d.pax, Guide: d.guide_pct, TL: d.tl_pct,
+  });
+
+  it("a catalogue optional fills every money field the operator can see", () => {
+    // Preview: "Welcome Dinner with Folklore Show" -> 59 USD, min 10, guide 5%, TL 10%.
+    const dinner: CatalogOptional = {
+      id: "opt-dinner", name: "Welcome Dinner with Folklore Show", city: "Baku", country: "AZ",
+      type: "meal", description: null, price_pp: 59, currency: "USD", min_pax: 10,
+      guide_kind: "pct", guide_val: 5, tl_kind: "pct", tl_val: 10,
+      op_kind: "pct", op_val: 0, validity_note: null,
+    };
+    const res = pickCatalogOptional(dinner, []);
+    expect(formOf(res.draft)).toEqual({
+      Name: "Welcome Dinner with Folklore Show", Channel: "on_site",
+      Price: 59, Cost: 0, Cur: "USD", Min: 10, Pax: 0, Guide: 5, TL: 10,
+    });
+    // percentages carried as percentages: nothing was converted, so nothing is claimed to be
+    expect(res.converted).toEqual([]);
+    // ...and with no cost lines there is nothing that could not be carried
+    expect(res.notCarried).toEqual([]);
+  });
+
+  it("a landmark fills COST and leaves the SELLING price for the operator", () => {
+    // Preview: "Ateshgah (Fire Temple)" -> cost 15 AZN, price 0, no commissions, min 0.
+    const ateshgah: CatalogLandmark = {
+      id: "lm-ateshgah", name: "Ateshgah (Fire Temple)", city: "Absheron", country: "AZ",
+      type: "Historical", paid: true, fee: 15, currency: "AZN", duration_min: 60, closed_days: [],
+      museum_guide_required: false, museum_guide_cost: 0, museum_guide_currency: null, description: null,
+    };
+    const res = pickLandmark(ateshgah);
+    expect(formOf(res.draft)).toEqual({
+      Name: "Ateshgah (Fire Temple)", Channel: "on_site",
+      Price: 0, Cost: 15, Cur: "AZN", Min: 0, Pax: 0, Guide: 0, TL: 0,
+    });
+    // the two sentences must stay TRUE for this state: the fee was carried as a cost, and the row
+    // still has no selling price.
+    expect(res.converted.join(" ")).toContain("carried as the COST per person");
+    expect(res.notCarried.join(" ")).toContain("Set your own selling price");
+  });
+
+  it("a catalogue optional with a per-person cost line fills Cost/pp too", () => {
+    const res = pickCatalogOptional(OPT, [
+      { optional_id: "opt-1", label: "boat", basis: "pp", amount: 12, currency: "USD" },
+    ]);
+    expect(formOf(res.draft)).toEqual({
+      Name: "Mtkvari River Boat Cruise", Channel: "on_site",
+      Price: 34, Cost: 12, Cur: "USD", Min: 10, Pax: 0, Guide: 5, TL: 10,
+    });
+    expect(res.notCarried).toEqual([]);
+  });
+
+  it("every filled field is a STRING the form can hold, and pax is never seeded", () => {
+    // applyPick does String(...) on each number before setOp. A NaN or undefined reaching the form
+    // would render an empty box that looks like a deliberate zero.
+    for (const res of [pickCatalogOptional(OPT, []), pickLandmark(LM)]) {
+      const d = res.draft;
+      for (const [key, value] of Object.entries(formOf(d))) {
+        const asString = String(value);
+        expect(asString, `${key} must survive String() as a real value`).not.toBe("NaN");
+        expect(asString, `${key} must not be undefined`).not.toBe("undefined");
+      }
+      expect(d.pax, "uptake is a fact, never a prefill").toBe(0);
+    }
+  });
+});
