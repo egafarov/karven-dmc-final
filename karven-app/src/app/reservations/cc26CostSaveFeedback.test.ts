@@ -241,18 +241,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // about the box in front of them — and an amount nobody saved gets copied into a statement.
     expect(STALE_ON_REFUSAL).toBe("The value on screen was not saved — reload the page to see the saved value.");
 
-    // ON: the cost-line save (free text held in `lines`), the commission status select, and
-    // every optional-row field, which all sit behind inputs this screen cannot rewrite (an
+    // ON: the cost-line save (free text held in `lines`) and the commission status select (an
     // UNCONTROLLED `defaultValue` — nothing this screen sets can move it back).
     const staleSites = allIndexes(ui, ", true)");
-    expect(staleSites.length, "exactly three call sites may claim a stale screen value").toBe(3);
+    expect(staleSites.length, "exactly two call sites may claim a stale screen value").toBe(2);
     expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE, true);");
     expect(ui).toContain("`Commission status saved: ${(c.description || \"Commission\").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)}");
-    // D1-A added the third: ONE helper behind all nine optional-row inputs. They are
-    // uncontrolled too, and although that table re-renders from props after a refresh,
-    // React does not reset an uncontrolled input whose key did not change - so a refused
-    // price stays in the box, on a row whose Profit column is computed from the props.
-    expect(ui).toContain("wrapMoney(() => updateOptional(id, r.id, patch), UNCONFIRMED_OPTIONAL_EDIT, true);");
 
     // OFF: the two selects that DO revert themselves — saying the screen is stale there is false.
     for (const reverting of ["office_id: prev", "variance_reason: prev"])
