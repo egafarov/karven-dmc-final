@@ -95,7 +95,16 @@ export default function PartnersClient({ rows, cityRequests, canReviewCities }: 
                 {rows.map((r) => (
                   <tr key={r.id} className={`border-t border-slate-100 ${r.active ? "text-slate-800" : "text-slate-400"}`}>
                     <td className="py-2 font-mono text-xs font-semibold text-[#1b2c46]">{r.code}</td>
-                    <td className="font-medium"><Link href={`/partners/${r.id}`} className="text-[#0c6f84] hover:underline">{r.name}</Link></td>
+                    {/* ROUTE-LIGHTENING A — row-unique href into a twelve-query dynamic route, from an
+                        unpaginated directory. Same rule as the /holds board (S3e-6): only hrefs that
+                        differ per row are turned off; shared toolbar hrefs collapse in the router cache
+                        and keep theirs.
+                        The cost, stated the same way as on the reservations list: partners/[id]/loading.tsx
+                        does NOT appear instantly any more. That skeleton lives in the [id] segment payload,
+                        which is what the prefetch used to hold; on click the operator sees partners/loading.tsx
+                        — the DIRECTORY skeleton — for one round trip first. Small, real, and accepted
+                        against a 503. Not glossed, because the first draft of this comment did gloss it. */}
+                    <td className="font-medium"><Link href={`/partners/${r.id}`} prefetch={false} className="text-[#0c6f84] hover:underline">{r.name}</Link></td>
                     <td>{r.country_code ? countryName(r.country_code) : "—"}</td>
                     <td><span className={`rounded px-2 py-0.5 text-xs font-bold capitalize ${tierBadge[r.tier]}`}>{r.tier}</span></td>
                     <td><span className={`rounded px-2 py-0.5 text-xs font-bold capitalize ${statusBadge[r.status]}`}>{r.status}</span></td>
