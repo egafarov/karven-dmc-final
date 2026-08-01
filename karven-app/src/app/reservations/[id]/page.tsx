@@ -400,7 +400,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       roomingAdvisory={roomingRecon ? <RoomingHoldsAdvisory recon={roomingRecon} /> : undefined}
       directDraftBar={direct && r.status === "draft" ? (
         <DirectDraftBar reservationId={r.id as string} code={r.code as string} hasData={draftHasData}
-          startDate={(r.start_date as string | null) ?? null} readOnly={role === "finance"} />
+          startDate={(r.start_date as string | null) ?? null} today={today} readOnly={role === "finance"} />
       ) : undefined}
       directServices={direct ? (
         <DirectServicesPanel

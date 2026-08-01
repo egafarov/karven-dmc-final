@@ -3,13 +3,33 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { addReservationNote, deleteReservationNote } from "../noteActions";
+import { OPERATIONAL_TIME_ZONE } from "@/lib/time/operationalDay";
 
 export type NoteRow = { id: string; body: string; visibility: string; created_at: string; author_name: string; office_code: string | null; own: boolean };
 export type AuditRow = { id: string; action: string; table_name: string; created_at: string; actor_name: string; reason: string | null };
 
 const VIS_LABEL: Record<string, string> = { private: "Private (me)", office: "My office", shared: "All offices on this tour" };
 const VIS_BADGE: Record<string, string> = { private: "bg-zinc-100 text-zinc-600", office: "bg-sky-100 text-sky-700", shared: "bg-emerald-100 text-emerald-700" };
-const dt = (s: string) => new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+// TIMESTAMP FORMATTING - the zone is EXPLICIT, and that is the whole point.
+//
+// This is a "use client" component, so every note and audit row is formatted TWICE for a fresh
+// load: once on the server into the HTML, then again in the browser to hydrate. Without a
+// `timeZone` option, `toLocaleString` uses whatever zone the MACHINE is in - UTC on the server,
+// Asia/Baku in the operator's browser. The same instant then renders as two different strings
+// (10:04 vs 14:04), which is a text hydration mismatch: React #418.
+//
+// It was measured on production R-260723-FB4A, which has exactly one note and rendered exactly
+// one timestamp; control R-260729-136D has no notes, rendered none, and was clean on the same
+// build. One formatted timestamp was the whole difference.
+//
+// Asia/Baku, not UTC: the operator already reads these in Baku time, so pinning the zone keeps
+// the visible meaning and makes the SERVER agree with the browser instead of the other way
+// round. Same constant the operational-day helper uses, so there is one source of truth.
+const dt = (s: string) =>
+  new Date(s).toLocaleString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: OPERATIONAL_TIME_ZONE,
+  });
 const ACTION_LABEL: Record<string, string> = { INSERT: "created", UPDATE: "updated", DELETE: "removed" };
 
 export default function NotesActivity({ reservationId, notes, audit, canSeeAudit, canDeleteAny }: {
