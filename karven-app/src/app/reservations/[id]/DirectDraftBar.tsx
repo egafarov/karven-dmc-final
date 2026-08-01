@@ -23,6 +23,9 @@ export default function DirectDraftBar(props: {
   code: string;
   hasData: boolean;
   startDate: string | null;
+  /** The Baku operational day, computed ONCE on the server for this request. Required, not
+   *  optional: a default would silently reintroduce the wall clock this prop exists to remove. */
+  today: string;
   readOnly: boolean; // finance — authoring is read-only; server re-checks regardless
 }) {
   const router = useRouter();
@@ -34,7 +37,12 @@ export default function DirectDraftBar(props: {
 
   async function finalize() {
     if (busy) return; // double-submit guard
-    const today = new Date().toISOString().slice(0, 10);
+    // The Baku operational day from the server, NOT `new Date().toISOString()`. That produced the
+    // UTC day, so between 20:00 and 24:00 UTC - i.e. the small hours in Baku - this warning
+    // disagreed by a day with every other date rule in the app, and could stay silent on a tour
+    // that had already started in Baku. Not a hydration issue (this runs on click, never during
+    // render), but the same defect family: one operational day per request, not one per machine.
+    const today = props.today;
     const pastLock = props.startDate && props.startDate <= today
       ? " The tour dates are in the past, so prices and costs will lock for editing right after finalizing — check them first."
       : "";
