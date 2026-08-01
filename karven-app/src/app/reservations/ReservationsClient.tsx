@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import OpeningIndicator from "./OpeningIndicator";
 import PageHeader from "@/components/nav/PageHeader";
 import {
   type ReservationStatus, RESERVATION_LABEL, nextReservationStatuses, shouldArchive,
@@ -194,7 +195,14 @@ export default function ReservationsClient({ rows, canSeeFinance }: { rows: Cock
                        neither and sits under the house accent. */
                     <tr key={r.id} className="border-t border-slate-200 align-top text-slate-800 hover:bg-sky-50 focus-within:bg-sky-50">
                       <td className={`${CELL} font-mono text-xs font-semibold`}>
-                        <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">{r.code}</Link>
+                        {/* OpeningIndicator lives INSIDE the Link on purpose: useLinkStatus reads
+                            the router's pending state for its enclosing <Link>, so the feedback is
+                            scoped to the row actually clicked and clears itself. No Suspense
+                            boundary, nothing rendered on a direct fresh load. */}
+                        <Link href={`/reservations/${r.id}`} className="text-[#0c6f84] hover:underline">
+                          {r.code}
+                          <OpeningIndicator />
+                        </Link>
                         <div className="font-sans text-[10px] font-normal capitalize text-slate-400">{r.market}</div>
                       </td>
                       {/* NOT nowrap. A partner name is unbounded operator-entered text and was
