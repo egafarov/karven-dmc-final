@@ -31,14 +31,31 @@ describe("S3e-4 — the operational day is Baku's, everywhere a deadline is clas
     expect(day).toContain("export function operationalToday(now: Date = new Date()): string {");
   });
   it("every `today` consumer reads operationalToday(), none reads the UTC day", () => {
-    for (const [name, src] of [["ReservationsClient", listUi], ["dashboard", dash], ["detail page", detailPage], ["ReservationDetailClient", detailUi]] as const) {
+    for (const [name, src] of [["ReservationsClient", listUi], ["dashboard", dash], ["detail page", detailPage]] as const) {
       expect(src, `${name} must define today via operationalToday`).toContain("const today = operationalToday();");
       expect(src, `${name} must not fall back to the UTC day`).not.toContain(UTC_TODAY);
       expect(src, `${name} must import the helper`).toContain('from "@/lib/time/operationalDay"');
     }
   });
+
+  it("ReservationDetailClient takes the SAME operational day from the server, never its own clock", () => {
+    // S3e-4's rule is WHICH DAY DEFINITION is used — Baku's, not the host's UTC day — and that is
+    // unchanged here. What changed is WHERE it is computed. This file is a "use client" component,
+    // so it renders once on the server and again in the browser; calling operationalToday() in its
+    // own body asked two different machines' clocks and produced the React #418 hydration mismatch
+    // seen on R-260723-FB4A. The value now arrives as a prop from the page above, which still
+    // computes it with operationalToday(), so the Baku rule holds and both renders agree.
+    expect(detailUi, "the client must take today from the server").toContain("const today = props.today;");
+    expect(detailUi, "…as a required prop, so it cannot silently default").toContain("today: string }");
+    expect(detailUi, "the client must not consult any clock of its own").not.toContain("operationalToday(");
+    expect(detailUi, "and certainly not the UTC day").not.toContain(UTC_TODAY);
+    expect(detailUi).not.toMatch(/new Date\(\s*\)|Date\.now\(\)/);
+    // the seam only holds if the page actually hands it down
+    expect(detailPage, "the detail page must pass today down").toContain("today={today}");
+  });
+
   it("the started-tour gate in the detail screen uses the same day", () => {
-    expect(detailUi).toContain("tourStarted(r.status, r.start_date, operationalToday())");
+    expect(detailUi).toContain("tourStarted(r.status, r.start_date, props.today)");
     expect(detailUi).not.toMatch(/tourStarted\(r\.status, r\.start_date, new Date/);
   });
 });
