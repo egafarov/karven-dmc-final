@@ -34,8 +34,12 @@ import { nonNeg, clampPct, cap, oneOf } from "@/lib/validate";
 // same reason: that one opens "Nothing was written." Nothing in this file may promise that. A lost
 // answer is exactly the case where it may be false, and an amber banner sitting over an Error that
 // claims certainty is the false confidence this whole vocabulary exists to prevent.
+// "could not CONFIRM", never "could not complete". Review changed this word and the distinction is
+// the whole point of the sentence: "complete" tells the operator the change did not happen, which
+// this path cannot know. Every failure here is amber precisely because the write may already have
+// landed — so the wording has to leave that open and send them to look, not report a failure.
 const OPTIONAL_SAVE_FAILED =
-  "KARVEN could not complete this change to the optional. Reload the page and check the Optional tours list before trying again.";
+  "KARVEN could not confirm this change to the optional. Reload the page and check the Optional tours list before trying again.";
 
 /** A Supabase/PostgREST error. The object is dropped entirely — see the note above. */
 const dbFailure = (): Error => new Error(OPTIONAL_SAVE_FAILED);
@@ -43,8 +47,11 @@ const dbFailure = (): Error => new Error(OPTIONAL_SAVE_FAILED);
 /** Our OWN sentence for a write that matched no row: either the optional is gone, or this role
  *  may not touch it. Authored, short, actionable, and it names no table or column. It is
  *  constructed here and never passes through any database text. */
+// "edit or remove", not "change": this sentence is thrown by BOTH updateOptional and
+// deleteOptional, and "change it" reads as editing only — an operator who pressed ✕ would not
+// recognise their own action in it.
 const NOT_FOUND_OR_NOT_PERMITTED =
-  "This optional could not be found, or your role may not change it. Reload the page to see the current list.";
+  "This optional could not be found, or your role may not edit or remove it. Reload the page to see the current list.";
 
 const CHANNELS = ["on_site", "operator_sold"] as const;
 export interface OptionalInput {

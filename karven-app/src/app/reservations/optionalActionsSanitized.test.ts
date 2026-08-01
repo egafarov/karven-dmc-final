@@ -95,14 +95,36 @@ describe("optional actions — the sentences an operator can end up reading", ()
     }
   });
 
+  it("the amber sentence says it could not CONFIRM the change, never that it failed to complete it", () => {
+    // Review's wording fix, pinned as the rule rather than the phrase. "Could not complete" tells
+    // the operator the change did not happen — which is exactly what this path cannot know. Every
+    // failure here is amber precisely because the write MAY ALREADY HAVE LANDED, so the sentence
+    // has to leave that open and send them to look. Anything in the first list closes it.
+    const low = SAVE_FAILED.toLowerCase();
+    for (const closed of [
+      "could not complete",
+      "could not save",
+      "did not save",
+      "was not completed",
+      "failed to save",
+      "failed to complete",
+    ]) expect(low, `"${closed}" reports a failure this path cannot prove: ${SAVE_FAILED}`).not.toContain(closed);
+    expect(low, "it must say what it actually knows — that it could not confirm").toContain("could not confirm");
+    // …and the uncertainty is only useful with the instruction that follows it.
+    expect(low).toContain("before trying again");
+  });
+
   it("both sentences tell the operator to go and look before repeating the action", () => {
     for (const s of [SAVE_FAILED, NOT_FOUND]) expect(s.toLowerCase()).toContain("reload the page");
     expect(SAVE_FAILED.toLowerCase(), "the save sentence names where to look").toContain("optional tours list");
   });
 
-  it("the not-found sentence stays short and says what to do", () => {
+  it("the not-found sentence stays short and names BOTH actions it is thrown for", () => {
     expect(NOT_FOUND.length, "a last-chance sentence nobody reads is not actionable").toBeLessThan(160);
     expect(NOT_FOUND.toLowerCase()).toContain("role");
+    // Thrown by updateOptional AND deleteOptional. "may not change it" reads as editing only, so an
+    // operator who pressed ✕ would not recognise their own action in it.
+    expect(NOT_FOUND.toLowerCase(), "it must cover the delete path too").toContain("edit or remove");
   });
 });
 
