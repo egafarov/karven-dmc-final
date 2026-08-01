@@ -147,8 +147,14 @@ describe("root error boundary — scope", () => {
   it("adds no loading boundary, which is what PR #87 had to remove", () => {
     // Route-level loading.tsx caused the direct fresh-load inertness that #87 fixed by deleting
     // them. This slice must not quietly reintroduce one under a different name.
+    //
+    // `global-error.tsx` was listed here too while it was genuinely out of scope for PR #89. It
+    // has since been added deliberately, as its own slice, with its own guard in
+    // globalErrorBoundary.test.tsx — so the file is no longer forbidden, only unowned by THIS
+    // test. `loading.tsx` stays forbidden: that one is a Suspense boundary, and the reason it is
+    // banned is measured, not stylistic (see routeLoadingBoundaryGuard.test.ts).
     const app = resolve(HERE);
-    for (const f of ["loading.tsx", "global-error.tsx"])
+    for (const f of ["loading.tsx"])
       expect(
         (() => {
           try {
