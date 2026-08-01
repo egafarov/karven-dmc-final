@@ -361,6 +361,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
 
   return (
     <ReservationDetailClient
+      today={today}
       reservation={r}
       header={header}
       truth={truth}

@@ -77,7 +77,7 @@ describe("S3e-5 — the screen actually renders it, from the data the page alrea
     expect(page).toContain("roomingAdvisory={roomingRecon ? <RoomingHoldsAdvisory recon={roomingRecon} /> : undefined}");
   });
   it("the detail client carries the slot and renders it", () => {
-    expect(ui).toContain("roomingAdvisory?: ReactNode }) {");
+    expect(ui).toContain("roomingAdvisory?: ReactNode;");
     expect(ui).toContain("{props.roomingAdvisory}");
   });
 });

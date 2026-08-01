@@ -4,7 +4,6 @@ import { useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
-import { operationalToday } from "@/lib/time/operationalDay";
 import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
 import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
@@ -194,7 +193,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // quote-based reservations pass nothing and render exactly as before.
   directDraftBar?: ReactNode;
   // S3e-5 — advisory rooming-vs-holds panel (server-rendered; display only, no actions).
-  roomingAdvisory?: ReactNode }) {
+  roomingAdvisory?: ReactNode;
+  /** The operational day in Baku, computed ONCE on the server for this request. Required, not
+   *  optional: a default would silently reintroduce the client-side clock this prop exists to
+   *  remove, and the mismatch it causes is invisible until a badge changes under an operator. */
+  today: string }) {
   const router = useRouter();
   const r = props.reservation;
   const lock = props.moneyEditable === false; // tour started → only Master/Admin may edit prices/costs
@@ -203,7 +206,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const linkedCost = new Set(props.linkedCostLineIds ?? []); // service-line-owned cost rows (direct reservations)
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
   // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
-  const started = tourStarted(r.status, r.start_date, operationalToday());
+  const started = tourStarted(r.status, r.start_date, props.today);
   const correctionReasonRef = useRef<string | null>(null);
   function correctionReason(): string | undefined {
     if (!started) return undefined;
@@ -286,7 +289,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
 
   // S3e-4 — the operational day in Baku, not the UTC day: the hold clocks and the archive
   // countdown must turn the page when Baku does, not four hours later.
-  const today = operationalToday();
+  // HYDRATION: `today` arrives from the SERVER and is never recomputed here.
+  //
+  // This is a "use client" component, so it renders TWICE for a fresh load: once on the server
+  // into the HTML, then again in the browser to hydrate. Calling the shared operational-day helper here meant
+  // asking TWO DIFFERENT MACHINES' CLOCKS what day it is in Baku. The helper is correctly
+  // hardened — explicit "en-CA", explicit Asia/Baku — so it is not a timezone bug; it is that the
+  // two answers come from different clocks, and any disagreement (a browser clock off by enough
+  // to cross Baku midnight, or a load that straddles 20:00 UTC) changes the relative-day text and
+  // React reports a hydration mismatch, React #418.
+  //
+  // Data-dependent by construction, which is exactly what was observed: only a reservation whose
+  // badges are DERIVED from `today` can mismatch. R-260723-FB4A renders a live release countdown
+  // ("release overdue 1d") off this value and failed deterministically; R-260729-136D is a draft
+  // with no release deadline, renders no countdown from it, and was clean on the same build.
+  //
+  // page.tsx already computes exactly this value for its own badges, so passing it down also makes
+  // the server header and the client body agree with each other — one operational day per request
+  // instead of two. It does NOT freeze: every navigation and router.refresh() is a new request.
+  const today = props.today;
   // `optDate` is only a DRAFT of the stored deadline, so it must be re-seeded whenever a refresh
   // brings a different stored value. Without this it keeps whatever was there at mount: release the
   // last binding hold and the manual editor reappears showing the pre-hold date, and pressing Save
@@ -499,10 +520,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [tv, setTv] = useState({ fullName: "", kind: "adult", roomNo: "", roomType: "" });
   const addTrav = () => wrap(async () => { await addTraveler(r.id, { fullName: tv.fullName || null, kind: tv.kind, roomNo: tv.roomNo || null, roomType: tv.roomType || null }); setTv({ fullName: "", kind: "adult", roomNo: "", roomType: "" }); setMsg("Traveler added."); });
 
-  const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
+  const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: props.today, method: "bank", reference: "" });
   const recordSupPay = () => wrap(async () => {
     await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
-    setSp({ supplierId: "", amount: "", currency: "USD", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "" });
+    setSp({ supplierId: "", amount: "", currency: "USD", paidOn: props.today, method: "bank", reference: "" });
     setMsg("Supplier payment recorded.");
   });
 
