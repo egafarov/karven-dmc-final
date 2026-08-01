@@ -35,8 +35,8 @@ export default async function ReservationsPage() {
   // very predicate the cockpit classifier gates on (live status — option / confirmed /
   // in_operation, widened by S3e-4b — AND the tour has not started), so the fetch can never
   // drift from what is able to flag, and the row count stays far below the PostgREST cap.
-  // The Baku operational day is recomputed client-side by ReservationsClient; a later `today`
-  // can only make MORE tours count as started, so a row this scope drops is a row the client
+  // The Baku operational day is computed HERE and handed to ReservationsClient (it must not run
+  // its own clock — see the note in that file). A later `today`
   // also silences — the narrowing can never hide a flag that would otherwise have been shown.
   // If this read fails — or suspiciously fills a whole 1000-row page and may be truncated —
   // every row degrades to the LEGACY stored-date clock (derived_release: undefined) instead
@@ -116,5 +116,5 @@ export default async function ReservationsPage() {
     };
   });
 
-  return <ReservationsClient rows={cockpitRows} canSeeFinance={canSeeFinance} />;
+  return <ReservationsClient rows={cockpitRows} canSeeFinance={canSeeFinance} today={today} />;
 }

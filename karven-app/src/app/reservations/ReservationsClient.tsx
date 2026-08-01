@@ -12,7 +12,6 @@ import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, t
 import { setReservationStatus } from "../quote/actions";
 import { createInvoiceForReservation } from "../invoices/actions";
 import { formatDMY } from "@/lib/format/date";
-import { operationalToday } from "@/lib/time/operationalDay";
 
 // S1 / LEG-001: source market removed from active behavior (no cockpit field/sub-label).
 export type CockpitRow = {
@@ -56,11 +55,21 @@ const ALL_COUNTRIES = ["AZ", "GE", "AM", "TR"];
  *  still 20px between two columns that used to touch. */
 const CELL = "px-2.5 py-2.5 first:pl-4 last:pr-4";
 
-export default function ReservationsClient({ rows, canSeeFinance }: { rows: CockpitRow[]; canSeeFinance: boolean }) {
+export default function ReservationsClient({ rows, canSeeFinance, today }: { rows: CockpitRow[]; canSeeFinance: boolean;
+  /** The Baku operational day, computed ONCE on the server for this request. Required, not
+   *  optional: a default would silently reintroduce the client-side clock this prop removes. */
+  today: string }) {
   const router = useRouter();
   // S3e-4 — the operational day in Baku, not the UTC day: deadlines must not flip at 04:00
   // or 20:00 local. Every classifier call below reads this one value.
-  const today = operationalToday();
+  //
+  // HYDRATION: it arrives from the SERVER and is never recomputed here. This is a "use client"
+  // component, so a fresh load renders it twice — once on the server into the HTML, then again in
+  // the browser — and computing the day here asked TWO DIFFERENT MACHINES' CLOCKS. The badges
+  // below ("in 9d", "started", the attention flags) are all derived from it, so any disagreement
+  // is a React #418 hydration mismatch. That is exactly what happened on reservation detail
+  // before PR #92; this list has the identical shape and was clean only because the data in it
+  // had not yet triggered the mismatch — not because it was safe.
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [fStatus, setFStatus] = useState("");

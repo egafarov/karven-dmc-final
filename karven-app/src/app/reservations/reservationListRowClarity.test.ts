@@ -132,7 +132,13 @@ describe("UX-RES-LIST-001 — nothing but appearance changed", () => {
   });
 
   it("the classifiers, the money gate and the S3e-4 derived date are untouched", () => {
-    expect(list).toContain("const today = operationalToday();");
+    // The operational day is still Baku's and still classifies exactly the same way — what moved
+    // is WHERE it is computed. It used to be recomputed in this "use client" component, which
+    // asked the server's clock and then the browser's and produced the React #418 hydration
+    // mismatch fixed on reservation detail in PR #92. It now arrives from the server page. The
+    // classifiers below are untouched, which is what this test is actually about.
+    expect(list).toContain("canSeeFinance, today }");
+    expect(list, "no clock of its own any more").not.toContain("operationalToday(");
     expect(list).toContain("derived_release?: string | null;");
     expect(list).toContain("derivedRelease: r.derived_release,");
     expect(list).toContain('const bal = balanceDue(c);');

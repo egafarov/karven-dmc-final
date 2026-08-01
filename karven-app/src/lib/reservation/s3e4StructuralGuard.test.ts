@@ -31,11 +31,26 @@ describe("S3e-4 — the operational day is Baku's, everywhere a deadline is clas
     expect(day).toContain("export function operationalToday(now: Date = new Date()): string {");
   });
   it("every `today` consumer reads operationalToday(), none reads the UTC day", () => {
-    for (const [name, src] of [["ReservationsClient", listUi], ["dashboard", dash], ["detail page", detailPage]] as const) {
+    for (const [name, src] of [["dashboard", dash], ["detail page", detailPage], ["list page", listPage]] as const) {
       expect(src, `${name} must define today via operationalToday`).toContain("const today = operationalToday();");
       expect(src, `${name} must not fall back to the UTC day`).not.toContain(UTC_TODAY);
       expect(src, `${name} must import the helper`).toContain('from "@/lib/time/operationalDay"');
     }
+  });
+
+  it("ReservationsClient takes the SAME operational day from the server, never its own clock", () => {
+    // Same defect as the detail screen, found by review AFTER PR #92 fixed that one. This file is
+    // a "use client" component too, so it renders on the server and again in the browser; computing
+    // the Baku day in its own body asked two different machines' clocks, and every badge in the
+    // list ("in 9d", "started", the attention flags) is derived from it. It was clean only because
+    // the data had not triggered the mismatch — which is not the same as being safe.
+    expect(listUi, "the list client must take today from the server").toContain("canSeeFinance, today }");
+    expect(listUi, "…as a required prop, so it cannot silently default").toContain("today: string }) {");
+    expect(listUi, "the list client must not consult a clock of its own").not.toContain("operationalToday(");
+    expect(listUi, "and certainly not the UTC day").not.toContain(UTC_TODAY);
+    expect(listUi).not.toMatch(/new Date\(\s*\)|Date\.now\(\)/);
+    // the seam only holds if the page actually hands it down
+    expect(listPage, "the list page must pass today down").toContain("today={today}");
   });
 
   it("ReservationDetailClient takes the SAME operational day from the server, never its own clock", () => {
