@@ -5,10 +5,21 @@ import Link from "next/link";
 import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import PageHeader from "@/components/nav/PageHeader";
 import { filterTours, type TourRow, type TourFilters } from "@/lib/library/tours";
+import { OPERATIONAL_TIME_ZONE } from "@/lib/time/operationalDay";
 
 const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"], ["AM", "Armenia"], ["TR", "Türkiye"]];
 const MEALS = ["BB", "HB", "FB"];
-const dt = (s: string) => new Date(s).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+// The zone is EXPLICIT. This is a "use client" component, so every date below is formatted twice
+// for a fresh load - once on the server into the HTML, once in the browser to hydrate. Without a
+// `timeZone` option the formatter uses whatever zone the MACHINE is in: UTC on the server,
+// Asia/Baku in the operator's browser. `t.updatedAt` is an instant, so anything saved between
+// 20:00 and 24:00 UTC renders as two different DAYS and React reports a hydration mismatch
+// (#418) - the same defect PR #94 measured and fixed on reservation-detail note timestamps.
+// Asia/Baku, not UTC: the operator already reads these as Baku days.
+const dt = (s: string) =>
+  new Date(s).toLocaleDateString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric", timeZone: OPERATIONAL_TIME_ZONE,
+  });
 const money = (x: number | null) => (x != null ? `$${x.toLocaleString("en-US")}` : "—");
 const statusLabel = (t: TourRow) => (t.sendCount === 0 ? "Template" : t.status);
 const statusCls = (label: string) =>

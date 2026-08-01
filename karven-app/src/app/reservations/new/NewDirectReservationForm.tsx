@@ -13,7 +13,10 @@ import { inp } from "@/components/ui";
 import { createDirectReservation } from "../directActions";
 import { emptyDirectCreateDraft, validateDirectCreate, type DirectCreateDraft } from "@/lib/reservation/directUi";
 
-export default function NewDirectReservationForm(props: { partners: { id: string; name: string }[]; officeLabel: string }) {
+export default function NewDirectReservationForm(props: { partners: { id: string; name: string }[]; officeLabel: string;
+  /** The Baku operational day, computed ONCE on the server for this request. Required, not
+   *  optional: a default would silently reintroduce the wall clock this prop exists to remove. */
+  today: string }) {
   const router = useRouter();
   const [d, setD] = useState<DirectCreateDraft>(emptyDirectCreateDraft());
   const [busy, setBusy] = useState(false);
@@ -26,7 +29,12 @@ export default function NewDirectReservationForm(props: { partners: { id: string
     if (problem) { setErr(problem); return; }
     // Past dates stay LEGAL (historical / backfilled bookings) but are almost always a typo —
     // confirm once instead of hard-blocking. end >= start is enforced by validateDirectCreate.
-    const today = new Date().toISOString().slice(0, 10);
+    // The Baku operational day from the server, NOT `new Date().toISOString()`. That was the UTC
+    // day, so between 20:00 and 24:00 UTC - the small hours in Baku - this confirm disagreed by a
+    // day with every other date rule in the app and could stay silent on dates that are already
+    // in the past for the operator. Runs on submit, never during render, so it was never a
+    // hydration mismatch; same defect family as DirectDraftBar in PR #94.
+    const today = props.today;
     if (d.startDate < today && !window.confirm("These dates are in the past. Create anyway?")) return;
     setBusy(true); setErr(null);
     try {
