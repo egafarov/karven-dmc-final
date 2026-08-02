@@ -204,8 +204,17 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [halalFriendly, setHalalFriendly] = useState<boolean>(loaded?.halal_friendly ?? false);
   // P1-A2/S1: blank NEW quotes pre-fill validity from tenant config (today + validityDays,
   // fallback 30). Loaded quotes/templates are never reseeded; the field stays editable/clearable.
+  // B0: the seed counts from `props.today` - the BAKU operational day the server computed for
+  // this request - not from the browser's UTC day. This initializer runs during RENDER, on the
+  // server and again in the browser, and its result is rendered straight into
+  // <input type="date" value={validUntil}>. The old expression took the UTC calendar day, so
+  // between 00:00 and 04:00 in Baku (20:00-24:00 UTC the day before) a brand-new quotation was
+  // pre-filled one day SHORT - and, unless the operator noticed, saved that way.
+  // Only the STARTING day changed. The window itself is untouched: still today + validityDays,
+  // floor'd, minimum 1, tenant default 30; addDaysStr is pure calendar arithmetic on the string.
+  // Loaded quotes and templates are still never reseeded, and the field stays editable.
   const [validUntil, setValidUntil] = useState<string>(() =>
-    loaded && !isConstructor ? "" : addDaysStr(new Date().toISOString().slice(0, 10), Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
+    loaded && !isConstructor ? "" : addDaysStr(props.today, Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
   // day-by-day commercial programme (descriptive — no pricing effect)
   const [program, setProgram] = useState<ProgramDay[]>(() => {
     const fromSnap = cleanProgram((loaded?.snapshot as { program?: unknown } | null)?.program);
