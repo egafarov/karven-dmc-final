@@ -40,8 +40,13 @@ function Sel<T extends string>(p: { value: T; options: readonly T[]; onChange: (
 
 export default function HotelsClient(props: {
   hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; allotments: RawAllot[]; movements: RawMove[];
+  /** Baku operational day, computed once on the server. Required: a default would restore the clock. */
+  today: string;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  // HYDRATION + S3e-4: the operational day arrives from the server and is never computed here.
+  // This is a "use client" component, so it renders on the server into the HTML and again in the
+  // browser; an own clock is two clocks, and the allotment availability below is derived from it.
+  const today = props.today;
   const ratesByHotel = useMemo(() => {
     const m: Record<string, RateRow[]> = {};
     for (const r of props.rates) (m[r.supplier_id] ??= []).push(toRate(r));
