@@ -9,6 +9,12 @@
 // The decision (owner, 2026-08): start blank, and refuse to save or to print a document until a
 // real date is entered. Blank is a visible, refused state - never a silently defaulted one.
 //
+// The date was invented in TWO places, and removing only the visible one would have left the
+// rule half-true: the builder seeded it, and parseSnapshot handed the same literal back for any
+// stored snapshot with no startDate key. Both are gone. A quotation with no start date reads as
+// blank everywhere, and blank is refused - there is no longer any route by which a date nobody
+// chose can reach a partner.
+//
 // This module is the single vocabulary for that rule so the builder and the Sales Itinerary
 // document cannot drift apart on what "has a start date" means.
 import { isDateStr } from "../pricing-range/dateRange";

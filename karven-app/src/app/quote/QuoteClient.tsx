@@ -153,7 +153,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // non-hotel pricing inputs reuse the verified demo fixture (or the loaded snapshot)
   // Q-SD: a BRAND-NEW quotation starts with NO start date. `init?.startDate` is untouched, so a
   // loaded quotation, a version being recalculated and a template all still open on their own
-  // stored date exactly as before - only the invented 2026-07-10 fallback is gone.
+  // stored date exactly as before - only the invented 2026-07-10 seed is gone from THIS line.
+  // (A second route to the same invented date lived in parseSnapshot, which used to hand back
+  // 2026-07-10 for a stored snapshot with no startDate key. Removed in the PR #99 addendum, so
+  // `init?.startDate` is now blank for such a row and this screen refuses it like any other.)
   const [startDate, setStartDate] = useState(init?.startDate ?? "");
   // One derived gate, used by every consumer below, so the screen, the Save refusal and the
   // document button cannot disagree about whether this quotation has a usable date.

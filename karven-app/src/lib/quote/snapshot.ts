@@ -104,7 +104,12 @@ export function parseSnapshot(raw: unknown): QuotationSnapshot | null {
   // (treated like `overrides` — operator merges/labels/approval are preserved across a recalc).
   const saleRanges = coerceSaleRanges(o.saleRanges);
   return {
-    startDate: str(o.startDate, "2026-07-10"),
+    // Q-SD addendum: NO invented fallback. This is the READER for stored jsonb, and it used to
+    // hand back the literal 2026-07-10 for any snapshot that had no startDate key - the same
+    // invented date the builder used to seed, arriving by a second route. A stored quotation
+    // that never recorded a start date has no start date, and the builder now says so out loud
+    // instead of opening on a July day nobody chose. `str` already defaults to "".
+    startDate: str(o.startDate),
     market: o.market === "individual" ? "individual" : "group",
     stays: (o.stays as unknown[]).map(coerceStay),
     lines: Array.isArray(o.lines) ? (o.lines as unknown[]).map(coerceLine) : [],

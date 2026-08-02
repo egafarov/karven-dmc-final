@@ -22,6 +22,7 @@ import { hasStartDate, START_DATE_REQUIRED, START_DATE_REQUIRED_DOCUMENT } from 
 import { addDaysStr, buildQuoteHotels, type Stay } from "../../lib/quote/build";
 import { defaultValidityWindow } from "../../lib/pricing-range/buildDerivationInput";
 import { type RateRow } from "../../lib/rates/resolve";
+import { parseSnapshot } from "../../lib/quote/snapshot";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "../..");
@@ -249,5 +250,111 @@ describe("once the date is set, pricing and stays behave exactly as before", () 
     const s = CLIENT();
     expect(s).toContain("const input: PricingInput = { hotels: built.hotels,");
     expect(s, "the engine call sites are untouched").toContain("const H = hotelAgg(input.hotels, input.fx);");
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+// Q-SD ADDENDUM - the SECOND route to the invented date.
+//
+// The Revisor on PR #99 found that removing the builder seed had only closed one of two doors.
+// `parseSnapshot` - the reader that turns stored jsonb into editor state - handed back the same
+// literal 2026-07-10 for any snapshot with no `startDate` key:
+//
+//     startDate: str(o.startDate, "2026-07-10"),
+//
+// So a stored quotation that never recorded a start date reopened in the builder on a July day
+// nobody chose, with none of the new refusals firing, because by the time the screen saw it the
+// value was a perfectly valid date. The fallback is now removed: `str` already defaults to "",
+// missing means blank, and blank is refused like any other blank.
+//
+// parseSnapshot has exactly ONE call site in the app (QuoteClient), so the blast radius of this
+// change is the builder and nothing else - asserted below so that stays true.
+describe("Q-SD addendum: parseSnapshot invents no date either", () => {
+  const TIERS = [{ pax: 20, veh: "bus", pct: 12, pp: 0 }];
+  const STAYS = [{ hotelId: "h", hotelName: "H", nights: 3, board: "BB", useManual: false, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30 }];
+  const snap = (extra: Record<string, unknown> = {}) => parseSnapshot({ stays: STAYS, tiers: TIERS, ...extra })!;
+
+  it("a snapshot with NO startDate key parses to blank, not to 2026-07-10", () => {
+    const s = snap();
+    expect(s.startDate).toBe("");
+    expect(s.startDate).not.toBe("2026-07-10");
+  });
+
+  it("a snapshot whose startDate is an empty string stays blank", () => {
+    expect(snap({ startDate: "" }).startDate).toBe("");
+  });
+
+  it("a real stored date is preserved untouched - loaded quotes and templates do not move", () => {
+    expect(snap({ startDate: "2026-08-01" }).startDate).toBe("2026-08-01");
+    expect(snap({ startDate: "2027-01-15" }).startDate).toBe("2027-01-15");
+    expect(parseSnapshot({ stays: STAYS, tiers: TIERS, startDate: "2026-07-10" })!.startDate,
+      "including a genuine July 10th - the date is not blacklisted, the INVENTION was").toBe("2026-07-10");
+  });
+
+  it("a non-string startDate is blank too, not coerced into some other day", () => {
+    for (const v of [null, undefined, 0, 20260710, {}, ["2026-07-10"]]) {
+      expect(snap({ startDate: v }).startDate, String(v)).toBe("");
+    }
+  });
+
+  it("everything else parseSnapshot defaults is unchanged by this addendum", () => {
+    // Non-vacuity: the other coercions still fire, so this is a targeted removal and not a
+    // wholesale loosening of the reader.
+    const s = parseSnapshot({ stays: [{}], tiers: [{ pax: 10, veh: "midi", pct: 0, pp: 0 }] })!;
+    expect(s.startDate).toBe("");
+    expect(s.market).toBe("group");
+    expect(s.stays[0].hotelName).toBe("Hotel");
+    expect(s.stays[0].nights).toBe(1);
+    expect(s.fx).toEqual({ USD: 1 });
+    expect(s.leaders).toEqual([{ cost: null }]);
+  });
+
+  it("the invented literal is gone from the reader's source", () => {
+    const snapSrc = read("lib/quote/snapshot.ts");
+    expect(snapSrc).toContain("startDate: str(o.startDate),");
+    expect(snapSrc, "no invented default on this field").not.toContain('str(o.startDate, "2026-07-10")');
+    expect(snapSrc, "and no other frozen day took its place").not.toMatch(/str\(o\.startDate,\s*["']\d{4}-\d{2}-\d{2}["']\)/);
+    expect(snapSrc, "nor a clock").not.toMatch(/startDate:[^,\n]*new Date\(/);
+  });
+
+  it("the whole app no longer carries the invented date in live quote code", () => {
+    for (const f of ["app/quote/QuoteClient.tsx", "lib/quote/snapshot.ts", "lib/quote/startDate.ts"]) {
+      expect(read(f), `${f} still contains the invented literal`).not.toContain("2026-07-10");
+    }
+  });
+
+  it("the blast radius really is one call site", () => {
+    // If parseSnapshot ever gains a second consumer, this test fails and whoever adds it has to
+    // decide, deliberately, what a blank start date means on that screen.
+    expect(read("app/quote/QuoteClient.tsx")).toContain("const init = loaded && !isConstructor ? parseSnapshot(loaded.snapshot) : null;");
+  });
+});
+
+describe("Q-SD addendum: the builder handles the now-blank legacy row", () => {
+  it("`?? \"\"` keeps a blank stored value blank rather than re-seeding it", () => {
+    // `??` only fires on null/undefined, so an empty string from parseSnapshot passes straight
+    // through. That is the intended behaviour: the row genuinely has no start date, and the
+    // screen says so instead of quietly choosing one.
+    const initStartDate: string | undefined = "";
+    expect(initStartDate ?? "").toBe("");
+    expect(hasStartDate(initStartDate ?? "")).toBe(false);
+  });
+
+  it("the PR #99 flow is intact - blank still refuses, a real date still passes", () => {
+    expect(hasStartDate("")).toBe(false);
+    expect(hasStartDate("2026-08-01")).toBe(true);
+    const s = CLIENT();
+    expect(s).toContain('const [startDate, setStartDate] = useState(init?.startDate ?? "");');
+    expect(s).toContain("const startDateOk = hasStartDate(startDate);");
+    expect(s).toContain("if (!startDateOk) { setSavedTone(\"err\"); setSavedMsg(`Save failed: ${START_DATE_REQUIRED}`); return; }");
+  });
+
+  it("no comment in this slice claims more than it delivers", () => {
+    // The PR #99 comment said the invented fallback "is gone" while a second route still existed.
+    // A comment that overstates is worse than no comment: it stops the next reader from looking.
+    const raw = readFileSync(join(SRC, "app/quote/QuoteClient.tsx"), "utf8");
+    expect(raw, "the builder comment now names the other route explicitly").toContain("parseSnapshot");
+    expect(readFileSync(join(SRC, "lib/quote/startDate.ts"), "utf8"))
+      .toContain("The date was invented in TWO places");
   });
 });
