@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import NewDirectReservationForm from "./NewDirectReservationForm";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export default async function NewDirectReservationPage() {
     <NewDirectReservationForm
       partners={ownPartners}
       officeLabel={office ? `${office.code} — ${office.name}` : "—"}
+      today={operationalToday()}
     />
   );
 }

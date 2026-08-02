@@ -104,8 +104,17 @@ describe("Pack A / A6 — recalc / from-load carries the source title", () => {
 
 describe("Pack A / A7 — past start-date warning (advisory, never blocks)", () => {
   it("warns when the start date precedes the Baku operational day", () => {
-    expect(quoteClient).toContain('import { operationalToday } from "@/lib/time/operationalDay"');
-    expect(quoteClient).toContain("startDate && startDate < operationalToday()");
+    // A7's rule is unchanged: the warning fires when the start date precedes the BAKU operational
+    // day. What moved is WHERE that day is computed. QuoteClient is a "use client" component, so it
+    // renders once on the server and again in the browser; calling operationalToday() in its own
+    // body asked two different machines' clocks, which is the React #418 hydration mismatch
+    // measured on production and fixed on the reservation screens in PR #92/#93. The value now
+    // arrives from the server page, which still computes it with operationalToday() - so the Baku
+    // rule holds and both renders agree.
+    expect(quoteClient, "the client must not run a clock of its own").not.toContain("operationalToday(");
+    expect(quoteClient).toContain("startDate && startDate < props.today");
+    expect(quotePage, "the page computes the Baku day once").toContain("const today = operationalToday();");
+    expect(quotePage, "...and hands it to the builder").toContain("today={today}");
     expect(quoteClient).toContain("Start date is in the past. Check before sending this offer.");
   });
 });

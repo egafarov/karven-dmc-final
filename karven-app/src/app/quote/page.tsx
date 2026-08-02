@@ -4,6 +4,7 @@ import { parseTenantConfig } from "@/lib/settings/config";
 import { constructorSeedFromDraft } from "@/lib/quote/constructorImport";
 import { parseQuoteSearchParams } from "@/lib/quote/quoteSearchParams";
 import QuoteClient from "./QuoteClient";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { type Blackout } from "@/lib/blackout";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +82,12 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
     };
   }
 
+  // The Baku operational day, computed ONCE here and handed to the builder. QuoteClient is a
+  // "use client" component and must not run a clock of its own: the past-start-date warning is
+  // derived from this value, and two clocks disagreeing across Baku midnight is a React #418
+  // hydration mismatch (the seam PR #92 and #93 closed on the reservation screens).
+  const today = operationalToday();
+
   return (
     <QuoteClient
       key={loaded?.id ?? "new"}
@@ -89,6 +96,7 @@ export default async function QuotePage({ searchParams }: { searchParams: Promis
       role={(prof?.role as string) ?? "regular"}
       mealDefaults={mealDefaults ?? []}
       blackouts={(blackouts ?? []) as Blackout[]}
+      today={today}
     />
   );
 }

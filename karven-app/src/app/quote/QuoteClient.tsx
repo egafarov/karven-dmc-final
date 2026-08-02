@@ -24,7 +24,6 @@ import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
-import { operationalToday } from "@/lib/time/operationalDay";
 import { savePartnerPaxTiers } from "../partners/actions";
 import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
@@ -126,7 +125,10 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[]; blackouts?: Blackout[] }) {
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[]; blackouts?: Blackout[];
+  /** The Baku operational day, computed ONCE on the server for this request. Required, not
+   *  optional: a default would silently reintroduce the client-side clock this prop removes. */
+  today: string }) {
   const router = useRouter();
   const loaded = props.loaded ?? null;
   // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
@@ -594,7 +596,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               <span className="text-slate-400"> · {H.nights} hotel night{H.nights === 1 ? "" : "s"} (accommodation)</span>
             </div>
           </div>
-          {startDate && startDate < operationalToday() && (
+          {/* `props.today` from the SERVER, never a clock of this component's own. QuoteClient is
+              a "use client" component, so it renders on the server and again in the browser;
+              calling the operational-day helper in this body asked TWO MACHINES' clocks, and any
+              disagreement across Baku midnight flips this warning between the two renders - a
+              React #418 text mismatch, the same seam PR #92 and #93 closed on the reservation
+              screens. The Baku rule is unchanged; only WHERE the day is computed moved.
+              (The literal helper name is kept out of this comment on purpose: the Pack A / A7
+              guard scans this file's RAW source, comments included.) */}
+          {startDate && startDate < props.today && (
             <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
               ⚠ Start date is in the past. Check before sending this offer. <span className="font-normal">(past_start_date)</span>
             </div>
