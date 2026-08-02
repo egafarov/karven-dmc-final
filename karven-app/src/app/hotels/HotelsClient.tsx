@@ -55,7 +55,12 @@ export default function HotelsClient(props: {
 
   const firstHotel = props.hotels[0]?.id ?? "";
   const [tHotel, setTHotel] = useState(firstHotel);
-  const [tDate, setTDate] = useState("2026-07-10");
+  // The resolver opens on the Baku operational day rather than a date hardcoded in 2026. The
+  // seed is the same server value the badges use, so the operator tests the rate that applies
+  // NOW instead of silently checking a stale July date. It is only a SEED: the field below is
+  // still fully editable, and `tDate` - never `today` - is what feeds resolveRate/stopSaleHit.
+  // Safe for hydration because `today` is a server-computed constant, identical on both renders.
+  const [tDate, setTDate] = useState(today);
   const [tMarket, setTMarket] = useState<Market>("group");
   const [tRoom, setTRoom] = useState<RoomType>("dbl_twin");
   const [tBoard, setTBoard] = useState<"any" | Board>("any");
