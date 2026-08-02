@@ -48,7 +48,13 @@ describe("S3 roles — Quotation Builder UI", () => {
   it("Finance is read-only: flag + badge + disabled saves", () => {
     expect(quoteClient).toContain('const tiersReadOnly = props.role === "finance"');
     expect(quoteClient).toContain("Finance · read-only");
-    expect(quoteClient).toContain("disabled={saving || !durationDecision.ok || tiersReadOnly}");
+    const saveBtn = quoteClient.slice(quoteClient.indexOf("<button onClick={onSave}"));
+    const disabledExpr = saveBtn.slice(saveBtn.indexOf("disabled={"), saveBtn.indexOf("}", saveBtn.indexOf("disabled={")) + 1);
+    expect(disabledExpr, "the Save button is really gated").toMatch(/^disabled=\{/);
+    expect(disabledExpr, "finance read-only still disables Save").toContain("tiersReadOnly");
+    expect(disabledExpr, "and so does an invalid duration").toContain("!durationDecision.ok");
+    expect(disabledExpr, "and so does a missing start date (Q-SD)").toContain("!startDateOk");
+    expect(disabledExpr, "and an in-flight save").toContain("saving");
   });
 
   it("save-as-partner-default is Admin/Master-only, needs a partner and a CONFIRM step", () => {

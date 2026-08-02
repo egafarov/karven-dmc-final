@@ -12,6 +12,7 @@ import { parseTenantConfig } from "@/lib/settings/config";
 import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 import { salesTourDurationLabel } from "./tourDuration";
 import { priceBlocksForDocument } from "@/lib/quote/saleRanges";
+import { hasStartDate, START_DATE_REQUIRED_DOCUMENT } from "@/lib/quote/startDate";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -37,6 +38,25 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
     .from("quotation").select("title,partner_name,market,start_date,end_date,status,version,created_at,valid_until,snapshot")
     .eq("id", id).single();
   if (!q) notFound();
+  // Q-SD - the builder now refuses to save a quotation with no start date, but rows written
+  // before that rule exist, and this route is reachable by URL. A document whose date line reads
+  // "— → —" looks like a finished offer and can be sent to a partner, so the page refuses to
+  // render one at all. Not notFound(): the quotation DOES exist, and telling the operator it
+  // does not would send them looking for the wrong problem.
+  if (!hasStartDate(q.start_date)) {
+    return (
+      <main className="min-h-screen bg-slate-50 p-6">
+        <div className="mx-auto max-w-2xl rounded-2xl border border-amber-300 bg-amber-50 p-6 shadow-sm">
+          <h1 className="text-lg font-bold text-amber-900">This quotation has no start date</h1>
+          <p className="mt-2 text-sm text-amber-900">{START_DATE_REQUIRED_DOCUMENT}</p>
+          <div className="mt-4 flex gap-2">
+            <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Quotations</Link>
+            <Link href="/quote" className="rounded-lg border border-[#16a9c7] bg-white px-3 py-1.5 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">Quotation builder</Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
   const { data: ts } = await supabase.from("tenant_settings").select("config").maybeSingle();
   const cfg = parseTenantConfig(ts?.config); // P1-A2/S1 — render-time doc defaults (Q8)
 
