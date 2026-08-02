@@ -27,6 +27,7 @@ import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } fro
 import { savePartnerPaxTiers } from "../partners/actions";
 import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
+import { hasStartDate, START_DATE_REQUIRED } from "@/lib/quote/startDate";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
 import DateRangePreviewPanel from "@/components/pricing-range/DateRangePreviewPanel";
@@ -150,7 +151,16 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const hotelById = useMemo(() => Object.fromEntries(props.hotels.map((h) => [h.id, h])), [props.hotels]);
 
   // non-hotel pricing inputs reuse the verified demo fixture (or the loaded snapshot)
-  const [startDate, setStartDate] = useState(init?.startDate ?? "2026-07-10");
+  // Q-SD: a BRAND-NEW quotation starts with NO start date. `init?.startDate` is untouched, so a
+  // loaded quotation, a version being recalculated and a template all still open on their own
+  // stored date exactly as before - only the invented 2026-07-10 seed is gone from THIS line.
+  // (A second route to the same invented date lived in parseSnapshot, which used to hand back
+  // 2026-07-10 for a stored snapshot with no startDate key. Removed in the PR #99 addendum, so
+  // `init?.startDate` is now blank for such a row and this screen refuses it like any other.)
+  const [startDate, setStartDate] = useState(init?.startDate ?? "");
+  // One derived gate, used by every consumer below, so the screen, the Save refusal and the
+  // document button cannot disagree about whether this quotation has a usable date.
+  const startDateOk = hasStartDate(startDate);
   const [market, setMarket] = useState<Market>(init?.market ?? "group");
   const initSnapCcy = (loaded?.snapshot as { saleCurrency?: string } | null)?.saleCurrency;
   const [saleCurrency, setSaleCurrency] = useState<string>(initSnapCcy || "USD");
@@ -253,10 +263,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
 
   // chain check-in dates
   const checkIns = useMemo(() => {
+    // Q-SD: `addDaysStr("")` builds an Invalid Date and THROWS on toISOString, which would crash
+    // the whole builder during render the moment the seeded default was removed. With no start
+    // date there is simply no chain to compute; each stay gets an empty check-in so the array
+    // stays the same LENGTH as `stays` - everything downstream indexes into it positionally.
+    if (!startDateOk) return stays.map(() => "");
     const out: string[] = []; let acc = 0;
     for (const s of stays) { out.push(addDaysStr(startDate, acc)); acc += Math.max(0, Math.floor(s.nights)); }
     return out;
-  }, [stays, startDate]);
+  }, [stays, startDate, startDateOk]);
 
   // S3b (spec-pack-s3b) — PREVIEW-ONLY hotel-derived date ranges. Pure derivation over the offer's
   // validity window; NO persistence, NO snapshot write, NO pricing-engine change (the per-range
@@ -332,6 +347,12 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
 
   // build engine hotels from itinerary
   const built = useMemo(() => {
+    // Q-SD: buildQuoteHotels walks each stay night by night with addDaysStr, so an empty check-in
+    // would throw exactly like the chain above. Delegating to the SAME function with no stays
+    // returns the real empty shape rather than a hand-written literal that could drift from it -
+    // and an empty itinerary is a state this screen already supports (a Constructor import opens
+    // with no hotels). No price is shown for a tour whose dates nobody has chosen yet.
+    if (!startDateOk) return buildQuoteHotels([], { market, ratesByHotel, stopsByHotel });
     const apiStays: Stay[] = stays.map((s, i) => ({
       hotelId: s.hotelId === MANUAL ? "" : s.hotelId,
       hotelName: s.hotelName,
@@ -341,7 +362,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
       manual: s.useManual || s.hotelId === MANUAL ? { cur: s.mCur, single: s.mSingle, suppl: s.mSuppl, exb: s.mExb } : undefined,
     }));
     return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });
-  }, [stays, checkIns, market, ratesByHotel, stopsByHotel]);
+  }, [stays, checkIns, market, ratesByHotel, stopsByHotel, startDateOk]);
 
   const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, saleCurrency };
   const H = hotelAgg(input.hotels, input.fx);
@@ -487,6 +508,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     // CORE-2B B1.4 — never call the server while the duration is locally invalid (0/1 programme
     // day in an authoritative mode). Preserved-legacy no-ops stay valid (durationDecision.ok).
     // Refused by the screen itself — the server was never called, so nothing can have landed.
+    // Q-SD - the start date is the more fundamental of the two, so it is checked first. Same
+    // discipline as the duration block below: refused BY THE SCREEN, the server was never
+    // called, so nothing can have landed and there is nothing for the operator to go and check.
+    if (!startDateOk) { setSavedTone("err"); setSavedMsg(`Save failed: ${START_DATE_REQUIRED}`); return; }
     if (!durationDecision.ok) { setSavedTone("err"); setSavedMsg(`Save failed: ${durationDecision.message}`); return; }
     setSaving(true); setSavedMsg(null); setSavedTone("ok");
     try {
@@ -593,8 +618,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         <Card title="Tour" sub="Check-in dates chain automatically from the start date and each stay's nights.">
           <div className="flex flex-wrap items-end gap-4">
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Start date</div>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)}
-                className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
+              <input type="date" required aria-invalid={!startDateOk} value={startDate} onChange={(e) => setStartDate(e.target.value)}
+                className={`rounded border bg-white px-2 py-1 text-sm text-slate-800 focus:outline-none focus:ring-1 ${startDateOk ? "border-slate-300 focus:border-[#16a9c7] focus:ring-[#16a9c7]" : "border-red-400 focus:border-red-500 focus:ring-red-300"}`} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Market</div>
               <Sel value={market} options={MARKETS} w="w-32" onChange={setMarket} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Sale currency</div>
@@ -613,6 +638,13 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               screens. The Baku rule is unchanged; only WHERE the day is computed moved.
               (The literal helper name is kept out of this comment on purpose: the Pack A / A7
               guard scans this file's RAW source, comments included.) */}
+          {/* Q-SD - a blank start date is a VISIBLE refusal, never a silent default. Same shape as
+              the invalid_duration block below so the operator learns one pattern, not two. */}
+          {!startDateOk && (
+            <div className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              ⚠ {START_DATE_REQUIRED} This quotation cannot be saved or turned into a Sales Itinerary until it is set. <span className="font-normal">(start_date_required)</span>
+            </div>
+          )}
           {startDate && startDate < props.today && (
             <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
               ⚠ Start date is in the past. Check before sending this offer. <span className="font-normal">(past_start_date)</span>
@@ -995,8 +1027,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             </label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Valid until <span className="font-normal normal-case text-slate-400">(offer expiry)</span></div>
               <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]" /></label>
-            <button onClick={onSave} disabled={saving || !durationDecision.ok || tiersReadOnly}
-              title={tiersReadOnly ? "Finance is read-only for quotation authoring" : undefined}
+            {/* Q-SD: disabled AND refused inside onSave. The disabled attribute is the courtesy;
+                the refusal in the handler is the guarantee - a disabled button is a styling
+                decision, and styling is not a control. */}
+            <button onClick={onSave} disabled={saving || !startDateOk || !durationDecision.ok || tiersReadOnly}
+              title={!startDateOk ? START_DATE_REQUIRED : tiersReadOnly ? "Finance is read-only for quotation authoring" : undefined}
               className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
               {saving ? "Saving…" : loaded?.kind === "version" ? "Save new version" : "Save quotation"}
             </button>
@@ -1011,7 +1046,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 Open in Quotations ↗
               </a>
             )}
-            {savedId && (
+            {/* Q-SD: `savedId` alone already implies a date (the save that produced it refuses
+                without one), but the document button states the requirement in its own right so
+                the rule survives any future change to how savedId is set. */}
+            {savedId && startDateOk && (
               <a href={`/quotations/${savedId}/sales-itinerary`} target="_blank" rel="noopener noreferrer"
                 className="rounded-lg border border-[#16a9c7] bg-white px-4 py-2 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">
                 Generate Sales Itinerary ↗

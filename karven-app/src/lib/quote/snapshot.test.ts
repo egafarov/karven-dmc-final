@@ -24,7 +24,9 @@ describe("parseSnapshot", () => {
 
   it("defaults missing/garbage fields without throwing", () => {
     const s = parseSnapshot({ stays: [{}], tiers: [{ pax: 10, veh: "midi", pct: 0, pp: 0 }] })!;
-    expect(s.startDate).toBe("2026-07-10");
+    // Q-SD addendum: this used to assert the invented 2026-07-10. A missing start date now
+    // parses to BLANK, which the builder refuses to save - the whole point of the slice.
+    expect(s.startDate, "missing start date parses blank, never invented").toBe("");
     expect(s.market).toBe("group");
     expect(s.stays[0].hotelName).toBe("Hotel");
     expect(s.stays[0].nights).toBe(1);
