@@ -22,9 +22,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..");
 
 /** Source with comments stripped - the scans must read CODE, never the prose explaining it.
- *  (A guard in this repo once failed by matching the comment that documented its own ban.) */
+ *  (A guard in this repo once failed by matching the comment that documented its own ban.)
+ *
+ *  ORDER MATTERS, and getting it wrong is not theoretical. This helper used to strip block
+ *  comments FIRST. QuoteClient.tsx contains the line comment
+ *      // ... See lib/pricing-range/*.
+ *  whose path ends in the two characters that OPEN a block comment. Stripping blocks first made
+ *  that `/*` swallow everything down to the next `*` + `/` - about 340 lines of live code,
+ *  including all three `savedAt` clocks - so the wall-clock scan below silently under-reported
+ *  and this file looked cleaner than it is. Found by B0. Line comments now go first, which
+ *  removes that path before it can be mistaken for an opener.
+ *
+ *  This is still a heuristic, not a lexer, so `strippedKeepsLiveCode` below asserts that known
+ *  live statements survive - if the stripper ever eats code again, that test fails loudly. */
 const code = (s: string) =>
-  s.replace(/\/\*[\s\S]*?\*\//g, "").split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
+  s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -76,9 +88,12 @@ const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeF
  *                             supplier-payment default PR #92 changed, but it is an AP screen and
  *                             the owner's standing rule is to report money-sensitive hits, not
  *                             change them in a sweep.
- *  quote/QuoteClient.tsx      remaining hits are the validity-until default and `savedAt`, both of
- *  quote/multi/MultiQuoteClient.tsx  which land in the QUOTE SNAPSHOT - document semantics, which
- *                             this sweep is explicitly forbidden from touching.
+ *  quote/QuoteClient.tsx      SHRUNK by B0. The validity-until default no longer reads a clock -
+ *                             it counts from the server's Baku day (pinned below). What remains
+ *                             here is `savedAt`, stamped inside the SAVE handlers, which is a
+ *                             real UTC instant written into the quote SNAPSHOT. That is document
+ *                             semantics and needs a product decision, not a sweep.
+ *  quote/multi/MultiQuoteClient.tsx  the same `savedAt`, same reason.
  */
 const KNOWN_DEFERRED = [
   "app/hotels/HotelsClient.tsx",
@@ -87,6 +102,22 @@ const KNOWN_DEFERRED = [
   "app/quote/QuoteClient.tsx",
   "app/quote/multi/MultiQuoteClient.tsx",
 ];
+
+describe("the comment stripper does not eat live code", () => {
+  // The scans below are only as honest as this helper. B0 found it swallowing ~340 lines of
+  // QuoteClient because a path in a line comment ended in the two characters that open a block.
+  // These assertions make that failure mode loud instead of silent.
+  it("known live statements survive stripping in the file that exposed the bug", () => {
+    const ui = code(readFileSync(join(SRC, "app/quote/QuoteClient.tsx"), "utf8"));
+    for (const live of ["const s3bStays = useMemo(", "savedAt: new Date().toISOString()", "const snapshot = {"]) {
+      expect(ui, `the stripper removed live code: ${live}`).toContain(live);
+    }
+  });
+
+  it("it still removes both comment kinds", () => {
+    expect(code("// gone\nkept1\n/* also\n gone */\nkept2")).toBe("kept1\n\nkept2");
+  });
+});
 
 describe("no client component formats a date without an explicit time zone", () => {
   // This rule is ABSOLUTE - no allow-list. After Sweep A there is not one exception left, and a
@@ -146,10 +177,34 @@ describe("Sweep A - the server computes the day, the client receives it", () => 
     expect(ui, "the past-start-date warning reads the server value").toContain("startDate < props.today");
     expect(ui, "...declared as required").toContain("today: string }");
     expect(ui, "an optional prop would silently restore the second clock").not.toMatch(/today\?\s*:/);
-    expect(ui, "no operationalToday() left in this client body").not.toContain("operationalToday(");
+    expect(ui, "no operational-day call left in this client body").not.toContain("operationalToday(");
     const page = read("app/quote/page.tsx");
     expect(page).toContain("const today = operationalToday();");
     expect(page, "the builder must actually receive it").toContain("today={today}");
+  });
+
+  it("B0: the validity-until default counts from the server day, not a clock", () => {
+    const ui = read("app/quote/QuoteClient.tsx");
+    expect(ui, "the seed starts from the Baku day the server sent").toContain("addDaysStr(props.today,");
+    expect(ui, "the UTC-day expression must be gone from the validity seed")
+      .not.toMatch(/addDaysStr\(\s*new Date\(\s*\)/);
+    // The window itself is untouched - same floor, same minimum, same tenant default.
+    expect(ui).toContain("Math.max(1, Math.floor(props.validityDaysDefault ?? 30))");
+    // Loaded quotes and templates are still never reseeded.
+    expect(ui).toContain('loaded && !isConstructor ? "" : addDaysStr(props.today,');
+  });
+
+  it("what is left in QuoteClient is savedAt only, and it is inside the save handlers", () => {
+    // Pins the SHAPE of the remaining debt, so "still deferred" cannot quietly mean something
+    // new. savedAt is a real UTC instant written into the snapshot - a product decision, not a
+    // hydration bug: it never renders, so the two renders cannot disagree about it.
+    const ui = code(readFileSync(join(SRC, "app/quote/QuoteClient.tsx"), "utf8"));
+    const clocks = ui.split(/\r?\n/).filter((l) => /new Date\(\s*\)|Date\.now\s*\(/.test(l));
+    expect(clocks.length, `unexpected clock lines:\n${clocks.join("\n")}`).toBeGreaterThan(0);
+    for (const l of clocks) {
+      expect(l, `a clock outside savedAt appeared: ${l.trim()}`).toMatch(/savedAt|new Date\(\).toISOString\(\),?$/);
+    }
+    expect(ui, "and none of them feeds the validity field").not.toMatch(/validUntil[\s\S]{0,80}new Date\(\s*\)/);
   });
 
   it("NewDirectReservationForm takes the operator day from the server, not the UTC day", () => {
