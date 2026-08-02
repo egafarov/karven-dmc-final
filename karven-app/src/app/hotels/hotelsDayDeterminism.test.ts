@@ -20,6 +20,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rateStatus, contractStatus } from "../../lib/hotel/status";
 import { operationalToday, OPERATIONAL_TIME_ZONE } from "../../lib/time/operationalDay";
+import { type RateRow, resolveRate } from "../../lib/rates/resolve";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Comments stripped: these scans must read CODE, never the prose that explains the rule.
@@ -178,5 +179,93 @@ describe("no Hotels client file consults a clock or formats a date without a zon
     expect(page).toContain("const today = operationalToday();");
     expect(page, "and the client tree receives it").toContain("today={today}");
     expect((page.match(/operationalToday\(\)/g) ?? []).length, "computed exactly once per request").toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// B1b - THE RESOLVER'S DEFAULT STAY DATE.
+//
+// The "Resolve a rate" tester on /hotels opened on a date hardcoded in the source: 2026-07-10.
+// That is a silent trap, not a neutral default. An operator who opens the screen, reads a price
+// and quotes it has just quoted the July rate for whatever day it happens to be - and nothing on
+// screen says so, because a pre-filled date input looks like an answer, not a placeholder.
+//
+// The day is already on the props (B1 / PR #97), so the seed becomes that same Baku day. This is
+// a SEED only: the field stays editable, and the resolver still answers from `tDate`, never from
+// `today`. Those two claims are what the tests below hold apart.
+describe("B1b - the resolver opens on today and still lets the operator move off it", () => {
+  const ui = () => src("HotelsClient.tsx");
+
+  it("the hardcoded July date is gone from the file entirely", () => {
+    expect(ui(), "the literal seed").not.toContain("2026-07-10");
+    expect(ui(), "and no other frozen ISO day slipped in").not.toMatch(/useState\(\s*["']\d{4}-\d{2}-\d{2}["']\s*\)/);
+  });
+
+  it("the stay-date state is seeded from the server day", () => {
+    expect(ui()).toContain("const [tDate, setTDate] = useState(today);");
+    expect(ui(), "which is still the prop, not a fresh clock").toContain("const today = props.today;");
+  });
+
+  it("the seed is read AFTER `today` is bound - order matters, this would be a TDZ crash otherwise", () => {
+    const s = ui();
+    expect(s.indexOf("const today = props.today;")).toBeLessThan(s.indexOf("useState(today)"));
+    expect(s.indexOf("const today = props.today;")).toBeGreaterThan(-1);
+  });
+
+  it("the date field is still two-way bound, so the operator can move off the default", () => {
+    // The whole point of the tester is asking "what would this cost on some OTHER day". A seed
+    // that could not be changed would be a worse screen than the hardcoded one it replaces.
+    expect(ui()).toContain('<input type="date" value={tDate} onChange={(e) => setTDate(e.target.value)}');
+    expect(ui(), "and it is not disabled or read-only").not.toMatch(/type="date"[^>]*\b(disabled|readOnly)\b/);
+  });
+
+  it("the resolver reads `tDate`, never `today` - a seed is not a lock", () => {
+    const s = ui();
+    expect(s).toContain("resolveRate(hotelRates, { date: tDate,");
+    expect(s).toContain("stopSaleHit(hotelStops, { date: tDate,");
+    expect(s, "availability takes the chosen stay date AND the release-day reference").toContain("tDate, today,");
+    expect(s, "no call resolves against the day itself").not.toMatch(/resolveRate\([^)]*date:\s*today/);
+    expect(s, "and neither does stop-sale").not.toMatch(/stopSaleHit\([^)]*date:\s*today/);
+  });
+
+  it("no clock was introduced while changing the seed", () => {
+    const s = ui();
+    expect(s).not.toMatch(/new Date\(\s*\)/);
+    expect(s).not.toMatch(/Date\.now\s*\(/);
+    expect(s).not.toMatch(/operationalToday\s*\(/);
+  });
+});
+
+describe("B1b - the rate and status rules themselves are untouched", () => {
+  const base = {
+    board: "BB" as const, currency: "USD", trpl: null, active: true,
+    valid_from: "2026-06-01", valid_to: "2026-12-31",
+  };
+  const RATES: RateRow[] = [
+    { id: "g1", market: "group", sgl: 100, dbl_twin: 130, exb: 35, created_at: "2026-05-01T10:00:00Z", ...base },
+    { id: "g2", market: "group", sgl: 110, dbl_twin: 130, exb: 35, created_at: "2026-06-15T09:00:00Z", ...base },
+  ];
+
+  it("resolveRate answers from the stay date it is given, whatever `today` is", () => {
+    // This is the property the seed change relies on: moving the default cannot move a price,
+    // because the resolver never sees `today` at all.
+    expect(resolveRate(RATES, { date: "2026-07-10", market: "group" }).rate?.id).toBe("g2");
+    expect(resolveRate(RATES, { date: "2026-07-10", market: "group" }).rate?.sgl).toBe(110);
+    expect(resolveRate(RATES, { date: "2026-08-02", market: "group" }).rate?.sgl).toBe(110);
+  });
+
+  it("changing the stay date still changes the answer - the field is not decorative", () => {
+    expect(resolveRate(RATES, { date: "2027-01-15", market: "group" }).rate).toBeNull();
+    expect(resolveRate(RATES, { date: "2027-01-15", market: "group" }).warnings.join(" ")).toContain("no valid rate");
+    expect(resolveRate(RATES, { date: "2026-05-31", market: "group" }).rate, "before the window").toBeNull();
+  });
+
+  it("the badge verdicts are exactly the same as before this slice", () => {
+    // Re-stated here so a regression in status.ts fails in the Hotels suite too, not only in its
+    // own file. Same numbers as the B1 pins above - if these ever diverge, someone moved a rule.
+    expect(rateStatus("2026-06-01", "2026-12-31", "2026-08-02")).toBe("active");
+    expect(rateStatus("2026-06-01", "2026-12-31", "2026-12-02")).toBe("expiring");
+    expect(contractStatus("2026-12-31", "2026-12-01")).toBe("valid");
+    expect(contractStatus("2026-12-31", "2027-01-01")).toBe("expired");
   });
 });
