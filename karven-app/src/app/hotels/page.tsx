@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import HotelsManager from "./HotelsManager";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,13 @@ export default async function HotelsPage() {
   if (!user) redirect("/login");
   const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
   // suppliers (incl. hotels) are office-scoped: RLS allows own-office writes + admin/master cross-office.
+  // S3e-4 — the Baku operational day, computed ONCE here for this request and handed to the
+  // client tree. Hotels used to compute its own UTC day inside "use client" components, which
+  // is both the wrong day (contract/rate badges turned over at 04:00 Baku, four hours after
+  // every other screen) and the two-clock hydration hazard fixed on the reservation screens:
+  // a client component renders on the server and again in the browser, so an own clock is two
+  // clocks. Only WHICH day string is fed in changes here — no status rule is touched.
+  const today = operationalToday();
   const canEdit = ["admin", "master", "supervisor", "regular", "finance"].includes((prof?.role as string) ?? "regular");
 
   // All scoped by RLS to the signed-in user's tenant/office.
@@ -32,6 +40,7 @@ export default async function HotelsPage() {
       allotments={allotments ?? []}
       movements={movements ?? []}
       canEdit={canEdit}
+      today={today}
     />
   );
 }

@@ -21,11 +21,17 @@ type Contact = { id: string; supplier_id: string; first_name: string | null; las
 
 const STARS = [2, 3, 4, 5];
 const OCC = ["SGL", "DBL", "TWN", "DBL+EXB", "TRPL"];
-const today = () => new Date().toISOString().slice(0, 10);
+// The wall-clock `today()` factory that used to live here is gone. It returned the UTC day and
+// was called during render in four places, so the server render and the browser hydration each
+// got their own answer — the two-clock hydration hazard. The Baku operational day now arrives
+// as a required prop from the server page and is threaded to the one nested component that
+// needs it. No status rule changed; only which day string is passed in.
 const num = (v: unknown) => Number(v) || 0;
 const statusColor: Record<string, string> = { active: "bg-emerald-500", expiring: "bg-amber-500", expired: "bg-red-500", future: "bg-sky-400", none: "bg-slate-300", valid: "bg-emerald-100 text-emerald-700" };
 
-export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops: Stop[]; contacts: Contact[]; allotments: unknown[]; movements: unknown[]; canEdit: boolean }) {
+export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops: Stop[]; contacts: Contact[]; allotments: unknown[]; movements: unknown[]; canEdit: boolean;
+  /** Baku operational day, computed once on the server. Required: a default would restore the clock. */
+  today: string }) {
   const router = useRouter();
   const [top, setTop] = useState<"manage" | "resolver">("manage");
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
@@ -36,7 +42,7 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
   const cities = useMemo(() => [...new Set(props.hotels.map((h) => h.city).filter(Boolean))] as string[], [props.hotels]);
   const ratesOf = (id: string) => props.rates.filter((r) => r.supplier_id === id);
   const bestRateStatus = (id: string) => {
-    const rs = ratesOf(id).filter((r) => r.active).map((r) => rateStatus(r.valid_from, r.valid_to, today()));
+    const rs = ratesOf(id).filter((r) => r.active).map((r) => rateStatus(r.valid_from, r.valid_to, props.today));
     if (rs.includes("active")) return "active"; if (rs.includes("expiring")) return "expiring"; if (rs.includes("future")) return "future";
     return rs.length ? "expired" : "none";
   };
@@ -66,12 +72,12 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
         </div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
 
-        {top === "resolver" && <HotelsClient hotels={props.hotels as never} rates={props.rates as never} stops={props.stops as never} allotments={props.allotments as never} movements={props.movements as never} />}
+        {top === "resolver" && <HotelsClient today={props.today} hotels={props.hotels as never} rates={props.rates as never} stops={props.stops as never} allotments={props.allotments as never} movements={props.movements as never} />}
 
         {top === "manage" && creating && <HotelForm initial={{ name: "", country: "Azerbaijan", currency: "USD", stars: 4, roomTypes: ["STD"], occupancy: ["SGL", "DBL", "TWN", "DBL+EXB"] }} title="New hotel" busy={busy} onCancel={() => setCreating(false)} onSave={(f) => wrap(async () => { const id = await createHotel(f); setCreating(false); setSel(id); })} />}
 
         {top === "manage" && current && !creating && (
-          <HotelDetail h={current} rates={ratesOf(current.id)} stops={props.stops.filter((s) => s.supplier_id === current.id)} contacts={props.contacts.filter((c) => c.supplier_id === current.id)} canEdit={props.canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} />
+          <HotelDetail today={props.today} h={current} rates={ratesOf(current.id)} stops={props.stops.filter((s) => s.supplier_id === current.id)} contacts={props.contacts.filter((c) => c.supplier_id === current.id)} canEdit={props.canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} />
         )}
 
         {top === "manage" && !current && !creating && (
@@ -88,7 +94,7 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
                 <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Hotel</th><th>City</th><th>★</th><th>Contract</th><th>Rates</th><th className="text-right">#</th><th>Status</th></tr></thead>
                 <tbody>
                   {rows.map((h) => {
-                    const cs = contractStatus(h.contract_until, today()); const rsv = bestRateStatus(h.id);
+                    const cs = contractStatus(h.contract_until, props.today); const rsv = bestRateStatus(h.id);
                     return (
                       <tr key={h.id} onClick={() => setSel(h.id)} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${h.active ? "" : "opacity-50"}`}>
                         <td className="px-3 py-2 font-semibold text-[#1b2c46]">{(cs === "expired" || cs === "none" || rsv === "expired" || rsv === "none") && <span className="mr-1 text-amber-600">⚠</span>}{h.name}</td>
@@ -140,14 +146,14 @@ function HotelForm({ initial, title, busy, onSave, onCancel }: { initial: HotelI
   );
 }
 
-function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }: { h: H; rates: Rate[]; stops: Stop[]; contacts: Contact[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void }) {
+function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, today }: { h: H; rates: Rate[]; stops: Stop[]; contacts: Contact[]; canEdit: boolean; busy: boolean; wrap: (fn: () => Promise<unknown>) => Promise<void>; onBack: () => void; today: string }) {
   const [tab, setTab] = useState<"main" | "contacts" | "rooms" | "rates" | "policy">("main");
   const [editMain, setEditMain] = useState(false);
   const toInput = (x: H): HotelInput => ({ name: x.name, city: x.city ?? "", country: x.country ?? "", stars: x.stars ?? 4, currency: x.currency, website: x.website ?? "", phone: x.phone ?? "", address: x.address ?? "", contractUntil: x.contract_until ?? "", roomTypes: x.room_types ?? [], occupancy: x.occupancy ?? [], childPolicy: x.child_policy ?? "", notes: x.notes ?? "" });
 
   // rate editor
   const [rEdit, setREdit] = useState<string | null>(null);
-  const blankRate = (): RateInput => ({ hotelId: h.id, market: "group", board: "BB", currency: h.currency, single: 0, doubleSuppl: 0, extraBed: 0, validFrom: today(), validTo: "" });
+  const blankRate = (): RateInput => ({ hotelId: h.id, market: "group", board: "BB", currency: h.currency, single: 0, doubleSuppl: 0, extraBed: 0, validFrom: today, validTo: "" });
   const [rf, setRf] = useState<RateInput>(blankRate());
   const rNew = () => { setRf(blankRate()); setREdit(""); };
   const rEditOpen = (r: Rate) => { setRf({ hotelId: h.id, market: r.market, board: r.board, currency: r.currency, single: num(r.sgl), doubleSuppl: num(r.dbl_twin) - num(r.sgl), extraBed: num(r.exb), triple: r.trpl, validFrom: r.valid_from, validTo: r.valid_to, contractRef: r.contract_ref ?? "" }); setREdit(r.id); };
@@ -211,7 +217,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack }:
             <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1">●</th><th>From</th><th>To</th><th>Board</th><th>Market</th><th className="text-right">Single</th><th className="text-right">Dbl suppl</th><th className="text-right">Extra bed</th><th>Cur</th><th></th></tr></thead>
             <tbody>
               {rates.map((r) => {
-                const st = rateStatus(r.valid_from, r.valid_to, today());
+                const st = rateStatus(r.valid_from, r.valid_to, today);
                 return (
                   <tr key={r.id} className={`border-t border-slate-100 ${r.active ? "" : "opacity-50"}`}>
                     <td className="py-1.5" title={st}><span className={`inline-block h-2 w-2 rounded-full ${statusColor[st]}`} /></td>

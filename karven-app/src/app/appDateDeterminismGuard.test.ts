@@ -81,9 +81,11 @@ const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeF
  * This list may only ever SHRINK. Adding to it must be a conscious edit of this test, with a
  * reason, reviewed like any other change - which is the point: the debt stays visible.
  *
- *  hotels/HotelsClient.tsx    render-scope UTC day feeding rate-status badges. The fix needs
- *  hotels/HotelsManager.tsx   `today` threaded through a NESTED sub-component too, so it is its
- *                             own slice rather than a wide diff here.
+ *  SHRUNK by B1: both hotels/ files have LEFT this list. HotelsManager's module-level `today()`
+ *  factory (the UTC day, called during render in four places) is deleted; the Baku day is now a
+ *  required prop threaded from the server page through the manager into the NESTED HotelDetail,
+ *  which is what made it its own slice. HotelsClient reads `props.today`. Pinned in "Sweep B".
+ *
  *  invoices/[id]/InvoiceClient.tsx  the "paid on" default. MONEY-sensitive: same shape as the
  *                             supplier-payment default PR #92 changed, but it is an AP screen and
  *                             the owner's standing rule is to report money-sensitive hits, not
@@ -96,8 +98,6 @@ const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeF
  *  quote/multi/MultiQuoteClient.tsx  the same `savedAt`, same reason.
  */
 const KNOWN_DEFERRED = [
-  "app/hotels/HotelsClient.tsx",
-  "app/hotels/HotelsManager.tsx",
   "app/invoices/[id]/InvoiceClient.tsx",
   "app/quote/QuoteClient.tsx",
   "app/quote/multi/MultiQuoteClient.tsx",
@@ -165,6 +165,8 @@ describe("no client component reads the wall clock, except the documented backlo
       "app/reservations/[id]/DirectDraftBar.tsx",
       "app/reservations/new/NewDirectReservationForm.tsx",
       "app/library/LibraryClient.tsx",
+      "app/hotels/HotelsClient.tsx",
+      "app/hotels/HotelsManager.tsx",
     ]) expect(KNOWN_DEFERRED).not.toContain(f);
   });
 });
@@ -220,6 +222,49 @@ describe("Sweep A - the server computes the day, the client receives it", () => 
     const ui = read("app/library/LibraryClient.tsx");
     expect(ui).toContain("timeZone: OPERATIONAL_TIME_ZONE");
     expect(ui).toContain('from "@/lib/time/operationalDay"');
+  });
+});
+
+describe("Sweep B - Hotels takes the operational day from the server", () => {
+  const read = (f: string) => code(readFileSync(join(SRC, f), "utf8"));
+
+  it("the hotels page computes the Baku day ONCE and hands it to the client tree", () => {
+    const page = read("app/hotels/page.tsx");
+    expect(page).toContain("const today = operationalToday();");
+    expect(page, "the manager must actually receive it").toContain("today={today}");
+  });
+
+  it("HotelsClient takes `today` as a REQUIRED prop and runs no clock", () => {
+    const ui = read("app/hotels/HotelsClient.tsx");
+    expect(ui).toContain("const today = props.today;");
+    expect(ui, "...declared as required").toMatch(/today:\s*string;/);
+    expect(ui, "an optional prop would silently restore the second clock").not.toMatch(/today\?\s*:/);
+    expect(ui, "no wall clock left in this client body").not.toMatch(/new Date\(\s*\)/);
+    expect(ui, "and it does not grow its own operational-day call either").not.toContain("operationalToday(");
+  });
+
+  it("the HotelsManager `today()` factory is gone and every former caller reads the prop", () => {
+    const ui = read("app/hotels/HotelsManager.tsx");
+    expect(ui, "the module-level UTC-day factory itself").not.toMatch(/const\s+today\s*=\s*\(\s*\)\s*=>/);
+    expect(ui, "and no call site of it survives").not.toMatch(/today\(\)/);
+    expect(ui, "the UTC-day expression must be gone").not.toContain("toISOString().slice(0, 10)");
+    expect(ui, "no wall clock left in this client body").not.toMatch(/new Date\(\s*\)/);
+    expect(ui, "the rate badges read the server value").toContain("rateStatus(r.valid_from, r.valid_to, props.today)");
+    expect(ui, "so do the contract badges").toContain("contractStatus(h.contract_until, props.today)");
+    expect(ui, "...declared as required").toContain("today: string }");
+    expect(ui, "an optional prop would silently restore the second clock").not.toMatch(/today\?\s*:/);
+  });
+
+  it("the NESTED sub-component is THREADED, not defaulted - the part that made this its own slice", () => {
+    // HotelDetail is not exported and never mounted from outside, so a default value here would be
+    // invisible in review and would quietly reinstate a second clock inside the detail screen.
+    const ui = read("app/hotels/HotelsManager.tsx");
+    expect(ui, "HotelDetail declares it").toMatch(/function HotelDetail\([^)]*\btoday\b/);
+    expect(ui, "...as required, at the end of its own type tail").toContain("onBack: () => void; today: string }");
+    expect(ui, "and the one call site passes it down").toContain("<HotelDetail today={props.today}");
+    expect(ui, "the resolver tab is fed the same single value").toContain("<HotelsClient today={props.today}");
+    expect(ui, "the new-rate seed uses the threaded value").toContain('validFrom: today, validTo: ""');
+    expect(ui, "and so does the rate-row badge").toContain("rateStatus(r.valid_from, r.valid_to, today)");
   });
 });
 
