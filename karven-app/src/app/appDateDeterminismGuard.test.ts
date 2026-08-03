@@ -268,6 +268,113 @@ describe("Sweep B - Hotels takes the operational day from the server", () => {
   });
 });
 
+describe("Sweep C - the SERVER does not read a day off the wall clock either", () => {
+  // THE BLIND SPOT THIS CLOSES. Every scan above filters `ALL` down to CLIENT before looking,
+  // because they were built for the TWO-CLOCK defect: a "use client" body renders on two machines,
+  // so a clock read during render is read twice. Server components and server actions render once,
+  // so they are immune to that - and were therefore never scanned at all. They are NOT immune to
+  // the other half of S3e-4: reading the WRONG DAY. Eleven of them were still asking UTC what day
+  // it is, which for four hours every night is not the day the operator in Baku is living in.
+  //
+  // THE DISTINCTION THAT MAKES THIS SAFE. A full instant - `new Date().toISOString()` on an
+  // `updated_at` - is a real point in time, and UTC is the correct way to record one. Narrowing a
+  // clock to a DAY is a different question: which calendar day is it *here*. Only the narrowing is
+  // flagged. A sweep that could not tell these apart would "fix" every audit timestamp in the app
+  // and corrupt the ordering they exist to provide.
+  //
+  // LIMITATION, stated rather than hidden: the matcher reads CHAINED spellings
+  // (`new Date().toISOString().slice(0, 10)`), not values routed through a variable. That is
+  // deliberate - app/library/page.tsx does `const now = new Date()` and then subtracts
+  // `Date.parse(savedAt)` from `now.getTime()`, which is honest instant arithmetic and must stay
+  // legal. Catching the variable route needs dataflow, not a regex. If someone launders a day
+  // clock through a local, this guard will miss it; the deferred list below is where that would
+  // be caught in review instead.
+  const SERVER = ALL.filter((f) => !CLIENT.includes(f) && rel(f).startsWith("app/"));
+
+  /** A bare wall clock NARROWED TO A DAY, in every spelling this codebase could plausibly use. */
+  const DAY_CLOCK: Array<[string, RegExp]> = [
+    ["iso+slice", /new Date\(\s*\)\s*\.toISOString\(\s*\)\s*\.(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)/],
+    ["iso+splitT", /new Date\(\s*\)\s*\.toISOString\(\s*\)\s*\.split\s*\(\s*["'`]T["'`]\s*\)\s*\[\s*0\s*\]/],
+    ["getUTCpart", /new Date\(\s*\)\s*\.getUTC(?:FullYear|Month|Date|Day)\s*\(/],
+    ["getLocalPart", /new Date\(\s*\)\s*\.get(?:FullYear|Month|Date|Day)\s*\(/],
+    ["toLocaleDay", /new Date\(\s*\)\s*\.toLocale(?:Date)?String\s*\(/],
+  ];
+  const readsDay = (src: string) => DAY_CLOCK.some(([, re]) => re.test(src));
+
+  /** Server files that still read a day off the wall clock, each with the reason it was NOT fixed
+   *  by this sweep. Every one of them is either a money path or a persisted-write decision that
+   *  belongs to the owner, not to a sweep. This list may SHRINK, never grow. */
+  const KNOWN_DEFERRED_SERVER: Array<[string, string]> = [
+    ["app/invoices/[id]/page.tsx", "invoice document - money screen, and adjacent to the paid-on date. Explicitly out of scope."],
+    ["app/invoices/actions.ts", "invoice money mutations. Explicitly out of scope."],
+    ["app/quote/actions.ts", "sent_at is a PERSISTED business field written in the same statement as the prices. Moving the day it stamps is a data-semantics change and the owner's call, not a sweep's."],
+    ["app/reports/page.tsx", "the default report window on the money screen. Wrong for roughly four hours a year, and it changes which rows are aggregated by default - deliberately untouched by a non-money sweep."],
+    ["app/reservations/costActions.ts", "cost money mutations. Explicitly out of scope."],
+    ["app/reservations/dayActions.ts", "the generated-day fallback INVENTS a start date on a write path, and since PR #99 a blank snapshot date reaches it more often. The right answer is probably to REFUSE, as PR #99 does, rather than substitute a different day - a product decision."],
+    ["app/reservations/paymentActions.ts", "payment money mutations. Explicitly out of scope."],
+    ["app/reservations/segmentActions.ts", "segment money mutations. Explicitly out of scope."],
+    ["app/reservations/serviceLineActions.ts", "service-line money mutations. Explicitly out of scope."],
+  ];
+  const DEFERRED = KNOWN_DEFERRED_SERVER.map(([f]) => f);
+
+  it("the scan is not vacuous - there really are server files, and they are not the client ones", () => {
+    expect(SERVER.length).toBeGreaterThan(50);
+    expect(SERVER.some((f) => CLIENT.includes(f))).toBe(false);
+    expect(SERVER.map(rel)).toContain("app/quotations/page.tsx");
+    expect(SERVER.map(rel)).toContain("app/reservations/[id]/voucher/page.tsx");
+  });
+
+  it("the matcher flags a day and PERMITS a full instant - the whole safety of this sweep", () => {
+    // Load-bearing in both directions. If the left column ever stopped matching, the sweep would
+    // go quiet; if the right column ever started matching, the next sweep would rewrite every
+    // audit timestamp in the app.
+    for (const bad of [
+      "const today = new Date().toISOString().slice(0, 10);",
+      "const today = new Date().toISOString().substring(0, 10);",
+      'const d = new Date().toISOString().split("T")[0];',
+      "const year = new Date().getUTCFullYear();",
+      "const y = new Date().getFullYear();",
+      "new Date().toLocaleDateString(\"en-GB\")",
+    ]) expect(readsDay(bad), bad).toBe(true);
+
+    for (const ok of [
+      "updated_at: new Date().toISOString()",
+      "const now = new Date();",
+      "appendBlockLog(log, note, by, new Date().toISOString())",
+      'new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC" })',
+      "new Date(r.created_at).getTime()",
+      "operationalToday()",
+    ]) expect(readsDay(ok), ok).toBe(false);
+  });
+
+  it("the offender set is EXACTLY the deferred list - it may shrink, never grow", () => {
+    const offenders = SERVER.filter((f) => readsDay(code(readFileSync(f, "utf8")))).map(rel).sort();
+    expect(offenders).toEqual([...DEFERRED].sort());
+  });
+
+  it("every deferred file carries a real reason, not a shrug", () => {
+    for (const [file, why] of KNOWN_DEFERRED_SERVER) {
+      expect(why.length, file).toBeGreaterThan(40);
+      expect(why, file).toMatch(/money|owner|persisted|product decision|out of scope/i);
+    }
+    expect(new Set(DEFERRED).size, "no duplicates").toBe(DEFERRED.length);
+  });
+
+  it("the two screens fixed in this sweep are NOT on the deferred list", () => {
+    for (const f of ["app/quotations/page.tsx", "app/reservations/[id]/voucher/page.tsx"]) {
+      expect(DEFERRED).not.toContain(f);
+    }
+  });
+
+  it("...and they take the day from the shared helper instead", () => {
+    for (const f of ["app/quotations/page.tsx", "app/reservations/[id]/voucher/page.tsx"]) {
+      const src = code(readFileSync(join(SRC, f), "utf8"));
+      expect(src, f).toContain("operationalToday");
+      expect(readsDay(src), `${f} still reads a wall-clock day`).toBe(false);
+    }
+  });
+});
+
 describe("behaviour: one instant gives one string, whatever the host", () => {
   // Library rows show `updatedAt`, an INSTANT. 21:30 UTC is already the next day in Baku, which is
   // exactly the window where a zone-less formatter renders two different DAYS.

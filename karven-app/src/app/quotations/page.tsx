@@ -4,6 +4,7 @@ import { coerceAlts, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hot
 import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 import { tierOptionsFromSnapshot } from "@/lib/reservation/truth";
 import QuotationsClient from "./QuotationsClient";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,13 @@ export default async function QuotationsPage() {
     };
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  // SWEEP C - the Baku operational day, not the UTC one. This was already the right SHAPE
+  // (a server component computes the day once and hands it to the "use client" list, so there
+  // was never a hydration seam here) but the wrong CLOCK. Between 00:00 and 04:00 Baku the
+  // whole screen ran a day behind: an expired quotation still read as live, an overdue
+  // follow-up still read as on-time, and the KPI counts, win-rate and overdue badge were all
+  // computed against yesterday. Only WHICH day string is fed in changes - no status rule,
+  // no filter and no money value is touched.
+  const today = operationalToday();
   return <QuotationsClient rows={rows} today={today} />;
 }
