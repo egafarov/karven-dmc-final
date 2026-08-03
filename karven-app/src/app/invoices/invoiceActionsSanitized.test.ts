@@ -75,8 +75,8 @@ const AUTHORED = [
 describe("invoice actions — no database error reaches an Error message any more", () => {
   it("every driver-error branch goes through one of the two sanitisers", () => {
     // `if (<err>) throw …;` — one per checked Supabase call in the module.
-    const branches = code.match(/if \((?:er|ep|esl|ce|ei|rr|e1|error)\) throw [^;]+;/g) ?? [];
-    expect(branches.length, "expected every checked driver error to still be checked").toBe(13);
+    const branches = code.match(/if \((?:er|ep|esl|ce|ei|rr|e1|elive|error)\) throw [^;]+;/g) ?? [];
+    expect(branches.length, "expected every checked driver error to still be checked").toBe(14);
     for (const b of branches)
       expect(
         /throw (?:preCheckFailure|writeFailure)\(/.test(b),
@@ -87,8 +87,9 @@ describe("invoice actions — no database error reaches an Error message any mor
   it("no thrown Error is built from a driver error object", () => {
     for (const raw of [
       "er.message", "ep.message", "esl.message", "ce.message", "ei.message", "rr.message", "e1.message",
+      "elive.message",
       "new Error(er", "new Error(ep", "new Error(esl", "new Error(ce", "new Error(ei", "new Error(rr",
-      "new Error(e1", "new Error(error",
+      "new Error(e1", "new Error(elive", "new Error(error",
       ".details", ".hint", "error.code",
     ]) expect(code, `invoices/actions.ts must not throw ${raw}`).not.toContain(raw);
   });
@@ -117,10 +118,11 @@ describe("invoice actions — no database error reaches an Error message any mor
     const sites = lines
       .map((l, i) => [l, i] as const)
       .filter(([l]) => l.includes("throw preCheckFailure("));
-    // seven reads run before a write on their path: the reservation and the partner and the
-    // direct service lines (issue), the current status (edit), the invoice and the reservation
-    // (payment), and the current status again (status change). 7 + 6 writes = the 13 branches above.
-    expect(sites.length, "seven pre-write reads").toBe(7);
+    // eight reads run before a write on their path: the reservation, the live-invoice probe, the
+    // partner and the direct service lines (issue), the current status (edit), the invoice and the
+    // reservation (payment), and the current status again (status change).
+    // 8 + 6 writes = the 14 branches above.
+    expect(sites.length, "eight pre-write reads").toBe(8);
     for (const [line, i] of sites) {
       const context = lines.slice(Math.max(0, i - 4), i + 1).join("\n");
       expect(context, `no .select() above ${line.trim()}`).toContain(".select(");
@@ -176,12 +178,50 @@ describe("invoice actions — the allow-list is read out of the migrations, not 
     expect(fn.slice(0, fn.indexOf("end $$")), "bare raise → P0001").not.toContain("using errcode");
   });
 
+  it("0060's NUMBER GENERATOR raises two more — reached through the BEFORE INSERT trigger", () => {
+    // Review finding: the first pass named only the send guard, so the "read from the migrations"
+    // claim was incomplete. Nothing in invoices/actions.ts calls next_partner_invoice_number, which
+    // is exactly why it is easy to miss — set_invoice_number_v2 calls it from a BEFORE INSERT
+    // trigger on public.invoice, so both sentences surface on createInvoiceForReservation's INSERT.
+    const m = mig("0060_partner_invoice_numbering.sql");
+    const gen = m.slice(
+      m.indexOf("function private.next_partner_invoice_number"),
+      m.indexOf("function private.set_invoice_number_v2"),
+    );
+    expect(gen.length, "the generator must still be in this migration").toBeGreaterThan(200);
+    expect(gen).toContain("raise exception 'PARTNER_NOT_FOUND: partner does not exist in this tenant';");
+    expect(gen).toContain(
+      "raise exception 'INVALID_PARTNER_CODE: partner code must be 2-5 characters A-Z/0-9 to be used as the invoice prefix';",
+    );
+    expect(gen, "both raise bare, which is what makes them P0001").not.toContain("using errcode");
+    // Non-vacuity: these pins read a migration this slice may not edit, so they cannot be proven by
+    // mutation. Instead show the matcher discriminates — a near-miss must NOT satisfy it, so a
+    // future reword of either sentence fails here rather than passing silently.
+    expect(gen).not.toContain("raise exception 'PARTNER_NOT_FOUND: partner does not exist in this office';");
+    expect(gen).not.toContain("raise exception 'INVALID_PARTNER_CODE: partner code must be 2-6 characters");
+    // …and the path that carries them to the INSERT.
+    const filler = m.slice(m.indexOf("function private.set_invoice_number_v2"));
+    expect(filler).toContain("private.next_partner_invoice_number(new.tenant_id, v_partner, new.issue_date)");
+    expect(m).toContain("create trigger invoice_set_number before insert on public.invoice");
+  });
+
+  it("PARTNER_NOT_FOUND survives — the sentence saveOutcome names as its reason for a narrow sign list", () => {
+    // saveOutcome deliberately keeps bare "does not exist" OUT of DB_INTERNAL_SIGNS, citing this
+    // exact sentence. That is a claim about behaviour, so assert the behaviour rather than the
+    // comment: if a future sign were added broadly enough to catch it, this fails.
+    const s = "PARTNER_NOT_FOUND: partner does not exist in this tenant";
+    expect(isDatabaseInternalMessage(s)).toBe(false);
+    expect(safeDatabaseMessage(s)).toBe(s);
+  });
+
   it("those authored sentences really do survive the sanitiser…", () => {
     for (const s of [
       "A cancellation reason is required.",
       "Invoice not found, not permitted, or not cancellable (must be draft or sent).",
       "Reservation is archived — its financial values are locked. Add an adjustment/correction entry instead of editing.",
       "GENERIC_NUMBER_NOT_SENDABLE: internal INV- numbers cannot be sent; link a partner with a valid 2-5 character code and re-issue the invoice",
+      "PARTNER_NOT_FOUND: partner does not exist in this tenant",
+      "INVALID_PARTNER_CODE: partner code must be 2-5 characters A-Z/0-9 to be used as the invoice prefix",
     ]) expect(safeDatabaseMessage(s), `the operator must still read: ${s}`).toBe(s);
   });
 
@@ -259,6 +299,34 @@ describe("invoice actions — the sentences an operator can end up reading", () 
       .toContain('.neq("status", "cancelled").maybeSingle();');
     expect(code).toContain("if (live) return live.id as string;");
     expect(LOST.LOST_ISSUE_INVOICE.toLowerCase()).toContain("rather than creating a second one");
+  });
+
+  it("…and the probe cannot fail SILENTLY, which is what the reassurance really rests on", () => {
+    // Review finding. A probe that drops its own error is not idempotency, it is idempotency most
+    // of the time: `live` comes back undefined, execution falls through, and the INSERT mints a
+    // SECOND invoice for a reservation that already has one — which is precisely the outcome the
+    // sentence promises cannot happen. maybeSingle() errors exactly when more than one row exists,
+    // i.e. in the state where falling through is most damaging.
+    expect(code, "the probe must capture its error, not discard it")
+      .toContain("const { data: live, error: elive } = await supabase");
+    expect(code, "…and act on it").toContain("if (elive) throw preCheckFailure(elive);");
+    expect(code, "a discarded probe error is the regression this test exists for")
+      .not.toContain("const { data: live } = await supabase");
+  });
+
+  it("the probe's refusal happens BEFORE anything can be created", () => {
+    // Position, not just presence: "nothing was written" and the reassurance both depend on the
+    // stop coming above the INSERT. Asserting the branch exists somewhere would not prove that.
+    const iProbe = code.indexOf("if (elive) throw preCheckFailure(elive);");
+    const iReturn = code.indexOf("if (live) return live.id as string;");
+    const iInsert = code.indexOf('await supabase.from("invoice").insert({');
+    for (const [name, i] of [["probe error branch", iProbe], ["idempotent return", iReturn], ["invoice INSERT", iInsert]] as const)
+      expect(i, `${name} not found`).toBeGreaterThan(-1);
+    expect(iProbe, "the error branch must come before the idempotent return").toBeLessThan(iReturn);
+    expect(iReturn, "and both must come before the INSERT").toBeLessThan(iInsert);
+    // Nothing may be written between the probe and its own error check.
+    for (const write of [".insert(", ".rpc(", ".update("])
+      expect(code.slice(0, iProbe), `${write} runs before the probe is even checked`).not.toContain(write);
   });
 
   it("every sentence stays short enough to be read on a money screen", () => {

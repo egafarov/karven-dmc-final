@@ -44,17 +44,32 @@ import { safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
  * WHICH CODES MAY SPEAK. Deny-by-default: only the codes under which KARVEN
  * raises its OWN operator sentences pass through the sanitiser, and they were
  * READ OUT OF THE MIGRATIONS this module can actually reach, not assumed:
- *   P0001  bare `raise exception` — 0038's cancel_invoice ("A cancellation
- *          reason is required." / "Invoice not found, not permitted, or not
- *          cancellable (must be draft or sent).") and 0060's
- *          block_generic_invoice_send (GENERIC_NUMBER_NOT_SENDABLE);
+ *   P0001  bare `raise exception`, in FOUR reachable places:
+ *            0038 cancel_invoice — "A cancellation reason is required." and
+ *                 "Invoice not found, not permitted, or not cancellable (must
+ *                 be draft or sent)." (reached by cancelInvoice's RPC);
+ *            0060 block_generic_invoice_send — "GENERIC_NUMBER_NOT_SENDABLE: …"
+ *                 (reached by setInvoiceStatus's UPDATE);
+ *            0060 next_partner_invoice_number — "PARTNER_NOT_FOUND: partner
+ *                 does not exist in this tenant" and "INVALID_PARTNER_CODE:
+ *                 partner code must be 2-5 characters A-Z/0-9 …". These two are
+ *                 easy to miss because nothing in THIS file calls that function:
+ *                 they arrive on the invoice INSERT, raised inside the BEFORE
+ *                 INSERT trigger set_invoice_number_v2 that fills the number.
+ *                 They are the DB half of the partner-code guard asserted above,
+ *                 and they cover the race the app check cannot — a partner whose
+ *                 code is emptied between that read and this write.
+ *                 PARTNER_NOT_FOUND is also the exact sentence saveOutcome cites
+ *                 as its reason for keeping bare "does not exist" out of the sign
+ *                 list; the tests assert it survives rather than trusting that.
  *   23514  `raise … using errcode = 'check_violation'` — 0037's
  *          block_archived_edit, whose trigger is installed ON public.invoice
  *          and therefore fires on updateInvoice, setInvoiceStatus and the
  *          cancel RPC's UPDATE.
- * Losing those would be a real regression: 0038's sentence is the only place
- * that tells an operator WHY a cancel bounced, and 0037's is the only one that
- * names the action that works. Everything else becomes the neutral sentence.
+ * Losing any of those would be a real regression: 0038's sentence is the only
+ * place that tells an operator WHY a cancel bounced, 0060's two name the partner
+ * record to fix, and 0037's names the action that works. Everything else becomes
+ * the neutral sentence.
  * Allowing 23514 opens no door the sign list does not already close — a genuine
  * CHECK violation carries 'violates check constraint', which safeDatabaseMessage
  * redacts. Only our authored sentences survive the round trip.
@@ -81,7 +96,13 @@ const writeFailure = (err: DbErr, lostAnswer: string): Error =>
 /** Re-pressing this one is safe and the sentence says so, because it is TRUE here and nowhere
  *  else in this file: createInvoiceForReservation opens with an idempotent probe that returns the
  *  existing live invoice, so a retry after a lost answer opens the invoice instead of minting a
- *  second one. Withholding that would send an operator to Finance over a page reload. */
+ *  second one. Withholding that would send an operator to Finance over a page reload.
+ *
+ *  The claim rests on the probe, so the probe now has to be sound: it raises its own error as a
+ *  pre-write failure rather than falling through. A probe that could fail silently would make this
+ *  sentence a promise the code does not keep — and the failure it invites is a duplicate invoice.
+ *  invoiceActionsSanitized.test.ts pins the probe, its error branch AND their position above the
+ *  INSERT, so this sentence cannot outlive the mechanism that earns it. */
 const LOST_ISSUE_INVOICE =
   "KARVEN did not get an answer from the database and cannot confirm whether the invoice was issued. " +
   "Reload the reservation and open the invoice again — if one was created you will see it, and the " +
@@ -123,7 +144,15 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   if (er) throw preCheckFailure(er);
 
   // a live (non-cancelled) invoice already exists → return it (idempotent)
-  const { data: live } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
+  const { data: live, error: elive } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
+  // This probe used to drop its error on the floor, and that made the whole idempotency claim
+  // conditional: a failed probe left `live` undefined, execution fell through, and the INSERT below
+  // minted a SECOND invoice for a reservation that already had one. maybeSingle() fails exactly when
+  // more than one row comes back — i.e. in the very state where continuing is most damaging.
+  // It is a read, and it precedes every write in this function, so nothing has been created when it
+  // stops. That is what keeps LOST_ISSUE_INVOICE honest: a retry after a lost answer either OPENS the
+  // existing invoice or refuses — it can no longer quietly create a duplicate.
+  if (elive) throw preCheckFailure(elive);
   if (live) return live.id as string;
 
   // B2.3.4.2 (D2) — the CREATE path is Admin/Master/Finance only (the idempotent
