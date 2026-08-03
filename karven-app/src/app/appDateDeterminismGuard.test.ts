@@ -305,10 +305,6 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
    *  by this sweep. Every one of them is either a money path or a persisted-write decision that
    *  belongs to the owner, not to a sweep. This list may SHRINK, never grow. */
   const KNOWN_DEFERRED_SERVER: Array<[string, string]> = [
-    ["app/reservations/costActions.ts", "cost money mutations. Explicitly out of scope."],
-    ["app/reservations/paymentActions.ts", "payment money mutations. Explicitly out of scope."],
-    ["app/reservations/segmentActions.ts", "segment money mutations. Explicitly out of scope."],
-    ["app/reservations/serviceLineActions.ts", "service-line money mutations. Explicitly out of scope."],
   ];
   const DEFERRED = KNOWN_DEFERRED_SERVER.map(([f]) => f);
 
@@ -342,12 +338,23 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
     ]) expect(readsDay(ok), ok).toBe(false);
   });
 
-  it("the offender set is EXACTLY the deferred list - it may shrink, never grow", () => {
+  it("the offender set is EXACTLY the deferred list - now EMPTY, so zero offenders", () => {
     const offenders = SERVER.filter((f) => readsDay(code(readFileSync(f, "utf8")))).map(rel).sort();
     expect(offenders).toEqual([...DEFERRED].sort());
   });
 
-  it("every deferred file carries a real reason, not a shrug", () => {
+  it("the list is EMPTY - every server day-clock in app/** has been paid off", () => {
+    // PACK-D closed the last four. This is the standing invariant now, not a milestone: the
+    // offender test above compares the live scan against this list, so an empty list means the
+    // scan must find NOTHING. Any new bare server day-clock fails CI immediately, with no
+    // deferral available unless somebody deliberately adds an entry here and writes down why.
+    expect(KNOWN_DEFERRED_SERVER).toEqual([]);
+  });
+
+  it("...and if an entry is ever added back, it must still carry a real reason", () => {
+    // Kept live rather than deleted along with the list: the day this becomes non-empty again
+    // is exactly the day the rule matters, and a rule that lives only in a commit message is
+    // not a rule. Vacuous today ON PURPOSE - the test above is what has teeth right now.
     for (const [file, why] of KNOWN_DEFERRED_SERVER) {
       expect(why.length, file).toBeGreaterThan(40);
       expect(why, file).toMatch(/money|owner|persisted|product decision|out of scope/i);

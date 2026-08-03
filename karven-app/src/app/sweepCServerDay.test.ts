@@ -18,8 +18,8 @@
 // Neither had a hydration seam, and this slice does not create one: the shape was already right,
 // only the clock was wrong.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { operationalToday, OPERATIONAL_TIME_ZONE } from "../lib/time/operationalDay";
 
@@ -29,6 +29,17 @@ const SRC = resolve(HERE, "..");
 const code = (s: string) =>
   s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
 const read = (f: string) => code(readFileSync(join(SRC, f), "utf8"));
+/** Every non-test source file under app/**, server ones included. Mirrors the app-wide guard's
+ *  walk so the two cannot drift on WHAT is scanned. */
+const walkApp = (dir: string = join(SRC, "app"), out: string[] = []): string[] => {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) walkApp(full, out);
+    else if (/\.(tsx|ts)$/.test(entry) && !/\.test\./.test(entry)) out.push(full);
+  }
+  return out;
+};
+const relSrc = (f: string) => relative(SRC, f).replace(/\\/g, "/");
 const QUOTATIONS = () => read("app/quotations/page.tsx");
 const VOUCHER = () => read("app/reservations/[id]/voucher/page.tsx");
 
@@ -126,28 +137,42 @@ describe("the split window - why this is worth a PR at all", () => {
 });
 
 describe("nothing outside the two screens moved", () => {
-  it("the money and write paths named as deferred are untouched by this slice", () => {
-    // dayActions.ts USED to be on this list. It was the one deferred entry that was not a money
-    // path - it invented a start date on a write path - and the owner has since chosen refusal
-    // over substitution, so it is fixed and gone from here. See dayActionsStartDateRefusal.test.ts.
-    // quote/actions.ts has also left: PACK-C moved sent_at to the Baku day. Covered by
-    // quoteActionsSentAtBakuDay.test.ts. The four reservation money actions are all that remain.
-    // reports/page.tsx has also left: PACK-B moved its DEFAULT filter window to the Baku year.
-    // It is covered by reportsDefaultFilterBakuDay.test.ts now.
-    // invoices/actions.ts and invoices/[id]/page.tsx USED to be here. The owner has since said
-    // yes to fixing money/business DAY fields, so PACK-A moved both to the operational day; they
-    // are covered by invoiceDateBakuDay.test.ts now. What remains below is still deferred.
-    // Each of these still reads a wall-clock day on purpose - recorded in the app-wide guard's
-    // KNOWN_DEFERRED_SERVER list with its reason. Asserted here so that if a future edit "helpfully"
-    // sweeps one of them in, it fails in this slice's own tests too and not only in the guard.
+  it("no server day-clock offender remains anywhere in app/** - the debt is fully paid", () => {
+    // This test used to NAME the money paths that still read a wall-clock day, and PACK-D
+    // emptied that list - leaving a loop over nothing, which passes for the wrong reason. It now
+    // asserts the PROPERTY the list was standing in for. Strictly stronger, and it cannot go
+    // stale as files are added: a new offender anywhere under app/** fails here by name.
+    const DAY = /new Date\(\s*\)\s*\.(?:toISOString\(\s*\)\s*\.(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)|getUTC(?:FullYear|Month|Date|Day)\s*\()/;
+    const files = walkApp();
+    expect(files.length, "the scan is not vacuous").toBeGreaterThan(50);
+    const offenders = files.filter((f) => DAY.test(code(readFileSync(f, "utf8")))).map(relSrc);
+    expect(offenders, `still reading a wall-clock day: ${offenders.join(", ")}`).toEqual([]);
+  });
+
+  it("...and the matcher that proves it is real - it flags a day and permits an instant", () => {
+    // Without this, the empty result above could mean "nothing is broken" OR "the regex broke".
+    const DAY = /new Date\(\s*\)\s*\.(?:toISOString\(\s*\)\s*\.(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)|getUTC(?:FullYear|Month|Date|Day)\s*\()/;
+    expect(DAY.test("const t = new Date().toISOString().slice(0, 10);")).toBe(true);
+    expect(DAY.test("const y = new Date().getUTCFullYear();")).toBe(true);
+    expect(DAY.test("updated_at: new Date().toISOString()")).toBe(false);
+    expect(DAY.test("new Date(r.created_at).getTime()")).toBe(false);
+  });
+
+  it("every former offender now takes the operational day, named one by one", () => {
+    // Named individually so reverting any ONE of them fails here by name, not only inside the
+    // anonymous sweep above.
     for (const f of [
-      "app/reservations/paymentActions.ts",
       "app/reservations/costActions.ts",
+      "app/reservations/paymentActions.ts",
       "app/reservations/segmentActions.ts",
       "app/reservations/serviceLineActions.ts",
-    ]) {
-      expect(read(f), `${f} was changed by a sweep that must not touch it`).not.toContain("operationalToday");
-    }
+      "app/quote/actions.ts",
+      "app/reports/page.tsx",
+      "app/invoices/actions.ts",
+      "app/invoices/[id]/page.tsx",
+      "app/quotations/page.tsx",
+      "app/reservations/[id]/voucher/page.tsx",
+    ]) expect(read(f), `${f} lost its operational day`).toContain("operationalToday");
   });
 
   it("a full instant is still a full instant - audit timestamps were not rewritten", () => {

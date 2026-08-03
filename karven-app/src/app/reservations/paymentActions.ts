@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export interface SupplierPaymentInput {
   supplierId?: string | null;
@@ -20,12 +21,18 @@ export async function addSupplierPayment(reservationId: string, input: SupplierP
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id, status, start_date").eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   // B2.3.4.2 (D1) — authorization only, runs BEFORE the write; amounts untouched.
-  assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, new Date().toISOString().slice(0, 10));
+  // PACK-D: the phase gate asks a business-DAY question; it now asks it about Baku, matching the
+  // client-payment path moved in PACK-A. The guard, its arguments and their order are unchanged.
+  assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());
   const { error: ei } = await supabase.from("payment").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     kind: "supplier", supplier_id: input.supplierId || null,
     amount: Number(input.amount), currency: input.currency || "USD",
-    paid_on: input.paidOn || new Date().toISOString().slice(0, 10),
+    // PACK-D: `paid_on` is the payment's business date. The operator's own value always wins;
+    // this only decides what an unsupplied date means, and it now means the Baku day - so a
+    // supplier payment entered at 01:00 Baku is no longer filed under yesterday. Same column,
+    // same shape, same amount: nothing about the money moved.
+    paid_on: input.paidOn || operationalToday(),
     method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
   });
   if (ei) throw new Error(ei.message);

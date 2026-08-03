@@ -23,6 +23,7 @@
 // written" apart from "we never answered you" — see lib/ui/saveOutcome.ts.
 import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney } from "@/lib/reservation/phase";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { cap, nonNeg, oneOf } from "@/lib/validate";
 import { SERVICE_LINE_CATEGORIES, isDirectReservation } from "@/lib/reservation/direct";
 import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
@@ -45,7 +46,9 @@ async function assertDirectAndMoneyEditable(
   if (!r) throw new Error(refuse("Not found or not permitted."));
   if (!isDirectReservation(r))
     throw new Error(refuse("Service lines are only for direct reservations — this reservation originates from a quotation."));
-  const today = new Date().toISOString().slice(0, 10);
+  // PACK-D: the friendly pre-check must agree with the RPC/RLS hard gate it mirrors, and with
+  // every other money screen. Business DAY, Baku. The rule and the refusal wording are unchanged.
+  const today = operationalToday();
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
     throw new Error(refuse("Tour has started — only Finance, Master or Admin can edit prices/costs."));
 }

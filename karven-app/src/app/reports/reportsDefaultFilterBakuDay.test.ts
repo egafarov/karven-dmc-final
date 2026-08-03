@@ -222,19 +222,15 @@ describe("the deferred lists shrank by reports only, and hid nothing", () => {
 
   it("reports/page.tsx has left the server deferred list", () => {
     expect(SERVER_LIST()).not.toContain("app/reports/page.tsx");
-    expect(SERVER_LIST().length, "the slice really is the list, and it is not empty").toBeGreaterThan(100);
+    expect(SERVER_LIST().length, "the slice really is the list, and it is not empty").toBeGreaterThan(40);
   });
 
   it("...and nothing else left with it", () => {
-    // Five money paths are still deferred on purpose. If a future edit empties the list instead of
-    // fixing the files, this fails rather than looking like progress.
-    for (const kept of [
-      // quote/actions.ts was here until PACK-C moved sent_at to the Baku day.
-      "app/reservations/costActions.ts",
-      "app/reservations/paymentActions.ts",
-      "app/reservations/segmentActions.ts",
-      "app/reservations/serviceLineActions.ts",
-    ]) expect(SERVER_LIST(), kept).toContain(kept);
+    // PACK-D paid off the last four (the reservation money actions), so the server deferred list
+    // is now EMPTY. The old "these are still deferred" pins would loop over nothing and pass for
+    // the wrong reason, so they assert the end state directly instead.
+    expect(SERVER_LIST().replace(/\s/g, ""), "no server entry remains").not.toMatch(/\["app\//);
+    expect(SERVER_LIST().length, "the slice really is the list, not an empty string").toBeGreaterThan(40);
     for (const kept of ["app/quote/QuoteClient.tsx", "app/quote/multi/MultiQuoteClient.tsx"]) {
       expect(CLIENT_LIST(), kept).toContain(kept);
     }
@@ -247,6 +243,6 @@ describe("the deferred lists shrank by reports only, and hid nothing", () => {
       const why = /,\s*"([^"]*)"\]/.exec(m)?.[1] ?? "";
       expect(why.length, m.slice(0, 60)).toBeGreaterThan(40);
     }
-    expect((list.match(/\["app\//g) ?? []).length, "exactly the four reservation money actions remain").toBe(4);
+    expect((list.match(/\["app\//g) ?? []).length, "nothing remains - PACK-D closed the last four").toBe(0);
   });
 });
