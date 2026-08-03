@@ -310,7 +310,6 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
     ["app/quote/actions.ts", "sent_at is a PERSISTED business field written in the same statement as the prices. Moving the day it stamps is a data-semantics change and the owner's call, not a sweep's."],
     ["app/reports/page.tsx", "the default report window on the money screen. Wrong for roughly four hours a year, and it changes which rows are aggregated by default - deliberately untouched by a non-money sweep."],
     ["app/reservations/costActions.ts", "cost money mutations. Explicitly out of scope."],
-    ["app/reservations/dayActions.ts", "the generated-day fallback INVENTS a start date on a write path, and since PR #99 a blank snapshot date reaches it more often. The right answer is probably to REFUSE, as PR #99 does, rather than substitute a different day - a product decision."],
     ["app/reservations/paymentActions.ts", "payment money mutations. Explicitly out of scope."],
     ["app/reservations/segmentActions.ts", "segment money mutations. Explicitly out of scope."],
     ["app/reservations/serviceLineActions.ts", "service-line money mutations. Explicitly out of scope."],

@@ -127,12 +127,14 @@ describe("the split window - why this is worth a PR at all", () => {
 
 describe("nothing outside the two screens moved", () => {
   it("the money and write paths named as deferred are untouched by this slice", () => {
+    // dayActions.ts USED to be on this list. It was the one deferred entry that was not a money
+    // path - it invented a start date on a write path - and the owner has since chosen refusal
+    // over substitution, so it is fixed and gone from here. See dayActionsStartDateRefusal.test.ts.
     // Each of these still reads a wall-clock day on purpose - recorded in the app-wide guard's
     // KNOWN_DEFERRED_SERVER list with its reason. Asserted here so that if a future edit "helpfully"
     // sweeps one of them in, it fails in this slice's own tests too and not only in the guard.
     for (const f of [
       "app/quote/actions.ts",
-      "app/reservations/dayActions.ts",
       "app/reports/page.tsx",
       "app/invoices/actions.ts",
       "app/reservations/paymentActions.ts",
