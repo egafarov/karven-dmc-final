@@ -7,6 +7,8 @@
 // private.next_partner_invoice_number + send-guard trigger); these pure mirrors define the
 // contract that the unit tests pin and that the staging smoke (P2.1C-B2) verifies DB-side.
 
+import { operationalToday } from "../time/operationalDay";
+
 export const PARTNER_CODE_RE = /^[A-Z0-9]{2,5}$/;
 export const GENERIC_INVOICE_PREFIX = "INV-";
 
@@ -28,9 +30,21 @@ export function assertSendableInvoiceNumber(number: string): void {
     );
 }
 
-/** 'YYYY-MM-DD' of "today" in Asia/Baku (fixed UTC+4, no DST). Used for invoice.issue_date. */
+/** 'YYYY-MM-DD' of "today" in Asia/Baku. The DDMM source for the partner invoice number and
+ *  the value written to invoice.issue_date.
+ *
+ *  This used to add four hours by hand:
+ *      new Date(now.getTime() + 4 * 3_600_000).toISOString().slice(0, 10)
+ *  which is an INVISIBLE calculation. It happened to agree with Asia/Baku only because
+ *  Azerbaijan has had no DST since 2016 — a fact nothing in that line stated and nothing
+ *  checked. If the law ever changes, the whole app moves with the IANA zone and this one
+ *  number would silently keep drifting on its own.
+ *
+ *  It now IS the app-wide operational day. The name is kept because it carries the domain
+ *  meaning here (the DDMM source), and the equivalence is pinned in partnerNumber.test.ts so
+ *  the alias can never quietly diverge again. */
 export function bakuTodayISO(now: Date = new Date()): string {
-  return new Date(now.getTime() + 4 * 3_600_000).toISOString().slice(0, 10);
+  return operationalToday(now);
 }
 
 /** SEQ rendering: minimum 2 digits, natural growth after 99 (03, 99, 100 — never truncated). */
