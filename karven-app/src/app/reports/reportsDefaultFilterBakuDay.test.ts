@@ -229,7 +229,7 @@ describe("the deferred lists shrank by reports only, and hid nothing", () => {
     // Five money paths are still deferred on purpose. If a future edit empties the list instead of
     // fixing the files, this fails rather than looking like progress.
     for (const kept of [
-      "app/quote/actions.ts",
+      // quote/actions.ts was here until PACK-C moved sent_at to the Baku day.
       "app/reservations/costActions.ts",
       "app/reservations/paymentActions.ts",
       "app/reservations/segmentActions.ts",
@@ -247,6 +247,6 @@ describe("the deferred lists shrank by reports only, and hid nothing", () => {
       const why = /,\s*"([^"]*)"\]/.exec(m)?.[1] ?? "";
       expect(why.length, m.slice(0, 60)).toBeGreaterThan(40);
     }
-    expect((list.match(/\["app\//g) ?? []).length, "five money paths remain").toBe(5);
+    expect((list.match(/\["app\//g) ?? []).length, "exactly the four reservation money actions remain").toBe(4);
   });
 });
