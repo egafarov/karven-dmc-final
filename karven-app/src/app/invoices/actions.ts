@@ -132,6 +132,26 @@ const LOST_INVOICE_STATUS =
   "KARVEN did not get an answer from the database and cannot confirm whether the invoice status changed. " +
   "Reload the invoice and check its status before trying again.";
 
+/** A DIFFERENT KIND OF SENTENCE from the six above, and the difference is the whole point.
+ *
+ *  The LOST_ sentences describe a write we are unsure about. This one describes a write that
+ *  definitely LANDED, followed by a follow-up that did not. Server actions are not transactional:
+ *  the payment INSERT commits on its own, and syncInvoicePaidStatus is a separate round trip after
+ *  it. When that round trip fails, the money is on the record and only the invoice's derived status
+ *  is stale — a fully paid invoice can sit there still reading 'sent'.
+ *
+ *  So it must NOT be thrown. Throwing after a committed money write is the one move that turns a
+ *  cosmetic staleness into a real accounting error: the operator reads a failure, presses Record
+ *  payment again, and the same money is on the invoice twice. It is RETURNED instead, so the
+ *  success path keeps every one of its effects — the form clears, the list refreshes — and the
+ *  warning rides alongside them.
+ *
+ *  Same wording for a payment and for a void: both are "the payment change", and both leave the
+ *  operator needing to look at the same two numbers before touching anything. */
+const PAID_STATUS_UNCONFIRMED =
+  "The payment change was recorded, but KARVEN could not confirm the invoice status. " +
+  "Reload the invoice and check the balance/status before doing anything again.";
+
 /** Create (or re-issue) the invoice for a reservation. Returns the existing LIVE invoice if one
  *  exists; if the only invoices are cancelled (or none exist), issues a NEW one (Option A re-issue).
  *  The invoice number is assigned by the DB trigger (0060): partner-linked reservations get a
@@ -254,21 +274,60 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
 }
 
 /** Re-derive invoice status from payments: fully paid -> 'paid'; if it drops below total
- *  again (a void) revert 'paid' -> 'sent'. Never touches cancelled invoices. */
-async function syncInvoicePaidStatus(supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], invoiceId: string) {
-  const { data: inv } = await supabase.from("invoice").select("lines, status").eq("id", invoiceId).single();
-  if (!inv || inv.status === "cancelled") return;
-  const total = invoiceTotal((inv.lines as InvoiceLine[]) ?? []);
-  const { data: pays } = await supabase.from("payment").select("amount, voided").eq("invoice_id", invoiceId);
+ *  again (a void) revert 'paid' -> 'sent'. Never touches cancelled invoices.
+ *
+ *  Every one of these four round trips used to discard its error. Both callers reach this AFTER
+ *  their own money write has committed, so a failure here is never "your payment was rejected" —
+ *  it is "your payment is recorded and the invoice status did not catch up". Silence made that
+ *  invisible: a fully paid invoice kept reading 'sent', the balance kept showing an amount due,
+ *  and nothing on the screen said why.
+ *
+ *  It RETURNS the warning rather than throwing it. Throwing would abort the caller after the
+ *  money had already landed — see PAID_STATUS_UNCONFIRMED for why that is the dangerous shape.
+ *  null means "nothing to report": either the status is now right, or there was deliberately
+ *  nothing to do. Those two are not distinguished on purpose, because neither needs the operator.
+ *
+ *  The DECISION RULE is untouched — same thresholds, same two transitions, same instants. This
+ *  slice only changed what happens when the database says no. */
+async function syncInvoicePaidStatus(
+  supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], invoiceId: string,
+): Promise<string | null> {
+  const { data: inv, error: einv } = await supabase.from("invoice").select("lines, status").eq("id", invoiceId).single();
+  // A read that fails and a row that is missing are the same thing here: the status cannot be
+  // judged, so it cannot be trusted. The old code returned on `!inv` and could not tell them apart.
+  if (einv || !inv) return PAID_STATUS_UNCONFIRMED;
+  if (inv.status === "cancelled") return null;   // deliberately out of scope, not a failure
+  // `lines` is JSONB, so the TYPE is a promise the database does not keep: a legacy or
+  // hand-edited row can hold an object or a string. invoiceTotal's own `?? []` covers null and
+  // undefined and then calls .reduce, so anything else threw a TypeError — RIGHT HERE, below a
+  // committed payment. That is the one shape this slice exists to prevent, and a comment claiming
+  // "nothing below may throw" does not enforce itself.
+  // Treated as EMPTY rather than as a failure: a malformed row is not evidence that the status
+  // sync went wrong, and warning on it would fire on every payment against that invoice forever.
+  // Empty lines mean total 0, so neither transition condition holds and this returns null — the
+  // status is simply left alone, which is the correct answer when the total is unknowable here.
+  // InvoiceClient already guards the same column the same way; this makes the server agree.
+  const lines = Array.isArray(inv.lines) ? (inv.lines as InvoiceLine[]) : [];
+  const total = invoiceTotal(lines);
+  const { data: pays, error: epay } = await supabase.from("payment").select("amount, voided").eq("invoice_id", invoiceId);
+  if (epay) return PAID_STATUS_UNCONFIRMED;
   const paid = sumPayments((pays ?? []) as { amount: number; voided: boolean }[]);
-  if (paid >= total && total > 0 && inv.status !== "paid")
-    await supabase.from("invoice").update({ status: "paid", updated_at: new Date().toISOString() }).eq("id", invoiceId);
-  else if (paid < total && inv.status === "paid")
-    await supabase.from("invoice").update({ status: "sent", updated_at: new Date().toISOString() }).eq("id", invoiceId);
+  if (paid >= total && total > 0 && inv.status !== "paid") {
+    const { error } = await supabase.from("invoice").update({ status: "paid", updated_at: new Date().toISOString() }).eq("id", invoiceId);
+    if (error) return PAID_STATUS_UNCONFIRMED;
+  } else if (paid < total && inv.status === "paid") {
+    const { error } = await supabase.from("invoice").update({ status: "sent", updated_at: new Date().toISOString() }).eq("id", invoiceId);
+    if (error) return PAID_STATUS_UNCONFIRMED;
+  }
+  return null;
 }
 
 export interface AddPaymentInput { amount: number; paidOn?: string; method?: string; reference?: string; note?: string }
-export async function addPayment(invoiceId: string, input: AddPaymentInput): Promise<void> {
+/** Returns null when everything landed, or an operator-safe warning when the PAYMENT landed and
+ *  the invoice status could not be confirmed. It never returns a warning for a failed payment —
+ *  those still throw, above. Widening `void` to `string | null` is additive: a caller that
+ *  ignores the result behaves exactly as before. */
+export async function addPayment(invoiceId: string, input: AddPaymentInput): Promise<string | null> {
   const { supabase, userId, role } = await actionContext();
   if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");
   const { data: inv, error: ei } = await supabase
@@ -291,18 +350,24 @@ export async function addPayment(invoiceId: string, input: AddPaymentInput): Pro
     method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
   });
   if (error) throw writeFailure(error, LOST_ADD_PAYMENT);
-  await syncInvoicePaidStatus(supabase, invoiceId);
+  // PAST THIS LINE THE MONEY IS ON THE RECORD. Nothing below may throw.
+  const warning = await syncInvoicePaidStatus(supabase, invoiceId);
   revalidatePath(`/invoices/${invoiceId}`);
+  return warning;
 }
 
-export async function voidPayment(paymentId: string, invoiceId: string): Promise<void> {
+/** Same contract as addPayment: null, or the warning that the VOID landed and the status did not
+ *  catch up. The two refusals above it still throw — nothing has been written at that point. */
+export async function voidPayment(paymentId: string, invoiceId: string): Promise<string | null> {
   const { supabase, role } = await actionContext();
   assertMoneyPrivileged(role, "void payments"); // B2.3.4.2 (D4)
   const { data, error } = await supabase.from("payment").update({ voided: true }).eq("id", paymentId).select("id");
   if (error) throw writeFailure(error, LOST_VOID_PAYMENT);
   if (!data?.length) throw new Error("Not found or not permitted.");
-  await syncInvoicePaidStatus(supabase, invoiceId);
+  // PAST THIS LINE THE VOID IS ON THE RECORD. Nothing below may throw.
+  const warning = await syncInvoicePaidStatus(supabase, invoiceId);
   revalidatePath(`/invoices/${invoiceId}`);
+  return warning;
 }
 
 // Cancellation is intentionally NOT here — it must go through cancelInvoice() so a reason is
