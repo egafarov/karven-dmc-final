@@ -8,6 +8,7 @@ import { loadBrandForReservation, shouldRenderStamp } from "@/lib/settings/brand
 import { paxDisplay } from "@/lib/reservation/truth";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -178,7 +179,14 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
           </div>
           <div className="text-right">
             <div className="text-xs uppercase tracking-wide text-slate-500">Date of issue</div>
-            <div className="mt-1 text-slate-700">{fmtDate(new Date().toISOString().slice(0, 10))}</div>
+            {/* SWEEP C - the issue date is the Baku operational day, not the UTC one. A voucher
+                printed at 02:00 Baku used to be dated YESTERDAY, and this document is handed to a
+                hotel or a guide. Server component, so there was never a hydration seam; only the
+                day SOURCE moved. fmtDate is deliberately unchanged and still pins timeZone: "UTC"
+                - it formats a bare YYYY-MM-DD as UTC midnight, which is how every other date on
+                this document is rendered, so the issue date now goes through the identical path
+                as the travel dates above instead of a parallel one. */}
+            <div className="mt-1 text-slate-700">{fmtDate(operationalToday())}</div>
             {/* P1-A4.2 — per-brand stamp (owner Q7/Q9): image only when the RESOLVED brand has
                 showStamp + a valid URL (shouldRenderStamp is fail-safe — enabled+empty/invalid
                 prints the placeholder, never a broken image). Same image later used on the Invoice. */}
