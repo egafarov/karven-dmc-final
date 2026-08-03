@@ -86,7 +86,7 @@ const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeF
  *  required prop threaded from the server page through the manager into the NESTED HotelDetail,
  *  which is what made it its own slice. HotelsClient reads `props.today`. Pinned in "Sweep B".
  *
- *  invoices/[id]/InvoiceClient.tsx  the "paid on" default. MONEY-sensitive: same shape as the
+ *  SHRUNK by PACK-A: invoices/[id]/InvoiceClient.tsx has LEFT this list. The "paid on" default no
  *                             supplier-payment default PR #92 changed, but it is an AP screen and
  *                             the owner's standing rule is to report money-sensitive hits, not
  *                             change them in a sweep.
@@ -98,7 +98,6 @@ const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeF
  *  quote/multi/MultiQuoteClient.tsx  the same `savedAt`, same reason.
  */
 const KNOWN_DEFERRED = [
-  "app/invoices/[id]/InvoiceClient.tsx",
   "app/quote/QuoteClient.tsx",
   "app/quote/multi/MultiQuoteClient.tsx",
 ];
@@ -165,6 +164,7 @@ describe("no client component reads the wall clock, except the documented backlo
       "app/reservations/[id]/DirectDraftBar.tsx",
       "app/reservations/new/NewDirectReservationForm.tsx",
       "app/library/LibraryClient.tsx",
+      "app/invoices/[id]/InvoiceClient.tsx",
       "app/hotels/HotelsClient.tsx",
       "app/hotels/HotelsManager.tsx",
     ]) expect(KNOWN_DEFERRED).not.toContain(f);
@@ -305,8 +305,6 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
    *  by this sweep. Every one of them is either a money path or a persisted-write decision that
    *  belongs to the owner, not to a sweep. This list may SHRINK, never grow. */
   const KNOWN_DEFERRED_SERVER: Array<[string, string]> = [
-    ["app/invoices/[id]/page.tsx", "invoice document - money screen, and adjacent to the paid-on date. Explicitly out of scope."],
-    ["app/invoices/actions.ts", "invoice money mutations. Explicitly out of scope."],
     ["app/quote/actions.ts", "sent_at is a PERSISTED business field written in the same statement as the prices. Moving the day it stamps is a data-semantics change and the owner's call, not a sweep's."],
     ["app/reports/page.tsx", "the default report window on the money screen. Wrong for roughly four hours a year, and it changes which rows are aggregated by default - deliberately untouched by a non-money sweep."],
     ["app/reservations/costActions.ts", "cost money mutations. Explicitly out of scope."],

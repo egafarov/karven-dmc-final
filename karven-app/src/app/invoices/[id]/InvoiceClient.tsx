@@ -17,7 +17,7 @@ const fmtDate = (s?: string | null) => s ? new Date(s + "T00:00:00Z").toLocaleDa
 const statusBadge: Record<string, string> = { draft: "bg-slate-100 text-slate-700", sent: "bg-sky-100 text-sky-700", paid: "bg-emerald-100 text-emerald-700", cancelled: "bg-red-100 text-red-700" };
 const NEXT: Record<string, string[]> = { draft: ["sent", "cancelled"], sent: ["paid", "cancelled"], paid: [], cancelled: [] };
 
-export default function InvoiceClient({ invoice, reservation, payments, brand: BRAND, amf = true, canRecordPayment = true }: { invoice: Invoice; reservation: Res; payments: Payment[]; brand: Brand; amf?: boolean; canRecordPayment?: boolean }) {
+export default function InvoiceClient({ invoice, reservation, payments, brand: BRAND, amf = true, canRecordPayment = true, today }: { invoice: Invoice; reservation: Res; payments: Payment[]; brand: Brand; amf?: boolean; canRecordPayment?: boolean; /** Baku operational day, computed once on the server. REQUIRED: a default would restore the clock. */ today: string }) {
   const router = useRouter();
   // B2.3.4.2 (D2–D4) — authorization-only UI gating, mirrors the server-action guards.
   // amf: invoice ops (edit/status/cancel/re-issue) + payment void; canRecordPayment: phase rule (D1).
@@ -38,12 +38,17 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
   const payStat = paymentStatus(total, paid);
   const setLine = (i: number, p: Partial<InvoiceLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...p } : l)));
 
-  const [pay, setPay] = useState({ amount: "", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "", note: "" });
+  // PACK-A — the "paid on" default was TWO defects in one line. It read the UTC day, so a
+  // payment entered at 01:00 Baku was dated yesterday on a money record; and it read a clock
+  // inside a "use client" render, which runs on the server and again in the browser, so the two
+  // could disagree across Baku midnight and produce a React #418 on a money screen. The day now
+  // arrives from the server. The field itself stays fully editable — this is a SEED, not a lock.
+  const [pay, setPay] = useState({ amount: "", paidOn: today, method: "bank", reference: "", note: "" });
   async function recordPayment() {
     setBusy(true); setMsg(null);
     try {
       await addPayment(invoice.id, { amount: parseFloat(pay.amount) || 0, paidOn: pay.paidOn, method: pay.method, reference: pay.reference, note: pay.note });
-      setPay({ amount: "", paidOn: new Date().toISOString().slice(0, 10), method: "bank", reference: "", note: "" });
+      setPay({ amount: "", paidOn: today, method: "bank", reference: "", note: "" });
       router.refresh();
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }

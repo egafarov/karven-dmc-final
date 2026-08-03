@@ -7,6 +7,7 @@ import { type InvoiceLine, type DirectSellLine, buildDefaultInvoiceLines, buildD
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { isValidPartnerCode, assertSendableInvoiceNumber, bakuTodayISO } from "@/lib/invoice/partnerNumber";
 import { sumPayments } from "@/lib/payment/balance";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { saleCcy, cap } from "@/lib/validate";
 
 /** Create (or re-issue) the invoice for a reservation. Returns the existing LIVE invoice if one
@@ -141,11 +142,17 @@ export async function addPayment(invoiceId: string, input: AddPaymentInput): Pro
   // B2.3.4.2 (D1) — payment INSERT is phase-gated like cost/commission; before the write.
   const { data: res, error: rr } = await supabase.from("reservation").select("status, start_date").eq("id", inv.reservation_id).single();
   if (rr) throw new Error(rr.message);
-  assertPaymentInsertAllowed(role, res.status as string, res.start_date as string | null, new Date().toISOString().slice(0, 10));
+  // PACK-A: the phase gate asks "has the tour started?", which is a business-DAY question. It
+  // was asking UTC while every other screen asked Baku, so for four hours each night the same
+  // reservation could be payable here and locked there. The RULE is untouched; only which day
+  // it is asked about.
+  assertPaymentInsertAllowed(role, res.status as string, res.start_date as string | null, operationalToday());
   const { error } = await supabase.from("payment").insert({
     tenant_id: inv.tenant_id, office_id: inv.office_id, reservation_id: inv.reservation_id, invoice_id: invoiceId,
     kind: "client", amount: Number(input.amount), currency: inv.currency,
-    paid_on: input.paidOn || new Date().toISOString().slice(0, 10),
+    // PACK-A: the server-side fallback for the payment business date. An operator value always
+    // wins; this only decides what an unsupplied date means, and it now means the Baku day.
+    paid_on: input.paidOn || operationalToday(),
     method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
   });
   if (error) throw new Error(error.message);
