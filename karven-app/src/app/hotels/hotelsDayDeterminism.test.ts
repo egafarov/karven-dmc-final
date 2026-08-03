@@ -104,7 +104,13 @@ describe("the Baku/UTC split window - what the operator actually gains", () => {
     expect(contractStatus("2026-08-01", operationalToday(noon))).toBe("expiring");
   });
 
-  it("one instant gives one day whatever machine asks", () => {
+  it("the day comes from the named zone, not the host default", () => {
+    // The invariant is that the day comes from the NAMED zone (OPERATIONAL_TIME_ZONE), never from
+    // the host default. The loop below varies process.env.TZ as a belt-and-braces check, but it is
+    // not the proof: whether a mid-process TZ change is re-read is platform-dependent, so a green
+    // loop alone could mean "immune" or "the mutation did nothing". The assertion after it is the
+    // real one - the answer must equal an independently built Asia/Baku formatter, which can only
+    // hold if the zone is named rather than inherited.
     // The server render and the browser hydration are two machines. If this were host-dependent,
     // threading the value would only have moved the mismatch rather than removed it.
     const before = process.env.TZ;
@@ -115,6 +121,10 @@ describe("the Baku/UTC split window - what the operator actually gains", () => {
     }
     process.env.TZ = before;
     expect(new Set(answers).size, `got ${answers.join(", ")}`).toBe(1);
+    // The real proof: identical to a formatter that names Asia/Baku explicitly.
+    expect(answers[0]).toBe(
+      new Intl.DateTimeFormat("en-CA", { timeZone: OPERATIONAL_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(INSTANT),
+    );
     expect(answers[0]).toBe("2026-08-02");
   });
 

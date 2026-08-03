@@ -93,7 +93,7 @@ describe("list badge text is a pure function of (date, today)", () => {
 });
 
 describe("the operational day itself is machine-independent for a GIVEN instant", () => {
-  it("same instant, same answer, whatever the host timezone", () => {
+  it("same instant, same answer - the zone is named, not inherited from the host", () => {
     const instant = new Date("2026-07-31T21:30:00Z"); // 01:30 next day in Baku (UTC+4)
     const before = process.env.TZ;
     const answers: string[] = [];
