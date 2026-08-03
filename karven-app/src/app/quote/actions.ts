@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 // below is intentionally KEPT in this slice; the honest classification is the fix.
 import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { operationalToday } from "@/lib/time/operationalDay";
 import {
   type QuotationStatus, type ReservationStatus,
   isValidQuotationTransition, isValidReservationTransition,
@@ -53,7 +54,16 @@ export interface SaveQuotationInput {
   constructorId?: string | null; // CORE-2B B2: source Constructor draft id, SERVER-verified before trust
   validUntil?: string | null;  // offer validity (Pipeline → Expired flag)
 }
-const today = () => new Date().toISOString().slice(0, 10);
+// PACK-C: `sent_at` is a business DAY, not an instant. It is written as YYYY-MM-DD, it sits
+// beside valid_until / start_date / end_date, and the pipeline reads it as "the day this offer
+// went out" - while `updated_at` on the same rows carries the instant. This file used to have
+// its own module-local day factory reading the UTC clock, so a quotation sent at 01:00 Baku was
+// filed under YESTERDAY on a partner-facing record. The factory is gone; the three call sites
+// now use the one app-wide helper, so there is no second definition of "what day is it here".
+//
+// DELIBERATELY UNCHANGED: the seven full instants in this file - five `updated_at` stamps and
+// the two sale-ranges approval `at:` values. Those are real points in time, and UTC is the
+// correct way to record one. Narrowing them would corrupt the ordering they exist to provide.
 
 const COUNTRY_CODES = ["AZ", "GE", "AM", "TR"] as const;
 const cleanCountries = (v: unknown): string[] =>
@@ -120,7 +130,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     halal_friendly: Boolean(input.halalFriendly),
     template_id: origins.templateId,
     valid_until: input.validUntil || null,
-    sent_at: (input.status ?? "draft") === "sent" ? today() : null,
+    sent_at: (input.status ?? "draft") === "sent" ? operationalToday() : null,
     created_by: userId,
   }).select("id, partner_id").single();
   // An insert error means nothing was written: a refusal, marked so the builder shows it red
@@ -168,7 +178,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,
     valid_until: input.validUntil || null,
-    sent_at: (input.status ?? "draft") === "sent" ? today() : null,
+    sent_at: (input.status ?? "draft") === "sent" ? operationalToday() : null,
     created_by: userId,
   }).select("id").single();
   // W3-002 — the version row is committed at this point. Only an insert error proves nothing was
@@ -189,7 +199,7 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   if (from === to) return;
   if (!isValidQuotationTransition(from, to)) throw new Error(`Invalid quotation transition ${from} → ${to}`);
   const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };
-  if (to === "sent") patch.sent_at = today();   // stamp the send date the first time it is sent
+  if (to === "sent") patch.sent_at = operationalToday();   // stamp the send date the first time it is sent
   const { data, error } = await supabase.from("quotation").update(patch).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

@@ -130,6 +130,8 @@ describe("nothing outside the two screens moved", () => {
     // dayActions.ts USED to be on this list. It was the one deferred entry that was not a money
     // path - it invented a start date on a write path - and the owner has since chosen refusal
     // over substitution, so it is fixed and gone from here. See dayActionsStartDateRefusal.test.ts.
+    // quote/actions.ts has also left: PACK-C moved sent_at to the Baku day. Covered by
+    // quoteActionsSentAtBakuDay.test.ts. The four reservation money actions are all that remain.
     // reports/page.tsx has also left: PACK-B moved its DEFAULT filter window to the Baku year.
     // It is covered by reportsDefaultFilterBakuDay.test.ts now.
     // invoices/actions.ts and invoices/[id]/page.tsx USED to be here. The owner has since said
@@ -139,7 +141,6 @@ describe("nothing outside the two screens moved", () => {
     // KNOWN_DEFERRED_SERVER list with its reason. Asserted here so that if a future edit "helpfully"
     // sweeps one of them in, it fails in this slice's own tests too and not only in the guard.
     for (const f of [
-      "app/quote/actions.ts",
       "app/reservations/paymentActions.ts",
       "app/reservations/costActions.ts",
       "app/reservations/segmentActions.ts",

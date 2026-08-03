@@ -250,7 +250,7 @@ describe("the deferred lists shrank by exactly the invoice entries, and hid noth
     expect(SERVER_LIST(), "server deferred list").not.toContain("app/invoices/actions.ts");
     // Non-vacuity: the slices really are the lists, and they are not empty.
     expect(CLIENT_LIST()).toContain("app/quote/QuoteClient.tsx");
-    expect(SERVER_LIST()).toContain("app/quote/actions.ts");
+    expect(SERVER_LIST()).toContain("app/reservations/costActions.ts");
   });
 
   it("...and nothing else left with them", () => {
@@ -258,7 +258,8 @@ describe("the deferred lists shrank by exactly the invoice entries, and hid noth
     // the list instead of fixing the files, this fails.
     const g = SERVER_LIST();
     for (const kept of [
-      '["app/quote/actions.ts",',
+      // quote/actions.ts was here until PACK-C moved sent_at to the Baku day. Removed rather
+      // than relaxed: the four reservation money actions below are still deferred and pinned.
       // reports/page.tsx was here until PACK-B moved its default filter window to the Baku year.
       // Removed rather than relaxed: the five entries below are still deferred and still pinned.
       '["app/reservations/costActions.ts",',

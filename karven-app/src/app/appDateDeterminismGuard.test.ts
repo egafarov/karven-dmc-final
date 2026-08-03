@@ -305,7 +305,6 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
    *  by this sweep. Every one of them is either a money path or a persisted-write decision that
    *  belongs to the owner, not to a sweep. This list may SHRINK, never grow. */
   const KNOWN_DEFERRED_SERVER: Array<[string, string]> = [
-    ["app/quote/actions.ts", "sent_at is a PERSISTED business field written in the same statement as the prices. Moving the day it stamps is a data-semantics change and the owner's call, not a sweep's."],
     ["app/reservations/costActions.ts", "cost money mutations. Explicitly out of scope."],
     ["app/reservations/paymentActions.ts", "payment money mutations. Explicitly out of scope."],
     ["app/reservations/segmentActions.ts", "segment money mutations. Explicitly out of scope."],
