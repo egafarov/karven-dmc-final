@@ -16,6 +16,10 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDatabaseInternalMessage } from "../../lib/ui/saveOutcome";
+// The real helpers the sync uses, so the malformed-lines regression can be EXECUTED rather than
+// only pinned. Both are pure — importing them costs nothing and proves far more.
+import { invoiceTotal, type InvoiceLine } from "../../lib/invoice/lines";
+import { sumPayments } from "../../lib/payment/balance";
 
 const SRC = join(process.cwd(), "src");
 const RAW_ACTIONS = readFileSync(join(SRC, "app", "invoices", "actions.ts"), "utf8");
@@ -107,7 +111,7 @@ describe("the decision rule itself is untouched", () => {
   });
 
   it("the totals still come from the shared builders, not from anything recomputed here", () => {
-    expect(sync).toContain("const total = invoiceTotal((inv.lines as InvoiceLine[]) ?? []);");
+    expect(sync).toContain("const total = invoiceTotal(lines);");
     expect(sync).toContain("const paid = sumPayments((pays ?? []) as { amount: number; voided: boolean }[]);");
   });
 
@@ -116,6 +120,85 @@ describe("the decision rule itself is untouched", () => {
     expect(instants.length, "updateInvoice, sync x2, setInvoiceStatus").toBe(4);
     for (const narrowed of ["updated_at: operationalToday()", "updated_at: bakuTodayISO()"])
       expect(actions, `${narrowed} would narrow an instant`).not.toContain(narrowed);
+  });
+});
+
+describe("MALFORMED lines cannot throw below a committed money write", () => {
+  // Review finding. The function has no `throw`, but it had a line that could raise one anyway:
+  // `invoiceTotal((inv.lines as InvoiceLine[]) ?? [])`. `lines` is JSONB — the TS cast is a promise
+  // the database does not keep — and `?? []` only covers null and undefined before .reduce.
+  // A legacy or hand-edited row holding an object or a string threw a TypeError right there,
+  // AFTER the payment had committed: exactly the failure this whole slice exists to prevent.
+
+  it("the guard is an Array.isArray check, and the unsafe cast is gone", () => {
+    const sync = body("async function syncInvoicePaidStatus(");
+    expect(sync).toContain("const lines = Array.isArray(inv.lines) ? (inv.lines as InvoiceLine[]) : [];");
+    expect(sync, "the shape that could reach .reduce with a non-array")
+      .not.toContain("invoiceTotal((inv.lines as InvoiceLine[]) ?? [])");
+    expect(sync, "and nothing else may cast lines straight through").not.toMatch(/invoiceTotal\((?!lines\))/);
+  });
+
+  /** The exact expression the sync now runs, extracted so the cases below execute the real rule. */
+  const totalOf = (raw: unknown) => invoiceTotal(Array.isArray(raw) ? (raw as InvoiceLine[]) : []);
+
+  it("the OLD expression really did throw — the defect is real, not theoretical", () => {
+    // Non-vacuity: without this, every assertion below could pass against code that was never broken.
+    const old = (raw: unknown) => invoiceTotal((raw as InvoiceLine[]) ?? []);
+    for (const malformed of [{}, "totals", 42, true, { lines: [] }])
+      expect(() => old(malformed), `old expression survived ${JSON.stringify(malformed)}`).toThrow();
+    // …and it was fine for exactly the two cases `?? []` was written for.
+    expect(old(null)).toBe(0);
+    expect(old(undefined)).toBe(0);
+  });
+
+  it("the NEW expression cannot throw on anything a JSONB column can hold", () => {
+    for (const malformed of [{}, "totals", 42, true, { lines: [] }, { 0: { qty: 1, unitPrice: 5 } }])
+      expect(() => totalOf(malformed), `threw on ${JSON.stringify(malformed)}`).not.toThrow();
+  });
+
+  it("malformed lines read as EMPTY, which parks the status instead of moving it", () => {
+    // total 0 fails `total > 0`, and `paid < 0` is impossible, so NEITHER transition fires and the
+    // sync returns null. A malformed row must not be reported as a sync failure either — warning
+    // would fire on every payment against that invoice, forever, over data the operator cannot see.
+    for (const malformed of [{}, "totals", 42, true]) {
+      const total = totalOf(malformed);
+      expect(total).toBe(0);
+      for (const paid of [0, 250, 10_000]) {
+        expect(paid >= total && total > 0, "the paid transition must not fire").toBe(false);
+        expect(paid < total, "nor the revert").toBe(false);
+      }
+    }
+  });
+
+  it("null and undefined behave exactly as they did before — no behaviour change", () => {
+    for (const empty of [null, undefined, []]) expect(totalOf(empty)).toBe(0);
+  });
+
+  it("a real array still drives the same thresholds, to the cent", () => {
+    const rows: InvoiceLine[] = [
+      { description: "Tour package", qty: 12, unitPrice: 850.5 },
+      { description: "Airport transfer", qty: 2, unitPrice: 75 },
+    ];
+    const total = totalOf(rows);
+    expect(total, "12 x 850.50 + 2 x 75").toBe(10_356);
+    expect(total, "the guard must be transparent for valid arrays").toBe(invoiceTotal(rows));
+
+    const paidFull = sumPayments([{ amount: 10_356, voided: false }]);
+    expect(paidFull >= total && total > 0, "fully paid still transitions to paid").toBe(true);
+
+    const paidShort = sumPayments([{ amount: 10_355.99, voided: false }]);
+    expect(paidShort >= total && total > 0, "one cent short does not").toBe(false);
+    expect(paidShort < total, "and it is the case that reverts a 'paid' invoice").toBe(true);
+
+    // a voided payment stops counting — the reason the revert branch exists at all
+    const afterVoid = sumPayments([{ amount: 10_356, voided: true }]);
+    expect(afterVoid).toBe(0);
+    expect(afterVoid < total).toBe(true);
+  });
+
+  it("the client already guarded this column the same way — the server now agrees", () => {
+    // The defect was a disagreement between the two halves, not an oversight in one of them.
+    expect(ui).toContain("Array.isArray(invoice.lines) ? invoice.lines : []");
   });
 });
 

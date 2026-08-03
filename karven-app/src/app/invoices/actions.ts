@@ -297,7 +297,18 @@ async function syncInvoicePaidStatus(
   // judged, so it cannot be trusted. The old code returned on `!inv` and could not tell them apart.
   if (einv || !inv) return PAID_STATUS_UNCONFIRMED;
   if (inv.status === "cancelled") return null;   // deliberately out of scope, not a failure
-  const total = invoiceTotal((inv.lines as InvoiceLine[]) ?? []);
+  // `lines` is JSONB, so the TYPE is a promise the database does not keep: a legacy or
+  // hand-edited row can hold an object or a string. invoiceTotal's own `?? []` covers null and
+  // undefined and then calls .reduce, so anything else threw a TypeError — RIGHT HERE, below a
+  // committed payment. That is the one shape this slice exists to prevent, and a comment claiming
+  // "nothing below may throw" does not enforce itself.
+  // Treated as EMPTY rather than as a failure: a malformed row is not evidence that the status
+  // sync went wrong, and warning on it would fire on every payment against that invoice forever.
+  // Empty lines mean total 0, so neither transition condition holds and this returns null — the
+  // status is simply left alone, which is the correct answer when the total is unknowable here.
+  // InvoiceClient already guards the same column the same way; this makes the server agree.
+  const lines = Array.isArray(inv.lines) ? (inv.lines as InvoiceLine[]) : [];
+  const total = invoiceTotal(lines);
   const { data: pays, error: epay } = await supabase.from("payment").select("amount, voided").eq("invoice_id", invoiceId);
   if (epay) return PAID_STATUS_UNCONFIRMED;
   const paid = sumPayments((pays ?? []) as { amount: number; voided: boolean }[]);
