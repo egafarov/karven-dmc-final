@@ -31,6 +31,12 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
   const [partnerName, setPartnerName] = useState(invoice.partner_name ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // The message box has always had one neutral tone, which is fine while every message means the
+  // same thing: "this did not happen". The paid-status warning means the opposite — the money DID
+  // happen — so printing it in the same grey box as a refusal would be the most expensive possible
+  // ambiguity on this screen. This is the whole UI seam: one boolean, and the amber palette the
+  // internal-draft banner below already uses. No new component, no new colour.
+  const [msgWarn, setMsgWarn] = useState(false);
 
   const total = invoiceTotal(lines);
   const paid = sumPayments(payments);
@@ -45,40 +51,45 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
   // arrives from the server. The field itself stays fully editable — this is a SEED, not a lock.
   const [pay, setPay] = useState({ amount: "", paidOn: today, method: "bank", reference: "", note: "" });
   async function recordPayment() {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setMsgWarn(false);
     try {
-      await addPayment(invoice.id, { amount: parseFloat(pay.amount) || 0, paidOn: pay.paidOn, method: pay.method, reference: pay.reference, note: pay.note });
+      // The action RETURNS the warning rather than throwing it, so this whole block still runs:
+      // the payment landed, so the form must clear and the list must refresh exactly as before.
+      // Only the message differs. If this ever moves back inside a catch, the operator would be
+      // left staring at their own un-cleared amount — the state that invites pressing again.
+      const warning = await addPayment(invoice.id, { amount: parseFloat(pay.amount) || 0, paidOn: pay.paidOn, method: pay.method, reference: pay.reference, note: pay.note });
       setPay({ amount: "", paidOn: today, method: "bank", reference: "", note: "" });
+      if (warning) { setMsg(warning); setMsgWarn(true); }
       router.refresh();
     } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   async function void_(id: string) {
     if (typeof window !== "undefined" && !window.confirm("Void this payment? The invoice balance will be recalculated.")) return;
-    setBusy(true); setMsg(null);
-    try { await voidPayment(id, invoice.id); router.refresh(); }
+    setBusy(true); setMsg(null); setMsgWarn(false);
+    try { const warning = await voidPayment(id, invoice.id); if (warning) { setMsg(warning); setMsgWarn(true); } router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
 
   async function save() {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setMsgWarn(false);
     try { await updateInvoice(invoice.id, { lines, notes, dueDate: dueDate || null, partnerName }); setMsg("Saved ✓"); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   async function status(to: string) {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setMsgWarn(false);
     try { await setInvoiceStatus(invoice.id, to); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   async function cancel_() {
     const reason = typeof window !== "undefined" ? window.prompt("Cancel this invoice? Enter the reason (required — it is recorded in the audit log):") : "";
     if (reason === null) return;            // user dismissed
-    if (!reason.trim()) { setMsg("A cancellation reason is required."); return; }
-    setBusy(true); setMsg(null);
+    if (!reason.trim()) { setMsg("A cancellation reason is required."); setMsgWarn(false); return; }
+    setBusy(true); setMsg(null); setMsgWarn(false);
     try { await cancelInvoice(invoice.id, invoice.reservation_id, reason); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   async function reissue() {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setMsgWarn(false);
     try { const newId = await createInvoiceForReservation(invoice.reservation_id); router.push(`/invoices/${newId}`); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setBusy(false); }
   }
@@ -104,7 +115,7 @@ export default function InvoiceClient({ invoice, reservation, payments, brand: B
           <button onClick={() => window.print()} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Print / PDF</button>
         </div>
       </div>
-      {msg && <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 no-print">{msg}</div>}
+      {msg && <div role={msgWarn ? "status" : undefined} className={`mx-auto mb-3 max-w-3xl rounded-lg border px-3 py-2 text-sm no-print ${msgWarn ? "border-amber-200 bg-amber-50 font-medium text-amber-800" : "border-slate-200 bg-white text-slate-700"}`}>{msg}</div>}
       {invoice.status !== "cancelled" && String(invoice.number).startsWith("INV-") && (
         <div className="mx-auto mb-3 max-w-3xl rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 no-print">
           <b>Internal draft number.</b> This invoice has a generic <span className="font-mono">INV-</span> number and <b>cannot be sent</b>.
