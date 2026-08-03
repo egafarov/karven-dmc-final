@@ -200,8 +200,12 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   if (!isValidQuotationTransition(from, to)) throw new Error(`Invalid quotation transition ${from} → ${to}`);
   const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };
   // Stamps the Baku day the quotation was LAST moved into `sent`, not the first. `from === to`
-  // returns above, so re-saving an already-sent quote changes nothing - but a round trip
-  // (sent -> draft -> sent) does overwrite the earlier date. The comment used to say "the first
+  // returns above, so re-saving an already-sent quote changes nothing - but a round trip back
+  // through the pipeline DOES overwrite the earlier date. The two routes the transition graph
+  // actually allows are `sent -> follow_up -> sent` and `sent -> revised -> sent`; there is no
+  // `sent -> draft` edge, and an earlier draft of this comment wrongly claimed one. Both real
+  // routes are pinned against lib/quote/status.ts in quoteActionsSentAtBakuDay.test.ts, so this
+  // sentence cannot drift from the graph again. The comment used to say "the first
   // time it is sent", which was never what this line did. Behaviour is UNCHANGED here on
   // purpose: whether a re-send should keep the original send date is a product decision, raised
   // with the owner in PR #105 and still open.

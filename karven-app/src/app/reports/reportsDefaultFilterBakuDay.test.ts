@@ -132,6 +132,12 @@ describe("the split window - four hours, once a year", () => {
   });
 
   it("the window comes from the named zone, not the host default", () => {
+    // The invariant is that the window's year comes from the NAMED zone (OPERATIONAL_TIME_ZONE),
+    // never from the host default. The loop below varies process.env.TZ as a belt-and-braces
+    // check, but it is not the proof: whether a mid-process TZ change is re-read is
+    // platform-dependent, so a green loop alone could mean "immune" or "the mutation did
+    // nothing". The assertion after it is the real one, and it is what the five sibling files
+    // already assert - this file had the renamed title without the matching body.
     const before = process.env.TZ;
     const answers: string[] = [];
     for (const tz of ["UTC", "America/New_York", "Asia/Tokyo", "Asia/Baku"]) {
@@ -140,6 +146,12 @@ describe("the split window - four hours, once a year", () => {
     }
     process.env.TZ = before;
     expect(new Set(answers).size, `got ${answers.join(" | ")}`).toBe(1);
+    // The real proof: the year the window is built from must equal an independently built
+    // Asia/Baku formatter, which can only hold if the zone is named rather than inherited.
+    const bakuYear = new Intl.DateTimeFormat("en-CA", {
+      timeZone: OPERATIONAL_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(NEW_YEAR).slice(0, 4);
+    expect(JSON.parse(answers[0])).toEqual({ from: `${bakuYear}-01-01`, to: `${bakuYear}-12-31` });
   });
 
   it("the zone is the operational one, named not guessed", () => {

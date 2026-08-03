@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { operationalToday, OPERATIONAL_TIME_ZONE } from "../../lib/time/operationalDay";
+import { isValidQuotationTransition } from "../../lib/quote/status";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "../..");
@@ -80,6 +81,27 @@ describe("sent_at now takes the Baku day", () => {
     const a = ACTIONS();
     expect((a.match(/sent_at: \(input\.status \?\? "draft"\) === "sent" \? operationalToday\(\) : null,/g) ?? []).length)
       .toBe(2);
+  });
+
+  it("the routes named in the sent_at comment are ones the graph actually allows", () => {
+    // A Revisor found the first version of that comment describing `sent -> draft -> sent`, an
+    // edge the transition table does not contain. Prose cannot be trusted to stay in step with
+    // a graph it merely describes, so the two routes it now names are checked against the
+    // table itself. This is why the comment matters at all: it is the only place that explains
+    // WHEN sent_at gets overwritten.
+    expect(isValidQuotationTransition("sent", "follow_up"), "sent -> follow_up").toBe(true);
+    expect(isValidQuotationTransition("follow_up", "sent"), "follow_up -> sent").toBe(true);
+    expect(isValidQuotationTransition("sent", "revised"), "sent -> revised").toBe(true);
+    expect(isValidQuotationTransition("revised", "sent"), "revised -> sent").toBe(true);
+    // ...and the route the comment used to claim is still impossible, which is the whole point.
+    expect(isValidQuotationTransition("sent", "draft"), "sent -> draft must NOT exist").toBe(false);
+  });
+
+  it("the comment names those routes and no longer names the impossible one", () => {
+    const raw = RAW("app/quote/actions.ts");
+    expect(raw).toContain("`sent -> follow_up -> sent`");
+    expect(raw).toContain("`sent -> revised -> sent`");
+    expect(raw, "the impossible edge must not be described as a route").not.toContain("(sent -> draft -> sent)");
   });
 
   it("...and at the status-transition site", () => {
