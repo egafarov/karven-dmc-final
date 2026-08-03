@@ -259,7 +259,8 @@ describe("the deferred lists shrank by exactly the invoice entries, and hid noth
     const g = SERVER_LIST();
     for (const kept of [
       '["app/quote/actions.ts",',
-      '["app/reports/page.tsx",',
+      // reports/page.tsx was here until PACK-B moved its default filter window to the Baku year.
+      // Removed rather than relaxed: the five entries below are still deferred and still pinned.
       '["app/reservations/costActions.ts",',
       '["app/reservations/paymentActions.ts",',
       '["app/reservations/segmentActions.ts",',

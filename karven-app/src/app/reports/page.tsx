@@ -13,6 +13,7 @@ import PrintButton from "@/components/PrintButton";
 import { serializeReportCsv, serializeByOfficeCsv, serializeReportGroupCsv, reportCsvFilename, isFilteredExportActive, type ExportRow } from "@/lib/reports/exportCsv";
 import { applyReportFilters, sortReportRows, groupByMonth, groupByPartner, isSortAllowed, partnerLabel } from "@/lib/reports/grouping";
 import ReportExportButton from "./ReportExportButton";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
   const canP = canSeeProfit(prof?.role);
 
-  const year = new Date().getUTCFullYear();
+  // PACK-B: the DEFAULT report window follows the Baku year, not the UTC one. This is a server
+  // component, so there was never a hydration seam here - the defect was purely which year.
+  // The two disagree for four hours once a year: between 20:00 UTC on 31 Dec and midnight UTC,
+  // Baku is already in January, so an operator opening /reports on New Year's morning was shown
+  // LAST year's figures by default, with the date boxes quietly pre-filled to prove it.
+  //
+  // The year is taken from the canonical operational day rather than computed separately, so
+  // there is exactly one definition of "what year is it here" in the app. Only the DEFAULT
+  // moves: an explicit ?from=/&to= in the URL still wins, unchanged, and nothing about how the
+  // rows are queried, filtered, summed or exported is touched.
+  const year = operationalToday().slice(0, 4);
   const from = sp.from || `${year}-01-01`;
   const to = sp.to || `${year}-12-31`;
   const office = sp.office || "";
