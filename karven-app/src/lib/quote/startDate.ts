@@ -31,5 +31,21 @@ export const START_DATE_REQUIRED =
 
 /** The document side. A refusal must name the screen the operator has to go to - "go and check"
  *  is worthless if it points at the wrong place. */
+/** A TEMPLATE is deliberately allowed to have no start date - it is a reusable shell, and a
+ *  shell has no trip. That decision is not being revisited here; only its auto-name is.
+ *
+ *  The auto-name is a last resort: it is used only when the operator gave the template neither
+ *  a title nor a partner. With a blank date it used to render as "Template ·" - a dangling
+ *  separator that reads as a truncated or broken record in the Templates list. This says the
+ *  same thing out loud instead, and it deliberately does NOT invent a trip date: naming an
+ *  undated shell after some day would put a date in front of the operator that nobody chose,
+ *  which is exactly the defect PR #99 removed from the builder.
+ *
+ *  A stored date is validated, not merely truthiness-checked, so a snapshot carrying junk in
+ *  `startDate` names the template "no date" rather than "Template · garbage". */
+export const TEMPLATE_NO_DATE_LABEL = "no date";
+export const templateAutoName = (startDate: unknown): string =>
+  `Template · ${hasStartDate(startDate) ? startDate : TEMPLATE_NO_DATE_LABEL}`;
+
 export const START_DATE_REQUIRED_DOCUMENT =
   "A Sales Itinerary prints the travel dates, so it cannot be produced for a quotation that has no start date. Open this quotation in the Quotation builder, set the start date, and save it again.";

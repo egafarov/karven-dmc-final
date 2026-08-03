@@ -27,7 +27,7 @@ import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } fro
 import { savePartnerPaxTiers } from "../partners/actions";
 import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
-import { hasStartDate, START_DATE_REQUIRED } from "@/lib/quote/startDate";
+import { hasStartDate, templateAutoName, START_DATE_REQUIRED } from "@/lib/quote/startDate";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
 import { useRouter } from "next/navigation";
 import DateRangePreviewPanel from "@/components/pricing-range/DateRangePreviewPanel";
@@ -569,7 +569,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         setSavedMsg(`Template recalculated ✓ — saved as version v${ver} (old versions kept).`);
         router.push(`/templates/${templateId}`);
       } else {
-        const name = (title || partnerName || `Template · ${startDate}`).trim();
+        // Q-SD/T: the auto-name is the last resort - title and partner both blank. A template
+        // may legitimately have no start date (a reusable shell has no trip), and Save Template
+        // stays allowed without one; this only stops the name from rendering as a dangling
+        // "Template ·". No date is invented.
+        const name = (title || partnerName || templateAutoName(startDate)).trim();
         await saveTemplate({ name, market, snapshot, countries, halalFriendly });
         setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
       }
