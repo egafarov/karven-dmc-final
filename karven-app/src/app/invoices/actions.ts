@@ -9,6 +9,107 @@ import { isValidPartnerCode, assertSendableInvoiceNumber, bakuTodayISO } from "@
 import { sumPayments } from "@/lib/payment/balance";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { saleCcy, cap } from "@/lib/validate";
+import { safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
+
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * ERROR SANITATION — every failure on this screen used to print whatever came
+ * back from PostgREST. "new row violates row-level security policy for table
+ * \"payment\"" is not something an operator can act on; it names an internal
+ * object and it appears on the one screen where money is entered.
+ *
+ * This module follows the rule CC-26 established in costActions.ts, because the
+ * distinction it draws is the one that matters here too: supabase-js does NOT
+ * throw on transport failure — postgrest-js returns a dropped socket, an aborted
+ * request and a non-JSON 5xx from the gateway in the SAME `error` field a
+ * constraint violation arrives in. So "we got an error object" says nothing at
+ * all about whether the write landed, and writes are never auto-retried.
+ *
+ * The discriminator is the CODE. A real Postgres/PostgREST decision always
+ * carries one (23505, 42501, P0001, PGRST116…); the transport paths carry none.
+ *   code present → a decision  → nothing was written, say so, retry is safe.
+ *   code absent  → a lost answer → it MAY already be recorded; say that instead,
+ *                  and name the list to check, because on this screen pressing
+ *                  the button twice records the money twice.
+ *
+ * NO REFUSAL MARKER HERE. costActions.ts wraps its decisions in the marker from
+ * lib/ui/saveOutcome because ReservationDetailClient.wrapMoney decodes it. The
+ * invoice screen has no decoder: InvoiceClient and ReservationsClient both do
+ * `setMsg(e instanceof Error ? e.message : String(e))`, so a marked sentence
+ * would be printed to the operator with the marker still on it. Until this screen
+ * grows the amber/red vocabulary, the distinction is carried by the WORDS —
+ * which is the only channel it actually has. Sanitising the TEXT is what this
+ * slice owns; the TONE is a later, UI-side slice.
+ *
+ * WHICH CODES MAY SPEAK. Deny-by-default: only the codes under which KARVEN
+ * raises its OWN operator sentences pass through the sanitiser, and they were
+ * READ OUT OF THE MIGRATIONS this module can actually reach, not assumed:
+ *   P0001  bare `raise exception` — 0038's cancel_invoice ("A cancellation
+ *          reason is required." / "Invoice not found, not permitted, or not
+ *          cancellable (must be draft or sent).") and 0060's
+ *          block_generic_invoice_send (GENERIC_NUMBER_NOT_SENDABLE);
+ *   23514  `raise … using errcode = 'check_violation'` — 0037's
+ *          block_archived_edit, whose trigger is installed ON public.invoice
+ *          and therefore fires on updateInvoice, setInvoiceStatus and the
+ *          cancel RPC's UPDATE.
+ * Losing those would be a real regression: 0038's sentence is the only place
+ * that tells an operator WHY a cancel bounced, and 0037's is the only one that
+ * names the action that works. Everything else becomes the neutral sentence.
+ * Allowing 23514 opens no door the sign list does not already close — a genuine
+ * CHECK violation carries 'violates check constraint', which safeDatabaseMessage
+ * redacts. Only our authored sentences survive the round trip.
+ * ────────────────────────────────────────────────────────────────────────── */
+type DbErr = { message?: string | null; code?: string | null } | null | undefined;
+
+const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
+
+const authoredOrNeutral = (err: DbErr): string =>
+  AUTHORED_DB_CODES.has(String(err?.code ?? "")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;
+
+/** A read that runs BEFORE any write on the same path. Its failure means the write was never
+ *  attempted, so "Nothing was written." is unconditionally true and this is ALWAYS the confident
+ *  branch — code or no code. Routing these through writeFailure would tell an operator a payment
+ *  "may already be recorded" when the INSERT had never been issued at all. */
+const preCheckFailure = (err: DbErr): Error => new Error(authoredOrNeutral(err));
+
+/** A WRITE. See the code/no-code rule above. `lostAnswer` is per-action on purpose: the whole
+ *  value of the uncertain branch is telling the operator WHERE to look, and "check the Payments
+ *  list" and "check the invoice status" are not the same instruction. */
+const writeFailure = (err: DbErr, lostAnswer: string): Error =>
+  String(err?.code ?? "") ? new Error(authoredOrNeutral(err)) : new Error(lostAnswer);
+
+/** Re-pressing this one is safe and the sentence says so, because it is TRUE here and nowhere
+ *  else in this file: createInvoiceForReservation opens with an idempotent probe that returns the
+ *  existing live invoice, so a retry after a lost answer opens the invoice instead of minting a
+ *  second one. Withholding that would send an operator to Finance over a page reload. */
+const LOST_ISSUE_INVOICE =
+  "KARVEN did not get an answer from the database and cannot confirm whether the invoice was issued. " +
+  "Reload the reservation and open the invoice again — if one was created you will see it, and the " +
+  "button opens the existing invoice rather than creating a second one.";
+
+const LOST_CANCEL_INVOICE =
+  "KARVEN did not get an answer from the database and cannot confirm whether this invoice was cancelled. " +
+  "Reload the invoice and check its status before cancelling again.";
+
+const LOST_EDIT_INVOICE =
+  "KARVEN did not get an answer from the database and cannot confirm whether these changes were saved. " +
+  "Reload the invoice and check the lines before saving again.";
+
+/** The one sentence in this file that must warn, not reassure. A payment has no idempotent probe
+ *  and no uniqueness constraint, so a second Record Payment on a lost answer puts the same money
+ *  on the invoice twice — the exact duplicate W3-002 documented on the service-line panel. */
+const LOST_ADD_PAYMENT =
+  "KARVEN did not get an answer from the database and cannot confirm whether this payment was recorded. " +
+  "Reload the invoice and check the Payments list before entering it again, because entering it twice " +
+  "records the money twice.";
+
+const LOST_VOID_PAYMENT =
+  "KARVEN did not get an answer from the database and cannot confirm whether this payment was voided. " +
+  "Reload the invoice and check the Payments list before voiding it again.";
+
+const LOST_INVOICE_STATUS =
+  "KARVEN did not get an answer from the database and cannot confirm whether the invoice status changed. " +
+  "Reload the invoice and check its status before trying again.";
 
 /** Create (or re-issue) the invoice for a reservation. Returns the existing LIVE invoice if one
  *  exists; if the only invoices are cancelled (or none exist), issues a NEW one (Option A re-issue).
@@ -19,7 +120,7 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   const { supabase, userId, role } = await actionContext();
   const { data: r, error: er } = await supabase
     .from("reservation").select("id, tenant_id, office_id, partner_id, partner_name, title, snapshot, quotation_id, status").eq("id", reservationId).single();
-  if (er) throw new Error(er.message);
+  if (er) throw preCheckFailure(er);
 
   // a live (non-cancelled) invoice already exists → return it (idempotent)
   const { data: live } = await supabase.from("invoice").select("id").eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
@@ -34,7 +135,7 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   // internal INV- draft (0038 fallback) which is blocked from ever being sent.
   if (r.partner_id) {
     const { data: p, error: ep } = await supabase.from("partner").select("code").eq("id", r.partner_id).single();
-    if (ep) throw new Error(ep.message);
+    if (ep) throw preCheckFailure(ep);
     if (!isValidPartnerCode(String(p.code ?? "")))
       throw new Error(
         "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. " +
@@ -56,8 +157,10 @@ export async function createInvoiceForReservation(reservationId: string): Promis
         .eq("reservation_id", reservationId).eq("status", "active")
         .order("service_date", { nullsFirst: false }).order("created_at")
     : { data: null, error: null };
-  // a swallowed error here would mint a silent 0.00 invoice — fail LOUDLY instead
-  if (esl) throw new Error(esl.message);
+  // a swallowed error here would mint a silent 0.00 invoice — fail LOUDLY instead. Loudly, but
+  // not in Postgres: this read precedes the INSERT, so nothing was written and the operator gets
+  // the confident sentence rather than a column name.
+  if (esl) throw preCheckFailure(esl);
   const lines = direct
     ? buildDirectInvoiceLines((sellLines ?? []) as DirectSellLine[], r.title ?? "Reserved services")
     : buildDefaultInvoiceLines(r.snapshot, r.title ?? "Tour package");
@@ -68,7 +171,7 @@ export async function createInvoiceForReservation(reservationId: string): Promis
     issue_date: bakuTodayISO(), // DDMM source for the partner number (Asia/Baku business date)
     // number assigned by the DB trigger: partner → CODE-DDMM-SEQ (0060), else INV- (0038 fallback)
   }).select("id").single();
-  if (error) throw new Error(error.message);
+  if (error) throw writeFailure(error, LOST_ISSUE_INVOICE);
   revalidatePath("/reservations");
   revalidatePath(`/reservations/${reservationId}`);
   return data.id as string;
@@ -82,7 +185,10 @@ export async function cancelInvoice(invoiceId: string, reservationId: string, re
   assertMoneyPrivileged(role, "cancel invoices"); // B2.3.4.2 (D3) — reason/RPC behavior unchanged
   if (!reason || !reason.trim()) throw new Error("A cancellation reason is required.");
   const { error } = await supabase.rpc("cancel_invoice", { p_invoice_id: invoiceId, p_reason: reason.trim().slice(0, 500) });
-  if (error) throw new Error(error.message);
+  // 0038 raises BOTH of this RPC's refusals with a bare `raise exception` (P0001), so its own
+  // sentences — including "not cancellable (must be draft or sent)" — survive; 0037's archived
+  // lock arrives as 23514 and survives too. Only unrecognised database text is replaced.
+  if (error) throw writeFailure(error, LOST_CANCEL_INVOICE);
   revalidatePath(`/invoices/${invoiceId}`);
   revalidatePath(`/reservations/${reservationId}`);
 }
@@ -100,7 +206,7 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
   // Locks on send: an invoice may only be edited while it is a draft (server-side enforcement,
   // not just the hidden UI button).
   const { data: cur, error: ce } = await supabase.from("invoice").select("status").eq("id", id).single();
-  if (ce) throw new Error(ce.message);
+  if (ce) throw preCheckFailure(ce);
   if (cur.status !== "draft") throw new Error("This invoice is locked — only draft invoices can be edited.");
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.lines !== undefined) {
@@ -113,7 +219,7 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
   if (input.partnerName !== undefined) patch.partner_name = cap(input.partnerName, 200);
   if (input.currency !== undefined) patch.currency = saleCcy(input.currency);
   const { data, error } = await supabase.from("invoice").update(patch).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw writeFailure(error, LOST_EDIT_INVOICE);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/invoices/${id}`);
 }
@@ -138,10 +244,10 @@ export async function addPayment(invoiceId: string, input: AddPaymentInput): Pro
   if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");
   const { data: inv, error: ei } = await supabase
     .from("invoice").select("tenant_id, office_id, reservation_id, currency").eq("id", invoiceId).single();
-  if (ei) throw new Error(ei.message);
+  if (ei) throw preCheckFailure(ei);
   // B2.3.4.2 (D1) — payment INSERT is phase-gated like cost/commission; before the write.
   const { data: res, error: rr } = await supabase.from("reservation").select("status, start_date").eq("id", inv.reservation_id).single();
-  if (rr) throw new Error(rr.message);
+  if (rr) throw preCheckFailure(rr);
   // PACK-A: the phase gate asks "has the tour started?", which is a business-DAY question. It
   // was asking UTC while every other screen asked Baku, so for four hours each night the same
   // reservation could be payable here and locked there. The RULE is untouched; only which day
@@ -155,7 +261,7 @@ export async function addPayment(invoiceId: string, input: AddPaymentInput): Pro
     paid_on: input.paidOn || operationalToday(),
     method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw writeFailure(error, LOST_ADD_PAYMENT);
   await syncInvoicePaidStatus(supabase, invoiceId);
   revalidatePath(`/invoices/${invoiceId}`);
 }
@@ -164,7 +270,7 @@ export async function voidPayment(paymentId: string, invoiceId: string): Promise
   const { supabase, role } = await actionContext();
   assertMoneyPrivileged(role, "void payments"); // B2.3.4.2 (D4)
   const { data, error } = await supabase.from("payment").update({ voided: true }).eq("id", paymentId).select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw writeFailure(error, LOST_VOID_PAYMENT);
   if (!data?.length) throw new Error("Not found or not permitted.");
   await syncInvoicePaidStatus(supabase, invoiceId);
   revalidatePath(`/invoices/${invoiceId}`);
@@ -177,14 +283,17 @@ export async function setInvoiceStatus(id: string, to: string): Promise<void> {
   const { supabase, role } = await actionContext();
   assertMoneyPrivileged(role, "change invoice status"); // B2.3.4.2 (D2) — state machine unchanged
   const { data: cur, error: e1 } = await supabase.from("invoice").select("status, number").eq("id", id).single();
-  if (e1) throw new Error(e1.message);
+  if (e1) throw preCheckFailure(e1);
   const from = cur.status as string;
   if (from === to) return;
   if (!NEXT[from]?.includes(to)) throw new Error(`Invalid invoice transition ${from} → ${to}`);
   // P2.1C send guard: generic internal INV- numbers can never go live (DB trigger 0060 mirrors this).
   if (to === "sent") assertSendableInvoiceNumber(String(cur.number ?? ""));
   const { data, error } = await supabase.from("invoice").update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
+  // 0060's block_generic_invoice_send raises GENERIC_NUMBER_NOT_SENDABLE with a bare `raise
+  // exception` (P0001) — the DB half of the send guard asserted above — so it still reaches the
+  // operator instead of becoming "could not save this".
+  if (error) throw writeFailure(error, LOST_INVOICE_STATUS);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/invoices/${id}`);
 }

@@ -48,7 +48,13 @@ describe("direct invoice — ACTIVE sell lines only, quote path untouched", () =
     expect(invoiceActions).not.toMatch(/cost_basis|cost_qty|cost_unit_price|cost_currency|cost_line_id|supplier_id/);
   });
   it("a failed sell-line read throws — it can never mint a silent 0.00 invoice", () => {
-    expect(invoiceActions).toContain("if (esl) throw new Error(esl.message);");
+    // The rule this test guards is "it throws", not "it throws Postgres text". The error-sanitation
+    // slice kept the throw and changed only what the operator reads: preCheckFailure sanitises the
+    // driver message, and this read precedes the INSERT, so it stays the confident branch. Pinning
+    // the raw spelling would have made the sanitiser look like a regression to the next reader.
+    expect(invoiceActions).toContain("if (esl) throw preCheckFailure(esl);");
+    expect(invoiceActions, "silently continuing here is what mints the 0.00 invoice")
+      .not.toMatch(/if \(esl\)\s*(?:return|\{\s*\})/);
   });
   it("builders: direct → buildDirectInvoiceLines, quote → buildDefaultInvoiceLines (unchanged)", () => {
     expect(invoiceActions).toContain("? buildDirectInvoiceLines((sellLines ?? []) as DirectSellLine[]");
