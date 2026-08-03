@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { nonNeg, cap, saleCcy } from "@/lib/validate";
 import { tourStarted } from "@/lib/reservation/phase";
+import { operationalToday } from "@/lib/time/operationalDay";
 
 /** Has the parent tour started? Post-start segment-price corrections require a reason. */
 async function segmentTourStarted(
@@ -11,7 +12,10 @@ async function segmentTourStarted(
 ): Promise<boolean> {
   const { data: r } = await supabase.from("reservation").select("status, start_date").eq("id", reservationId).single();
   if (!r) return false;
-  return tourStarted(r.status as string, r.start_date as string | null, new Date().toISOString().slice(0, 10));
+  // PACK-D: same business-DAY question as the other money actions, now asked about Baku. This
+  // decides only whether a post-start segment-price correction needs a REASON - the correction
+  // itself, its amounts and its RPC are untouched.
+  return tourStarted(r.status as string, r.start_date as string | null, operationalToday());
 }
 
 export interface SegmentInput { officeId: string; country?: string; label: string; segmentSell?: number; currency?: string; isLead?: boolean; note?: string }

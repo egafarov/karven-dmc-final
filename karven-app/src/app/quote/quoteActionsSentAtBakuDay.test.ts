@@ -223,21 +223,22 @@ describe("the deferred lists shrank by quote/actions.ts only", () => {
 
   it("quote/actions.ts has left the server deferred list", () => {
     expect(SERVER_LIST()).not.toContain("app/quote/actions.ts");
-    expect(SERVER_LIST().length, "the slice really is the list, and it is not empty").toBeGreaterThan(100);
+    expect(SERVER_LIST().length, "the slice really is the list, and it is not empty").toBeGreaterThan(40);
   });
 
-  it("what remains is EXACTLY the four reservation money actions", () => {
+  it("what remains is now NOTHING - PACK-D closed the last four", () => {
+    // This asserted set equality with the four reservation money actions when PACK-C shipped.
+    // PACK-D fixed them, so the expectation is superseded, not relaxed: same set-equality
+    // check, against the empty set.
     const list = SERVER_LIST();
     const entries = (list.match(/\["(app\/[^"]+)"/g) ?? []).map((m) => m.slice(2, -1));
-    expect(entries.sort()).toEqual([
-      "app/reservations/costActions.ts",
-      "app/reservations/paymentActions.ts",
-      "app/reservations/segmentActions.ts",
-      "app/reservations/serviceLineActions.ts",
-    ]);
+    expect(entries.sort()).toEqual([]);
+    expect(list.length, "the slice really is the list, not an empty string").toBeGreaterThan(40);
   });
 
-  it("every surviving entry still carries a real reason, not a shrug", () => {
+  it("if an entry is ever added back, it must still carry a real reason", () => {
+    // Vacuous while the list is empty, and kept on purpose - see the same pairing in the
+    // app-wide guard. The empty-set assertion above is what has teeth today.
     const list = SERVER_LIST();
     for (const m of list.match(/\["app\/[^"]+",\s*"([^"]*)"\]/g) ?? []) {
       const why = /,\s*"([^"]*)"\]/.exec(m)?.[1] ?? "";

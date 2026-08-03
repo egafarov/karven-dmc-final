@@ -34,6 +34,7 @@
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { canEditMoney, tourStarted } from "@/lib/reservation/phase";
+import { operationalToday } from "@/lib/time/operationalDay";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
@@ -126,7 +127,12 @@ async function assertCanEditMoney(
   const { data: r } = await supabase.from("reservation").select("start_date, status, quotation_id").eq("id", reservationId).single();
   // MARKED: both of these are decisions taken before any write. The rule itself is unchanged.
   if (!r) throw new Error(refuse("Not found or not permitted."));
-  const today = new Date().toISOString().slice(0, 10);
+  // PACK-D: "has the tour started?" is a business-DAY question, and the day is Baku's. This
+  // asked UTC, so for four hours each night this file answered it differently from the invoice
+  // screen (moved in PACK-A) and from every reservation screen - the same reservation could be
+  // editable in one place and locked in another. The RULE is untouched: same canEditMoney, same
+  // tourStarted, same arguments, same order. Only the day handed to them moved.
+  const today = operationalToday();
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
     // Names the SAME three roles the on-screen lock banner names, and says what to do. The banner
     // used to list only Master and Admin while phase.PRIVILEGED has included finance all along —
