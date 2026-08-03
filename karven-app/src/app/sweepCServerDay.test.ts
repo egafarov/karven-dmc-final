@@ -130,6 +130,8 @@ describe("nothing outside the two screens moved", () => {
     // dayActions.ts USED to be on this list. It was the one deferred entry that was not a money
     // path - it invented a start date on a write path - and the owner has since chosen refusal
     // over substitution, so it is fixed and gone from here. See dayActionsStartDateRefusal.test.ts.
+    // reports/page.tsx has also left: PACK-B moved its DEFAULT filter window to the Baku year.
+    // It is covered by reportsDefaultFilterBakuDay.test.ts now.
     // invoices/actions.ts and invoices/[id]/page.tsx USED to be here. The owner has since said
     // yes to fixing money/business DAY fields, so PACK-A moved both to the operational day; they
     // are covered by invoiceDateBakuDay.test.ts now. What remains below is still deferred.
@@ -138,7 +140,6 @@ describe("nothing outside the two screens moved", () => {
     // sweeps one of them in, it fails in this slice's own tests too and not only in the guard.
     for (const f of [
       "app/quote/actions.ts",
-      "app/reports/page.tsx",
       "app/reservations/paymentActions.ts",
       "app/reservations/costActions.ts",
       "app/reservations/segmentActions.ts",
