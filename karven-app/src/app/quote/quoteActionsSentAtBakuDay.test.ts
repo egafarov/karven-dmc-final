@@ -114,7 +114,13 @@ describe("the split window — why this matters for a partner-facing date", () =
     }
   });
 
-  it("one instant gives one day whatever machine asks", () => {
+  it("the day comes from the named zone, not the host default", () => {
+    // The invariant is that the day comes from the NAMED zone (OPERATIONAL_TIME_ZONE), never from
+    // the host default. The loop below varies process.env.TZ as a belt-and-braces check, but it is
+    // not the proof: whether a mid-process TZ change is re-read is platform-dependent, so a green
+    // loop alone could mean "immune" or "the mutation did nothing". The assertion after it is the
+    // real one - the answer must equal an independently built Asia/Baku formatter, which can only
+    // hold if the zone is named rather than inherited.
     const before = process.env.TZ;
     const answers: string[] = [];
     for (const tz of ["UTC", "America/New_York", "Asia/Tokyo", "Asia/Baku"]) {
@@ -123,6 +129,10 @@ describe("the split window — why this matters for a partner-facing date", () =
     }
     process.env.TZ = before;
     expect(new Set(answers).size, `got ${answers.join(", ")}`).toBe(1);
+    // The real proof: identical to a formatter that names Asia/Baku explicitly.
+    expect(answers[0]).toBe(
+      new Intl.DateTimeFormat("en-CA", { timeZone: OPERATIONAL_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(SPLIT),
+    );
     expect(answers[0]).toBe("2026-08-02");
   });
 

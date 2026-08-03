@@ -77,25 +77,25 @@ const DATE_FIELD = /\b(weekday|era|year|month|day|hour|minute|second|dayPeriod|d
 const isDateFormat = (call: string) => DATE_FIELD.test(call) || /Intl\.DateTimeFormat/.test(call);
 
 /**
- * Client files that STILL read a wall clock, each deliberately left for a later slice.
+ * Client files the clock scan below still flags, each deliberately deferred.
  * This list may only ever SHRINK. Adding to it must be a conscious edit of this test, with a
  * reason, reviewed like any other change - which is the point: the debt stays visible.
  *
- *  SHRUNK by B1: both hotels/ files have LEFT this list. HotelsManager's module-level `today()`
- *  factory (the UTC day, called during render in four places) is deleted; the Baku day is now a
- *  required prop threaded from the server page through the manager into the NESTED HotelDetail,
- *  which is what made it its own slice. HotelsClient reads `props.today`. Pinned in "Sweep B".
+ * TWO remain, and they are the same case twice:
  *
- *  SHRUNK by PACK-A: invoices/[id]/InvoiceClient.tsx has LEFT this list. The "paid on" default no
- *                             supplier-payment default PR #92 changed, but it is an AP screen and
- *                             the owner's standing rule is to report money-sensitive hits, not
- *                             change them in a sweep.
- *  quote/QuoteClient.tsx      SHRUNK by B0. The validity-until default no longer reads a clock -
- *                             it counts from the server's Baku day (pinned below). What remains
- *                             here is `savedAt`, stamped inside the SAVE handlers, which is a
- *                             real UTC instant written into the quote SNAPSHOT. That is document
- *                             semantics and needs a product decision, not a sweep.
- *  quote/multi/MultiQuoteClient.tsx  the same `savedAt`, same reason.
+ *   quote/QuoteClient.tsx
+ *   quote/multi/MultiQuoteClient.tsx
+ *
+ * What the scan sees in both is `savedAt: new Date().toISOString()` - a bare clock, so it is
+ * flagged, correctly. What it cannot see is WHERE: inside the SAVE handlers, not in render. So
+ * there is no second render to disagree with it and no hydration seam, and the value is a full
+ * INSTANT written into the document snapshot rather than a business day that has to turn over
+ * at Baku midnight. Changing it would be a document-semantics decision, not a sweep.
+ *
+ * (This block previously carried a paragraph of sweep-by-sweep history, and PR #103 spliced an
+ * edit into the middle of it, leaving a sentence that ran into an unrelated one. The history
+ * lives in git and in each slice's own test file; what belongs here is why these two are still
+ * on the list.)
  */
 const KNOWN_DEFERRED = [
   "app/quote/QuoteClient.tsx",
@@ -377,7 +377,7 @@ describe("Sweep C - the SERVER does not read a day off the wall clock either", (
   });
 });
 
-describe("behaviour: one instant gives one string, whatever the host", () => {
+describe("behaviour: the day comes from the named zone, not the host default", () => {
   // Library rows show `updatedAt`, an INSTANT. 21:30 UTC is already the next day in Baku, which is
   // exactly the window where a zone-less formatter renders two different DAYS.
   const INSTANT = "2026-08-01T21:30:00Z";

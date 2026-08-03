@@ -131,7 +131,7 @@ describe("the split window - four hours, once a year", () => {
     // ...which is exactly why this was invisible until someone went looking.
   });
 
-  it("one instant gives one window whatever machine asks", () => {
+  it("the window comes from the named zone, not the host default", () => {
     const before = process.env.TZ;
     const answers: string[] = [];
     for (const tz of ["UTC", "America/New_York", "Asia/Tokyo", "Asia/Baku"]) {
