@@ -63,9 +63,14 @@ describe("detail wiring — Services panel is direct-only (quote regression shie
     expect(detailPage).toContain("lines={(serviceLines ?? []) as ServiceLineRow[]}");
   });
   it("supplier directory + catalog are fetched ONLY when direct (zero extra quote-path queries)", () => {
+    // The rule is "fetched ONLY when direct", not "exactly two fetches". The typical-meal quick-add
+    // added a third read to the same guarded batch, so the pin follows the batch rather than its
+    // length — and still fails if any of them escapes the `direct ?` guard onto the quote path.
     expect(detailPage).toMatch(
-      /const \[\{ data: directSuppliers \}, \{ data: directCatalog \}\] = direct\s*\n?\s*\? await Promise\.all\(/
+      /const \[\{ data: directSuppliers \}, \{ data: directCatalog \}, \{ data: directMealLabels \}\] = direct\s*\n?\s*\? await Promise\.all\(/
     );
+    expect(detailPage, "the quote path still gets nulls, not queries")
+      .toContain("[{ data: null }, { data: null }, { data: null }]");
   });
   it("shared detail client stays panel-agnostic: optional slot, no panel import", () => {
     expect(detailClient).toContain("directServices?: ReactNode");
