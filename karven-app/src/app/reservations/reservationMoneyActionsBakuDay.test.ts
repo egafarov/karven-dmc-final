@@ -260,7 +260,11 @@ describe("FULL INSTANTS and money payloads are untouched", () => {
 describe("previous date fixes are still standing", () => {
   it("PR #102: Generate days still REFUSES rather than inventing a start date", () => {
     const d = read("app/reservations/dayActions.ts");
-    expect(d).toContain("if (start === null) throw new Error(DAY_PLAN_NEEDS_START_DATE);");
+    // A-006 UPDATE: still a refusal, now RETURNED rather than thrown, because a thrown action
+    // message is replaced by Next in production with a generic sentence plus a digest — so the
+    // authored wording never actually reached the operator. The PR #102 guarantee this test
+    // exists to protect (no invented start date, ever) is unchanged and asserted below.
+    expect(d).toContain("if (start === null) return { created: 0, refusal: DAY_PLAN_NEEDS_START_DATE };");
     expect(d, "and it still validates rather than testing truthiness").toContain("hasStartDate(r.start_date)");
     expect(d, "no wall clock crept back").not.toMatch(/new Date\(\s*\)/);
     expect(d, "and blank still means refuse, not today").not.toMatch(/operationalToday\s*\(/);
