@@ -75,6 +75,30 @@ const HOLD_CHANGED =
  *  says exactly what landed and what did not. */
 const RECOMPUTE_FAILED = "The hold was saved, but the reservation option-release deadline could not be updated";
 
+/** …and the CAUSE appended after it. It used to be `err.message` — raw PostgREST text, printed
+ *  verbatim by ReservationDetailClient.wrap, on the one message an operator is told to trust.
+ *
+ *  DENY BY DEFAULT, and the reachability was read out of the migrations rather than assumed. The
+ *  recompute touches exactly three round trips — read reservation_hold, read reservation, update
+ *  reservation.option_release_date — and none of them can carry an authored KARVEN sentence:
+ *    · 0037's block_archived_edit is installed on ['reservation_cost','reservation_commission',
+ *      'reservation_segment','invoice'] — NOT on public.reservation, so its sentence is out of
+ *      reach here;
+ *    · the only other raise on a reservation UPDATE is 0070's
+ *      RESERVATION_RETURN_HOME_MIXED_UPDATE, which fires only when return_home_date CHANGES.
+ *      This UPDATE writes option_release_date and updated_at, so it cannot fire — and the token
+ *      is machine text an operator could do nothing with even if it did;
+ *    · the hold migrations (0025/0032/0033/0035/0055) contain no `raise` at all.
+ *  So there is nothing to preserve, and everything to redact. holdRecomputeSanitized.test.ts reads
+ *  those migrations instead of trusting this paragraph.
+ *
+ *  WHICH round trip failed is exactly the internal detail being hidden, so all three share one
+ *  sentence: the operator's next move is identical in every case. It must not read as a refusal —
+ *  the hold IS on the record — which is why it ends by forbidding the retry rather than inviting
+ *  it. The prefix above stays BYTE-FOR-BYTE: wrap() matches it to choose amber over red. */
+const RECOMPUTE_DB_CAUSE =
+  "the database did not answer. Reload the reservation and check the option-release date — do not enter the hold again.";
+
 /** Recompute the reservation's option-release deadline from its holds.
  *  OWNER RULE (S3e-2): a manually entered deadline is NEVER destroyed. The derived value takes
  *  over only when at least one BINDING hold (status 'held', or legacy confirmed = true) actually
@@ -84,18 +108,18 @@ async function recomputeOptionRelease(
 ): Promise<void> {
   const { data: holds, error: eh } = await supabase.from("reservation_hold")
     .select("confirmed, release_date, rooms, status, rooms_released").eq("reservation_id", reservationId);
-  if (eh) throw new Error(`${RECOMPUTE_FAILED}: ${eh.message}`);  // never swallow — it would go stale
+  if (eh) throw new Error(`${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);  // never swallow — it would go stale
   if (!holds || holds.length === 0) return;
   const derived = deriveOptionRelease(holds as Hold[]);
   if (derived === null) return;                    // nothing binds → keep the manual deadline
   const { data: cur, error: er } = await supabase.from("reservation")
     .select("option_release_date").eq("id", reservationId).single();
-  if (er) throw new Error(`${RECOMPUTE_FAILED}: ${er.message}`);
+  if (er) throw new Error(`${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);
   if (cur && cur.option_release_date === derived) return;   // no real change → no write
   const { data: upd, error: eu } = await supabase.from("reservation")
     .update({ option_release_date: derived, updated_at: new Date().toISOString() })
     .eq("id", reservationId).select("id");
-  if (eu) throw new Error(`${RECOMPUTE_FAILED}: ${eu.message}`);
+  if (eu) throw new Error(`${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);
   // An UPDATE that RLS filters out comes back SUCCESSFUL with zero rows — there is no error to
   // catch. Without this the screen would report the hold saved and quietly keep the stale deadline.
   // Today every role the app lets write a hold is also inside the reservation write scope

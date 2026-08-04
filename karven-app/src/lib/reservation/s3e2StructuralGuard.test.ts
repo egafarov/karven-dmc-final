@@ -199,8 +199,15 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // (server actions are not transactional), so EVERY message must say the hold WAS saved:
     // a bare "failed" makes the user press "+ Add hold" again and duplicate the row.
     expect((fn.match(/RECOMPUTE_FAILED/g) ?? []).length).toBe(4);
+    // The rule here is "surfaced, never swallowed" — NOT "surfaced as Postgres text". The error
+    // sanitation slice kept every throw and replaced only the appended cause, because `wrap` prints
+    // this message verbatim and the raw suffix put a column name on the one line an operator is
+    // told to trust. Pinning the old spelling would have made that fix look like a regression.
     for (const e of ["eh", "er", "eu"])
-      expect(fn, `${e} must be surfaced, never swallowed`).toContain("throw new Error(`${RECOMPUTE_FAILED}: ${" + e + ".message}`)");
+      expect(fn, `${e} must be surfaced, never swallowed`)
+        .toContain("if (" + e + ") throw new Error(`${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`)");
+    expect(fn, "and no driver message may be appended to the prefix again")
+      .not.toMatch(/RECOMPUTE_FAILED\}:\s*\$\{\w+\.message\}/);
     // The FOURTH failure has no error object to surface: an UPDATE that RLS filters out comes back
     // SUCCESSFUL with zero rows. Without this the action reports the hold saved and quietly keeps
     // the stale deadline — the same wrong-date outcome as a swallowed error, minus the error.
