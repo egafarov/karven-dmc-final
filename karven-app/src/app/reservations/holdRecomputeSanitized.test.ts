@@ -201,7 +201,10 @@ describe("the primary save is not recast as a failure", () => {
     // amber message reaches the screen. What must never happen is the hold's own success being
     // reported as a failure — which is exactly what the prefix prevents.
     const calls = code.match(/try \{ await recomputeOptionRelease\(supabase, \w+\); \}/g) ?? [];
-    expect(calls.length, "updateHold, releaseHold/cancelHold, deleteHold paths").toBe(3);
+    // The three DIRECT call sites, named as they actually are. The earlier label said
+    // "releaseHold/cancelHold" and omitted addHold — those two reach the recompute only by
+    // delegating to updateHold, so they are not call sites of their own.
+    expect(calls.length, "addHold, updateHold, deleteHold").toBe(3);
   });
 
   it("wrap returns LANDED for this message, so the add-form clears instead of re-offering the row", () => {
@@ -251,23 +254,29 @@ describe("hold business behaviour is untouched — this slice changed WORDS", ()
   });
 });
 
-describe("the remaining raw-message debt in this file is MEASURED, not silently left", () => {
-  it("exactly ten raw driver messages remain, all on RED refusal paths", () => {
-    // This slice's mandate was the amber recompute suffix, and that is now closed. The same file
-    // still throws `err.message` on ten RED paths (hold reads/writes and reservation reads). They
-    // are a different tone and each needs its own migration-reachability read — 0078 raises
-    // 'S3E: reservation % not found' on the hold INSERT, which is authored and must survive — so
-    // rewriting them blind is the mistake, not the fix. Pinned so the debt cannot GROW while it
-    // waits for its own slice: this number may go DOWN, never up.
+describe("the raw-message debt in this file is MEASURED, and is now CLOSED", () => {
+  it("no raw driver message is thrown anywhere in the module", () => {
+    // HISTORY, because the number moved and the comment must move with it. When PR #110 shipped,
+    // ten raw `err.message` sites remained on RED refusal paths and this assertion pinned that ten
+    // so the debt could not grow while it waited for its own slice. The red-path slice then closed
+    // all ten: reads throw HOLD_READ_FAILED, writes HOLD_WRITE_FAILED, the delete its own sentence,
+    // and 0078's authored 'S3E: reservation … not found' is MAPPED to NOT_FOUND rather than
+    // surfaced. holdRedPathSanitized.test.ts owns the detail; this keeps the count honest.
+    //
+    // ONE reference to `.message` survives on purpose: isMissingReservationForHold reads it to
+    // RECOGNISE the 0078 sentence and returns a boolean, so the text itself can never be re-thrown.
     const remaining = (code.match(/\.message\b/g) ?? []).length;
-    expect(remaining, "ten known raw sites remain; a new one would raise this").toBe(10);
-    // …and none of them is on the recompute path, which is what this slice owned.
+    expect(remaining, "only the 0078 mapper may look at a driver message").toBe(1);
+    expect(code, "and it must be that mapper, not a throw")
+      .toContain('e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");');
+    expect(code, "nothing may throw a driver message any more").not.toMatch(/throw new Error\(\w+\.message\)/);
+    // …and the recompute path this slice owned is still clean.
     const fn = code.slice(code.indexOf("async function recomputeOptionRelease("));
     const body = fn.slice(0, fn.indexOf("\n}") + 2);
     expect(body, "the recompute itself must be clean").not.toContain(".message");
   });
 
-  it("0078 really does author a sentence on the hold insert — the reason those ten need care", () => {
+  it("0078 really does author a sentence on the hold write — the reason it is mapped, not masked", () => {
     const m = mig("0078_reservation_hold_lines.sql");
     expect(m).toContain("raise exception 'S3E: reservation % not found'");
   });
