@@ -54,10 +54,22 @@ const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRS
  * the sentences below may begin with it, and none may imply a hold was saved — the whole point
  * is that nothing was. A test asserts both directions.
  *
- * WHY "nothing was written" is safe to say here, when the invoice slice refused to say it:
- * every one of these is a SINGLE statement. PostgREST runs it in its own transaction, so an
- * error means it rolled back. The uncertain case — a committed write whose follow-up failed —
- * is the recompute, and that is already amber and already handled.
+ * WHEN "nothing was written" may be said — and this is where the first draft of this slice was
+ * WRONG, caught in review. It reasoned: every one of these is a SINGLE statement, PostgREST runs
+ * it in its own transaction, therefore an error means it rolled back. True — but only when the
+ * SERVER ANSWERED. postgrest-js returns a dropped socket, an aborted request and a non-JSON 5xx
+ * in the same `error` field a constraint violation arrives in, and on those the statement MAY
+ * have committed while the answer died on the way back.
+ *
+ * So the discriminator is the same one costActions.ts and the invoice actions use — the CODE:
+ *   code present → the database DECIDED → nothing was written, and saying so is safe;
+ *   code absent  → the answer was LOST → it may already be on the record. Never "nothing was
+ *                  written", never "try again": on addHold that sentence is how a duplicate hold
+ *                  is created, because a hold has no unique constraint and no idempotent probe.
+ *
+ * A lost answer is NOT the amber saved-but-follow-up-failed shape and must not borrow its prefix:
+ * that prefix asserts the hold DID land, which a lost answer cannot promise either. These stay red
+ * in tone and honest in wording — "may already be there, go and look", never "it failed".
  *
  * WHICH database sentences may still speak. Deny by default, read out of the migrations:
  *   · 0078's private.reservation_hold_biu() raises 'S3E: reservation <id> not found'
@@ -79,18 +91,45 @@ const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRS
 const isMissingReservationForHold = (e: { message?: string | null; code?: string | null } | null): boolean =>
   e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");
 
-/** A READ that runs BEFORE any write on its path. Nothing was attempted, so it may say so plainly. */
+/** A READ that runs BEFORE any write on its path. Nothing was attempted — not even a lost one —
+ *  so this sentence may say "nothing was changed" unconditionally, and may invite a retry.
+ *  Worded for the RESERVATION rather than for its holds: four of the six sites read the
+ *  reservation row itself, where "could not read this reservation's holds" was simply untrue. */
 const HOLD_READ_FAILED =
-  "KARVEN could not read this reservation's holds. Nothing was changed. Reload the reservation and try again.";
+  "KARVEN could not read this reservation. Nothing was changed. Reload the reservation and try again.";
 
-/** A hold WRITE the database refused. Says where to look before retrying, because the operator
- *  cannot tell a refused insert from a lost answer by looking at the screen. */
+/** A hold write the database REFUSED — a real SQLSTATE came back, so the statement rolled back
+ *  and "nothing was written" is a fact rather than a hope. */
 const HOLD_WRITE_FAILED =
   "This hold could not be saved. Nothing was written. Reload the reservation, check the holds already on it, and try again.";
 
 /** Its own sentence: "nothing was written" reads as nonsense under a Remove button. */
 const HOLD_DELETE_FAILED =
   "This hold could not be removed. Nothing was deleted. Reload the reservation and check its holds before trying again.";
+
+/* The three LOST-ANSWER sentences. None claims the write failed and none says "try again"; each
+ * names the record to check and the action not to repeat. Three rather than one because what to
+ * look FOR differs per action, and "go and look" is only useful when it says what at. */
+
+/** The dangerous one. A hold has no unique constraint and addHold has no idempotent probe, so
+ *  "nothing was written, try again" on a lost answer is precisely how a second hold appears. */
+const HOLD_ADD_UNCONFIRMED =
+  "KARVEN did not get an answer from the database and cannot confirm whether this hold was saved. " +
+  "It may already be on the reservation. Reload the reservation and check its holds before adding it again.";
+
+const HOLD_UPDATE_UNCONFIRMED =
+  "KARVEN did not get an answer from the database and cannot confirm whether this hold was updated. " +
+  "The change may already be saved. Reload the reservation and check the hold before changing it again.";
+
+const HOLD_DELETE_UNCONFIRMED =
+  "KARVEN did not get an answer from the database and cannot confirm whether this hold was removed. " +
+  "It may already be gone. Reload the reservation and check its holds before removing it again.";
+
+/** The discriminator. A Postgres/PostgREST decision always carries a code (23503, 23514, 42501,
+ *  PGRST116…); the transport paths carry none. Written as Boolean(String(...)) rather than a bare
+ *  truthiness test so a numeric 0 code cannot be mistaken for "no answer". */
+const wasRefusedByDatabase = (e: { code?: string | null } | null): boolean =>
+  Boolean(String(e?.code ?? ""));
 
 /** BLOCK_ARCHIVED_EDIT — 0078 deferred this rule to S3e-2 by name (see the migration header:
  *  "block_archived_edit: DEFERRED to S3e-2 (needs app code/actions/tests). NOT in 0078.").
@@ -272,7 +311,10 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   }));
   if (rows.length === 0) return 0;
   const { error: ei } = await supabase.from("reservation_hold").insert(rows);
-  if (ei) throw new Error(isMissingReservationForHold(ei) ? NOT_FOUND : HOLD_WRITE_FAILED);
+  if (ei) throw new Error(
+    isMissingReservationForHold(ei) ? NOT_FOUND
+      : wasRefusedByDatabase(ei) ? HOLD_WRITE_FAILED
+        : HOLD_ADD_UNCONFIRMED);
   revalidatePath(`/reservations/${reservationId}`);
   revalidatePath("/reservations");   // the list shows the option deadline too — same as the other three actions
   return rows.length;
@@ -327,7 +369,10 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
       input.releaseDate, createReleaseAnchor(role, checkIn), r.start_date as string | null, todayIso()),
     status, confirmed, note: cap(input.note, HOLD_NOTE_MAX) || null, created_by: userId,
   });
-  if (ei) throw new Error(isMissingReservationForHold(ei) ? NOT_FOUND : HOLD_WRITE_FAILED);
+  if (ei) throw new Error(
+    isMissingReservationForHold(ei) ? NOT_FOUND
+      : wasRefusedByDatabase(ei) ? HOLD_WRITE_FAILED
+        : HOLD_ADD_UNCONFIRMED);
   // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
   // transactional — so the screen must be refreshed whether or not the recompute that follows
   // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
@@ -404,7 +449,10 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   if (row.rooms !== null && row.rooms !== undefined) q = q.eq("rooms", row.rooms);
   if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);
   const { data, error } = await q.select("id");
-  if (error) throw new Error(isMissingReservationForHold(error) ? NOT_FOUND : HOLD_WRITE_FAILED);
+  if (error) throw new Error(
+    isMissingReservationForHold(error) ? NOT_FOUND
+      : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED
+        : HOLD_UPDATE_UNCONFIRMED);
   // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
   // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
   if (!data?.length) throw new Error(HOLD_CHANGED);
@@ -446,7 +494,7 @@ export async function deleteHold(id: string, reservationId: string): Promise<voi
   const del = supabase.from("reservation_hold").delete().eq("id", id);
   const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)
     .select("id, reservation_id");
-  if (error) throw new Error(HOLD_DELETE_FAILED);
+  if (error) throw new Error(wasRefusedByDatabase(error) ? HOLD_DELETE_FAILED : HOLD_DELETE_UNCONFIRMED);
   const row = data?.[0];
   if (!row) throw new Error(NOT_FOUND);
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.

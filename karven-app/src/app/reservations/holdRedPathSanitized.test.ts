@@ -41,11 +41,19 @@ function constant(name: string): string {
 const READ_FAILED = constant("HOLD_READ_FAILED");
 const WRITE_FAILED = constant("HOLD_WRITE_FAILED");
 const DELETE_FAILED = constant("HOLD_DELETE_FAILED");
+const ADD_UNCONFIRMED = constant("HOLD_ADD_UNCONFIRMED");
+const UPDATE_UNCONFIRMED = constant("HOLD_UPDATE_UNCONFIRMED");
+const DELETE_UNCONFIRMED = constant("HOLD_DELETE_UNCONFIRMED");
 const NOT_FOUND = constant("NOT_FOUND");
 const RESERVATION_CLOSED = constant("RESERVATION_CLOSED");
 const HOLD_CHANGED = constant("HOLD_CHANGED");
 const RECOMPUTE_FAILED = constant("RECOMPUTE_FAILED");
-const RED = [READ_FAILED, WRITE_FAILED, DELETE_FAILED];
+
+/** The database ANSWERED: a code came back, the statement rolled back, so these may say so. */
+const CONFIDENT = [READ_FAILED, WRITE_FAILED, DELETE_FAILED];
+/** The answer was LOST: the statement may have committed, so these may claim nothing. */
+const UNCONFIRMED = [ADD_UNCONFIRMED, UPDATE_UNCONFIRMED, DELETE_UNCONFIRMED];
+const RED = [...CONFIDENT, ...UNCONFIRMED];
 const AUTHORED_KEPT = [NOT_FOUND, RESERVATION_CLOSED, HOLD_CHANGED];
 
 describe("no raw driver text survives on any red path", () => {
@@ -75,7 +83,8 @@ describe("no raw driver text survives on any red path", () => {
     const thrown = code.match(/throw new Error\([^;]*\);/g) ?? [];
     const AUTHORED_NAMES = [
       "NOT_FOUND", "RESERVATION_CLOSED", "HOLD_CHANGED", "HOLD_READ_FAILED", "HOLD_WRITE_FAILED",
-      "HOLD_DELETE_FAILED", "RECOMPUTE_FAILED", "Hold status is required.", "released room(s)",
+      "HOLD_DELETE_FAILED", "HOLD_ADD_UNCONFIRMED", "HOLD_UPDATE_UNCONFIRMED",
+      "HOLD_DELETE_UNCONFIRMED", "RECOMPUTE_FAILED", "Hold status is required.", "released room(s)",
     ];
     for (const t of thrown)
       expect(AUTHORED_NAMES.some((a) => t.includes(a)), `unsanitised throw: ${t}`).toBe(true);
@@ -87,11 +96,16 @@ describe("no raw driver text survives on any red path", () => {
     // pre-read); the sixth is the idempotency COUNT, which has no missing-row case.
     expect((code.match(/NOT_FOUND : HOLD_READ_FAILED\)/g) ?? []).length, "the five guarded reads").toBe(5);
     expect(code, "…and the unguarded count read").toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
-    // writes -> HOLD_WRITE_FAILED, with the 0078 mapping in front
-    expect((code.match(/isMissingReservationForHold\((?:ei|error)\) \? NOT_FOUND : HOLD_WRITE_FAILED\)/g) ?? []).length,
-      "two inserts and the compare-and-swap update").toBe(3);
-    // delete -> its own sentence
-    expect(code).toContain("if (error) throw new Error(HOLD_DELETE_FAILED);");
+    // writes -> the 0078 map first, then the confident/lost-answer split
+    expect((code.match(/isMissingReservationForHold\(ei\) \? NOT_FOUND\s*: wasRefusedByDatabase\(ei\) \? HOLD_WRITE_FAILED\s*: HOLD_ADD_UNCONFIRMED\)/g) ?? []).length,
+      "both inserts").toBe(2);
+    expect(code.replace(/\s+/g, " "), "the compare-and-swap update").toContain(
+      "isMissingReservationForHold(error) ? NOT_FOUND : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED : HOLD_UPDATE_UNCONFIRMED)",
+    );
+    // delete -> its own pair, and no 0078 map (no BIU trigger fires on DELETE)
+    expect(code).toContain(
+      "if (error) throw new Error(wasRefusedByDatabase(error) ? HOLD_DELETE_FAILED : HOLD_DELETE_UNCONFIRMED);",
+    );
   });
 
   it("the NOT_FOUND branches that were already safe are still there", () => {
@@ -112,33 +126,110 @@ describe("RED stays RED — the tone is decided by a startsWith, so this is mech
       expect(classify(m), `would be painted amber and reported as LANDED: ${m}`).toBe("red");
   });
 
-  it("no red sentence may claim a hold was saved", () => {
-    for (const m of RED) {
+  it("no CONFIDENT sentence may claim a hold was saved", () => {
+    // Scoped to the confident set on purpose. The lost-answer sentences legitimately contain the
+    // words "was saved" — inside "cannot confirm whether this hold WAS SAVED", which is the
+    // opposite of a claim. Asserting on the substring alone would have banned the correct wording;
+    // what those three must not do is assert an outcome, and the test below checks exactly that.
+    for (const m of CONFIDENT) {
       const low = m.toLowerCase();
-      for (const lie of ["was saved", "has been saved", "was added", "was recorded", "saved, but"])
-        expect(low, `"${lie}" on a path where nothing was written: ${m}`).not.toContain(lie);
+      for (const lie of ["was saved.", "has been saved", "was added", "was recorded", "saved, but"])
+        expect(low, `"${lie}" would assert an outcome this path does not have: ${m}`).not.toContain(lie);
     }
   });
 
-  it("each red sentence says plainly that nothing happened", () => {
+  it("a CONFIDENT sentence says plainly that nothing happened", () => {
+    // These fire only when a SQLSTATE came back, i.e. the database decided and the statement
+    // rolled back. Saying so is a fact, and inviting a retry is safe.
     expect(READ_FAILED.toLowerCase()).toContain("nothing was changed");
     expect(WRITE_FAILED.toLowerCase()).toContain("nothing was written");
     expect(DELETE_FAILED.toLowerCase()).toContain("nothing was deleted");
+    // …and each MAY invite the retry, which is the whole difference from the three below.
+    for (const m of CONFIDENT)
+      expect(m.toLowerCase(), `a decided refusal may invite a retry: ${m}`).toMatch(/tr(?:y|ying) again/);
   });
 
-  it("…and that claim is TRUE, because each is a single statement that rolled back", () => {
-    // The invoice slice refused to say "nothing was written" on a lost answer. The difference is
-    // real and worth pinning: these are single PostgREST statements, so an error means rollback.
-    // The uncertain case is the recompute, and that is amber. If a red path ever gains a second
-    // write before its throw, this count changes and the claim has to be revisited on purpose.
-    const writes = code.match(/\.(insert|update|delete)\(/g) ?? [];
-    expect(writes.length, "recompute update, 2 inserts, hold update, hold delete").toBe(5);
+  it("an UNCONFIRMED sentence may claim NEITHER — this is the review MAJOR", () => {
+    // The first draft said "Nothing was written. …try again." unconditionally. On a transport
+    // failure the statement may already have committed, and on addHold that sentence is exactly
+    // how a duplicate hold gets created: no unique constraint, no idempotent probe.
+    for (const m of UNCONFIRMED) {
+      const low = m.toLowerCase();
+      for (const lie of [
+        "nothing was written", "nothing was deleted", "nothing was changed", "nothing was removed",
+        "could not be saved", "could not be removed", "failed",
+      ]) expect(low, `"${lie}" is not knowable after a lost answer: ${m}`).not.toContain(lie);
+      for (const invite of ["try again", "please retry", "press again", "submit again"])
+        expect(low, `"${invite}" is how the duplicate is created: ${m}`).not.toContain(invite);
+      expect(low, "it must say what it actually knows").toContain("cannot confirm");
+      expect(low, "…and that the record may already carry it").toContain("may already");
+    }
   });
 
-  it("each red sentence tells the operator to go and look", () => {
+  it("each UNCONFIRMED sentence names the action NOT to repeat", () => {
+    expect(ADD_UNCONFIRMED.toLowerCase()).toContain("before adding it again");
+    expect(UPDATE_UNCONFIRMED.toLowerCase()).toContain("before changing it again");
+    expect(DELETE_UNCONFIRMED.toLowerCase()).toContain("before removing it again");
+    // three distinct sentences: "go and look" is only useful when it says what at
+    expect(new Set(UNCONFIRMED).size).toBe(3);
+  });
+
+  it("the code/no-code split is what chooses between them", () => {
+    // Pinned as the WHOLE expression, not as a substring. `toContain('Boolean(String(...))')` is
+    // satisfied by `true || Boolean(String(...))` and by `!Boolean(String(...))` alike — two
+    // mutants that survived the first draft of this test precisely because of that.
+    expect(RAW).toMatch(
+      /const wasRefusedByDatabase = \(e: \{ code\?: string \| null \} \| null\): boolean =>\r?\n {2}Boolean\(String\(e\?\.code \?\? ""\)\);/,
+    );
+    // every write site consults it — two inserts, the update, the delete
+    expect((code.match(/wasRefusedByDatabase\((?:ei|error)\)/g) ?? []).length, "four write sites").toBe(4);
+  });
+
+  it("the split is EXECUTED — the module's OWN body, not a copy of it", () => {
+    // The first draft re-typed the implementation here and asserted on the copy, so mutating the
+    // real one changed nothing. Extract the body from source and run THAT: the behaviour claim is
+    // now about the shipped helper.
+    const m = RAW.match(/const wasRefusedByDatabase = \(e: \{ code\?: string \| null \} \| null\): boolean =>\s*([^;]+);/);
+    expect(m, "the helper must exist in holdActions.ts").toBeTruthy();
+    const wasRefused = new Function("e", `return (${m![1].trim()});`) as
+      (e: { code?: string | null } | null) => boolean;
+
+    for (const decided of [{ code: "23503" }, { code: "23514" }, { code: "42501" }, { code: "PGRST116" }])
+      expect(wasRefused(decided), `${decided.code} is a decision — confident wording is safe`).toBe(true);
+    for (const lost of [{}, { code: null }, { code: undefined }, { code: "" }, null])
+      expect(wasRefused(lost), `a code-less error is a LOST ANSWER: ${JSON.stringify(lost)}`).toBe(false);
+  });
+
+  it("the whole addHold decision runs end to end, on the real constants", () => {
+    // The MAJOR, as an executable scenario: a lost answer on the addHold INSERT must not produce
+    // the sentence that creates the duplicate hold.
+    const isMissing = (e: { message?: string | null; code?: string | null } | null) =>
+      e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");
+    const wasRefused = (e: { code?: string | null } | null) => Boolean(String(e?.code ?? ""));
+    const decide = (e: { message?: string | null; code?: string | null } | null) =>
+      isMissing(e) ? NOT_FOUND : wasRefused(e) ? WRITE_FAILED : ADD_UNCONFIRMED;
+
+    expect(decide({ code: "23503", message: "S3E: reservation 1234 not found" }), "0078 maps to NOT_FOUND").toBe(NOT_FOUND);
+    expect(decide({ code: "23514", message: 'new row violates check constraint "x"' }), "a decision").toBe(WRITE_FAILED);
+    expect(decide({ code: "42501", message: "violates row-level security policy" }), "a decision").toBe(WRITE_FAILED);
+    const lost = decide({ message: "TypeError: fetch failed" });
+    expect(lost, "a lost answer").toBe(ADD_UNCONFIRMED);
+    expect(lost.toLowerCase(), "must not claim the insert rolled back").not.toContain("nothing was written");
+    expect(lost.toLowerCase(), "must not invite the duplicate").not.toContain("try again");
+  });
+
+  it("every red sentence tells the operator to go and look", () => {
     for (const m of RED) expect(m.toLowerCase(), `no instruction in: ${m}`).toContain("reload the reservation");
     expect(WRITE_FAILED.toLowerCase(), "the write path names what to check").toContain("check the holds");
     expect(DELETE_FAILED.toLowerCase()).toContain("check its holds");
+    expect(ADD_UNCONFIRMED.toLowerCase()).toContain("check its holds");
+  });
+
+  it("the read sentence fits a RESERVATION read, not only a holds read", () => {
+    // Review MINOR: four of the six read sites read the reservation row itself, where
+    // "could not read this reservation's holds" was untrue.
+    expect(READ_FAILED).toBe("KARVEN could not read this reservation. Nothing was changed. Reload the reservation and try again.");
+    expect(READ_FAILED.toLowerCase(), "the old over-specific wording").not.toContain("reservation's holds");
   });
 
   it("the delete sentence is its own, because 'nothing was written' reads as nonsense there", () => {
@@ -177,7 +268,8 @@ describe("no internals in any operator sentence", () => {
   it("they are real sentences, and short enough to read", () => {
     for (const m of RED) {
       expect(m.length).toBeGreaterThan(60);   // non-vacuity
-      expect(m.length).toBeLessThan(200);
+      // the lost-answer ones carry more, because they must say what is unknown AND what to check
+      expect(m.length).toBeLessThan(220);
     }
   });
 });

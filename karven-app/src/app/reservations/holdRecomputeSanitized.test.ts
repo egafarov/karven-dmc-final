@@ -201,7 +201,10 @@ describe("the primary save is not recast as a failure", () => {
     // amber message reaches the screen. What must never happen is the hold's own success being
     // reported as a failure — which is exactly what the prefix prevents.
     const calls = code.match(/try \{ await recomputeOptionRelease\(supabase, \w+\); \}/g) ?? [];
-    expect(calls.length, "updateHold, releaseHold/cancelHold, deleteHold paths").toBe(3);
+    // The three DIRECT call sites, named as they actually are. The earlier label said
+    // "releaseHold/cancelHold" and omitted addHold — those two reach the recompute only by
+    // delegating to updateHold, so they are not call sites of their own.
+    expect(calls.length, "addHold, updateHold, deleteHold").toBe(3);
   });
 
   it("wrap returns LANDED for this message, so the add-form clears instead of re-offering the row", () => {
