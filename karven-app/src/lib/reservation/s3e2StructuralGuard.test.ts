@@ -254,9 +254,13 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // discarding the count error yields count = null → (null ?? 0) > 0 is false → duplicate seed,
     // and there is no unique constraint on (reservation, hotel, room_type) to catch it
     expect(fn).toContain("const { count, error: ec } = await supabase.from(\"reservation_hold\")");
-    expect(fn).toContain("if (ec) throw new Error(ec.message);");
-    expect(fn.indexOf("if (ec) throw new Error(ec.message);"),
+    // The rule is "the count error is CHECKED", not "the check re-throws Postgres text". The
+    // red-path sanitation slice kept the throw and replaced only what the operator reads —
+    // `wrap` prints this verbatim, so the raw text put a column name on the screen.
+    expect(fn).toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
+    expect(fn.indexOf("if (ec) throw new Error(HOLD_READ_FAILED);"),
       "the error must be checked BEFORE the idempotency decision").toBeLessThan(fn.indexOf("if ((count ?? 0) > 0) return 0;"));
+    expect(fn, "and it must not have become a driver message again").not.toMatch(/throw new Error\(ec\.message\)/);
   });
 
   it("the UI keeps a deliberate path to edit or clear a manual deadline", () => {

@@ -41,6 +41,57 @@ const NOT_FOUND = "Not found or not permitted.";
 /** PostgREST returns this code from .single() when the filtered set is empty. */
 const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRST116";
 
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+ * RED-PATH ERROR SANITATION.
+ *
+ * PR #110 fixed the AMBER paths — the recompute that runs after the hold has already committed.
+ * These are the other kind: the write was refused, or the read before it failed, and nothing is
+ * on the record. They used to throw `err.message`, and ReservationDetailClient.wrap prints that
+ * verbatim, so a column name or an RLS policy sentence reached the operator.
+ *
+ * Red and amber are not interchangeable here and the difference is mechanical, not stylistic:
+ * `wrap` decides the tone by testing whether the message STARTS WITH the amber prefix. None of
+ * the sentences below may begin with it, and none may imply a hold was saved — the whole point
+ * is that nothing was. A test asserts both directions.
+ *
+ * WHY "nothing was written" is safe to say here, when the invoice slice refused to say it:
+ * every one of these is a SINGLE statement. PostgREST runs it in its own transaction, so an
+ * error means it rolled back. The uncertain case — a committed write whose follow-up failed —
+ * is the recompute, and that is already amber and already handled.
+ *
+ * WHICH database sentences may still speak. Deny by default, read out of the migrations:
+ *   · 0078's private.reservation_hold_biu() raises 'S3E: reservation <id> not found'
+ *     (foreign_key_violation) — the ONE runtime sentence any of these paths can carry. 0078's
+ *     six other raises live in the migration's own DO-block assertions and never run against a
+ *     request;
+ *   · 0074's sentences ('Finance is read-only for reservation authoring.', …) live inside the
+ *     public.discard_direct_draft_reservation RPC. This module calls no RPC at all (`.rpc(`
+ *     appears zero times), so none of them can arrive here;
+ *   · 0025/0032/0033/0035/0055 — the other hold migrations — raise nothing.
+ * ────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** 0078's S3E sentence is MAPPED, not masked, and not passed through either. It MEANS what
+ *  NOT_FOUND means, and NOT_FOUND is the safer of the two: the database sentence carries an
+ *  internal slice codename and the raw reservation id, and confirming which ids exist is exactly
+ *  what NOT_FOUND deliberately refuses to do. The operator keeps the meaning and loses the
+ *  internals. If 0078 ever rewords it this stops matching and the caller falls back to the generic
+ *  authored sentence — a degradation, never a leak. The test reads the migration, not this note. */
+const isMissingReservationForHold = (e: { message?: string | null; code?: string | null } | null): boolean =>
+  e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");
+
+/** A READ that runs BEFORE any write on its path. Nothing was attempted, so it may say so plainly. */
+const HOLD_READ_FAILED =
+  "KARVEN could not read this reservation's holds. Nothing was changed. Reload the reservation and try again.";
+
+/** A hold WRITE the database refused. Says where to look before retrying, because the operator
+ *  cannot tell a refused insert from a lost answer by looking at the screen. */
+const HOLD_WRITE_FAILED =
+  "This hold could not be saved. Nothing was written. Reload the reservation, check the holds already on it, and try again.";
+
+/** Its own sentence: "nothing was written" reads as nonsense under a Remove button. */
+const HOLD_DELETE_FAILED =
+  "This hold could not be removed. Nothing was deleted. Reload the reservation and check its holds before trying again.";
+
 /** BLOCK_ARCHIVED_EDIT — 0078 deferred this rule to S3e-2 by name (see the migration header:
  *  "block_archived_edit: DEFERRED to S3e-2 (needs app code/actions/tests). NOT in 0078.").
  *  A cancelled or archived reservation is a CLOSED record: its holds are history and nothing on it
@@ -56,7 +107,7 @@ async function assertReservationOpen(
 ): Promise<void> {
   const { data, error } = await supabase.from("reservation")
     .select("status").eq("id", reservationId).single();
-  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);   // never leak which
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : HOLD_READ_FAILED);   // never leak which
   if (isClosedReservation(data?.status)) throw new Error(RESERVATION_CLOSED);
 }
 
@@ -199,7 +250,7 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
     .select("tenant_id, office_id, start_date, snapshot, status").eq("id", reservationId).single();
   // Same discipline as updateHold: "no such reservation" and "RLS hid it from you" get ONE message,
   // so a caller cannot probe which reservations exist. Any other error keeps its own text.
-  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : HOLD_READ_FAILED);
   // Read from the row we already have — no second round-trip just to learn the status.
   if (isClosedReservation(r.status)) throw new Error(RESERVATION_CLOSED);
 
@@ -207,7 +258,7 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   // default set is seeded on top of the first, and no unique constraint exists to catch it.
   const { count, error: ec } = await supabase.from("reservation_hold")
     .select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
-  if (ec) throw new Error(ec.message);
+  if (ec) throw new Error(HOLD_READ_FAILED);
   if ((count ?? 0) > 0) return 0;
 
   const stays = ((r.snapshot ?? {}) as { stays?: Stay[] }).stays ?? [];
@@ -221,7 +272,7 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   }));
   if (rows.length === 0) return 0;
   const { error: ei } = await supabase.from("reservation_hold").insert(rows);
-  if (ei) throw new Error(ei.message);
+  if (ei) throw new Error(isMissingReservationForHold(ei) ? NOT_FOUND : HOLD_WRITE_FAILED);
   revalidatePath(`/reservations/${reservationId}`);
   revalidatePath("/reservations");   // the list shows the option deadline too — same as the other three actions
   return rows.length;
@@ -243,7 +294,7 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
   assertHoldCreateAllowed(role, input);
   const { data: r, error } = await supabase.from("reservation")
     .select("tenant_id, office_id, start_date, status").eq("id", reservationId).single();
-  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : error.message);   // never leak which
+  if (error) throw new Error(isMissingRow(error) ? NOT_FOUND : HOLD_READ_FAILED);   // never leak which
   if (isClosedReservation(r.status)) throw new Error(RESERVATION_CLOSED);        // block_archived_edit
 
   const rooms = parseRooms(input.rooms);
@@ -276,7 +327,7 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
       input.releaseDate, createReleaseAnchor(role, checkIn), r.start_date as string | null, todayIso()),
     status, confirmed, note: cap(input.note, HOLD_NOTE_MAX) || null, created_by: userId,
   });
-  if (ei) throw new Error(ei.message);
+  if (ei) throw new Error(isMissingReservationForHold(ei) ? NOT_FOUND : HOLD_WRITE_FAILED);
   // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
   // transactional — so the screen must be refreshed whether or not the recompute that follows
   // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
@@ -301,7 +352,7 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   const { data: cur, error: ec } = await supabase.from("reservation_hold")
     .select("reservation_id, rooms, rooms_released, check_in, check_out, status, confirmed")
     .eq("id", id).single();
-  if (ec) throw new Error(isMissingRow(ec) ? NOT_FOUND : ec.message);
+  if (ec) throw new Error(isMissingRow(ec) ? NOT_FOUND : HOLD_READ_FAILED);
   if (!cur) throw new Error(NOT_FOUND);
   const row = cur as CurrentHold;
 
@@ -353,7 +404,7 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   if (row.rooms !== null && row.rooms !== undefined) q = q.eq("rooms", row.rooms);
   if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);
   const { data, error } = await q.select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(isMissingReservationForHold(error) ? NOT_FOUND : HOLD_WRITE_FAILED);
   // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
   // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
   if (!data?.length) throw new Error(HOLD_CHANGED);
@@ -384,7 +435,7 @@ export async function deleteHold(id: string, reservationId: string): Promise<voi
   // ROW, never by the argument, exactly as the delete's own filter does one line below.
   const { data: pre, error: ep } = await supabase.from("reservation_hold")
     .select("reservation_id").eq("id", id).single();
-  if (ep) throw new Error(isMissingRow(ep) ? NOT_FOUND : ep.message);
+  if (ep) throw new Error(isMissingRow(ep) ? NOT_FOUND : HOLD_READ_FAILED);
   const owner = String(pre?.reservation_id ?? "");
   if (reservationId && owner && owner !== reservationId) throw new Error(NOT_FOUND);
   await assertReservationOpen(supabase, owner || reservationId);
@@ -395,7 +446,7 @@ export async function deleteHold(id: string, reservationId: string): Promise<voi
   const del = supabase.from("reservation_hold").delete().eq("id", id);
   const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)
     .select("id, reservation_id");
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(HOLD_DELETE_FAILED);
   const row = data?.[0];
   if (!row) throw new Error(NOT_FOUND);
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.
