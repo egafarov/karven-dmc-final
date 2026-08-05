@@ -55,6 +55,13 @@ export interface TypicalMealOption {
   readonly id: string;
   readonly meal_kind: string;          // 'Lunch' | 'Dinner' | 'Both'
   readonly label?: string | null;
+  /** ADDENDUM — free text in 0076 ("controlled country_code deferred to S2"), and nullable.
+   *  It is here for ONE reason: a tenant operating Azerbaijan and Georgia can hold two defaults
+   *  whose labels read identically, and the picker gave the operator no way to tell them apart.
+   *  It is a DISAMBIGUATOR IN THE DROPDOWN ONLY — nothing filters on it (that would hide rows an
+   *  operator may legitimately want) and it never reaches the saved service-line name. It is NOT
+   *  a money column, which is why it is allowed here at all. */
+  readonly country?: string | null;
 }
 
 /** Longest name we will produce. Matches the quote-side meal helper so the two read alike. */
@@ -69,6 +76,37 @@ export function typicalMealTbaName(o: TypicalMealOption): string {
   // The suffix is never truncated away: it is what tells the reader the restaurant is still open.
   const room = TYPICAL_MEAL_NAME_MAX - TBA_SUFFIX.length - 1;
   return `${base.toUpperCase().slice(0, room).trim()} ${TBA_SUFFIX}`;
+}
+
+/** Longest country fragment we will append to a dropdown label. `country` is free text in 0076, so
+ *  a tenant may have typed "AZ", "Azerbaijan", or something long and untidy; the cap keeps one bad
+ *  row from stretching the whole <select>. */
+export const TYPICAL_MEAL_COUNTRY_MAX = 24;
+
+/** The separator between the meal and its country. Matches the supplier dropdown's `name · city`,
+ *  so the two pickers on this screen read the same way. */
+export const TYPICAL_MEAL_LABEL_SEP = " · ";
+
+/** ADDENDUM — what ONE meal default reads as in the dropdown, e.g. `Local set lunch · AZ`.
+ *
+ *  Distinct from `typicalMealTbaName` on purpose, and the difference is the point of this helper:
+ *  that one builds the CLIENT-FACING service name that gets saved, printed on a voucher and shown
+ *  to a partner, and a country tag has no business there. This one builds an internal picker label
+ *  that only the operator ever sees. Adding the country to the saved name instead would have put
+ *  "· AZ" on a client document — which is why they are two functions and not one with a flag.
+ *
+ *  The country is preserved AS TYPED, not upper-cased or mapped to a code: 0076 stores it as free
+ *  text and defers the controlled `country_code` to S2, so inventing a normalisation here would
+ *  display something the catalogue does not actually contain. Blank, whitespace-only and missing
+ *  countries all yield the bare label — never a dangling separator, which reads as a broken row. */
+export function typicalMealOptionLabel(o: TypicalMealOption): string {
+  const label = (o.label ?? "").trim();
+  const kind = String(o.meal_kind ?? "").trim();
+  // The kind is kept as-is here (unlike the saved name, which folds 'Both' into MEAL): in a picker
+  // "Both" is more informative than a generic "Meal", because it is what the catalogue row says.
+  const base = label || kind || "Meal";
+  const country = String(o.country ?? "").trim().slice(0, TYPICAL_MEAL_COUNTRY_MAX).trim();
+  return country ? `${base}${TYPICAL_MEAL_LABEL_SEP}${country}` : base;
 }
 
 /** Fill ONE existing draft from a chosen meal default.

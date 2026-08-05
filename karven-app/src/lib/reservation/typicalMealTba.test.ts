@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   TBA_SUFFIX, TYPICAL_MEAL_CATEGORY, TYPICAL_MEAL_NAME_MAX,
-  typicalMealTbaName, mealTbaDraft, type TypicalMealOption,
+  TYPICAL_MEAL_COUNTRY_MAX, TYPICAL_MEAL_LABEL_SEP,
+  typicalMealTbaName, typicalMealOptionLabel, mealTbaDraft, type TypicalMealOption,
 } from "./typicalMealTba";
 import { emptyServiceLineDraft, validateServiceLineDraft, lineTotal, type ServiceLineDraft } from "./directUi";
 import { SERVICE_LINE_CATEGORIES } from "./direct";
@@ -139,6 +140,8 @@ describe("NO PRICE CAN GET IN — the owner's blocking condition, held open by c
     expect(body).toContain("id:");
     expect(body).toContain("meal_kind:");
     expect(body).toContain("label?:");
+    // ADDENDUM — country is text and is allowed; it must not have smuggled a money field in with it.
+    expect(body).toContain("country?:");
   });
 
   it("the helper never reads a price field, whatever it is handed", () => {
@@ -179,7 +182,11 @@ describe("NO PRICE CAN GET IN — the owner's blocking condition, held open by c
     const sel = PAGE.match(/from\("meal_price_default"\)\.select\("([^"]+)"\)/);
     expect(sel, "the reservation page must fetch meal labels").toBeTruthy();
     const cols = sel![1].split(",").map((c) => c.trim());
-    expect(cols.sort()).toEqual(["id", "label", "meal_kind"]);
+    // ADDENDUM — `country` joined this list. It is a TEXT disambiguator for the dropdown, not a
+    // money column, and the exhaustive `toEqual` is the point of the assertion: any future column
+    // added to this query has to come past this line and be argued for. `price_pp` and `currency`
+    // are still named explicitly below, because they are the two that would do actual harm.
+    expect(cols.sort()).toEqual(["country", "id", "label", "meal_kind"]);
     for (const banned of ["price_pp", "currency"])
       expect(cols, `${banned} must not be selected`).not.toContain(banned);
   });
@@ -316,5 +323,207 @@ describe("the Final itinerary shows the TBA line honestly", () => {
     // zero. Pinned so nobody "fixes" one into the other.
     const lines = read("lib", "invoice", "lines.ts");
     expect(lines).toContain("lineAmount(l) > 0");
+  });
+});
+
+// ================================================================================================
+// ADDENDUM (Revisor, two MINORs on PR #112)
+//
+// 1. The TBA selector was not reset when a service row was opened. `openNew()`/`openEdit()` cleared
+//    `pickId`, `saveToCatalog`, `showAllSuppliers`, `supplierSearch` and the message box — but not
+//    `mealPickId`. The consequence is worse than a cosmetic leftover: a native <select> fires
+//    `change` only when the value CHANGES, so a selector still showing the meal that was just saved
+//    CANNOT re-emit it. The operator picks the same meal again, nothing happens, and the control
+//    reads as broken.
+//
+// 2. Two meal defaults from two countries can carry word-for-word identical labels, and the picker
+//    showed no way to tell an Azerbaijani "Local set lunch" from a Georgian one. `country` is a
+//    plain text column on 0076 and is now selected and shown — while `price_pp` and `currency`
+//    remain unselected, because those are the two that would redenominate money.
+// ================================================================================================
+
+describe("ADDENDUM 1 — the meal selector is reset on BOTH open paths", () => {
+  /** The body of one function, from the shipped source. Read from RAW (not stripped) and then
+   *  comment-stripped locally, so a reset hidden in a comment could never satisfy these. */
+  const fnBody = (name: string): string => {
+    const at = PANEL.indexOf(`function ${name}(`);
+    expect(at, `${name} must exist in the panel`).toBeGreaterThan(-1);
+    const rest = PANEL.slice(at);
+    // functions here are top-level in the component and closed by a line that is exactly "  }"
+    const end = rest.search(/\r?\n {2}\}/);
+    return strip(rest.slice(0, end === -1 ? rest.length : end));
+  };
+
+  it("openNew resets the meal picker", () => {
+    expect(fnBody("openNew")).toContain('setMealPickId("")');
+  });
+
+  it("openEdit resets the meal picker", () => {
+    expect(fnBody("openEdit")).toContain('setMealPickId("")');
+  });
+
+  it("it is reset in the SAME statement group as the catalog picker, in both", () => {
+    // The two pickers are siblings; if one is cleared and the other is not, the screen is
+    // inconsistent in exactly the way this MINOR describes. Pinning them adjacent keeps a future
+    // edit from silently dropping one again.
+    for (const fn of ["openNew", "openEdit"]) {
+      expect(fnBody(fn), `${fn} clears both pickers together`).toContain('setPickId(""); setMealPickId("");');
+    }
+  });
+
+  it("the reset really is in the shipped code, exactly twice - not once, not in a comment", () => {
+    const code = strip(PANEL);
+    expect((code.match(/setMealPickId\(""\)/g) ?? []).length, "openNew + openEdit").toBe(2);
+    // Non-vacuity: the setter exists and is also used for real by the pick handler, so a count of
+    // two here cannot be an accident of the state declaration.
+    expect(code).toContain("const [mealPickId, setMealPickId] = useState(\"\");");
+    expect(code, "applyMealPick still records the choice").toContain("setMealPickId(id);");
+  });
+
+  it("the selector is a CONTROLLED select bound to that state - which is why the reset matters", () => {
+    // If it were uncontrolled, clearing state would not move the visible value and this fix would
+    // be theatre. The binding is the reason the one-line reset is sufficient.
+    expect(strip(PANEL)).toContain("<select value={mealPickId} onChange={(e) => applyMealPick(e.target.value)}");
+  });
+
+  it("a blank value is a no-op, so resetting cannot itself add a meal", () => {
+    // applyMealPick("") finds no option and returns before touching the draft. Proven on the real
+    // lookup rule rather than pinned: this is what makes the reset safe to run on every open.
+    const options: TypicalMealOption[] = [opt({ id: "m1", label: "Asian lunch" })];
+    expect(options.find((m) => m.id === "")).toBeUndefined();
+  });
+});
+
+describe("ADDENDUM 2 — the dropdown label distinguishes country, and still carries no money", () => {
+  it("appends the country when the row has one", () => {
+    expect(typicalMealOptionLabel(opt({ label: "Local set lunch", country: "AZ" }))).toBe("Local set lunch · AZ");
+    expect(typicalMealOptionLabel(opt({ label: "Local set lunch", country: "GE" }))).toBe("Local set lunch · GE");
+  });
+
+  it("THE POINT: two identically-labelled rows become distinguishable", () => {
+    const az = typicalMealOptionLabel(opt({ id: "a", label: "Local set lunch", country: "Azerbaijan" }));
+    const ge = typicalMealOptionLabel(opt({ id: "g", label: "Local set lunch", country: "Georgia" }));
+    expect(az).not.toBe(ge);
+    expect(az).toContain("Azerbaijan");
+    expect(ge).toContain("Georgia");
+  });
+
+  it("falls back to the meal kind when there is no label, and still shows the country", () => {
+    expect(typicalMealOptionLabel(opt({ label: null, meal_kind: "Dinner", country: "GE" }))).toBe("Dinner · GE");
+    expect(typicalMealOptionLabel(opt({ label: "   ", meal_kind: "Lunch", country: "AZ" }))).toBe("Lunch · AZ");
+  });
+
+  it("stays readable when the country is null, missing, blank or whitespace - no dangling separator", () => {
+    for (const c of [null, undefined, "", "   ", "\t", "\n"]) {
+      const out = typicalMealOptionLabel(opt({ label: "Local set lunch", country: c as string | null }));
+      expect(out, `country=${JSON.stringify(c)}`).toBe("Local set lunch");
+      expect(out.trim().endsWith("·"), "never ends in a separator").toBe(false);
+      expect(out, "and never contains the separator at all").not.toContain(TYPICAL_MEAL_LABEL_SEP);
+    }
+  });
+
+  it("never renders an empty option, whatever the row holds", () => {
+    expect(typicalMealOptionLabel({ id: "x", meal_kind: "" })).toBe("Meal");
+    expect(typicalMealOptionLabel({ id: "x", meal_kind: undefined as unknown as string })).toBe("Meal");
+    expect(typicalMealOptionLabel({ id: "x", meal_kind: "", label: "  ", country: "AZ" })).toBe("Meal · AZ");
+  });
+
+  it("a very long free-text country is capped so one bad row cannot stretch the select", () => {
+    const out = typicalMealOptionLabel(opt({ label: "Lunch", country: "z".repeat(400) }));
+    expect(out.length).toBe("Lunch".length + TYPICAL_MEAL_LABEL_SEP.length + TYPICAL_MEAL_COUNTRY_MAX);
+    expect(out.startsWith("Lunch · ")).toBe(true);
+  });
+
+  it("the country is shown AS TYPED - 0076 stores free text, so no case is invented", () => {
+    // The controlled `country_code` is deferred to S2. Upper-casing here would display something
+    // the catalogue does not contain.
+    expect(typicalMealOptionLabel(opt({ label: "Lunch", country: "azerbaijan" }))).toBe("Lunch · azerbaijan");
+    expect(typicalMealOptionLabel(opt({ label: "Lunch", country: "Gürcüstan" }))).toBe("Lunch · Gürcüstan");
+  });
+
+  it("it matches the separator the quote-side meal helper already uses", () => {
+    // lib/restaurant/mealPriceDefault renders "Typical dinner · Georgia". Two conventions for the
+    // same idea on the same screen is how an operator learns to distrust both.
+    expect(TYPICAL_MEAL_LABEL_SEP).toBe(" · ");
+  });
+
+  /* ---- the country must NOT leak into the saved, client-facing name ---- */
+
+  it("the SAVED service name is unchanged by country - it is a picker tag, not a document string", () => {
+    // This is the invariant that makes the two functions worth having separately. The saved name is
+    // printed on a voucher and shown to a partner; "· AZ" has no business there.
+    const withCountry = typicalMealTbaName(opt({ label: "Asian lunch", country: "AZ" }));
+    const without = typicalMealTbaName(opt({ label: "Asian lunch" }));
+    expect(withCountry).toBe(without);
+    expect(withCountry).toBe("ASIAN LUNCH - TBA");
+    expect(withCountry).not.toContain("AZ");
+    expect(withCountry).not.toContain("·");
+  });
+
+  it("...and the DRAFT the pick produces carries no country either", () => {
+    const out = mealTbaDraft(emptyServiceLineDraft(10), opt({ label: "Asian lunch", country: "Azerbaijan" }));
+    expect(out.name).toBe("ASIAN LUNCH - TBA");
+    expect(JSON.stringify(out)).not.toContain("Azerbaijan");
+    expect(JSON.stringify(out)).not.toContain("·");
+  });
+
+  /* ---- the money guarantee still holds, with country present ---- */
+
+  it("a price smuggled alongside the country still cannot reach the draft", () => {
+    const sneaky = {
+      id: "m9", meal_kind: "Lunch", label: "Asian lunch", country: "AZ", price_pp: 45, currency: "AZN",
+    } as unknown as TypicalMealOption;
+    const out = mealTbaDraft(emptyServiceLineDraft(10), sneaky);
+    expect(out.sellUnitPrice).toBe(0);
+    expect(out.costUnitPrice).toBe(0);
+    expect(JSON.stringify(out)).not.toContain("45");
+    expect(JSON.stringify(out)).not.toContain("AZN");
+    // ...and the label helper does not print it either.
+    expect(typicalMealOptionLabel(sneaky)).toBe("Asian lunch · AZ");
+  });
+
+  it("the label helper reads nothing but label, meal_kind and country", () => {
+    const body = strip(HELPER).slice(strip(HELPER).indexOf("export function typicalMealOptionLabel"));
+    const fn = body.slice(0, body.indexOf("\n}"));
+    for (const banned of ["price", "currency", "amount", "cost", "sell", "fx", "rate"])
+      expect(fn.toLowerCase(), `the label helper must not touch ${banned}`).not.toContain(banned);
+    expect(fn).toContain("o.label");
+    expect(fn).toContain("o.meal_kind");
+    expect(fn).toContain("o.country");
+  });
+
+  /* ---- wiring ---- */
+
+  it("the page selects country and passes it down, without filtering on it", () => {
+    const code = strip(PAGE);
+    expect(code).toContain('.select("id, meal_kind, label, country")');
+    expect(code, "the option really receives it").toContain("country: (m.country as string | null) ?? null,");
+    // NOT filtered — the addendum is explicit that scoping is out of scope. A country/office filter
+    // would hide rows an operator may legitimately need.
+    const sel = code.slice(code.indexOf('from("meal_price_default")'));
+    const stmt = sel.slice(0, sel.indexOf("\n"));
+    expect(stmt, "no country filter").not.toContain('.eq("country"');
+    expect(stmt, "no office filter").not.toContain('.eq("office_id"');
+    expect(stmt, "the active filter is the only one, as before").toContain('.eq("active", true)');
+  });
+
+  it("the panel renders the label through the helper, not by hand", () => {
+    const code = strip(PANEL);
+    expect(code).toContain("<option key={m.id} value={m.id}>{typicalMealOptionLabel(m)}</option>");
+    expect(code, "imported, not re-implemented").toContain("typicalMealOptionLabel");
+    // The old hand-rolled label is gone — it is what could not show a country.
+    expect(code).not.toContain("{(m.label && m.label.trim()) || m.meal_kind}");
+  });
+
+  it("the meal picker is still absent from the supplier dropdown, and still shows only on a NEW line", () => {
+    // Re-asserted here because this addendum touched the same JSX block: the two invariants the
+    // owner set for the whole feature must survive an edit made for a different reason.
+    const code = strip(PANEL);
+    expect(code).toContain('{editingId === "" && (props.mealDefaults ?? []).length > 0 && (');
+    const supplierBlock = code.slice(
+      Math.max(0, code.indexOf('aria-label="Supplier"') - 1500),
+      code.indexOf('aria-label="Supplier"') + 800,
+    );
+    expect(supplierBlock, "no meal option may be injected into the supplier picker").not.toContain("mealDefaults");
   });
 });

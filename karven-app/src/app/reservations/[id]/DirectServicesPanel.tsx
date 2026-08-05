@@ -22,7 +22,7 @@ import {
   supplierBucketLabel, lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
-import { mealTbaDraft, type TypicalMealOption } from "@/lib/reservation/typicalMealTba";
+import { mealTbaDraft, typicalMealOptionLabel, type TypicalMealOption } from "@/lib/reservation/typicalMealTba";
 import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";
 
 /** W3-004-A — three tones for one box.
@@ -198,9 +198,14 @@ export default function DirectServicesPanel(props: {
   const totalSale = active.reduce((s, l) => s + lineTotal(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price)), 0);
   const money = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  // ADDENDUM — `setMealPickId("")` sits beside `setPickId("")` in BOTH reset paths, and its absence
+  // was not cosmetic. A native <select> fires `change` only when the value CHANGES, so a selector
+  // left showing the meal that was just saved cannot re-emit that same meal: the operator picks it,
+  // nothing happens, and the control looks broken. It also lied about an empty draft — the row it
+  // named had already been saved and cleared away.
   function openNew() {
     setEditingId(""); setD(emptyServiceLineDraft(props.expectedPax));
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
+    setPickId(""); setMealPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
   function openEdit(l: ServiceLineRow) {
     setEditingId(l.id);
@@ -210,7 +215,7 @@ export default function DirectServicesPanel(props: {
       costBasis: (l.cost_basis as "pp" | "total") ?? "total", costQty: Number(l.cost_qty) || 1, costUnitPrice: Number(l.cost_unit_price) || 0,
       costCurrency: l.cost_currency || "USD", note: l.note ?? "",
     });
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
+    setPickId(""); setMealPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
 
   /** Quick-pick from the extra-services catalog: prefills name, category (when the catalog's
@@ -510,8 +515,14 @@ export default function DirectServicesPanel(props: {
               </span>
               <select value={mealPickId} onChange={(e) => applyMealPick(e.target.value)} className={inp + " w-full"} aria-describedby="direct-mealpick-note">
                 <option value="">— add a typical meal as “… - TBA” —</option>
+                {/* ADDENDUM — the label now carries the country when the catalogue row has one
+                    (`Local set lunch · AZ`). A tenant running Azerbaijan AND Georgia can hold two
+                    defaults whose labels are word-for-word identical, and this dropdown gave the
+                    operator nothing to choose between them by. The country only DISAMBIGUATES: the
+                    list is still unfiltered, and the country never reaches the saved service name —
+                    see typicalMealOptionLabel for why those are two separate functions. */}
                 {(props.mealDefaults ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>{(m.label && m.label.trim()) || m.meal_kind}</option>
+                  <option key={m.id} value={m.id}>{typicalMealOptionLabel(m)}</option>
                 ))}
               </select>
               <span className="mt-1 block text-[11px] text-slate-500">
