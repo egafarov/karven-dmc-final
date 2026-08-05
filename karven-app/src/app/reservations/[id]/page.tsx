@@ -129,12 +129,25 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // PR-2 — the Services panel needs the supplier directory (category-filtered picker with a
   // show-all fallback) and the extra-services catalog (quick-pick prefill). Fetched ONLY when
   // direct, so quote-based pages keep issuing ZERO extra queries (same doctrine as above).
-  const [{ data: directSuppliers }, { data: directCatalog }] = direct
+  // …and the typical-meal LABELS for the "… - TBA" quick-add. The column list is the safety
+  // property, not a convenience: `price_pp` and `currency` are NOT selected, so the accounting
+  // value never reaches the browser and cannot be copied into a sale price. A direct service line
+  // has no settable sell currency (0073 derives it from the reservation), so a meal default priced
+  // in AZN/GEL would otherwise be redenominated as USD/EUR. Labels only — see
+  // lib/reservation/typicalMealTba. Fetched ONLY when direct, like the two above.
+  const [{ data: directSuppliers }, { data: directCatalog }, { data: directMealLabels }] = direct
     ? await Promise.all([
         supabase.from("supplier").select("id, name, category, city, active").order("name"),
         supabase.from("extra_service").select("id, name, supplier, city, type, unit, cost, currency").eq("active", true).order("type").order("name"),
+        // ADDENDUM — `country` joins the safe, non-money column list so the picker can tell an
+        // Azerbaijan default apart from an identically-labelled Georgian one. It is a text
+        // disambiguator, NOT a filter: the query is deliberately still unscoped by country/office,
+        // because hiding rows an operator may legitimately want is a worse failure than a long list.
+        // `price_pp` and `currency` remain unselected — see lib/reservation/typicalMealTba for why
+        // letting either reach the browser would silently redenominate money.
+        supabase.from("meal_price_default").select("id, meal_kind, label, country").eq("active", true).order("meal_kind").order("label"),
       ])
-    : [{ data: null }, { data: null }];
+    : [{ data: null }, { data: null }, { data: null }];
 
   // names for any supplier referenced by a cost line or a supplier payment (depends on the batch above)
   const supIds = [...new Set([...(costs ?? []).map((c) => c.supplier_id), ...(supplierPayments ?? []).map((p) => p.supplier_id)].filter(Boolean))] as string[];
@@ -422,6 +435,13 @@ export default async function ReservationDetailPage({ params }: { params: Promis
             unit: String((c.unit as string | null) ?? "PG").toUpperCase(),
             cost: Number(c.cost) || 0,
             currency: String((c.currency as string | null) ?? "USD").toUpperCase(),
+          }))}
+          mealDefaults={(directMealLabels ?? []).map((m) => ({
+            id: m.id as string,
+            meal_kind: String((m.meal_kind as string | null) ?? "Both"),
+            label: (m.label as string | null) ?? null,
+            country: (m.country as string | null) ?? null,
+            // No price_pp / currency — they were never selected, so there is nothing to pass on.
           }))}
           canSaveCatalog={["admin", "master", "supervisor"].includes(role)}
           locked={!moneyEditable || cancelled || r.status === "archived"}

@@ -308,8 +308,11 @@ describe("W3-003 — the picker stays on public.supplier ids and keeps its selec
   });
 
   it("the supplier query is still gated behind `direct` — quote pages issue no extra query", () => {
-    expect(detailPage).toContain("const [{ data: directSuppliers }, { data: directCatalog }] = direct");
-    expect(detailPage).toContain(": [{ data: null }, { data: null }];");
+    // The rule is the GUARD, not the batch length. The typical-meal quick-add added a third read
+    // inside the same `direct ?`, so the pin follows the guard — and still fails the moment any of
+    // those reads escapes it onto the quote path, which is what this test is actually for.
+    expect(detailPage).toContain("const [{ data: directSuppliers }, { data: directCatalog }, { data: directMealLabels }] = direct");
+    expect(detailPage).toContain(": [{ data: null }, { data: null }, { data: null }];");
   });
 
   it("the active and category stages keep an already-selected supplier visible", () => {

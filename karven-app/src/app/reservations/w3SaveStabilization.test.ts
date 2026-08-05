@@ -223,9 +223,12 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
 });
 
 describe("W3-002/004-A — nothing outside the save path moved", () => {
-  it("the reservation detail page is untouched, so quote-based pages still issue no extra query", () => {
-    expect(detailPage).toContain("const [{ data: directSuppliers }, { data: directCatalog }] = direct");
-    expect(detailPage).toContain(": [{ data: null }, { data: null }];");
+  it("the reservation detail page keeps its direct-only guard, so quote pages still issue no extra query", () => {
+    // W3-002/004-A cares that the quote path stays query-free, not that the batch has exactly two
+    // entries. The typical-meal quick-add added a third read INSIDE the same guard; the title and
+    // the pin now say that, rather than claiming the page is untouched when it is not.
+    expect(detailPage).toContain("const [{ data: directSuppliers }, { data: directCatalog }, { data: directMealLabels }] = direct");
+    expect(detailPage).toContain(": [{ data: null }, { data: null }, { data: null }];");
   });
 
   it("the PR #77 supplier picker survives unchanged", () => {

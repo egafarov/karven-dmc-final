@@ -22,6 +22,7 @@ import {
   supplierBucketLabel, lineTotal, effectiveQty, emptyServiceLineDraft, validateServiceLineDraft,
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
+import { mealTbaDraft, typicalMealOptionLabel, type TypicalMealOption } from "@/lib/reservation/typicalMealTba";
 import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";
 
 /** W3-004-A — three tones for one box.
@@ -65,12 +66,16 @@ const MSG_ASSERTIVE = (isErr: boolean, isWarn: boolean) => isErr || isWarn;
 const MSG_SR_PREFIX = (isErr: boolean, isWarn: boolean) => (isErr ? "Refused. " : isWarn ? "Not confirmed. " : "");
 
 export interface DirectSupplierOpt { id: string; name: string; category: string; city: string | null; active: boolean }
+/** Meal defaults reduced to a NAME picker — no price, no currency; see lib/reservation/typicalMealTba. */
+export type DirectMealOpt = TypicalMealOption;
 export interface ExtraCatalogOpt { id: string; name: string; supplier: string | null; city: string | null; type: string | null; unit: string; cost: number; currency: string }
 
 export default function DirectServicesPanel(props: {
   reservationId: string;
   saleCurrency: string;
   expectedPax: number | null;
+  /** Typical-meal LABELS for the TBA quick-add. Deliberately price-free (see typicalMealTba). */
+  mealDefaults?: DirectMealOpt[];
   lines: ServiceLineRow[];
   suppliers: DirectSupplierOpt[];
   catalog: ExtraCatalogOpt[];
@@ -119,6 +124,7 @@ export default function DirectServicesPanel(props: {
   const [showAllSuppliers, setShowAllSuppliers] = useState(false);
   const [supplierSearch, setSupplierSearch] = useState("");
   const [pickId, setPickId] = useState("");
+  const [mealPickId, setMealPickId] = useState("");
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   const set = <K extends keyof ServiceLineDraft>(k: K, v: ServiceLineDraft[K]) => setD((p) => ({ ...p, [k]: v }));
 
@@ -192,9 +198,14 @@ export default function DirectServicesPanel(props: {
   const totalSale = active.reduce((s, l) => s + lineTotal(l.sell_basis, Number(l.sell_qty), Number(l.sell_unit_price)), 0);
   const money = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  // ADDENDUM — `setMealPickId("")` sits beside `setPickId("")` in BOTH reset paths, and its absence
+  // was not cosmetic. A native <select> fires `change` only when the value CHANGES, so a selector
+  // left showing the meal that was just saved cannot re-emit that same meal: the operator picks it,
+  // nothing happens, and the control looks broken. It also lied about an empty draft — the row it
+  // named had already been saved and cleared away.
   function openNew() {
     setEditingId(""); setD(emptyServiceLineDraft(props.expectedPax));
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
+    setPickId(""); setMealPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
   function openEdit(l: ServiceLineRow) {
     setEditingId(l.id);
@@ -204,7 +215,7 @@ export default function DirectServicesPanel(props: {
       costBasis: (l.cost_basis as "pp" | "total") ?? "total", costQty: Number(l.cost_qty) || 1, costUnitPrice: Number(l.cost_unit_price) || 0,
       costCurrency: l.cost_currency || "USD", note: l.note ?? "",
     });
-    setPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
+    setPickId(""); setMealPickId(""); setSaveToCatalog(false); setShowAllSuppliers(false); setSupplierSearch(""); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
   }
 
   /** Quick-pick from the extra-services catalog: prefills name, category (when the catalog's
@@ -365,6 +376,20 @@ export default function DirectServicesPanel(props: {
   // refresh during a hanging save can flip it while the editor is open. The unconfirmed
   // "this may already be on the reservation" line then rendered nowhere at all — the one message
   // whose loss costs a duplicate service line.
+  /** TYPICAL MEAL / TBA quick-add. Fills the OPEN draft and stops there: no save, no second line,
+   *  no bulk seeding. The operator still presses Save like any other service line, which is what
+   *  keeps this a planning aid rather than a way to mint rows nobody reviewed.
+   *  It writes a NAME and a category. It cannot write a price: the option it receives has none —
+   *  see lib/reservation/typicalMealTba for why copying one would redenominate money. */
+  function applyMealPick(id: string) {
+    setMealPickId(id);
+    const o = (props.mealDefaults ?? []).find((m) => m.id === id);
+    if (!o) return;
+    setD((cur) => mealTbaDraft(cur, o));
+    setOkVerify(false); setOk(null); setMsgErr(false); setMsgWarn(false);
+    setMsg("Planned meal added to the form. Enter the sale price, then Save — the restaurant stays unassigned.");
+  }
+
   const editorOpen = !props.locked && editingId !== null;
   const msgBox = msg ? (
     <div key={msgState.seq} className={`mt-3 rounded-lg border px-3 py-2 text-sm ${MSG_TONE(msgErr, msgWarn)}`}>
@@ -478,6 +503,32 @@ export default function DirectServicesPanel(props: {
                 <option value="">— type manually or pick a catalog service —</option>
                 {props.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}{c.city ? ` · ${c.city}` : ""} ({c.currency} {money(Number(c.cost) || 0)}/{c.unit})</option>)}
               </select>
+            </label>
+          )}
+
+          {editingId === "" && (props.mealDefaults ?? []).length > 0 && (
+            <label className="mb-3 block">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Planned meal · restaurant not chosen yet (optional)</span>
+              <span id="direct-mealpick-note" className="sr-only">
+                Choosing a meal replaces the service name and sets the category to Restaurant. It does not choose a
+                restaurant and does not set any price — enter the sale price yourself before saving.
+              </span>
+              <select value={mealPickId} onChange={(e) => applyMealPick(e.target.value)} className={inp + " w-full"} aria-describedby="direct-mealpick-note">
+                <option value="">— add a typical meal as “… - TBA” —</option>
+                {/* ADDENDUM — the label now carries the country when the catalogue row has one
+                    (`Local set lunch · AZ`). A tenant running Azerbaijan AND Georgia can hold two
+                    defaults whose labels are word-for-word identical, and this dropdown gave the
+                    operator nothing to choose between them by. The country only DISAMBIGUATES: the
+                    list is still unfiltered, and the country never reaches the saved service name —
+                    see typicalMealOptionLabel for why those are two separate functions. */}
+                {(props.mealDefaults ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>{typicalMealOptionLabel(m)}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Adds a named placeholder line only. No restaurant is assigned and no price is filled in, so Restaurants
+                stays unresolved until a real restaurant is assigned and confirmed.
+              </span>
             </label>
           )}
 
