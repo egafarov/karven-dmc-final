@@ -45,9 +45,8 @@
 
 import { actionContext } from "@/lib/supabase/actionContext";
 import { mergeHeaderIntoSnapshot, type HeaderFieldsPatch } from "@/lib/reservation/header";
-import { safeDatabaseMessage } from "@/lib/ui/saveOutcome";
 import {
-  HEADER_READ_FAILED, HEADER_NOT_PERMITTED, HEADER_LOCKED_STATUS,
+  HEADER_READ_FAILED, HEADER_NOT_PERMITTED, HEADER_LOCKED_STATUS, HEADER_SAVE_REFUSED,
 } from "@/lib/reservation/headerSave";
 
 /**
@@ -84,7 +83,16 @@ export async function updateHeaderFields(
     // back. No SQLSTATE means we would be guessing — and the guess that tells an operator their
     // work is definitely gone, when it may be saved, is the one this refuses to make. It is
     // thrown rather than returned precisely so it lands in the caller's amber branch.
-    if (String(eu.code ?? "")) return safeDatabaseMessage(eu.message);
+    //
+    // ADDENDUM (Revisor MAJOR): the coded branch used to return `safeDatabaseMessage(eu.message)`.
+    // That helper masks a FIXED LIST of Postgres fragments and passes anything unrecognised
+    // through — which for real operational failures means most of them: statement/lock timeout,
+    // "sorry, too many clients already", a closed connection, an aborted transaction, a full
+    // disk. `eu.message` is no longer read at all, so the guarantee no longer rests on a word
+    // list. Nothing authored is lost: the only `raise` reachable from an UPDATE of this table is
+    // 0070's RESERVATION_RETURN_HOME_MIXED_UPDATE, gated on `return_home_date` changing (this
+    // statement writes `snapshot` alone) and a machine token rather than an operator sentence.
+    if (String(eu.code ?? "")) return HEADER_SAVE_REFUSED;
     throw new Error("HEADER_SAVE_LOST_ANSWER");
   }
   // The server answered with an empty set: a decision (RLS matched no updatable row), not a

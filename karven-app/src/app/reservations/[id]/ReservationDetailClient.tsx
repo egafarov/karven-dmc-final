@@ -34,6 +34,7 @@ import PageHeader from "@/components/nav/PageHeader";
 import { addSupplierPayment, voidReservationPayment } from "../paymentActions";
 import { addTraveler, updateTraveler, deleteTraveler } from "../travelerActions";
 import { generateDaysFromSnapshot, addDay, updateDay, deleteDay } from "../dayActions";
+import { DAY_PLAN_UNCONFIRMED } from "@/lib/reservation/dayPlanSpan";
 import { roomingList } from "@/lib/reservation/rooming";
 import NotesActivity, { type NoteRow, type AuditRow } from "./NotesActivity";
 import ReservationHeader, { type HeaderData } from "./ReservationHeader";
@@ -519,8 +520,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // "could not complete" and no idea what to fix. dayActions.ts documented that limit and said the
   // fix "needs a change in the CALLER" — this is that change. Thrown from the browser, the string
   // crosses no boundary, so `wrap` prints it verbatim in its red box.
+  //
+  // ADDENDUM (Revisor MINOR-1) — a LOST ANSWER on the insert is amber, not red.
+  // `generateDaysFromSnapshot` throws when the INSERT came back with no SQLSTATE, which means the
+  // rows MAY be on the record. `wrap`'s only amber path is the hold-specific `SAVED_BUT` prefix,
+  // so every throw used to arrive RED — "this failed" for a case where days may well have been
+  // created, which is how an operator is taught to press the button again. Reusing `SAVED_BUT`
+  // would put hold vocabulary on a day plan, and widening `wrap` would retone every other panel
+  // that shares it. So this one case is caught HERE and the amber state is set directly; the
+  // function then returns normally, because re-throwing would hand `wrap` its red branch back.
+  // `wrap` clears the message box before calling this and never writes to it except in its own
+  // catch, so what is set here survives — and its `finally` still refreshes the route.
   const genDays = () => wrap(async () => {
-    const res = await generateDaysFromSnapshot(r.id);
+    let res: Awaited<ReturnType<typeof generateDaysFromSnapshot>>;
+    try {
+      res = await generateDaysFromSnapshot(r.id);
+    } catch {
+      setMsg(DAY_PLAN_UNCONFIRMED); setMsgErr(false); setMsgWarn(true);
+      return;
+    }
     if (res.refusal) throw new Error(res.refusal);
     setMsg(res.created ? `Generated ${res.created}-day skeleton from the booking.` : "Day plan already exists.");
   });

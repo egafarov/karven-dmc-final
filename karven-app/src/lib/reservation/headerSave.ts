@@ -49,6 +49,26 @@ export const HEADER_NOT_PERMITTED =
 export const HEADER_LOCKED_STATUS =
   "Header fields cannot be edited on a cancelled or archived reservation. Nothing was saved.";
 
+/** ADDENDUM (Revisor MAJOR) — the DECIDED database refusal, authored end to end.
+ *
+ *  This path used to return `safeDatabaseMessage(eu.message)`. That helper is a HEURISTIC: it
+ *  masks a fixed list of Postgres fragments and passes everything else through so our own
+ *  `raise`d sentences survive. Run against realistic operational failures it lets ten of twelve
+ *  through verbatim — "canceling statement due to statement timeout", "sorry, too many clients
+ *  already", "server closed the connection unexpectedly", "current transaction is aborted…",
+ *  "could not extend file …: No space left on device". None of those is anything an operator can
+ *  act on, and the PR that introduced this path claimed the opposite of what it did.
+ *
+ *  The heuristic is only worth its risk where an AUTHORED message is actually reachable. On THIS
+ *  statement it is not: the sole `raise` reachable from an UPDATE of public.reservation is
+ *  `RESERVATION_RETURN_HOME_MIXED_UPDATE` (0070), which is gated on `return_home_date` changing —
+ *  a snapshot-only update cannot reach it — and is a machine token rather than an operator
+ *  sentence anyway. 0037's archived-edit lock does not cover this table. So nothing is lost by
+ *  authoring the sentence outright, and the guarantee stops depending on a word list. */
+export const HEADER_SAVE_REFUSED =
+  "KARVEN could not save this change. Nothing was saved. " +
+  "Reload the reservation and check the field before entering it again.";
+
 /** The AMBER sentence, chosen by the browser when the action threw. Says neither "nothing was
  *  saved" nor "try again": re-typing this field cannot duplicate money the way a second cost line
  *  can, but claiming the save definitely failed is still a statement this code cannot support, and
@@ -63,3 +83,27 @@ export const HEADER_SAVED = "Saved.";
 /** The three fields this header may write. Anything else is ignored server-side. */
 export const HEADER_FIELDS = ["route", "flightsArrival", "flightsDeparture"] as const;
 export type HeaderField = (typeof HEADER_FIELDS)[number];
+
+/** ADDENDUM (Revisor MINOR-2) — the operator-facing name of each field.
+ *
+ *  The three inputs share ONE message region, so "Saved." on its own did not say WHAT was saved.
+ *  That is worst exactly where it matters: saves are queued, so tabbing quickly through all three
+ *  produces three messages in the same box in sequence, and an unlabelled refusal among them left
+ *  the operator unable to tell which value had not landed — with the failed field still showing
+ *  their typed text, because local state is deliberately not rolled back.
+ *
+ *  The wording matches each field's visible <Cell> label and its `aria-label`, so the message and
+ *  the box it refers to cannot be read as two different things. */
+export const HEADER_FIELD_LABEL: Readonly<Record<HeaderField, string>> = {
+  route: "Route",
+  flightsArrival: "Arrival flight",
+  flightsDeparture: "Departure flight",
+};
+
+/** `Route: Saved.` — one place builds this, so a tone can never be labelled inconsistently.
+ *  An unknown key degrades to the bare sentence rather than printing a raw state name at an
+ *  operator: a wrong label is worse than none. */
+export function headerFieldMessage(field: HeaderField, message: string): string {
+  const label = HEADER_FIELD_LABEL[field];
+  return label ? `${label}: ${message}` : message;
+}

@@ -127,10 +127,12 @@ describe("failures reach the operator instead of being swallowed", () => {
   });
 
   it("every branch of the save sets a message - there is no silent path left", () => {
+    // ADDENDUM (MINOR-2): every sentence is now wrapped in `headerFieldMessage(field, …)` so the
+    // shared message box says WHICH field it means. The tones are unchanged.
     const u = U();
-    expect(u, "refused").toContain('setMsg(refusal); setTone("refused");');
-    expect(u, "saved").toContain('setMsg(HEADER_SAVED); setTone("ok");');
-    expect(u, "unconfirmed").toContain('setMsg(HEADER_SAVE_UNCONFIRMED); setTone("unconfirmed");');
+    expect(u, "refused").toContain('setMsg(headerFieldMessage(field, refusal)); setTone("refused");');
+    expect(u, "saved").toContain('setMsg(headerFieldMessage(field, HEADER_SAVED)); setTone("ok");');
+    expect(u, "unconfirmed").toContain('setMsg(headerFieldMessage(field, HEADER_SAVE_UNCONFIRMED)); setTone("unconfirmed");');
     // Three tones set, and the only setMsg(null) is the deliberate clear at the start of a save.
     expect((u.match(/setMsg\(/g) ?? []).length, "three outcomes + one clear").toBe(4);
     expect(u).toContain("setMsg(null);");
@@ -150,8 +152,8 @@ describe("failures reach the operator instead of being swallowed", () => {
 
   it("a refusal is RED and a lost answer is AMBER - never the other way round", () => {
     const u = U();
-    const refused = u.indexOf('setMsg(refusal); setTone("refused");');
-    const unconfirmed = u.indexOf('setMsg(HEADER_SAVE_UNCONFIRMED); setTone("unconfirmed");');
+    const refused = u.indexOf('setMsg(headerFieldMessage(field, refusal)); setTone("refused");');
+    const unconfirmed = u.indexOf('setMsg(headerFieldMessage(field, HEADER_SAVE_UNCONFIRMED)); setTone("unconfirmed");');
     expect(refused, "the refusal is set in the RETURN branch").toBeGreaterThan(-1);
     expect(unconfirmed, "the amber is set in the CATCH branch").toBeGreaterThan(refused);
     // The catch is what turns an unusable answer amber. If the amber ever moved out of the catch,
@@ -166,14 +168,20 @@ describe("failures reach the operator instead of being swallowed", () => {
 /* ─────────── 3. no raw database text, on any path ─────────── */
 
 describe("no raw Postgres / PostgREST text can reach the screen", () => {
-  it("the action never echoes a driver message unsanitised", () => {
+  it("the action never reads a driver message AT ALL", () => {
+    // ADDENDUM (Revisor MAJOR). This used to allow exactly one `.message`, routed through
+    // `safeDatabaseMessage`. That was not good enough and the count made it look as if it were:
+    // the helper masks a FIXED LIST of Postgres fragments and passes everything else through, so
+    // a statement timeout, "sorry, too many clients already", a closed connection or an aborted
+    // transaction all reached the operator verbatim (proved by execution in the block below).
+    // The count is now ZERO — the guarantee is structural instead of heuristic.
     const a = A();
     expect(a, "the old raw throw").not.toContain("new Error(error.message)");
     expect(a).not.toContain("new Error(eu.message)");
-    expect(a, "any bare .message echo").not.toMatch(/(?:return|throw new Error\()\s*e[a-z]*\.message/);
-    // The one place a database message is touched at all, it goes through the sanitiser.
-    expect(a).toContain("return safeDatabaseMessage(eu.message);");
-    expect((a.match(/\.message/g) ?? []).length, "exactly one, and it is the sanitised one").toBe(1);
+    expect(a, "no driver message is read on any path").not.toMatch(/\.message/);
+    expect((a.match(/\.message/g) ?? []).length, "zero, not one").toBe(0);
+    expect(a, "and the heuristic is no longer imported").not.toContain("safeDatabaseMessage");
+    expect(a, "nor anything else from the sanitiser module").not.toContain("saveOutcome");
   });
 
   it("the authored sentences name nothing internal", () => {
@@ -246,7 +254,7 @@ describe("the authored sentences say what happened and what to do", () => {
 describe("CC-26 - a lost answer is not a refusal", () => {
   it("the SQLSTATE is what decides, and only a coded error is reported as a decision", () => {
     const a = A();
-    expect(a).toContain('if (String(eu.code ?? "")) return safeDatabaseMessage(eu.message);');
+    expect(a).toContain('if (String(eu.code ?? "")) return HEADER_SAVE_REFUSED;');
     expect(a, "no code -> thrown, so the caller shows amber").toContain('throw new Error("HEADER_SAVE_LOST_ANSWER");');
   });
 
@@ -272,8 +280,8 @@ describe("CC-26 - a lost answer is not a refusal", () => {
   it("the caller reads that contract the same way round", () => {
     const u = U();
     expect(u).toContain("const refusal = await updateHeaderFields(h.reservationId, patch);");
-    expect(u, "a returned string is a refusal").toContain("if (refusal) { setMsg(refusal);");
-    expect(u, "and no string means saved").toContain("else { setMsg(HEADER_SAVED);");
+    expect(u, "a returned string is a refusal").toContain("if (refusal) { setMsg(headerFieldMessage(field, refusal));");
+    expect(u, "and no string means saved").toContain("else { setMsg(headerFieldMessage(field, HEADER_SAVED));");
   });
 });
 
@@ -358,5 +366,165 @@ describe("concurrent and dropped saves", () => {
     expect(U()).toContain("if (!h.editable) return;");
     expect(A(), "and the server enforces it too, independently of the screen")
       .toContain('if (r.status === "cancelled" || r.status === "archived") return HEADER_LOCKED_STATUS;');
+  });
+});
+
+// ================================================================================================
+// ADDENDUM (Revisor: one MAJOR, one MINOR)
+//
+// MAJOR — the coded-error branch returned `safeDatabaseMessage(eu.message)`, and the PR claimed
+// that made the path authored. It did not. `safeDatabaseMessage` masks a FIXED LIST of Postgres
+// fragments (DB_INTERNAL_SIGNS) and passes ANYTHING ELSE through unchanged, so that it can let our
+// own `raise`d sentences survive. Realistic operational failures are not on that list. The tests
+// below EXECUTE the shipped helper against real Postgres wording rather than arguing about it.
+//
+// The heuristic is only worth its risk where an authored message is actually reachable — and on a
+// snapshot-only UPDATE of public.reservation none is: the only `raise` in reach is 0070's
+// RESERVATION_RETURN_HOME_MIXED_UPDATE, gated on `return_home_date` changing, and a machine token
+// rather than an operator sentence. That is asserted from the migrations below, because "nothing
+// authored is reachable" is the whole justification for dropping the allow-list.
+//
+// MINOR-2 — the three inputs share one message box and it never said WHICH field it meant.
+// ================================================================================================
+
+import { safeDatabaseMessage, DB_REFUSAL_TEXT } from "../../lib/ui/saveOutcome";
+import { HEADER_SAVE_REFUSED, HEADER_FIELD_LABEL, headerFieldMessage } from "../../lib/reservation/headerSave";
+
+/** Postgres/PostgREST wording an operator can do nothing with. Every one is a real server string. */
+const REAL_DB_MESSAGES: ReadonlyArray<readonly [string, string]> = [
+  ["statement timeout", "canceling statement due to statement timeout"],
+  ["lock timeout", "canceling statement due to lock timeout"],
+  ["too many clients", "sorry, too many clients already"],
+  ["connection closed", "server closed the connection unexpectedly"],
+  ["connection terminated", "terminating connection due to administrator command"],
+  ["transaction aborted", "current transaction is aborted, commands ignored until end of transaction block"],
+  ["idle-in-transaction", "terminating connection due to idle-in-transaction timeout"],
+  ["out of memory", "out of memory for query result"],
+  ["disk full", 'could not extend file "base/16384/2619": No space left on device'],
+  ["ssl closed", "SSL connection has been closed unexpectedly"],
+  ["RLS", 'new row violates row-level security policy for table "reservation"'],
+  ["check violation", 'new row for relation "reservation" violates check constraint "reservation_status_check"'],
+];
+
+describe("ADDENDUM MAJOR — the coded branch is authored, not heuristically sanitised", () => {
+  it("PROOF the heuristic was not enough: most real Postgres text passes straight through it", () => {
+    // This is the finding, executed. If a future change to DB_INTERNAL_SIGNS ever made
+    // safeDatabaseMessage total, this test would fail and tell the next reader the constraint has
+    // changed — which is exactly the signal wanted, not a nuisance.
+    const leaked = REAL_DB_MESSAGES.filter(([, m]) => safeDatabaseMessage(m) !== DB_REFUSAL_TEXT);
+    expect(leaked.length, `these reach the operator verbatim: ${leaked.map(([n]) => n).join(", ")}`).toBeGreaterThan(0);
+    // Named individually so the failure message is useful, not just a count.
+    for (const name of ["statement timeout", "too many clients", "connection closed", "transaction aborted"]) {
+      const [, msg] = REAL_DB_MESSAGES.find(([n]) => n === name)!;
+      expect(safeDatabaseMessage(msg), `${name} is NOT masked by the heuristic`).toBe(msg);
+    }
+  });
+
+  it("...so the header no longer uses it - the coded branch returns one authored sentence", () => {
+    const a = A();
+    expect(a).toContain('if (String(eu.code ?? "")) return HEADER_SAVE_REFUSED;');
+    expect(a, "the heuristic is gone from this module").not.toContain("safeDatabaseMessage");
+    expect(a, "and so is any read of the driver message").not.toMatch(/\.message/);
+  });
+
+  it("NONE of those strings can be the returned sentence, because none of them is reachable", () => {
+    // The structural form of the guarantee: the only value this branch can return is a constant.
+    for (const [name, msg] of REAL_DB_MESSAGES) {
+      expect(HEADER_SAVE_REFUSED, `${name} must not be echoed`).not.toContain(msg);
+      expect(msg.includes(HEADER_SAVE_REFUSED), `${name}`).toBe(false);
+    }
+  });
+
+  it("the authored refusal says what happened, what to do, and nothing internal", () => {
+    expect(HEADER_SAVE_REFUSED).toContain("Nothing was saved.");
+    expect(HEADER_SAVE_REFUSED.toLowerCase()).toContain("reload");
+    for (const leak of [
+      "timeout", "connection", "transaction", "postgres", "postgrest", "pgrst", "sqlstate",
+      "policy", "constraint", "relation", "supabase", "snapshot", "null", "undefined", "socket",
+    ]) expect(HEADER_SAVE_REFUSED.toLowerCase(), `leaks "${leak}"`).not.toContain(leak);
+  });
+
+  it("it is distinct from the amber sentence - a decision must not read like a lost answer", () => {
+    expect(HEADER_SAVE_REFUSED).not.toBe(HEADER_SAVE_UNCONFIRMED);
+    expect(HEADER_SAVE_REFUSED, "red states it plainly").toContain("Nothing was saved.");
+    expect(HEADER_SAVE_UNCONFIRMED, "amber must never claim that").not.toContain("Nothing was saved.");
+    expect(HEADER_SAVE_UNCONFIRMED.toLowerCase()).toContain("cannot confirm");
+  });
+
+  it("dropping the allow-list lost nothing: no authored message is reachable on this UPDATE", () => {
+    // The justification, asserted from the migrations rather than remembered. If someone later
+    // adds a trigger that DOES raise an operator sentence on this table, this test fails and the
+    // decision gets revisited instead of silently becoming wrong.
+    const mig = (f: string) => readFileSync(join(SRC, "..", "supabase", "migrations", f), "utf8");
+    const m70 = mig("0070_partner_payment_return_home.sql");
+    // (a) the sole reachable raise is gated on return_home_date CHANGING…
+    expect(m70).toContain("if new.return_home_date is distinct from old.return_home_date");
+    expect(m70).toContain("raise exception 'RESERVATION_RETURN_HOME_MIXED_UPDATE'");
+    // …and this action writes `snapshot` alone, so it cannot move return_home_date.
+    expect(A()).toContain(".update({ snapshot: merged })");
+    expect(A(), "no other column is ever written by this action").not.toContain("return_home_date");
+    // (b) …and even if it fired it is a MACHINE TOKEN, not an operator sentence: no spaces, no
+    // punctuation, nothing to read. Masking it costs the operator nothing.
+    expect("RESERVATION_RETURN_HOME_MIXED_UPDATE").toMatch(/^[A-Z_]+$/);
+    // (c) 0037's archived-edit lock does not cover this table at all.
+    const m37 = mig("0037_archived_financial_lock.sql");
+    const arr = (m37.match(/array\[([^\]]*)\]/i) ?? [])[1] ?? "";
+    expect(arr, "the archived lock covers the child tables, not reservation").not.toMatch(/'reservation'/);
+    expect(arr, "non-vacuity: it really does list the child tables").toContain("reservation_cost");
+  });
+});
+
+describe("ADDENDUM MINOR-2 — the message names the field it belongs to", () => {
+  it("every field has a label, and it matches what the operator sees on screen", () => {
+    expect(HEADER_FIELD_LABEL.route).toBe("Route");
+    expect(HEADER_FIELD_LABEL.flightsArrival).toBe("Arrival flight");
+    expect(HEADER_FIELD_LABEL.flightsDeparture).toBe("Departure flight");
+    // The same words the <Cell> headings and the aria-labels use — one vocabulary, not two.
+    const u = U();
+    for (const label of Object.values(HEADER_FIELD_LABEL)) {
+      expect(u, `"${label}" must exist on screen for the message to point at`).toContain(label);
+    }
+    expect(Object.keys(HEADER_FIELD_LABEL).sort()).toEqual([...HEADER_FIELDS].sort());
+  });
+
+  it("builds `Route: Saved.`", () => {
+    expect(headerFieldMessage("route", HEADER_SAVED)).toBe("Route: Saved.");
+    expect(headerFieldMessage("flightsArrival", HEADER_SAVED)).toBe("Arrival flight: Saved.");
+    expect(headerFieldMessage("flightsDeparture", HEADER_SAVED)).toBe("Departure flight: Saved.");
+  });
+
+  it("labels all THREE tones, not just the happy one", () => {
+    for (const field of HEADER_FIELDS) {
+      for (const body of [HEADER_SAVED, HEADER_SAVE_REFUSED, HEADER_SAVE_UNCONFIRMED, HEADER_NOT_PERMITTED]) {
+        const out = headerFieldMessage(field, body);
+        expect(out.startsWith(HEADER_FIELD_LABEL[field] + ": "), `${field} / ${body.slice(0, 24)}`).toBe(true);
+        expect(out, "the sentence itself is untouched").toContain(body);
+      }
+    }
+  });
+
+  it("the UI routes all three outcomes through it", () => {
+    const u = U();
+    expect(u, "refused").toContain("setMsg(headerFieldMessage(field, refusal));");
+    expect(u, "saved").toContain("setMsg(headerFieldMessage(field, HEADER_SAVED));");
+    expect(u, "unconfirmed").toContain("setMsg(headerFieldMessage(field, HEADER_SAVE_UNCONFIRMED));");
+    // No unlabelled setMsg survives except the deliberate clear at the start of a save.
+    expect((u.match(/setMsg\(headerFieldMessage\(/g) ?? []).length, "all three").toBe(3);
+    expect((u.match(/setMsg\(/g) ?? []).length, "three labelled + one clear").toBe(4);
+  });
+
+  it("an unrecognised field degrades to the bare sentence, never a raw state name", () => {
+    expect(headerFieldMessage("nope" as never, HEADER_SAVED)).toBe(HEADER_SAVED);
+    expect(headerFieldMessage("nope" as never, HEADER_SAVED)).not.toContain("nope");
+  });
+
+  it("the queue is untouched - labelling must not have changed the save ordering", () => {
+    const u = U();
+    expect(u).toContain("chain.current = chain.current.then(() => runSave(field, patch));");
+    expect(u).toContain("const chain = useRef<Promise<void>>(Promise.resolve());");
+    expect(u, "still no drop-on-busy guard").not.toMatch(/if\s*\(\s*(busy|saving)\s*\)\s*return\s*;/);
+    // `field` really is the queued argument, so the label can never describe a different save.
+    expect(u).toContain("function save(field: HeaderField, patch:");
+    expect(u).toContain("async function runSave(field: HeaderField, patch:");
   });
 });

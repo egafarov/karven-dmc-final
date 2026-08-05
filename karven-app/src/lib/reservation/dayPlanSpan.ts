@@ -35,6 +35,24 @@
 
 import { inclusiveDays } from "../pricing-range/dateRange";
 
+/** ADDENDUM (Revisor MINOR-1) — the AMBER sentence for a lost answer on "Generate skeleton".
+ *
+ *  `generateDaysFromSnapshot` throws when the INSERT came back with no SQLSTATE, which means the
+ *  rows MAY be on the record. Its caller is the shared `wrap`, whose only amber path is the
+ *  hold-specific `SAVED_BUT` prefix — so every throw arrived RED, reading as "this failed" for a
+ *  case where days may well have been created. Reusing `SAVED_BUT` here would put hold vocabulary
+ *  on a day plan; widening `wrap` would change the tone of every other panel that uses it. So the
+ *  caller catches this one case and renders amber itself, with this sentence.
+ *
+ *  It says neither of the two things it cannot know. Not "the plan was created" — nothing
+ *  confirmed that. Not "nothing was created" — that is the claim that makes an operator redo work
+ *  that already exists. What it CAN promise is that looking is safe and that pressing the button
+ *  again is not destructive: generation is idempotent, so a second press on a plan that did land
+ *  returns "Day plan already exists." rather than a duplicate set of days. */
+export const DAY_PLAN_UNCONFIRMED =
+  "KARVEN did not get an answer and cannot confirm whether the day plan was created. " +
+  "Reload the reservation and check its days before generating again.";
+
 /**
  * How many day rows a skeleton plan should have, or `null` when the booking does not say.
  *

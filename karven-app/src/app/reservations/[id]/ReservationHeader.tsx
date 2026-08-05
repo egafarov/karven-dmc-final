@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { updateHeaderFields } from "../headerActions";
-import { HEADER_SAVED, HEADER_SAVE_UNCONFIRMED, type HeaderField } from "@/lib/reservation/headerSave";
+import { HEADER_SAVED, HEADER_SAVE_UNCONFIRMED, headerFieldMessage, type HeaderField } from "@/lib/reservation/headerSave";
 
 export type HeaderFlag = { level: "red" | "amber"; text: string };
 export type HeaderBlackout = { name: string; from_date: string; to_date: string };
@@ -97,14 +97,19 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
     try {
       // Contract (headerActions.ts): null = written · string = the server DECIDED against it,
       // nothing written · throw = no usable answer, it MAY be written.
+      //
+      // ADDENDUM — every one of the three outcomes is now prefixed with the FIELD it belongs to
+      // ("Route: Saved."). The three inputs share one message box, and because saves are queued a
+      // quick tab through all three writes three messages into it in sequence; an unlabelled
+      // refusal among them left the operator unable to tell which value had not landed.
       const refusal = await updateHeaderFields(h.reservationId, patch);
-      if (refusal) { setMsg(refusal); setTone("refused"); }
-      else { setMsg(HEADER_SAVED); setTone("ok"); }
+      if (refusal) { setMsg(headerFieldMessage(field, refusal)); setTone("refused"); }
+      else { setMsg(headerFieldMessage(field, HEADER_SAVED)); setTone("ok"); }
     } catch {
       // Amber, and deliberately NOT red. A dropped socket or a 503 from a render is not the
       // database saying no — the value may well be on the record, and telling the operator it
       // definitely failed is how a screen teaches people to distrust it.
-      setMsg(HEADER_SAVE_UNCONFIRMED); setTone("unconfirmed");
+      setMsg(headerFieldMessage(field, HEADER_SAVE_UNCONFIRMED)); setTone("unconfirmed");
     } finally {
       // Refresh in `finally`: the write may have landed even on the path that threw, so the
       // stat grid must be re-read either way.
