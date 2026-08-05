@@ -63,7 +63,27 @@ export async function addSupplierPayment(reservationId: string, input: SupplierP
   // B2.3.4.2 (D1) — authorization only, runs BEFORE the write; amounts untouched.
   // PACK-D: the phase gate asks a business-DAY question; it now asks it about Baku, matching the
   // client-payment path moved in PACK-A. The guard, its arguments and their order are unchanged.
-  assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());
+  //
+  // ── A-008 SLICE 1 ADDENDUM (Revisor MAJOR) ──────────────────────────────────────────────────
+  // This guard runs BEFORE the insert and refuses deterministically: "The tour has started — only
+  // Admin/Master/Finance can record payments now." Moving this action onto `wrapMoney` in the
+  // parent commit made that sentence AMBER, because wrapMoney treats anything unmarked as a lost
+  // answer — so a plain authorization refusal told the operator their payment "may already be
+  // recorded on this reservation". That is false: no INSERT was attempted, and it sends someone to
+  // hunt a payments table for a row that cannot be there.
+  //
+  // Marked HERE and not in moneyGuards.ts, deliberately. That module is shared with screens whose
+  // wrapper prints `e.message` verbatim and decodes no marker, so marking it at the definition
+  // would show them a literal "KARVEN_REFUSED:" prefix. Wrapping at the call site keeps the blast
+  // radius to the one save path that needs it — the same reasoning serviceLineActions gives for
+  // marking `actionContext` locally rather than at its definition.
+  //
+  // The RULE is untouched: same guard, same arguments, same order, same sentence. Only its tone.
+  try {
+    assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());
+  } catch (e) {
+    throw new Error(refuse(e instanceof Error ? e.message : String(e)));
+  }
   const { error: ei } = await supabase.from("payment").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     kind: "supplier", supplier_id: input.supplierId || null,

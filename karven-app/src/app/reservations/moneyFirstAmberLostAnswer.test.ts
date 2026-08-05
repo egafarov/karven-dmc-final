@@ -23,7 +23,8 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REFUSAL_MARKER, classifySaveError, refusalMessage } from "../../lib/ui/saveOutcome";
+import { REFUSAL_MARKER, classifySaveError, refusalMessage, refuse } from "../../lib/ui/saveOutcome";
+import { assertPaymentInsertAllowed } from "../../lib/reservation/moneyGuards";
 // NOT imported from ReservationDetailClient: that module reaches for "@/..." and this repo's vitest
 // config defines no such alias, so loading it fails outright. Every sentence below is therefore
 // extracted from source — the same approach dayActionsStartDateRefusal and the hold guards use.
@@ -312,11 +313,24 @@ describe("nothing else on the screen moved", () => {
 
 describe("the raw Postgres echoes are gone from both money modules", () => {
   it("neither module reads a driver message any more", () => {
+    // UPDATED BY THE A-008 ADDENDUM, and the old pin described the old code honestly: before the
+    // addendum nothing in either module read a `.message` at all, so banning the substring
+    // outright cost nothing. It does now. The addendum re-throws the AUTHORIZATION guard's own
+    // authored sentence through `refuse`, and that sentence arrives as an Error - so `e.message`
+    // there reads OUR text, not the driver's. Exactly that one shape is subtracted before the
+    // scan; every other `.message` still fails, including a re-introduced `error.message` or
+    // `ei.message`. The subtraction is deliberately the WHOLE marked expression, so deleting the
+    // `refuse(` marker from that catch stops matching and this test fails too.
+    const ALLOWED = "refuse(e instanceof Error ? e.message : String(e))";
     for (const [name, src] of [["paymentActions", P()], ["guideCashActions", C()]] as const) {
-      expect(src, `${name} still echoes .message`).not.toMatch(/\.message/);
+      expect(src.split(ALLOWED).length - 1, `${name}: at most the one guard re-throw`).toBeLessThanOrEqual(1);
+      expect(src.split(ALLOWED).join(""), `${name} still echoes .message`).not.toMatch(/\.message/);
       expect(src, `${name}: the old raw throw`).not.toContain("throw new Error(error.message)");
       expect(src).not.toContain("throw new Error(ei.message)");
     }
+    // Non-vacuity: the one exception really is present, and really is the only one needed.
+    expect(P(), "the allowed shape exists in paymentActions").toContain(ALLOWED);
+    expect(C(), "guideCashActions needs no exception at all").not.toContain(".message");
   });
 
   it("the authored sentences expose nothing internal", () => {
@@ -339,5 +353,152 @@ describe("the raw Postgres echoes are gone from both money modules", () => {
     for (const [name, src] of [["paymentActions", P()], ["guideCashActions", C()]] as const) {
       expect(src, name).not.toContain("safeDatabaseMessage");
     }
+  });
+});
+
+// ================================================================================================
+// ADDENDUM (Revisor MAJOR) — A PRE-WRITE AUTHORIZATION REFUSAL IS RED, NOT AMBER.
+//
+// Moving addSupplierPayment onto `wrapMoney` fixed the lost answer and broke something next to it.
+// `assertPaymentInsertAllowed` runs BEFORE the insert and refuses deterministically — "The tour has
+// started - only Admin/Master/Finance can record payments now." — but it threw UNMARKED, and
+// wrapMoney treats anything unmarked as a lost answer. So a plain permission refusal told the
+// operator their payment "may already be recorded on this reservation".
+//
+// That is not merely the wrong colour. It is a FALSE STATEMENT about money: no INSERT was
+// attempted, so no payment can exist, and the sentence sends someone to hunt a payments table for
+// a row that cannot be there. Amber-by-default is the safe direction for an UNKNOWN outcome; it is
+// the wrong direction for a KNOWN one.
+//
+// The guard is marked at the CALL SITE, never in moneyGuards.ts: that module is shared with screens
+// whose wrapper prints e.message verbatim and decodes no marker, so marking it at the definition
+// would show them a literal "KARVEN_REFUSED:" prefix.
+// ================================================================================================
+
+describe("ADDENDUM — the payment authorization refusal is RED", () => {
+  /** The exact guard call the action makes, with the marking the action wraps around it. Rebuilt
+   *  from the SHIPPED source rather than re-typed, so a future edit that drops the marker cannot
+   *  leave this test passing against a private copy of the old behaviour. */
+  const shippedGuardCall = (): ((role: string, status: string, startDate: string | null, today: string) => void) => {
+    // paymentActions.ts is "use server" and imports through "@/...", which this repo's vitest
+    // config cannot resolve, so the module itself cannot be loaded here. The proof is therefore
+    // in two halves that must BOTH hold: the shipped call site is read out of source and pinned,
+    // and the shape it pins is then EXECUTED against the real guard and the real `refuse`.
+    const src = PAY();
+    const anchor = src.indexOf("A-008 SLICE 1 ADDENDUM");
+    expect(anchor, "the addendum call site is present in the shipped source").toBeGreaterThan(-1);
+    const start = src.indexOf("try {", anchor);
+    expect(start, "...and it opens a try block").toBeGreaterThan(anchor);
+    const end = src.indexOf("const { error: ei }", start);
+    expect(end, "...which closes before the insert").toBeGreaterThan(start);
+    // Bounded at the insert deliberately: a wider slice would swallow the LATER `refuse(` calls
+    // in this file, and the mutant this test exists to kill - deleting the marker from the
+    // catch - would then still find one and pass.
+    const body = src.slice(start, end);
+    expect(body, "the guard is called inside the try").toContain("assertPaymentInsertAllowed(");
+    expect(body, "...and its catch re-throws through refuse").toMatch(/catch \(e\) \{[\s\S]*refuse\(/);
+    // Execute that shape against the real guard and the real `refuse`.
+    return (role, status, startDate, today) => {
+      try {
+        assertPaymentInsertAllowed(role, status, startDate, today);
+      } catch (e) {
+        throw new Error(refuse(e instanceof Error ? e.message : String(e)));
+      }
+    };
+  };
+
+  it("EXECUTED: a tour-started refusal classifies as REFUSED, never unconfirmed", () => {
+    const guard = shippedGuardCall();
+    // `regular` on a tour that has already started is the reachable refusal this guard exists for.
+    let thrown: unknown = null;
+    try { guard("regular", "in_operation", "2026-01-01", "2026-06-01"); } catch (e) { thrown = e; }
+    expect(thrown, "the guard really did refuse — otherwise this test proves nothing").toBeTruthy();
+    expect(classifySaveError(thrown), "a decided refusal must be RED").toBe("refused");
+    expect(classifySaveError(thrown)).not.toBe("unconfirmed");
+  });
+
+  it("EXECUTED: the operator still reads the guard's own sentence, marker stripped", () => {
+    const guard = shippedGuardCall();
+    let thrown: unknown = null;
+    try { guard("regular", "in_operation", "2026-01-01", "2026-06-01"); } catch (e) { thrown = e; }
+    const shown = refusalMessage(thrown);
+    expect(shown, "the authored business refusal survives").toMatch(/only Admin\/Master\/Finance can record payments/);
+    expect(shown, "the marker itself is never shown").not.toContain(REFUSAL_MARKER);
+    // …and it must NOT be the amber sentence, which is the defect in one line.
+    expect(shown).not.toBe(UNCONFIRMED_SUPPLIER_PAYMENT);
+    expect(shown.toLowerCase(), "no false claim that a payment may exist").not.toMatch(/may already be recorded/);
+  });
+
+  it("EXECUTED: a permitted role passes through untouched — the RULE did not change", () => {
+    const guard = shippedGuardCall();
+    // Same guard, same arguments, same order. Admin on a started tour is still allowed.
+    expect(() => guard("admin", "in_operation", "2026-01-01", "2026-06-01")).not.toThrow();
+    // …and a role that was allowed before the tour started still is.
+    expect(() => guard("regular", "confirmed", "2026-12-01", "2026-06-01")).not.toThrow();
+  });
+
+  it("the marking is at the CALL SITE, in the shipped source", () => {
+    const p = P();
+    expect(p).toContain("try {");
+    expect(p).toContain("assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());");
+    expect(p).toContain("throw new Error(refuse(e instanceof Error ? e.message : String(e)));");
+    // The guard call is INSIDE the try, and the marker is in its catch — not merely both present.
+    const t = p.indexOf("try {", p.indexOf("if (error) throw new Error(refuse(PAYMENT_READ_FAILED));"));
+    const g = p.indexOf("assertPaymentInsertAllowed(", t);
+    const c = p.indexOf("catch (e)", t);
+    const m = p.indexOf("refuse(e instanceof Error", t);
+    expect(t, "the try exists after the read guard").toBeGreaterThan(-1);
+    expect(g, "the guard is inside it").toBeGreaterThan(t);
+    expect(c, "…followed by a catch").toBeGreaterThan(g);
+    expect(m, "…whose body marks the refusal").toBeGreaterThan(c);
+  });
+
+  it("moneyGuards is NOT marked - it is shared with wrappers that would print the marker", () => {
+    const guards = RAW("lib/reservation/moneyGuards.ts");
+    expect(guards, "no marker at the definition").not.toContain("KARVEN_REFUSED");
+    expect(guards, "and no import of the marker helpers").not.toContain("saveOutcome");
+    // Non-vacuity: the guard really does live there and really does throw the sentence.
+    expect(guards).toContain("export function assertPaymentInsertAllowed(");
+    expect(guards).toContain("only Admin/Master/Finance can record payments now.");
+  });
+
+  it("the PERMISSION RULE itself was not touched", () => {
+    const guards = RAW("lib/reservation/moneyGuards.ts");
+    expect(guards).toContain("if (!canEditMoney(role, status, startDate, today))");
+    // The action still passes the same four arguments in the same order, on the Baku day.
+    expect(P()).toContain("assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());");
+  });
+
+  it("the lost-answer path is STILL amber - the fix must not have reddened everything", () => {
+    // The whole point of the parent commit. A marked authorization refusal and an unmarked lost
+    // answer have to keep landing on different sides.
+    expect(classifySaveError(new Error("SUPPLIER_PAYMENT_LOST_ANSWER"))).toBe("unconfirmed");
+    expect(P()).toContain('throw new Error("SUPPLIER_PAYMENT_LOST_ANSWER");');
+    expect(P(), "the lost answer must never be marked").not.toMatch(/refuse\([^)]*SUPPLIER_PAYMENT_LOST_ANSWER/);
+    expect(UI()).toContain("}, UNCONFIRMED_SUPPLIER_PAYMENT);");
+  });
+
+  it("the insert payload, dates and status behaviour are unchanged", () => {
+    const p = P();
+    expect(p).toContain("amount: Number(input.amount), currency: input.currency || \"USD\",");
+    expect(p).toContain("paid_on: input.paidOn || operationalToday(),");
+    expect(p).toContain('kind: "supplier", supplier_id: input.supplierId || null,');
+    expect((p.match(/\.insert\(/g) ?? []).length, "still one insert, no probe").toBe(1);
+  });
+
+  it("addHold and the SAVED_BUT semantics were not touched by this addendum", () => {
+    expect(H()).toContain("return HOLD_ADD_UNCONFIRMED;");
+    expect(H()).toContain("try { await recomputeOptionRelease(supabase, reservationId); }");
+    expect(UI()).toContain('const SAVED_BUT = "The hold was saved, but";');
+  });
+
+  it("guideCashActions was not changed by this addendum", () => {
+    // It has no pre-write authorization guard on the ADD path (guide cash is operational and open
+    // to every role in the office), so the MAJOR has no sibling there to fix.
+    const c = C();
+    expect(c, "no phase/authorization gate on the add path").not.toContain("assertPaymentInsertAllowed");
+    const add = c.slice(c.indexOf("export async function addGuideCash("), c.indexOf("export async function updateGuideCash("));
+    expect(add, "the add path asserts no role gate at all").not.toContain("assertMoneyPrivileged");
+    expect(add).toContain('throw new Error("GUIDE_CASH_LOST_ANSWER");');
   });
 });
