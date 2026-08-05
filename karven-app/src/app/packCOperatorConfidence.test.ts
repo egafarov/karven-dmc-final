@@ -86,8 +86,16 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
     // a row edit started first can resolve first and arm the flag — carrying its clean outcome
     // into this message and erasing the very warning the flag exists to protect. The flag must
     // therefore belong to this invocation and be set by the action's own promise.
+    //   A-008 SLICE 1 — the flag is still a LOCAL set by the action's OWN promise, which is the
+    // whole point of this test and is unchanged. What moved is only what the promise now carries:
+    // `addHold` RETURNS its lost-answer sentence instead of throwing it, so the `.then` reads that
+    // value rather than assuming a resolve means a clean write. `clean` is still armed only when
+    // the database actually confirmed (`u === null`), so a lost answer can no longer print
+    // "Hold added." — which the old `clean = true` on any resolve would now have done.
     expect(detail).toContain("let clean = false;");
-    expect(detail).toContain(".then(() => { clean = true; })");
+    expect(detail).toContain("let unconfirmed: string | null = null;");
+    expect(detail).toContain(".then((u) => { unconfirmed = u; clean = u === null; })");
+    expect(detail, "a bare resolve must no longer count as a clean write").not.toContain(".then(() => { clean = true; })");
     expect(detail).not.toContain("cleanWrite");
     // …and `wrap` itself is back to exactly what s3e2 pins — Pack C left its contract alone.
     expect(detail).toMatch(/setBusy\(true\); setMsg\(null\); setMsgErr\(false\); setMsgWarn\(false\);\s*\r?\n/);

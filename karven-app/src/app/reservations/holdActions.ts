@@ -68,8 +68,20 @@ const isMissingRow = (e: { code?: string } | null): boolean => e?.code === "PGRS
  *                  is created, because a hold has no unique constraint and no idempotent probe.
  *
  * A lost answer is NOT the amber saved-but-follow-up-failed shape and must not borrow its prefix:
- * that prefix asserts the hold DID land, which a lost answer cannot promise either. These stay red
- * in tone and honest in wording — "may already be there, go and look", never "it failed".
+ * that prefix asserts the hold DID land, which a lost answer cannot promise either.
+ *
+ * A-008 SLICE 1 — that rule is unchanged and is the reason this slice took the shape it did. What
+ * changed is only the TONE of the addHold lost answer, from red to amber, and it is delivered
+ * WITHOUT the forbidden prefix: `addHold` now RETURNS its unconfirmed sentence instead of throwing
+ * it, so the caller renders amber itself. Two reasons this had to be a return value:
+ *   · a thrown sentence never reaches the operator in production at all — Next replaces it with a
+ *     generic message plus a digest (optionalActionsSanitized.test.ts), so the careful wording
+ *     below was being written for a screen that could not show it. `headerActions` and `dayActions`
+ *     moved to return values for exactly this reason;
+ *   · red is what invites the second press. The wording already says "may already be there, go and
+ *     look" — a red box saying that is a screen arguing with itself, and on a table with no unique
+ *     constraint the operator's instinct wins.
+ * The DECIDED refusals still throw and still read red. Only "we do not know" turned amber.
  *
  * WHICH database sentences may still speak. Deny by default, read out of the migrations:
  *   · 0078's private.reservation_hold_biu() raises 'S3E: reservation <id> not found'
@@ -326,7 +338,16 @@ export interface HoldInput {
   roomType?: string | null; checkIn?: string | null; checkOut?: string | null; status?: string | null;
 }
 
-export async function addHold(reservationId: string, input: HoldInput): Promise<void> {
+/**
+ * Create ONE hold.
+ *
+ * @returns `null` when the hold is on the record, or the LOST-ANSWER sentence when the database
+ *          never answered — which the caller renders AMBER. Returned rather than thrown for the
+ *          two reasons in the module header: a thrown sentence is replaced by Next in production,
+ *          and a red "we do not know" is what invites the second press on a table with no unique
+ *          constraint. DECIDED refusals still throw, and still read red.
+ */
+export async function addHold(reservationId: string, input: HoldInput): Promise<string | null> {
   const { supabase, userId, role } = await actionContext();
   // NOT merely "create". A new hold may carry values that EDITING the same row would need
   // Supervisor+ for, and creating must clear the SAME field matrix: an explicit release date is an
@@ -369,10 +390,14 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
       input.releaseDate, createReleaseAnchor(role, checkIn), r.start_date as string | null, todayIso()),
     status, confirmed, note: cap(input.note, HOLD_NOTE_MAX) || null, created_by: userId,
   });
-  if (ei) throw new Error(
-    isMissingReservationForHold(ei) ? NOT_FOUND
-      : wasRefusedByDatabase(ei) ? HOLD_WRITE_FAILED
-        : HOLD_ADD_UNCONFIRMED);
+  if (ei) {
+    // DECIDED — a real SQLSTATE came back, so the statement rolled back. Thrown, so it reads RED.
+    if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);
+    if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);
+    // LOST — the row MAY be on the record. Returned, so the caller renders it AMBER. Returned
+    // HERE, before the recompute below, so this path skips it exactly as the old throw did.
+    return HOLD_ADD_UNCONFIRMED;
+  }
   // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
   // transactional — so the screen must be refreshed whether or not the recompute that follows
   // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
@@ -380,6 +405,9 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
   // That is the exact duplicate-row outcome the message exists to prevent. The error still throws.
   try { await recomputeOptionRelease(supabase, reservationId); }
   finally { revalidatePath(`/reservations/${reservationId}`); revalidatePath("/reservations"); }
+  // Reached only when the insert was CONFIRMED and the recompute did not throw. A RECOMPUTE_FAILED
+  // still throws out of the try above, so the SAVED_BUT amber path is byte-for-byte what it was.
+  return null;
 }
 
 export async function updateHold(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {

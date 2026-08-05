@@ -165,6 +165,26 @@ export const UNCONFIRMED_OPTIONAL_DELETE =
 export const REFUSED_SCREEN_VALUE_STALE =
   "The value on screen was not saved — reload the page to see the saved value.";
 
+/* ── A-008 SLICE 1 — the two money adds that were still on the red wrapper ─────────────────────
+ *
+ * `payment` and `guide_cash` have NO unique constraint and no idempotent probe, and both add
+ * buttons ran through `wrap`, which paints any failure red. A lost answer therefore said "it
+ * failed" beside a form that still held every typed value — and the operator's next move creates
+ * the second row. These sentences are what the money wrapper shows instead.
+ *
+ * Each one obeys the same three rules as its siblings above: it does NOT say the row was created,
+ * it does NOT say nothing was written, and it does NOT say "try again". It names the list to look
+ * at and the consequence of pressing again, because "go and check" is only useful when it says
+ * what at. */
+
+/** The sharpest of the three: a duplicated supplier payment is real money paid twice on paper. */
+export const UNCONFIRMED_SUPPLIER_PAYMENT =
+  "Write down the amount you typed. The payment may already be recorded on this reservation. Reload the page and check the Supplier payments table before you press Record again, or the same payment may be counted twice.";
+
+/** Guide cash is a float the guide is accountable for, so a doubled row misstates what they hold. */
+export const UNCONFIRMED_GUIDE_CASH =
+  "Write down the amount you typed. The cash entry may already be on this reservation. Reload the page and check the Guide cash table before you add it again, or the same entry may be counted twice.";
+
 type Reservation = { id: string; code: string; title: string; partner_name: string | null; market: string; status: string; start_date: string | null; end_date: string | null; option_release_date: string | null; brand_id: string | null; office_id: string;
   // S1 / LEG-002..004 (0070): immutable payment-policy snapshot + independent return-home date
   payment_term_code: string | null; payment_method: string | null; prepayment_days_before_arrival: number | null; credit_days: number | null; return_home_date: string | null };
@@ -395,10 +415,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // flag would carry ITS outcome into this message — printing "Hold added." over the very
     // warning it exists to protect. So: clean write → "Hold added."; saved-but-incomplete →
     // wrap's amber sentence survives untouched; refusal → red, and the typed values stay.
+    //   A-008 SLICE 1 adds one more outcome to that list. `addHold` now RETURNS its lost-answer
+    // sentence instead of throwing it, so `wrap` sees no error, reports LANDED, and this branch
+    // must tell the two apart itself. `unconfirmed` holds that sentence when the database never
+    // answered; the shape of the call is unchanged, because the guards pin `wrap(() => addHold(`
+    // as a bare thunk and the amber it protects — RECOMPUTE_FAILED — still arrives by throwing.
     let clean = false;
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then(() => { clean = true; }))) {
-      setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
-      if (clean) setMsg("Hold added.");
+    let unconfirmed: string | null = null;
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then((u) => { unconfirmed = u; clean = u === null; }))) {
+      if (unconfirmed) {
+        // AMBER, and the form is deliberately NOT cleared: the hold may or may not be there, so the
+        // typed values are the operator's only copy until they have looked. Red here is what puts a
+        // second hold on a table with no unique constraint.
+        setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true);
+      } else {
+        setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
+        if (clean) setMsg("Hold added.");
+      }
     }
   };
   // "Draft from the booking" seeds one WAITING line per hotel named in the snapshot, and it used to
@@ -503,7 +536,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const guideCash = props.guideCash ?? [];
   const gBalances = guideBalances(guideCash, props.fx);
   const [gc, setGc] = useState({ guideName: "", kind: "advance", amount: "", currency: "USD" });
-  const addGc = () => wrap(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); setMsg("Cash movement recorded."); });
+  // A-008 SLICE 1 — same reasoning as the supplier payment above: `guide_cash` has no unique
+  // constraint, so a lost answer must not be painted red. Decided refusals stay red.
+  const addGc = () => wrapMoney(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); setMsg("Cash movement recorded."); }, UNCONFIRMED_GUIDE_CASH);
   const gcField = (id: string, patch: Record<string, unknown>) => wrap(() => updateGuideCash(id, r.id, patch));
 
   const offices = props.offices ?? [];
@@ -549,11 +584,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const addTrav = () => wrap(async () => { await addTraveler(r.id, { fullName: tv.fullName || null, kind: tv.kind, roomNo: tv.roomNo || null, roomType: tv.roomType || null }); setTv({ fullName: "", kind: "adult", roomNo: "", roomType: "" }); setMsg("Traveler added."); });
 
   const [sp, setSp] = useState({ supplierId: "", amount: "", currency: "USD", paidOn: props.today, method: "bank", reference: "" });
-  const recordSupPay = () => wrap(async () => {
+  // A-008 SLICE 1 — MONEY. `payment` has no unique constraint, so a red "it failed" on a lost
+  // answer is how the same payment gets recorded twice. On `wrapMoney` a DECIDED refusal still
+  // reads red (paymentActions marks those), and only "we do not know" turns amber. The form clears
+  // and the success line prints INSIDE the callback, so neither runs unless the insert resolved —
+  // an unconfirmed save keeps the typed amount on screen, which is what the amber sentence asks
+  // the operator to write down.
+  const recordSupPay = () => wrapMoney(async () => {
     await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
     setSp({ supplierId: "", amount: "", currency: "USD", paidOn: props.today, method: "bank", reference: "" });
     setMsg("Supplier payment recorded.");
-  });
+  }, UNCONFIRMED_SUPPLIER_PAYMENT);
 
   const setField = (i: number, patch: Partial<Cost>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 

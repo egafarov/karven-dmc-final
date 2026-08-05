@@ -1,9 +1,46 @@
 "use server";
 
+// ── A-008 SLICE 1 — a supplier payment is MONEY, and a lost answer was being shown red ────────
+//
+// `addSupplierPayment` inserts into `payment`, which has NO unique constraint and no idempotent
+// probe, and its caller sat on the plain red wrapper. So a dropped socket produced "it failed"
+// beside a form that still held every typed value — and the second press put a SECOND payment on
+// the reservation. That is the same shape costActions and the invoice actions were fixed for.
+//
+// Two changes, both inside this module's existing throw sites:
+//   1. THE DECIDED / LOST SPLIT (CC-26). postgrest-js returns a dropped socket, an aborted request
+//      and a non-JSON 5xx in the SAME `error` field a constraint violation arrives in. The
+//      discriminator is the CODE: present ⇒ the database ruled and rolled back ⇒ safe to say
+//      nothing was written; absent ⇒ the answer was lost ⇒ the row may already exist, so never
+//      "nothing was written" and never "try again". Decided refusals are MARKED with `refuse` so
+//      the money wrapper paints them red; a lost answer is left unmarked and lands amber.
+//   2. NO RAW DRIVER TEXT. Every throw here echoed `error.message` verbatim, so a statement
+//      timeout, "sorry, too many clients already", a closed connection or a full disk reached the
+//      operator word for word. `safeDatabaseMessage` is deliberately NOT used: it is a heuristic
+//      that masks a fixed list and passes everything else through, and on realistic operational
+//      failures most of them pass. These sentences are authored outright instead.
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
 import { operationalToday } from "@/lib/time/operationalDay";
+import { refuse } from "@/lib/ui/saveOutcome";
+
+/** A read that runs BEFORE the insert. Nothing was attempted, so this may say so and may invite a
+ *  retry. Marked: the operator should see it red, not as "your payment might be saved". */
+const PAYMENT_READ_FAILED =
+  "KARVEN could not open this reservation. No payment was recorded. Reload the page and try again.";
+
+/** The database DECIDED against the insert — a real SQLSTATE came back, so it rolled back and
+ *  "no payment was recorded" is a fact rather than a hope. */
+const PAYMENT_WRITE_REFUSED =
+  "This payment could not be recorded. No payment was recorded. " +
+  "Reload the reservation and check the supplier payments before entering it again.";
+
+/** The void UPDATE was refused. Its own sentence — "no payment was recorded" would be nonsense
+ *  under a Void button. */
+const PAYMENT_VOID_REFUSED =
+  "This payment could not be voided. Nothing was changed. " +
+  "Reload the reservation and check the payment before trying again.";
 
 export interface SupplierPaymentInput {
   supplierId?: string | null;
@@ -17,13 +54,36 @@ export interface SupplierPaymentInput {
 
 export async function addSupplierPayment(reservationId: string, input: SupplierPaymentInput): Promise<void> {
   const { supabase, userId, role } = await actionContext();
-  if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");
+  // A screen-side refusal: the server decided before touching anything. Marked, so it reads red.
+  if (!(Number(input.amount) > 0)) throw new Error(refuse("Payment amount must be greater than 0."));
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id, status, start_date").eq("id", reservationId).single();
-  if (error) throw new Error(error.message);
+  // Pre-write: a refusal and a lost answer are the same outcome here, because the INSERT has not
+  // been attempted. Safe to mark red and to invite a retry.
+  if (error) throw new Error(refuse(PAYMENT_READ_FAILED));
   // B2.3.4.2 (D1) — authorization only, runs BEFORE the write; amounts untouched.
   // PACK-D: the phase gate asks a business-DAY question; it now asks it about Baku, matching the
   // client-payment path moved in PACK-A. The guard, its arguments and their order are unchanged.
-  assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());
+  //
+  // ── A-008 SLICE 1 ADDENDUM (Revisor MAJOR) ──────────────────────────────────────────────────
+  // This guard runs BEFORE the insert and refuses deterministically: "The tour has started — only
+  // Admin/Master/Finance can record payments now." Moving this action onto `wrapMoney` in the
+  // parent commit made that sentence AMBER, because wrapMoney treats anything unmarked as a lost
+  // answer — so a plain authorization refusal told the operator their payment "may already be
+  // recorded on this reservation". That is false: no INSERT was attempted, and it sends someone to
+  // hunt a payments table for a row that cannot be there.
+  //
+  // Marked HERE and not in moneyGuards.ts, deliberately. That module is shared with screens whose
+  // wrapper prints `e.message` verbatim and decodes no marker, so marking it at the definition
+  // would show them a literal "KARVEN_REFUSED:" prefix. Wrapping at the call site keeps the blast
+  // radius to the one save path that needs it — the same reasoning serviceLineActions gives for
+  // marking `actionContext` locally rather than at its definition.
+  //
+  // The RULE is untouched: same guard, same arguments, same order, same sentence. Only its tone.
+  try {
+    assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());
+  } catch (e) {
+    throw new Error(refuse(e instanceof Error ? e.message : String(e)));
+  }
   const { error: ei } = await supabase.from("payment").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     kind: "supplier", supplier_id: input.supplierId || null,
@@ -35,7 +95,15 @@ export async function addSupplierPayment(reservationId: string, input: SupplierP
     paid_on: input.paidOn || operationalToday(),
     method: input.method || null, reference: input.reference || null, note: input.note || null, created_by: userId,
   });
-  if (ei) throw new Error(ei.message);
+  if (ei) {
+    // THE decision point, and the reason this slice exists. A SQLSTATE means the database ruled and
+    // rolled back — marked, so the operator sees a red "no payment was recorded" and may safely
+    // correct and retry. No SQLSTATE means the answer was lost and the payment MAY be on the
+    // record: thrown UNMARKED, so the money wrapper shows amber "go and check" instead of a red
+    // failure that would invite a second payment onto a table with no unique constraint.
+    if (String(ei.code ?? "")) throw new Error(refuse(PAYMENT_WRITE_REFUSED));
+    throw new Error("SUPPLIER_PAYMENT_LOST_ANSWER");
+  }
   revalidatePath(`/reservations/${reservationId}`);
 }
 
@@ -43,7 +111,12 @@ export async function voidReservationPayment(paymentId: string, reservationId: s
   const { supabase, role } = await actionContext();
   assertMoneyPrivileged(role, "void payments"); // B2.3.4.2 (D4) — before the write; void stays an UPDATE
   const { data, error } = await supabase.from("payment").update({ voided: true }).eq("id", paymentId).select("id");
-  if (error) throw new Error(error.message);
+  // SANITATION ONLY — the TONE of this path is deliberately left alone. Its caller is `confirmWrap`
+  // (the plain wrapper), which prints a message verbatim and decodes no marker, so `refuse` would
+  // be shown to the operator as literal text; and voiding is idempotent — a second void of an
+  // already-voided payment changes nothing — so it is not a duplicate-money path and is out of this
+  // slice's scope. What is fixed is the raw driver text this used to echo.
+  if (error) throw new Error(PAYMENT_VOID_REFUSED);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath(`/reservations/${reservationId}`);
 }
