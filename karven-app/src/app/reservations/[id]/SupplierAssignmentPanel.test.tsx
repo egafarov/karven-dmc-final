@@ -343,3 +343,164 @@ describe("B3 — static safety pins (view + adapter)", () => {
     }
   });
 });
+
+// ================================================================================================
+// A-001 — CONFIRMED SUPPLIER ROWS ARE VISIBLE AT ROW LEVEL.
+//
+// Owner alpha observation: confirmed rows were too easy to miss. Every active row drew the same
+// `border-slate-100 bg-slate-50` and only a small chip at the end of the line differed, so an
+// operator scanning for what was left to chase had to read every chip in turn.
+//
+// These tests assert the RENDERED row markup, because the defect was a rendering one — the model
+// already knew the status perfectly well. They key on `status`, never on the word "Confirmed",
+// which is the trap the ticket calls out: the pill text and the row treatment must be able to
+// disagree in a test, or the test proves nothing about which one drives which.
+// ================================================================================================
+
+/** Everything the panel draws BEFORE the cancelled-history <details>. Deliberately NOT "all <li>
+ *  elements": the panel also renders a documents-readiness list, so a bare <li> count picked up
+ *  four unrelated items and would have made the cancelled-row test pass for the wrong reason. */
+const activeRegion = (html: string): string => html.split("<details")[0];
+/** The one <li> that renders a named active assignment row. Slicing at <details> first keeps the
+ *  active and cancelled populations apart, so a cancelled row can never satisfy an assertion
+ *  meant for an active one. */
+const rowFor = (html: string, name: string): string => {
+  const lis = (html.split("<details")[0].match(/<li[\s\S]*?<\/li>/g) ?? []).filter((li) => li.includes(name));
+  expect(lis.length, `exactly one active row for ${name}`).toBe(1);
+  return lis[0];
+};
+const GREEN_ROW = "bg-emerald-50";
+const GREEN_ACCENT = "border-l-emerald-500";
+
+describe("A-001 — confirmed rows get a restrained row-level green treatment", () => {
+  const mixed = mkData({
+    categoryRows: [cat("hotel", "in_progress")],
+    assignmentRows: [
+      asg({ id: "a1", category: "hotel", status: "confirmed", hotel_supplier_id: "h1" }),  // Hotel Alpha
+      asg({ id: "a2", category: "hotel", status: "assigned", hotel_supplier_id: "h2" }),   // Hotel Beta
+    ],
+  });
+
+  it("the CONFIRMED row carries the green row tint and the left accent", () => {
+    const row = rowFor(renderPanel({ role: "master", data: mixed }), "Hotel Alpha");
+    expect(row, "row-level tint").toContain(GREEN_ROW);
+    expect(row, "left accent bar").toContain(GREEN_ACCENT);
+  });
+
+  it("the UNCONFIRMED (assigned) row does NOT", () => {
+    const row = rowFor(renderPanel({ role: "master", data: mixed }), "Hotel Beta");
+    expect(row, "no green tint on a row still to be chased").not.toContain(GREEN_ROW);
+    expect(row, "and no accent bar").not.toContain(GREEN_ACCENT);
+    expect(row, "it keeps its own neutral tint rather than going blank").toContain("bg-slate-50");
+  });
+
+  it("the two rows are genuinely different markup - the whole point of the ticket", () => {
+    const html = renderPanel({ role: "master", data: mixed });
+    expect(rowFor(html, "Hotel Alpha")).not.toBe(rowFor(html, "Hotel Beta"));
+  });
+
+  it("a CANCELLED assignment never looks confirmed", () => {
+    const html = renderPanel({
+      role: "master",
+      data: mkData({
+        categoryRows: [cat("hotel", "in_progress")],
+        assignmentRows: [asg({ id: "a1", category: "hotel", status: "cancelled", hotel_supplier_id: "h1" })],
+      }),
+    });
+    // It renders in the collapsed history list, not among the active rows…
+    expect(html).toContain("Cancelled history");
+    // Asserted on the active assignment LIST, not on the supplier's name: "Hotel Alpha" also
+    // appears legitimately in the "Add hotel" catalogue dropdown, because cancelling an assignment
+    // returns that hotel to the pool of things you may assign. A name search here would fail for a
+    // reason that has nothing to do with the row tone.
+    expect(activeRegion(html), "no active assignment list is rendered at all").not.toContain('class="space-y-1.5"');
+    expect(activeRegion(html), "the empty state stands in its place instead").toContain("No suppliers assigned yet");
+    // …and nothing anywhere in the cancelled markup carries the confirmed treatment.
+    const history = html.slice(html.indexOf("<details"));
+    expect(history).toContain("Hotel Alpha");
+    expect(history, "no green tint").not.toContain(GREEN_ROW);
+    expect(history, "no accent bar").not.toContain(GREEN_ACCENT);
+    expect(history, "and it stays struck through").toContain("line-through");
+  });
+
+  it("the treatment is driven by STATUS, not by the word 'Confirmed' appearing in the row", () => {
+    // The trap the ticket names. An ASSIGNED row legitimately renders a button whose text is
+    // "Confirm", and the category header can read "Confirm every supplier first" — a naive
+    // implementation keyed on the word would tint the very rows that still need chasing.
+    const html = renderPanel({ role: "master", data: mixed });
+    const beta = rowFor(html, "Hotel Beta");
+    expect(beta, "the assigned row really does contain the word").toContain("Confirm");
+    expect(beta, "…and is still not tinted").not.toContain(GREEN_ROW);
+  });
+
+  it("the existing Confirmed pill is untouched - colour is never the only cue", () => {
+    const row = rowFor(renderPanel({ role: "master", data: mixed }), "Hotel Alpha");
+    // The word survives, in the same chip, with the same chip styling as before this slice.
+    expect(row).toContain(">Confirmed<");
+    expect(row, "same pill shape").toContain("rounded-full");
+    expect(row, "same pill colours").toContain("border-emerald-300");
+    expect(row, "…and the pill's text tone is unchanged").toContain("text-emerald-800");
+  });
+
+  it("the row keeps its layout: same padding, same flex, pill and buttons in place", () => {
+    const html = renderPanel({ role: "master", data: mixed });
+    const alpha = rowFor(html, "Hotel Alpha");
+    for (const cls of ["flex", "flex-wrap", "items-center", "gap-2", "rounded-lg", "p-2"]) {
+      expect(alpha, `layout class ${cls} preserved`).toContain(cls);
+    }
+    // Unconfirm is the action a confirmed row offers; it must still be reachable and in the row.
+    expect(alpha).toContain("Unconfirm Hotel Alpha");
+    expect(alpha, "the action group still sits at the end").toContain("ml-auto");
+  });
+
+  it("every active row still renders exactly one status pill, confirmed or not", () => {
+    const html = renderPanel({ role: "master", data: mixed });
+    for (const name of ["Hotel Alpha", "Hotel Beta"]) {
+      expect((rowFor(html, name).match(/rounded-full/g) ?? []).length, `${name}`).toBe(1);
+    }
+  });
+
+  it("the amber and red warning tones elsewhere on the panel are unchanged", () => {
+    // The readiness badge is the amber one. A green row treatment must not have bled into it.
+    const notReady = renderPanel({ role: "master", data: mixed });
+    expect(notReady, "amber readiness tone survives").toContain("border-amber-300 bg-amber-50 text-amber-800");
+    expect(notReady).toContain("○ Not ready");
+  });
+
+  it("the tone map is exhaustive over the real status union, with no green default", () => {
+    // Static pin: an unknown status must not fall through to the confirmed styling. The adapter
+    // already normalises unknown values to "assigned", and this keeps the map honest about it.
+    const src = readFileSync(resolve(HERE, "./SupplierAssignmentPanel.tsx"), "utf8");
+    expect(src).toContain("const ASG_ROW_TONE: Record<SupplierAssignmentStatus, string> = {");
+    // The declaration carries its type annotation, so the pattern must allow it — an
+    // `ASG_ROW_TONE = {` literal never appears in the source at all.
+    expect(src).toMatch(/ASG_ROW_TONE[^=]*= \{[\s\S]*?assigned:[\s\S]*?confirmed:[\s\S]*?cancelled:[\s\S]*?\};/);
+    expect(src, "the row uses the map, not a literal").toContain("${ASG_ROW_TONE[row.status]}");
+    expect(src, "and the old hard-coded row classes are gone")
+      .not.toContain('className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2"');
+  });
+
+  it("cancelled is mapped to a neutral, so a future refactor cannot inherit green", () => {
+    const src = readFileSync(resolve(HERE, "./SupplierAssignmentPanel.tsx"), "utf8");
+    const map = (src.match(/const ASG_ROW_TONE[\s\S]*?\};/) ?? [""])[0];
+    const cancelledLine = (map.match(/cancelled: "([^"]*)"/) ?? [])[1] ?? "";
+    expect(cancelledLine, "cancelled row tone exists").not.toBe("");
+    expect(cancelledLine, "and is not green").not.toContain("emerald");
+    const confirmedLine = (map.match(/confirmed: "([^"]*)"/) ?? [])[1] ?? "";
+    expect(confirmedLine, "…while confirmed is").toContain("emerald");
+    expect(confirmedLine, "with an accent, not tint alone").toContain("border-l-");
+  });
+
+  it("readiness rules are untouched - the model still decides, the colour only reports", () => {
+    // Guard against the tempting mistake of deriving readiness from the new visual state.
+    const m = build({
+      categoryRows: [cat("hotel", "in_progress")],
+      assignmentRows: [asg({ id: "a1", category: "hotel", status: "confirmed", hotel_supplier_id: "h1" })],
+    });
+    const hotel = byCat(m, "hotel");
+    expect(hotel.activeRows.map((r) => r.status)).toEqual(["confirmed"]);
+    expect(hotel.ready, "in_progress + confirmed row is still not a READY category").toBe(false);
+    const src = readFileSync(resolve(HERE, "./SupplierAssignmentPanel.tsx"), "utf8");
+    expect(src, "no readiness logic was added to the view").not.toContain("ASG_ROW_TONE[row.status] ===");
+  });
+});
