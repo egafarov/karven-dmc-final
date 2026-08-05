@@ -45,6 +45,39 @@ const ASG_STATUS_STYLE: Record<SupplierAssignmentStatus, string> = {
   confirmed: "border-emerald-300 bg-emerald-50 text-emerald-800",
   cancelled: "border-slate-300 bg-slate-100 text-slate-500",
 };
+
+// A-001 — THE ROW ITSELF CARRIES THE CONFIRMED STATE, NOT JUST THE PILL.
+//
+// Owner alpha observation: confirmed supplier rows are too easy to miss. Every active row drew the
+// same `border-slate-100 bg-slate-50`, so the only thing separating a confirmed supplier from an
+// unconfirmed one was a small chip at the end of the line. On a reservation with four categories
+// and several suppliers each, an operator scanning for what is left to chase had to read every
+// chip in turn. The row is the unit the eye actually scans, so the row is what has to change.
+//
+// KEYED ON `row.status`, NOT ON THE WORD "Confirmed". `SUPPLIER_ASSIGNMENT_STATUSES` is
+// ["assigned", "confirmed", "cancelled"] (lib/reservation/supplierAssignment), and the status is
+// already normalised by `asAssignmentStatus` in the adapter, so an unknown value from the database
+// lands on "assigned" — neutral — rather than falling through to a green default.
+//
+// RESTRAINT IS THE DESIGN. `emerald-50` at the same weight the sky/slate rows already use, plus a
+// left accent that gives the eye an edge to run down a list; no bold text, no full-strength fill,
+// no change to the row's height, padding, or the position of the pill and buttons. Confirmed rows
+// are the QUIET state — the ones needing attention should still win any competition for attention,
+// which is why `assigned` keeps a visible tint of its own rather than becoming plain white.
+//
+// COLOUR IS NEVER THE ONLY CUE, per this file's existing rule two lines below. Three cues stack:
+// the accent bar (position/shape), the tint (colour) and the unchanged "Confirmed" pill, which
+// carries the word. Remove the colour entirely and the row still reads correctly.
+//
+// `cancelled` is present for exhaustiveness only — cancelled assignments render in their own
+// collapsed "Cancelled history" list further down, with their own muted markup, and never reach
+// this map. It is mapped to a muted neutral so that if that list is ever refactored to share this
+// renderer, a cancelled row cannot inherit the confirmed treatment by default.
+const ASG_ROW_TONE: Record<SupplierAssignmentStatus, string> = {
+  assigned: "border-slate-100 bg-slate-50",
+  confirmed: "border-emerald-200 bg-emerald-50 border-l-4 border-l-emerald-500",
+  cancelled: "border-slate-100 bg-white",
+};
 // Readiness is never conveyed by colour alone: every badge pairs a glyph + word with its colour.
 const readyText = (ok: boolean) => (ok ? "✓ Ready" : "○ Not ready");
 const yesNo = (ok: boolean) => (ok ? "✓ Yes" : "○ No");
@@ -175,7 +208,7 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
       );
     }
     return (
-      <li key={row.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2">
+      <li key={row.id} className={`flex flex-wrap items-center gap-2 rounded-lg border p-2 ${ASG_ROW_TONE[row.status]}`}>
         <span className="text-sm font-semibold text-[#1b2c46]">{row.targetName}</span>
         {row.menuName && <span className="text-xs text-slate-500">· {row.menuName}</span>}
         <span className={`${chip} ${ASG_STATUS_STYLE[row.status]}`}>{row.statusLabel}</span>
