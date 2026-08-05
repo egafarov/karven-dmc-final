@@ -71,13 +71,25 @@ describe("the scan is not vacuous", () => {
 });
 
 describe("no real start date -> refusal, before any mutation", () => {
-  it("the refusal exists and is thrown", () => {
-    expect(CODE()).toContain("if (start === null) throw new Error(DAY_PLAN_NEEDS_START_DATE);");
+  // A-006 UPDATE — the refusal is now RETURNED, not thrown, and these three pins moved with it.
+  // The owner's decision ("refuse, do not invent") is untouched; only the TRANSPORT changed, and
+  // it changed because the old transport did not deliver. dayActions.ts had recorded the limit
+  // itself: "in production Next replaces a thrown action message with a generic sentence plus a
+  // digest … Carrying the exact wording across that boundary needs a change in the CALLER, which
+  // is outside this slice." The alpha addendum asked for a visible authored message, so the
+  // caller change was finally made and the sentence now travels as a return value, which Next
+  // does not mask. Everything these tests actually protect — that a refusal exists, that it
+  // fires before any row is built, and that it fires after the idempotency check — is unchanged
+  // and is still asserted below.
+  it("the refusal exists and is returned (not thrown, so Next cannot mask the wording)", () => {
+    expect(CODE()).toContain("if (start === null) return { created: 0, refusal: DAY_PLAN_NEEDS_START_DATE };");
+    // ...and it is genuinely not thrown any more, or the masking problem would simply be back.
+    expect(CODE(), "a throw would be masked in production").not.toContain("throw new Error(DAY_PLAN_NEEDS_START_DATE)");
   });
 
   it("it is raised BEFORE the rows are built and before the insert", () => {
     const c = CODE();
-    const gate = c.indexOf("throw new Error(DAY_PLAN_NEEDS_START_DATE)");
+    const gate = c.indexOf("return { created: 0, refusal: DAY_PLAN_NEEDS_START_DATE }");
     expect(gate, "gate present").toBeGreaterThan(-1);
     expect(gate, "before the row array is constructed").toBeLessThan(c.indexOf("Array.from({ length: dayCount }"));
     expect(gate, "before the insert").toBeLessThan(c.indexOf('.from("itinerary_day").insert(rows)'));
@@ -88,8 +100,8 @@ describe("no real start date -> refusal, before any mutation", () => {
     // If a plan already exists the honest answer is "already exists", not "add a start date" for
     // something nobody is asking to generate. Both orderings are safe; this one is kinder.
     const c = CODE();
-    expect(c.indexOf("throw new Error(DAY_PLAN_NEEDS_START_DATE)"))
-      .toBeGreaterThan(c.indexOf("if ((count ?? 0) > 0) return 0;"));
+    expect(c.indexOf("return { created: 0, refusal: DAY_PLAN_NEEDS_START_DATE }"))
+      .toBeGreaterThan(c.indexOf("if ((count ?? 0) > 0) return { created: 0, refusal: null };"));
   });
 
   it("this action performs no delete or update at all, so nothing else can be half-done", () => {
@@ -213,11 +225,29 @@ describe("with a real start date, the generation math is untouched", () => {
     expect(days("2026-02-27", 3), "leap-year February").toEqual(["2026-02-27", "2026-02-28", "2026-03-01"]);
   });
 
-  it("the day-count rule in the source is unchanged", () => {
+  it("the day-count RULE is unchanged - nights + 1 - only its second source is new", () => {
+    // A-006 UPDATE. This pin used to read `Math.max(1, totalNights + 1)`. The arithmetic is the
+    // same and is now expressed in dayPlanSpan.ts (`nights + 1`, unit-tested there); what the
+    // literal hid was that `totalNights` came from `snapshot.stays` ALONE, and a direct
+    // reservation has no stays — so every direct booking, of any length, produced exactly one
+    // day. The `Math.max(1, …)` was the part that made that silent: it turned "I cannot tell"
+    // into a confident-looking 1. The rows below are byte-for-byte what they always were.
     const c = CODE();
-    expect(c).toContain("const dayCount = Math.max(1, totalNights + 1);");
+    expect(c, "the count is delegated, not inlined").toContain("const dayCount = dayPlanDayCount(totalNights, start, r.end_date);");
+    expect(c, "and the old silent floor is gone").not.toContain("Math.max(1, totalNights + 1)");
+    expect(c, "the booking's own end date is now read").toContain("start_date, end_date, snapshot");
     expect(c).toContain("day_no: i + 1, day_date: addDaysStr(start, i),");
     expect(c).toContain('title: i === 0 ? "Arrival" : i === dayCount - 1 ? "Departure" : `Day ${i + 1}`');
+  });
+
+  it("an unknowable length is REFUSED, not floored to a one-day plan", () => {
+    // The whole point of the change above: `null` from the helper must reach a refusal, or the
+    // silent single day comes straight back through a different door.
+    const c = CODE();
+    const gate = c.indexOf("if (dayCount === null) return { created: 0, refusal: DAY_PLAN_NEEDS_END_DATE };");
+    expect(gate, "the refusal exists").toBeGreaterThan(-1);
+    expect(gate, "and it fires before any row is built").toBeLessThan(c.indexOf("Array.from({ length: dayCount }"));
+    expect(gate, "and before the insert").toBeLessThan(c.indexOf('.from("itinerary_day").insert(rows)'));
   });
 });
 

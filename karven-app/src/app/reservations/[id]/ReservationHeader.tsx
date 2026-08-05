@@ -5,10 +5,11 @@
 // pre-computed from the server; this component performs NO finance math and
 // receives NO profit / cost-total / margin / commission / P&L / AP data.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { updateHeaderFields } from "../headerActions";
+import { HEADER_SAVED, HEADER_SAVE_UNCONFIRMED, headerFieldMessage, type HeaderField } from "@/lib/reservation/headerSave";
 
 export type HeaderFlag = { level: "red" | "amber"; text: string };
 export type HeaderBlackout = { name: string; from_date: string; to_date: string };
@@ -70,17 +71,56 @@ function Cell({ label, children }: { label: string; children: React.ReactNode })
 
 export default function ReservationHeader({ h }: { h: HeaderData }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState<HeaderField | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [tone, setTone] = useState<"ok" | "refused" | "unconfirmed">("ok");
   const [route, setRoute] = useState(h.routeOverride);
   const [arr, setArr] = useState(h.flightsArrival);
   const [dep, setDep] = useState(h.flightsDeparture);
 
-  async function save(patch: { route?: string; flightsArrival?: string; flightsDeparture?: string }) {
+  // A-005 — SAVES ARE QUEUED, NEVER DROPPED AND NEVER CONCURRENT.
+  //
+  // `onBlur` fires as focus LEAVES a field, so tabbing Route → Arrival → Departure starts three
+  // saves in a row. Each one re-reads the snapshot server-side and merges into it, so two in
+  // flight at once is a lost update: the second read happens before the first write commits, and
+  // the middle field silently disappears — which is one of the ways alpha saw "I typed it, I
+  // reloaded, it is blank".
+  //
+  // A `if (busy) return` guard would fix the overlap by DROPPING the second save, which is the
+  // same bug wearing a different hat. Chaining costs one ref and loses nothing. `runSave` never
+  // rejects, so the chain cannot break and strand every later edit.
+  const chain = useRef<Promise<void>>(Promise.resolve());
+
+  async function runSave(field: HeaderField, patch: { route?: string; flightsArrival?: string; flightsDeparture?: string }) {
+    setSaving(field);
+    setMsg(null);
+    try {
+      // Contract (headerActions.ts): null = written · string = the server DECIDED against it,
+      // nothing written · throw = no usable answer, it MAY be written.
+      //
+      // ADDENDUM — every one of the three outcomes is now prefixed with the FIELD it belongs to
+      // ("Route: Saved."). The three inputs share one message box, and because saves are queued a
+      // quick tab through all three writes three messages into it in sequence; an unlabelled
+      // refusal among them left the operator unable to tell which value had not landed.
+      const refusal = await updateHeaderFields(h.reservationId, patch);
+      if (refusal) { setMsg(headerFieldMessage(field, refusal)); setTone("refused"); }
+      else { setMsg(headerFieldMessage(field, HEADER_SAVED)); setTone("ok"); }
+    } catch {
+      // Amber, and deliberately NOT red. A dropped socket or a 503 from a render is not the
+      // database saying no — the value may well be on the record, and telling the operator it
+      // definitely failed is how a screen teaches people to distrust it.
+      setMsg(headerFieldMessage(field, HEADER_SAVE_UNCONFIRMED)); setTone("unconfirmed");
+    } finally {
+      // Refresh in `finally`: the write may have landed even on the path that threw, so the
+      // stat grid must be re-read either way.
+      router.refresh();
+      setSaving(null);
+    }
+  }
+
+  function save(field: HeaderField, patch: { route?: string; flightsArrival?: string; flightsDeparture?: string }) {
     if (!h.editable) return;
-    setBusy(true);
-    try { await updateHeaderFields(h.reservationId, patch); router.refresh(); }
-    catch { /* surfaced via unchanged UI; card-level msg system stays untouched */ }
-    finally { setBusy(false); }
+    chain.current = chain.current.then(() => runSave(field, patch));
   }
 
   const paymentTone = h.paymentState === "paid" ? "text-emerald-700" : h.paymentState === "none" ? "text-slate-500" : "text-amber-700";
@@ -109,6 +149,40 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
         </div>
       )}
 
+      {/* A-005 — the header save now SAYS what happened.
+          Three tones, the same vocabulary the rest of this screen uses (lib/ui/saveOutcome.ts):
+          green = on the record · red = the server decided against it, nothing written ·
+          amber = no usable answer, it may be saved, go and look. Before this slice there was no
+          region here at all: `save()` ended in a bare `catch { }` and every failure — including
+          "you may read this reservation but not edit it" — was discarded in silence.
+          `role="alert"` for the two failures so a screen reader is interrupted; `role="status"`
+          for the success so it is announced without stealing the operator's place. */}
+      {msg && (
+        <div
+          role={tone === "ok" ? "status" : "alert"}
+          aria-live={tone === "ok" ? "polite" : "assertive"}
+          aria-atomic="true"
+          className={`mb-3 rounded-xl border px-3 py-2 text-sm ${
+            tone === "refused" ? "border-red-300 bg-red-50 font-semibold text-red-800"
+              : tone === "unconfirmed" ? "border-amber-300 bg-amber-50 font-semibold text-amber-900"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}
+        >
+          <span className="sr-only">{tone === "refused" ? "Refused. " : tone === "unconfirmed" ? "Not confirmed. " : ""}</span>
+          {tone === "refused" ? "⛔ " : tone === "unconfirmed" ? "⚠️ " : "✓ "}{msg}
+        </div>
+      )}
+
+      {/* An in-flight save is announced rather than enforced. The inputs are deliberately NOT
+          disabled while it runs: they used to be, and disabling the box the operator had just
+          tabbed INTO dropped their focus mid-sentence, so the next keystrokes went nowhere and
+          the field was blank at reload. Overlap is prevented by the queue above, not by taking
+          the keyboard away. */}
+      {saving && (
+        <div role="status" aria-live="polite" className="mb-3 text-xs font-semibold text-slate-500">
+          Saving…
+        </div>
+      )}
+
       {/* stat grid */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         <Cell label="Dates">{h.dates}</Cell>
@@ -119,8 +193,7 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
               value={route}
               placeholder={h.routeDerived || "e.g. Baku → Gabala → Sheki"}
               onChange={(e) => setRoute(e.target.value)}
-              onBlur={() => { if (route.trim() !== h.routeOverride) save({ route: route.trim() }); }}
-              disabled={busy}
+              onBlur={() => { if (route.trim() !== h.routeOverride) save("route", { route: route.trim() }); }}
               className={inp + " w-full font-normal"}
               aria-label="Route (editable override)"
             />
@@ -137,15 +210,15 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
         <Cell label="Arrival flight">
           {h.editable ? (
             <input value={arr} placeholder="e.g. J2 023 · 10:40" onChange={(e) => setArr(e.target.value)}
-              onBlur={() => { if (arr.trim() !== h.flightsArrival) save({ flightsArrival: arr.trim() }); }}
-              disabled={busy} className={inp + " w-full font-normal"} aria-label="Arrival flight" />
+              onBlur={() => { if (arr.trim() !== h.flightsArrival) save("flightsArrival", { flightsArrival: arr.trim() }); }}
+              className={inp + " w-full font-normal"} aria-label="Arrival flight" />
           ) : (h.flightsArrival || "—")}
         </Cell>
         <Cell label="Departure flight">
           {h.editable ? (
             <input value={dep} placeholder="e.g. J2 024 · 18:15" onChange={(e) => setDep(e.target.value)}
-              onBlur={() => { if (dep.trim() !== h.flightsDeparture) save({ flightsDeparture: dep.trim() }); }}
-              disabled={busy} className={inp + " w-full font-normal"} aria-label="Departure flight" />
+              onBlur={() => { if (dep.trim() !== h.flightsDeparture) save("flightsDeparture", { flightsDeparture: dep.trim() }); }}
+              className={inp + " w-full font-normal"} aria-label="Departure flight" />
           ) : (h.flightsDeparture || "—")}
         </Cell>
         <Cell label="Services">{h.serviceConfirmLabel}</Cell>
