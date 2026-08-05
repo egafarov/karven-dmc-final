@@ -96,9 +96,20 @@ describe("no raw driver text survives on any red path", () => {
     // pre-read); the sixth is the idempotency COUNT, which has no missing-row case.
     expect((code.match(/NOT_FOUND : HOLD_READ_FAILED\)/g) ?? []).length, "the five guarded reads").toBe(5);
     expect(code, "…and the unguarded count read").toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
-    // writes -> the 0078 map first, then the confident/lost-answer split
+    // writes -> the 0078 map first, then the confident/lost-answer split.
+    //   A-008 SLICE 1 — the two inserts no longer share ONE spelling, and the split is the reason.
+    // createDefaultHolds still throws all three outcomes (it is idempotent, so a red lost answer
+    // cannot cause a duplicate: a second press finds the count non-zero and returns 0). addHold is
+    // NOT idempotent, so its lost answer is RETURNED instead, to be rendered amber — see the module
+    // header. Both still map 0078 first and still separate refused from lost; only addHold's
+    // transport changed. Asserted separately so neither can quietly adopt the other's shape.
     expect((code.match(/isMissingReservationForHold\(ei\) \? NOT_FOUND\s*: wasRefusedByDatabase\(ei\) \? HOLD_WRITE_FAILED\s*: HOLD_ADD_UNCONFIRMED\)/g) ?? []).length,
-      "both inserts").toBe(2);
+      "createDefaultHolds still throws all three").toBe(1);
+    expect(code.replace(/\s+/g, " "), "addHold: 0078 map, then refused -> red throw").toContain(
+      "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND); if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
+    );
+    expect(code, "addHold: lost answer RETURNED, so the caller can paint it amber")
+      .toContain("return HOLD_ADD_UNCONFIRMED;");
     expect(code.replace(/\s+/g, " "), "the compare-and-swap update").toContain(
       "isMissingReservationForHold(error) ? NOT_FOUND : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED : HOLD_UPDATE_UNCONFIRMED)",
     );

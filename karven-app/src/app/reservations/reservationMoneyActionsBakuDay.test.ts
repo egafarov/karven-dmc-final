@@ -232,7 +232,12 @@ describe("FULL INSTANTS and money payloads are untouched", () => {
 
   it("the amount guards and write payloads are unchanged", () => {
     const p = read("app/reservations/paymentActions.ts");
-    expect(p).toContain('if (!(Number(input.amount) > 0)) throw new Error("Payment amount must be greater than 0.");');
+    // A-008 SLICE 1 — the GUARD and its sentence are unchanged; only its transport is. It is now
+    // wrapped in `refuse` so the money wrapper paints it RED, which is what keeps a decided
+    // refusal distinguishable from the lost answer that turned amber in the same slice. The rule
+    // this test protects — amount must be > 0, and nothing about the payload moved — is intact.
+    expect(p).toContain('if (!(Number(input.amount) > 0)) throw new Error(refuse("Payment amount must be greater than 0."));');
+    expect(p, "the threshold itself is untouched").toContain("!(Number(input.amount) > 0)");
     expect(p).toContain("amount: Number(input.amount), currency: input.currency || \"USD\",");
     expect(p, "the void path is untouched").toContain('assertMoneyPrivileged(role, "void payments");');
   });
