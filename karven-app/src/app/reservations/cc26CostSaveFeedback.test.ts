@@ -216,7 +216,13 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
 
 describe("CC-26 · UI second — three tones, amber by default on a money row", () => {
   it("the money wrapper classifies, and the shared hold wrapper is left alone", () => {
-    expect(ui).toContain('import { classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";');
+    // UPDATED BY A-008 TRANSPORT FIX 1 — `asRefusal` joined this import. The old pin was an exact
+    // description of the old import line; it is not a claim about CC-26, whose subject is the
+    // wrapper below. The two money adds now receive their refusal as a RETURN VALUE and re-throw
+    // it in the browser with `asRefusal`, because a sentence thrown on the SERVER is replaced by
+    // Next in a production build and the marker never arrived. What CC-26 pins — that wrapMoney
+    // classifies, and that the shared hold wrapper is left alone — is unchanged and still below.
+    expect(ui).toContain('import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";');
     // returns the OUTCOME, not a boolean: a boolean collapsed "refused" and "unconfirmed" into one
     // false, and the revert callers then rolled the screen back on a write that may have committed
     expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE, staleOnRefusal = false): Promise<SaveOutcome> {");

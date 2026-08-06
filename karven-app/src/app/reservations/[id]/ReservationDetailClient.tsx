@@ -23,7 +23,7 @@ import { lineRecon, reconcileBySupplier, reconTotals, REASON_LABEL, VARIANCE_REA
 import { guideBalances } from "@/lib/reservation/guidecash";
 import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
-import { classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
+import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
@@ -536,9 +536,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const guideCash = props.guideCash ?? [];
   const gBalances = guideBalances(guideCash, props.fx);
   const [gc, setGc] = useState({ guideName: "", kind: "advance", amount: "", currency: "USD" });
-  // A-008 SLICE 1 — same reasoning as the supplier payment above: `guide_cash` has no unique
+  // A-008 SLICE 1 — same reasoning as the supplier payment below: `guide_cash` has no unique
   // constraint, so a lost answer must not be painted red. Decided refusals stay red.
-  const addGc = () => wrapMoney(async () => { await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); setMsg("Cash movement recorded."); }, UNCONFIRMED_GUIDE_CASH);
+  //
+  // TRANSPORT FIX 1 — the decided refusal is RETURNED and re-thrown HERE, in the browser, which
+  // is the same shape `genDays` uses below and for the same reason: a sentence thrown on the
+  // SERVER is replaced by Next in production, so the marker never survived and every decided
+  // refusal reached `wrapMoney` unmarked and read amber. Thrown from the browser it crosses no
+  // boundary, so `classifySaveError` sees the marker and paints it red with the authored words.
+  // The reset and the success line stay AFTER the throw: neither may run on a refusal, and
+  // neither may run on an unconfirmed save either — the typed amount has to stay on screen.
+  const addGc = () => wrapMoney(async () => { const res = await addGuideCash(r.id, { guideName: gc.guideName || "Guide", kind: gc.kind, amount: parseFloat(gc.amount) || 0, currency: gc.currency }); if (!res.ok) throw asRefusal(res.message); setGc({ guideName: "", kind: "advance", amount: "", currency: "USD" }); setMsg("Cash movement recorded."); }, UNCONFIRMED_GUIDE_CASH);
   const gcField = (id: string, patch: Record<string, unknown>) => wrap(() => updateGuideCash(id, r.id, patch));
 
   const offices = props.offices ?? [];
@@ -590,8 +598,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // and the success line prints INSIDE the callback, so neither runs unless the insert resolved —
   // an unconfirmed save keeps the typed amount on screen, which is what the amber sentence asks
   // the operator to write down.
+  //
+  // TRANSPORT FIX 1 — "paymentActions marks those" was true of the SOURCE and false of what the
+  // operator saw. Next replaces a thrown server-action message in a production build, so the
+  // marker was gone before `classifySaveError` looked for it and a DECIDED refusal — including
+  // the authorization guard — arrived amber, telling the operator a payment they were refused
+  // "may already be recorded". The action now RETURNS the decision and it is re-thrown HERE, in
+  // the browser, where nothing can rewrite it. A lost answer is still THROWN by the server and
+  // still lands amber, which is correct: that one really is "we do not know".
   const recordSupPay = () => wrapMoney(async () => {
-    await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
+    const res = await addSupplierPayment(r.id, { supplierId: sp.supplierId || null, amount: parseFloat(sp.amount) || 0, currency: sp.currency, paidOn: sp.paidOn, method: sp.method, reference: sp.reference });
+    if (!res.ok) throw asRefusal(res.message);
     setSp({ supplierId: "", amount: "", currency: "USD", paidOn: props.today, method: "bank", reference: "" });
     setMsg("Supplier payment recorded.");
   }, UNCONFIRMED_SUPPLIER_PAYMENT);

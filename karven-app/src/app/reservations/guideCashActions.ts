@@ -15,11 +15,15 @@
 // authored sentences, but their tone is untouched: they run through the plain wrapper (which
 // decodes no marker and would print one literally), they are row-scoped by id rather than inserts,
 // and so neither can duplicate a cash row. Changing their tone is out of this slice's scope.
+// A-008 TRANSPORT FIX 1 — the decided refusals below are RETURNED, not thrown. A thrown message
+//   is replaced by Next in a production build, so the marker never survived and a refused cash
+//   entry read AMBER ("it may already be on the record") when nothing had been written. The LOST
+//   ANSWER still throws unmarked: amber is the correct default there. See lib/ui/saveResult.ts.
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged } from "@/lib/reservation/moneyGuards";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
-import { refuse } from "@/lib/ui/saveOutcome";
+import { type SaveResult, refused, saved } from "@/lib/ui/saveResult";
 
 /** A read that runs BEFORE the insert: nothing was attempted, so it may say so and invite a retry. */
 const CASH_READ_FAILED =
@@ -39,12 +43,12 @@ const CASH_DELETE_FAILED =
 const KINDS = ["advance", "collection", "expense", "return"] as const;
 export interface GuideCashInput { guideName: string; kind?: string; amount?: number; currency?: string; spentOn?: string | null; note?: string }
 
-export async function addGuideCash(reservationId: string, input: GuideCashInput): Promise<void> {
+export async function addGuideCash(reservationId: string, input: GuideCashInput): Promise<SaveResult> {
   const { supabase, userId } = await actionContext();
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   // Pre-write: the INSERT has not been attempted, so a refusal and a lost answer are the same
   // outcome and it is safe to mark this red and invite a retry.
-  if (error) throw new Error(refuse(CASH_READ_FAILED));
+  if (error) return refused("READ_FAILED", CASH_READ_FAILED);
   const { error: ei } = await supabase.from("guide_cash").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     guide_name: cap(input.guideName, 120) || "Guide", kind: oneOf(input.kind, KINDS, "advance"),
@@ -54,10 +58,11 @@ export async function addGuideCash(reservationId: string, input: GuideCashInput)
   if (ei) {
     // Decided ⇒ marked ⇒ red, and safe to correct and retry. Lost ⇒ unmarked ⇒ amber, because the
     // cash row may already be there and `guide_cash` has no unique constraint to catch a second.
-    if (String(ei.code ?? "")) throw new Error(refuse(CASH_WRITE_REFUSED));
+    if (String(ei.code ?? "")) return refused("WRITE_REFUSED", CASH_WRITE_REFUSED);
     throw new Error("GUIDE_CASH_LOST_ANSWER");
   }
   revalidatePath(`/reservations/${reservationId}`);
+  return saved(undefined);
 }
 
 export async function updateGuideCash(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
