@@ -265,8 +265,15 @@ describe("the raw-message debt in this file is MEASURED, and is now CLOSED", () 
     //
     // ONE reference to `.message` survives on purpose: isMissingReservationForHold reads it to
     // RECOGNISE the 0078 sentence and returns a boolean, so the text itself can never be re-thrown.
+    // A SECOND read joined the mapper in the hold-transport slice: `savedButFrom` reads the
+    // recompute error to keep its own two authored sentences apart ("the database did not answer"
+    // vs "the reservation was not writable"). It is not a leak and cannot become one — anything
+    // that is not our authored RECOMPUTE_FAILED sentence is REPLACED, not echoed, and the executed
+    // test below proves it on real driver text.
     const remaining = (code.match(/\.message\b/g) ?? []).length;
-    expect(remaining, "only the 0078 mapper may look at a driver message").toBe(1);
+    expect(remaining, "the 0078 mapper and savedButFrom, and nothing else").toBe(2);
+    expect(code, "the second read is savedButFrom's, and it is guarded")
+      .toContain("return holdSavedBut(m.startsWith(RECOMPUTE_FAILED) ? m : `${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);");
     expect(code, "and it must be that mapper, not a throw")
       .toContain('e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");');
     expect(code, "nothing may throw a driver message any more").not.toMatch(/throw new Error\(\w+\.message\)/);

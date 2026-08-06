@@ -228,12 +228,19 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // prevent, and there is no unique constraint on (reservation, hotel, room_type) to catch it.
     const calls = src.match(/await recomputeOptionRelease\(supabase, \w+\);/g) ?? [];
     expect(calls.length, "addHold, updateHold and deleteHold must each recompute").toBe(3);
-    // …and every one of them must sit in a try whose `finally` revalidates BOTH paths. Matching the
-    // whole try/finally shape also proves there is no `catch` between them: the failure must still
-    // reach the user, the refresh must merely stop depending on it.
+    // …and every one of them must sit in a try whose `finally` revalidates BOTH paths.
+    //
+    // UPDATED BY THE A-008 HOLD TRANSPORT SLICE. This used to match try/FINALLY with no catch
+    // between them, and said so: "the failure must still reach the user". It still must — but it
+    // now reaches them as a RETURNED outcome instead of a thrown one, because a thrown sentence is
+    // replaced by Next in a production build and the amber prefix never arrived. So a `catch` is
+    // now REQUIRED rather than forbidden, and what this pins is that it converts rather than
+    // swallows: the catch must assign the saved-but outcome, and the finally must still revalidate
+    // both paths so the refresh cannot be skipped.
     const guarded = src.match(
-      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*finally \{ revalidatePath\(`\/reservations\/\$\{\w+\}`\); revalidatePath\("\/reservations"\); \}/g) ?? [];
-    expect(guarded.length, "every recompute must be wrapped so the refresh cannot be skipped").toBe(3);
+      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*catch \(e\) \{ outcome = savedButFrom\(e\); \}\s*finally \{ revalidatePath\(`\/reservations\/\$\{\w+\}`\); revalidatePath\("\/reservations"\); \}/g) ?? [];
+    expect(guarded.length, "every recompute must convert-and-revalidate, never swallow").toBe(3);
+    expect(src, "the catch must never silently drop the failure").not.toMatch(/catch \([\w]*\) \{\s*\}/);
     // createDefaultHolds is the deliberate exception — it only seeds rows and never recomputes, so
     // it revalidates directly. Pinned in both directions: a future author must not add a recompute
     // here without the same `finally`, nor drop these two calls as redundant.

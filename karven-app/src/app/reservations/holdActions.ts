@@ -13,8 +13,16 @@
 // holdGuards.test.ts proves the app gate is never LOOSER than the DB manage scope, i.e. that it is
 // forward-compatible with 0079; it does not prove 0079 is unnecessary.
 
+// A-008 HOLD TRANSPORT — the post-write SAVED_BUT outcome is RETURNED, not thrown. See
+// lib/reservation/holdOutcome.ts for why: a thrown sentence is replaced by Next in a production
+// build, so the prefix ReservationDetailClient.wrap matched on never arrived and a hold that had
+// genuinely saved was reported as a red failure — the exact duplicate the message exists to stop.
+// DECIDED refusals still throw and still read red; recomputeOptionRelease itself is unchanged.
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import {
+  type HoldWriteOutcome, holdSaved, holdSavedBut, holdUnconfirmed,
+} from "@/lib/reservation/holdOutcome";
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { cap } from "@/lib/validate";
@@ -201,6 +209,21 @@ const RECOMPUTE_FAILED = "The hold was saved, but the reservation option-release
 const RECOMPUTE_DB_CAUSE =
   "the database did not answer. Reload the reservation and check the option-release date — do not enter the hold again.";
 
+
+/** The write above has already COMMITTED — server actions are not transactional — so whatever
+ *  the recompute did, the hold IS on the record. This therefore never reports a failure: it
+ *  reports a LANDED write whose follow-up did not finish, which is what `RECOMPUTE_FAILED` has
+ *  always said. Returned rather than thrown because a thrown sentence is replaced by Next in a
+ *  production build, so the prefix `wrap` matched on never arrived and a saved hold read RED.
+ *
+ *  Any message that is NOT our own authored `RECOMPUTE_FAILED` sentence is REPLACED rather than
+ *  echoed. recomputeOptionRelease throws only that sentence today, but this is the one message an
+ *  operator is told to trust, and an unexpected throw here could carry raw driver text into it. */
+function savedButFrom(e: unknown): HoldWriteOutcome {
+  const m = e instanceof Error ? e.message : String(e);
+  return holdSavedBut(m.startsWith(RECOMPUTE_FAILED) ? m : `${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);
+}
+
 /** Recompute the reservation's option-release deadline from its holds.
  *  OWNER RULE (S3e-2): a manually entered deadline is NEVER destroyed. The derived value takes
  *  over only when at least one BINDING hold (status 'held', or legacy confirmed = true) actually
@@ -347,7 +370,7 @@ export interface HoldInput {
  *          and a red "we do not know" is what invites the second press on a table with no unique
  *          constraint. DECIDED refusals still throw, and still read red.
  */
-export async function addHold(reservationId: string, input: HoldInput): Promise<string | null> {
+export async function addHold(reservationId: string, input: HoldInput): Promise<HoldWriteOutcome> {
   const { supabase, userId, role } = await actionContext();
   // NOT merely "create". A new hold may carry values that EDITING the same row would need
   // Supervisor+ for, and creating must clear the SAME field matrix: an explicit release date is an
@@ -396,21 +419,25 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
     if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);
     // LOST — the row MAY be on the record. Returned, so the caller renders it AMBER. Returned
     // HERE, before the recompute below, so this path skips it exactly as the old throw did.
-    return HOLD_ADD_UNCONFIRMED;
+    return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);
   }
   // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
   // transactional — so the screen must be refreshed whether or not the recompute that follows
   // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
   // user read "The hold was saved…" beside a table that still did not show it, and added it again.
   // That is the exact duplicate-row outcome the message exists to prevent. The error still throws.
+  let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, reservationId); }
+  catch (e) { outcome = savedButFrom(e); }
   finally { revalidatePath(`/reservations/${reservationId}`); revalidatePath("/reservations"); }
-  // Reached only when the insert was CONFIRMED and the recompute did not throw. A RECOMPUTE_FAILED
-  // still throws out of the try above, so the SAVED_BUT amber path is byte-for-byte what it was.
-  return null;
+  // Reached whenever the insert was CONFIRMED. `outcome` is a clean `saved` unless the recompute
+  // failed, in which case it carries the authored SAVED_BUT sentence — RETURNED now rather than
+  // thrown, because a thrown one is replaced by Next in production and the hold, which really is
+  // on the record, was being reported as a red failure.
+  return outcome;
 }
 
-export async function updateHold(id: string, reservationId: string, patch: Record<string, unknown>): Promise<void> {
+export async function updateHold(id: string, reservationId: string, patch: Record<string, unknown>): Promise<HoldWriteOutcome> {
   const { supabase, role } = await actionContext();
   if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
 
@@ -486,23 +513,26 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   if (!data?.length) throw new Error(HOLD_CHANGED);
   // `finally` — the update has already committed; see addHold for why the refresh must not depend
   // on the recompute succeeding.
+  let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, target); }
+  catch (e) { outcome = savedButFrom(e); }
   finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
+  return outcome;
 }
 
 /** Give the held space back — Supervisor+. Soft: the line stays on the record for history. */
-export async function releaseHold(id: string, reservationId: string): Promise<void> {
-  await updateHold(id, reservationId, { status: "released" });
+export async function releaseHold(id: string, reservationId: string): Promise<HoldWriteOutcome> {
+  return await updateHold(id, reservationId, { status: "released" });
 }
 
 /** Cancel the hold — Supervisor+. Soft, same as release but records a different reason. */
-export async function cancelHold(id: string, reservationId: string): Promise<void> {
-  await updateHold(id, reservationId, { status: "cancelled" });
+export async function cancelHold(id: string, reservationId: string): Promise<HoldWriteOutcome> {
+  return await updateHold(id, reservationId, { status: "cancelled" });
 }
 
 /** PHYSICAL delete — Admin/Master only. Everyone else releases or cancels instead, which keeps
  *  the line (and its 0078 audit trail) on the reservation. */
-export async function deleteHold(id: string, reservationId: string): Promise<void> {
+export async function deleteHold(id: string, reservationId: string): Promise<HoldWriteOutcome> {
   const { supabase, role } = await actionContext();
   assertHoldAction(role, "delete");
   if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
@@ -528,6 +558,9 @@ export async function deleteHold(id: string, reservationId: string): Promise<voi
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.
   const target = String(row.reservation_id ?? "") || reservationId;
   // `finally` — the row is already gone; see addHold.
+  let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, target); }
+  catch (e) { outcome = savedButFrom(e); }
   finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
+  return outcome;
 }

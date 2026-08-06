@@ -25,6 +25,7 @@ import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
+import { type HoldWriteOutcome, isHoldWriteOutcome } from "@/lib/reservation/holdOutcome";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
 import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
@@ -420,17 +421,22 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // must tell the two apart itself. `unconfirmed` holds that sentence when the database never
     // answered; the shape of the call is unchanged, because the guards pin `wrap(() => addHold(`
     // as a bare thunk and the amber it protects — RECOMPUTE_FAILED — still arrives by throwing.
-    let clean = false;
-    let unconfirmed: string | null = null;
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then((u) => { unconfirmed = u; clean = u === null; }))) {
-      if (unconfirmed) {
-        // AMBER, and the form is deliberately NOT cleared: the hold may or may not be there, so the
-        // typed values are the operator's only copy until they have looked. Red here is what puts a
-        // second hold on a table with no unique constraint.
-        setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true);
+    let outcome: HoldWriteOutcome | null = null;
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then((o) => { outcome = o; return o; }))) {
+      // The `.then` RETURNS the outcome as well as capturing it: `wrap` renders the amber for both
+      // of its two amber kinds, and this branch decides only what happens to the FORM.
+      const kind: HoldWriteOutcome["kind"] | null = outcome === null ? null : (outcome as HoldWriteOutcome).kind;
+      if (kind === "unconfirmed") {
+        // NOT cleared: the hold may or may not be there, so the typed values are the operator's only
+        // copy until they have looked. Clearing here is what puts a second hold on a table with no
+        // unique constraint — `wrap` has already set the amber sentence that says so.
       } else {
+        // LANDED — clean or saved-but-incomplete. The hold is on the record either way, so the form
+        // is cleared and must not invite a second add.
         setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
-        if (clean) setMsg("Hold added.");
+        // Only a CLEAN save prints "Hold added." — writing it on a saved-but-incomplete would paint
+        // over the very warning that slice exists to deliver.
+        if (kind === "saved") setMsg("Hold added.");
       }
     }
   };
@@ -620,6 +626,18 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  pinned against holdActions.ts by s3e2StructuralGuard so the two can never drift apart. */
   const SAVED_BUT = "The hold was saved, but";
 
+  /** A hold write returns what happened rather than throwing it. Two of its three outcomes are
+   *  AMBER and they are NOT the same thing, which is why they stay separate all the way here:
+   *    `saved_but`   the hold IS on the record; the option-release recompute after it failed.
+   *                  The caller may reset its form exactly as for a success — the write landed.
+   *    `unconfirmed` the database never answered the write itself. The caller must NOT reset.
+   *  A clean `saved` says nothing here: the call sites own their own success wording.
+   *  A DECIDED refusal never reaches this — those still throw, and `wrap` still paints them red. */
+  const renderHoldOutcome = (out: unknown) => {
+    if (!isHoldWriteOutcome(out) || out.kind === "saved") return;
+    setMsg(out.message); setMsgErr(false); setMsgWarn(true);
+  };
+
   /** Returns whether the write LANDED. True on success — and ALSO true for a saved-but-incomplete
    *  failure, so a caller can clear its form instead of inviting the user to enter the row twice. */
   async function wrap(fn: () => Promise<unknown>): Promise<boolean> {
@@ -630,7 +648,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // recompute fails. Refreshing only on success left that message sitting beside a stale table that
     // did not show the saved row, and it was entered a second time. Unsaved edits survive: `lines` is
     // seeded once at mount, and the deadline draft re-seeds only when the STORED value changes.
-    try { await fn(); }
+    // A-008 HOLD TRANSPORT — a hold write REPORTS its outcome instead of throwing it, so the
+    // resolved value is inspected as well as the thrown one. `renderHoldOutcome` is type-guarded
+    // and returns immediately for anything that is not a hold outcome, so every other panel that
+    // shares this wrapper is untouched — widening the tone rules for all of them is exactly what
+    // earlier slices refused to do, and this does not do it either.
+    try { renderHoldOutcome(await fn()); }
+    // The catch is UNCHANGED, deliberately. It no longer receives the hold SAVED_BUT sentence —
+    // that now arrives above, as data — but it stays as written because `wrap` is shared, and
+    // because it remains the correct reading of any message that does still carry the prefix.
     catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }
     finally { router.refresh(); setBusy(false); }
     return landed;

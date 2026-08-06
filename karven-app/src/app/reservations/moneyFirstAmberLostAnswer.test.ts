@@ -103,7 +103,7 @@ describe("a lost answer no longer reads as a failure", () => {
   it("hold: the lost answer is RETURNED, not thrown, and the caller paints it amber", () => {
     // A throw would land in wrap's RED branch, which is the whole defect. It also would not
     // survive Next's production masking.
-    expect(H()).toContain("return HOLD_ADD_UNCONFIRMED;");
+    expect(H()).toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
     // Scoped to addHold's BODY. `createDefaultHolds` still throws the same constant and must keep
     // doing so — it is idempotent, so a red lost answer there cannot produce a duplicate. A
     // file-wide scan would have failed on that legitimate sibling.
@@ -111,9 +111,13 @@ describe("a lost answer no longer reads as a failure", () => {
     const body = h.slice(h.indexOf("export async function addHold("), h.indexOf("export async function updateHold("));
     expect(body, "the addHold body really was located").toContain('.from("reservation_hold").insert({');
     expect(body, "addHold no longer THROWS the lost answer").not.toMatch(/:\s*HOLD_ADD_UNCONFIRMED\)/);
-    expect(body).toContain("return HOLD_ADD_UNCONFIRMED;");
-    expect(H()).toContain("Promise<string | null>");
-    expect(U()).toContain("setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true);");
+    expect(body).toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
+    // UPDATED BY THE HOLD TRANSPORT SLICE: the bare string became a typed three-way outcome, and
+    // the amber is rendered centrally from it instead of at this one call site. What this test
+    // protects — the lost answer is RETURNED, never thrown, and reaches the operator amber — is
+    // unchanged and is asserted on both halves below.
+    expect(H()).toContain("Promise<HoldWriteOutcome>");
+    expect(U()).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
   });
 
   it("the two money adds are on the money wrapper, with their OWN sentence", () => {
@@ -255,31 +259,40 @@ describe("success still succeeds, and an unconfirmed save keeps the operator's t
 
   it("the hold form is NOT cleared on an unconfirmed add", () => {
     const u = U();
-    const amber = u.indexOf("setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true);");
+    // UPDATED: the amber sentence is no longer set at this call site — `wrap` renders it from the
+    // RETURNED outcome — so this pins the FORM decision, which is what the test was always about.
+    const guard = u.indexOf('if (kind === "unconfirmed") {');
     const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
-    expect(amber, "the amber branch exists").toBeGreaterThan(-1);
+    expect(guard, "the unconfirmed arm exists").toBeGreaterThan(-1);
     expect(clear, "the clear exists").toBeGreaterThan(-1);
-    // They are the two arms of one if/else — the clear must sit in the ELSE, after the amber.
-    expect(clear, "the clear is in the else arm, not on the amber path").toBeGreaterThan(amber);
-    expect(u).toContain("if (unconfirmed) {");
+    expect(clear, "the clear is in the else arm, not on the unconfirmed path").toBeGreaterThan(guard);
     expect(u).toContain("} else {");
+    // …and the amber really is rendered, centrally, from the returned outcome.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
   });
 
   it("'Hold added.' is armed ONLY by a confirmed write", () => {
     const u = U();
-    expect(u).toContain(".then((u) => { unconfirmed = u; clean = u === null; })");
-    expect(u).toContain('if (clean) setMsg("Hold added.");');
+    expect(u).toContain(".then((o) => { outcome = o; return o; })");
+    expect(u).toContain('if (kind === "saved") setMsg("Hold added.");');
+    // A saved-but-incomplete write must NOT print it — that would paint over the warning.
+    expect(u, "the success line is keyed on the clean kind alone").not.toContain('if (kind) setMsg("Hold added.");');
     // The old shape armed `clean` on any resolve — which, now that a lost answer RESOLVES, would
     // have printed "Hold added." over a hold nobody confirmed. That is the regression this pins.
     expect(u).not.toContain(".then(() => { clean = true; })");
   });
 
-  it("addHold returns null on the confirmed path, so `clean` can be true at all", () => {
+  it("addHold returns its outcome AFTER the recompute, so a saved-but cannot read as clean", () => {
     const h = H();
-    expect(h).toContain("return null;");
-    const ret = h.lastIndexOf("return null;");
-    expect(ret, "…and it is AFTER the recompute, not before it")
-      .toBeGreaterThan(h.indexOf("await recomputeOptionRelease(supabase, reservationId);"));
+    const body = h.slice(h.indexOf("export async function addHold("), h.indexOf("export async function updateHold("));
+    expect(body, "the addHold body was located").toContain(".from(\"reservation_hold\").insert({");
+    expect(body, "it no longer returns a bare null").not.toContain("return null;");
+    expect(body).toContain("return outcome;");
+    // The outcome is seeded clean and only downgraded by the recompute, so the return must come
+    // AFTER it — returning earlier would report every saved-but-incomplete write as clean.
+    expect(body.indexOf("return outcome;"), "…and it is AFTER the recompute, not before it")
+      .toBeGreaterThan(body.indexOf("await recomputeOptionRelease(supabase, reservationId);"));
+    expect(body).toContain("let outcome: HoldWriteOutcome = holdSaved();");
   });
 });
 
@@ -290,8 +303,13 @@ describe("nothing else on the screen moved", () => {
     const u = U();
     expect(u).toContain('const SAVED_BUT = "The hold was saved, but";');
     expect(u).toContain("landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed);");
-    // addHold still reaches the recompute, so RECOMPUTE_FAILED still throws and still lands amber.
+    // addHold still reaches the recompute. RECOMPUTE_FAILED still throws OUT OF the helper, but it
+    // is now caught at the call site and RETURNED — `wrap`'s prefix match could never have seen it
+    // in production, which is the defect the hold-transport slice removed. The catch line below is
+    // retained deliberately: `wrap` is shared, and it stays the right reading of any message that
+    // does still carry the prefix.
     expect(H()).toContain("try { await recomputeOptionRelease(supabase, reservationId); }");
+    expect(H()).toContain("catch (e) { outcome = savedButFrom(e); }");
     expect(H(), "the hold lost answer must not borrow the amber prefix")
       .not.toMatch(/HOLD_ADD_UNCONFIRMED =\s*\r?\n?\s*"The hold was saved/);
   });
@@ -527,7 +545,7 @@ describe("ADDENDUM — the payment authorization refusal is RED", () => {
   });
 
   it("addHold and the SAVED_BUT semantics were not touched by this addendum", () => {
-    expect(H()).toContain("return HOLD_ADD_UNCONFIRMED;");
+    expect(H()).toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
     expect(H()).toContain("try { await recomputeOptionRelease(supabase, reservationId); }");
     expect(UI()).toContain('const SAVED_BUT = "The hold was saved, but";');
   });

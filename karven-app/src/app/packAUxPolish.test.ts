@@ -74,7 +74,10 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
     // The COUNT is what preserves Pack A's protection: a presence pin alone would still allow a
     // second, unguarded `setMsg("Hold added.")` to be added beside it — which is exactly how the
     // original regression would come back with every test green.
-    expect(detail).toContain('if (clean) setMsg("Hold added.");');
+    // UPDATED BY THE HOLD TRANSPORT SLICE — the guard is now the returned outcome's kind, not a
+    // boolean. Same protection: the success line is still conditional, and still cannot print
+    // over the amber saved-but-incomplete sentence.
+    expect(detail).toContain('if (kind === "saved") setMsg("Hold added.");');
     expect((detail.match(/setMsg\("Hold added\."\)/g) ?? []).length, "exactly one hold success line, and it is the guarded one").toBe(1);
   });
 });
