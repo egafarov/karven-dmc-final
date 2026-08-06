@@ -23,7 +23,8 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REFUSAL_MARKER, classifySaveError, refusalMessage, refuse } from "../../lib/ui/saveOutcome";
+import { REFUSAL_MARKER, asRefusal, classifySaveError, refusalMessage } from "../../lib/ui/saveOutcome";
+import { refused, saved, type SaveResult } from "../../lib/ui/saveResult";
 import { assertPaymentInsertAllowed } from "../../lib/reservation/moneyGuards";
 // NOT imported from ReservationDetailClient: that module reaches for "@/..." and this repo's vitest
 // config defines no such alias, so loading it fails outright. Every sentence below is therefore
@@ -189,15 +190,33 @@ describe("the amber sentences claim neither success nor failure", () => {
 /* ─────────── 3. a CONFIDENT refusal is still RED ─────────── */
 
 describe("decided refusals keep their red", () => {
-  it("supplier payment: the coded branch is MARKED, so wrapMoney reports 'refused'", () => {
-    expect(P()).toContain('if (String(ei.code ?? "")) throw new Error(refuse(PAYMENT_WRITE_REFUSED));');
-    const marked = new Error(`${REFUSAL_MARKER} This payment could not be recorded. No payment was recorded.`);
-    expect(classifySaveError(marked)).toBe("refused");
-    expect(refusalMessage(marked)).toContain("could not be recorded");
+  // ── UPDATED BY A-008 TRANSPORT FIX 1 ──────────────────────────────────────────────────────
+  // These two pins used to read `throw new Error(refuse(...))`, and that was an exact description
+  // of the code at the time. It was never an exact description of what the OPERATOR saw. In a
+  // production build Next replaces a thrown server-action message with a generic sentence plus a
+  // digest, so the marker these pins guarded never arrived, `classifySaveError` found nothing,
+  // and the branch they call "red" actually rendered AMBER — "this payment may already be
+  // recorded" over an insert the database had refused. The decision is now RETURNED and the
+  // caller re-throws it in the browser, where no framework boundary can rewrite it. Same tone
+  // intended as before; this time the transport delivers it.
+  it("supplier payment: the coded branch is RETURNED as a refusal, and the round trip lands red", () => {
+    expect(P()).toContain('if (String(ei.code ?? "")) return refused("WRITE_REFUSED", PAYMENT_WRITE_REFUSED);');
+    // Executed, not described: the exact two-step the caller performs on that returned value.
+    const returned = refused("WRITE_REFUSED", sentence(PAY(), "PAYMENT_WRITE_REFUSED"));
+    expect(returned.ok, "the sentence really came out of the shipped source").toBe(false);
+    if (returned.ok) throw new Error("unreachable");
+    expect(returned.message.length, "…and came out whole").toBeGreaterThan(40);
+    const thrown = asRefusal(returned.message);
+    expect(classifySaveError(thrown)).toBe("refused");
+    expect(refusalMessage(thrown)).toContain("could not be recorded");
+    expect(refusalMessage(thrown), "the marker is never shown").not.toContain(REFUSAL_MARKER);
   });
 
   it("guide cash: same", () => {
-    expect(C()).toContain('if (String(ei.code ?? "")) throw new Error(refuse(CASH_WRITE_REFUSED));');
+    expect(C()).toContain('if (String(ei.code ?? "")) return refused("WRITE_REFUSED", CASH_WRITE_REFUSED);');
+    const thrown = asRefusal(sentence(CASH(), "CASH_WRITE_REFUSED"));
+    expect(classifySaveError(thrown)).toBe("refused");
+    expect(refusalMessage(thrown)).toContain("could not be added");
   });
 
   it("hold: the decided branches still THROW, so wrap still paints them red", () => {
@@ -213,7 +232,9 @@ describe("decided refusals keep their red", () => {
   });
 
   it("the amount guard is still a refusal and still red", () => {
-    expect(P()).toContain('if (!(Number(input.amount) > 0)) throw new Error(refuse("Payment amount must be greater than 0."));');
+    // Same update, same reason as the two pins above: returned now, not thrown.
+    expect(P()).toContain('if (!(Number(input.amount) > 0)) return refused("INVALID_INPUT", "Payment amount must be greater than 0.");');
+    expect(classifySaveError(asRefusal("Payment amount must be greater than 0.")), "and it lands red").toBe("refused");
   });
 });
 
@@ -224,9 +245,11 @@ describe("success still succeeds, and an unconfirmed save keeps the operator's t
     const u = U();
     // The clear and the success line both sit after the `await`, so an unconfirmed save (which
     // throws) skips both — the typed amount stays on screen, which is what the amber asks for.
-    expect(u).toMatch(/await addSupplierPayment\(r\.id, \{[^}]*\}\);\s*\r?\n\s*setSp\(\{/);
+    // The refusal throw sits BETWEEN the await and the reset, so a decided refusal skips the
+    // reset exactly as an unconfirmed save already did. Neither may wipe the typed amount.
+    expect(u).toMatch(/const res = await addSupplierPayment\(r\.id, \{[^}]*\}\);\s*\r?\n\s*if \(!res\.ok\) throw asRefusal\(res\.message\);\s*\r?\n\s*setSp\(\{/);
     expect(u).toContain('setMsg("Supplier payment recorded.");');
-    expect(u).toMatch(/await addGuideCash\(r\.id, \{[^}]*\}\); setGc\(\{/);
+    expect(u).toMatch(/const res = await addGuideCash\(r\.id, \{[^}]*\}\); if \(!res\.ok\) throw asRefusal\(res\.message\); setGc\(\{/);
     expect(u).toContain('setMsg("Cash movement recorded.");');
   });
 
@@ -313,17 +336,19 @@ describe("nothing else on the screen moved", () => {
 
 describe("the raw Postgres echoes are gone from both money modules", () => {
   it("neither module reads a driver message any more", () => {
-    // UPDATED BY THE A-008 ADDENDUM, and the old pin described the old code honestly: before the
-    // addendum nothing in either module read a `.message` at all, so banning the substring
-    // outright cost nothing. It does now. The addendum re-throws the AUTHORIZATION guard's own
-    // authored sentence through `refuse`, and that sentence arrives as an Error - so `e.message`
-    // there reads OUR text, not the driver's. Exactly that one shape is subtracted before the
-    // scan; every other `.message` still fails, including a re-introduced `error.message` or
-    // `ei.message`. The subtraction is deliberately the WHOLE marked expression, so deleting the
-    // `refuse(` marker from that catch stops matching and this test fails too.
-    const ALLOWED = "refuse(e instanceof Error ? e.message : String(e))";
+    // UPDATED TWICE, and both earlier versions described their own code honestly. Originally
+    // nothing in either module read a `.message` at all, so banning the substring outright cost
+    // nothing. The A-008 addendum introduced ONE legitimate read — the AUTHORIZATION guard's own
+    // authored sentence, arriving as an Error — so `e.message` there reads OUR text, not the
+    // driver's, and exactly that shape was subtracted. TRANSPORT FIX 1 keeps the read and changes
+    // only how it travels: `refused("NOT_PERMITTED", ...)` instead of `throw refuse(...)`.
+    // Every other `.message` still fails, including a re-introduced `error.message` or
+    // `ei.message`. The subtraction is deliberately the WHOLE expression INCLUDING the
+    // `refused("NOT_PERMITTED",` wrapper, so reverting that one site to a throw — or dropping the
+    // code — stops it matching and fails this test too.
+    const ALLOWED = 'refused("NOT_PERMITTED", e instanceof Error ? e.message : String(e))';
     for (const [name, src] of [["paymentActions", P()], ["guideCashActions", C()]] as const) {
-      expect(src.split(ALLOWED).length - 1, `${name}: at most the one guard re-throw`).toBeLessThanOrEqual(1);
+      expect(src.split(ALLOWED).length - 1, `${name}: at most the one guard hand-off`).toBeLessThanOrEqual(1);
       expect(src.split(ALLOWED).join(""), `${name} still echoes .message`).not.toMatch(/\.message/);
       expect(src, `${name}: the old raw throw`).not.toContain("throw new Error(error.message)");
       expect(src).not.toContain("throw new Error(ei.message)");
@@ -376,14 +401,21 @@ describe("the raw Postgres echoes are gone from both money modules", () => {
 // ================================================================================================
 
 describe("ADDENDUM — the payment authorization refusal is RED", () => {
-  /** The exact guard call the action makes, with the marking the action wraps around it. Rebuilt
-   *  from the SHIPPED source rather than re-typed, so a future edit that drops the marker cannot
-   *  leave this test passing against a private copy of the old behaviour. */
-  const shippedGuardCall = (): ((role: string, status: string, startDate: string | null, today: string) => void) => {
+  /** The exact guard call the action makes, with the hand-off the action wraps around it.
+   *  Rebuilt from the SHIPPED source rather than re-typed, so a future edit that changes the
+   *  transport back cannot leave this test passing against a private copy of the old shape.
+   *
+   *  UPDATED BY TRANSPORT FIX 1. The addendum version of this helper threw
+   *  `new Error(refuse(...))` and asserted the throw classified as "refused". That was a true
+   *  statement about the two functions it executed and a false statement about production: the
+   *  throw it modelled happened on the SERVER, where Next replaces the message, so the marker
+   *  never reached `classifySaveError` and the refusal rendered amber. The guard now RETURNS its
+   *  decision and the CALLER re-throws it in the browser — so this helper models both halves. */
+  const shippedGuardCall = (): ((role: string, status: string, startDate: string | null, today: string) => SaveResult) => {
     // paymentActions.ts is "use server" and imports through "@/...", which this repo's vitest
     // config cannot resolve, so the module itself cannot be loaded here. The proof is therefore
     // in two halves that must BOTH hold: the shipped call site is read out of source and pinned,
-    // and the shape it pins is then EXECUTED against the real guard and the real `refuse`.
+    // and the shape it pins is then EXECUTED against the real guard and the real helpers.
     const src = PAY();
     const anchor = src.indexOf("A-008 SLICE 1 ADDENDUM");
     expect(anchor, "the addendum call site is present in the shipped source").toBeGreaterThan(-1);
@@ -391,36 +423,44 @@ describe("ADDENDUM — the payment authorization refusal is RED", () => {
     expect(start, "...and it opens a try block").toBeGreaterThan(anchor);
     const end = src.indexOf("const { error: ei }", start);
     expect(end, "...which closes before the insert").toBeGreaterThan(start);
-    // Bounded at the insert deliberately: a wider slice would swallow the LATER `refuse(` calls
-    // in this file, and the mutant this test exists to kill - deleting the marker from the
-    // catch - would then still find one and pass.
+    // Bounded at the insert deliberately: a wider slice would swallow the LATER refusal returns
+    // in this file, and the mutant this test exists to kill - reverting this one site to a
+    // throw, or dropping its code - would then still find one and pass.
     const body = src.slice(start, end);
     expect(body, "the guard is called inside the try").toContain("assertPaymentInsertAllowed(");
-    expect(body, "...and its catch re-throws through refuse").toMatch(/catch \(e\) \{[\s\S]*refuse\(/);
-    // Execute that shape against the real guard and the real `refuse`.
+    expect(body, "...and its catch RETURNS a coded refusal, never throws")
+      .toMatch(/catch \(e\) \{[\s\S]*return refused\("NOT_PERMITTED",/);
+    expect(body, "...and nothing in that block throws any more").not.toMatch(/throw /);
+    // Execute that shape against the real guard and the real helpers.
     return (role, status, startDate, today) => {
       try {
         assertPaymentInsertAllowed(role, status, startDate, today);
       } catch (e) {
-        throw new Error(refuse(e instanceof Error ? e.message : String(e)));
+        return refused("NOT_PERMITTED", e instanceof Error ? e.message : String(e));
       }
+      return saved(undefined);
     };
   };
 
-  it("EXECUTED: a tour-started refusal classifies as REFUSED, never unconfirmed", () => {
+  it("EXECUTED: a tour-started refusal RETURNS ok:false with NOT_PERMITTED", () => {
     const guard = shippedGuardCall();
     // `regular` on a tour that has already started is the reachable refusal this guard exists for.
-    let thrown: unknown = null;
-    try { guard("regular", "in_operation", "2026-01-01", "2026-06-01"); } catch (e) { thrown = e; }
-    expect(thrown, "the guard really did refuse — otherwise this test proves nothing").toBeTruthy();
-    expect(classifySaveError(thrown), "a decided refusal must be RED").toBe("refused");
-    expect(classifySaveError(thrown)).not.toBe("unconfirmed");
+    const res = guard("regular", "in_operation", "2026-01-01", "2026-06-01");
+    expect(res.ok, "the guard really did refuse — otherwise this test proves nothing").toBe(false);
+    if (res.ok) throw new Error("unreachable");
+    expect(res.code).toBe("NOT_PERMITTED");
+    expect(res.message).toMatch(/only Admin\/Master\/Finance can record payments/);
   });
 
-  it("EXECUTED: the operator still reads the guard's own sentence, marker stripped", () => {
+  it("EXECUTED: the caller re-throws it in the BROWSER, and it lands RED", () => {
     const guard = shippedGuardCall();
-    let thrown: unknown = null;
-    try { guard("regular", "in_operation", "2026-01-01", "2026-06-01"); } catch (e) { thrown = e; }
+    const res = guard("regular", "in_operation", "2026-01-01", "2026-06-01");
+    if (res.ok) throw new Error("unreachable");
+    // This is the caller's half, verbatim: `if (!res.ok) throw asRefusal(res.message)`. Thrown
+    // here, in the browser, the marker crosses no framework boundary and survives.
+    const thrown = asRefusal(res.message);
+    expect(classifySaveError(thrown), "a decided refusal must be RED").toBe("refused");
+    expect(classifySaveError(thrown)).not.toBe("unconfirmed");
     const shown = refusalMessage(thrown);
     expect(shown, "the authored business refusal survives").toMatch(/only Admin\/Master\/Finance can record payments/);
     expect(shown, "the marker itself is never shown").not.toContain(REFUSAL_MARKER);
@@ -432,25 +472,25 @@ describe("ADDENDUM — the payment authorization refusal is RED", () => {
   it("EXECUTED: a permitted role passes through untouched — the RULE did not change", () => {
     const guard = shippedGuardCall();
     // Same guard, same arguments, same order. Admin on a started tour is still allowed.
-    expect(() => guard("admin", "in_operation", "2026-01-01", "2026-06-01")).not.toThrow();
+    expect(guard("admin", "in_operation", "2026-01-01", "2026-06-01").ok).toBe(true);
     // …and a role that was allowed before the tour started still is.
-    expect(() => guard("regular", "confirmed", "2026-12-01", "2026-06-01")).not.toThrow();
+    expect(guard("regular", "confirmed", "2026-12-01", "2026-06-01").ok).toBe(true);
   });
 
-  it("the marking is at the CALL SITE, in the shipped source", () => {
+  it("the decision is RETURNED at the call site, in the shipped source", () => {
     const p = P();
     expect(p).toContain("try {");
     expect(p).toContain("assertPaymentInsertAllowed(role, r.status as string, r.start_date as string | null, operationalToday());");
-    expect(p).toContain("throw new Error(refuse(e instanceof Error ? e.message : String(e)));");
-    // The guard call is INSIDE the try, and the marker is in its catch — not merely both present.
-    const t = p.indexOf("try {", p.indexOf("if (error) throw new Error(refuse(PAYMENT_READ_FAILED));"));
+    expect(p).toContain('return refused("NOT_PERMITTED", e instanceof Error ? e.message : String(e));');
+    // The guard call is INSIDE the try, and the return is in its catch — not merely both present.
+    const t = p.indexOf("try {", p.indexOf('if (error) return refused("READ_FAILED", PAYMENT_READ_FAILED);'));
     const g = p.indexOf("assertPaymentInsertAllowed(", t);
     const c = p.indexOf("catch (e)", t);
-    const m = p.indexOf("refuse(e instanceof Error", t);
+    const m = p.indexOf('return refused("NOT_PERMITTED"', t);
     expect(t, "the try exists after the read guard").toBeGreaterThan(-1);
     expect(g, "the guard is inside it").toBeGreaterThan(t);
     expect(c, "…followed by a catch").toBeGreaterThan(g);
-    expect(m, "…whose body marks the refusal").toBeGreaterThan(c);
+    expect(m, "…whose body returns the refusal").toBeGreaterThan(c);
   });
 
   it("moneyGuards is NOT marked - it is shared with wrappers that would print the marker", () => {

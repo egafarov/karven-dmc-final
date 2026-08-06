@@ -232,11 +232,16 @@ describe("FULL INSTANTS and money payloads are untouched", () => {
 
   it("the amount guards and write payloads are unchanged", () => {
     const p = read("app/reservations/paymentActions.ts");
-    // A-008 SLICE 1 — the GUARD and its sentence are unchanged; only its transport is. It is now
-    // wrapped in `refuse` so the money wrapper paints it RED, which is what keeps a decided
-    // refusal distinguishable from the lost answer that turned amber in the same slice. The rule
-    // this test protects — amount must be > 0, and nothing about the payload moved — is intact.
-    expect(p).toContain('if (!(Number(input.amount) > 0)) throw new Error(refuse("Payment amount must be greater than 0."));');
+    // A-008 SLICE 1 wrapped this guard in `refuse` so the money wrapper would paint it RED, and
+    // TRANSPORT FIX 1 changed how that decision travels: `refuse` marks a THROWN sentence, and
+    // Next replaces a thrown server-action message in a production build, so the marker never
+    // reached the browser and the refusal rendered amber. The decision is RETURNED now and the
+    // caller re-throws it locally. Both earlier versions of this pin described their own code
+    // correctly; neither described what the operator saw.
+    //
+    // The rule this test protects is untouched by all of it — amount must be > 0, the sentence is
+    // the same sentence, and nothing about the payload or the dates moved.
+    expect(p).toContain('if (!(Number(input.amount) > 0)) return refused("INVALID_INPUT", "Payment amount must be greater than 0.");');
     expect(p, "the threshold itself is untouched").toContain("!(Number(input.amount) > 0)");
     expect(p).toContain("amount: Number(input.amount), currency: input.currency || \"USD\",");
     expect(p, "the void path is untouched").toContain('assertMoneyPrivileged(role, "void payments");');
