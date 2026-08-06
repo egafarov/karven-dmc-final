@@ -375,7 +375,12 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // (there is no unique constraint on reservation/hotel/room_type to catch it). Three tones now:
     // neutral success, red refusal, amber saved-but-incomplete.
     expect(ui).toContain("const [msgWarn, setMsgWarn] = useState(false);");
-    expect(ui, "wrap must report whether the write LANDED, not merely whether it resolved")
+    // The label on this pin used to read "wrap must report whether the write LANDED, not merely
+    // whether it resolved". That was true when every non-throwing outcome was a clean success. It
+    // is not true now: a hold write reports `unconfirmed` by RESOLVING, so the boolean means "did
+    // not throw" and the OUTCOME says whether anything landed. The assertion — that wrap keeps this
+    // exact signature — is unchanged and is what this line actually guards.
+    expect(ui, "wrap keeps its signature; the outcome, not the boolean, says what landed")
       .toContain("async function wrap(fn: () => Promise<unknown>): Promise<boolean> {");
     expect(ui, "every wrap must clear the previous warning styling too")
       .toContain("setMsg(null); setMsgErr(false); setMsgWarn(false);");

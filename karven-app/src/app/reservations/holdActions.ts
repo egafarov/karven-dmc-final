@@ -504,10 +504,19 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   if (row.rooms !== null && row.rooms !== undefined) q = q.eq("rooms", row.rooms);
   if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);
   const { data, error } = await q.select("id");
-  if (error) throw new Error(
-    isMissingReservationForHold(error) ? NOT_FOUND
-      : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED
-        : HOLD_UPDATE_UNCONFIRMED);
+  if (error) {
+    // DECIDED — the 0078 trigger, then any other real SQLSTATE. Both mean the statement rolled
+    // back, so both stay THROWN and both read RED. Order preserved: the 0078 map runs first
+    // because its code (23503) would also satisfy wasRefusedByDatabase.
+    if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND);
+    if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);
+    // LOST — no SQLSTATE, so the update MAY have landed. RETURNED, so the caller renders it
+    // AMBER: a thrown sentence is replaced by Next in production and would have arrived RED,
+    // and red on a write that may have committed is what teaches an operator to press again.
+    // Returned HERE, before the recompute, exactly as addHold does with its own lost answer —
+    // there is no committed write to roll a deadline up from when we do not know it happened.
+    return holdUnconfirmed(HOLD_UPDATE_UNCONFIRMED);
+  }
   // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
   // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
   if (!data?.length) throw new Error(HOLD_CHANGED);
@@ -552,7 +561,13 @@ export async function deleteHold(id: string, reservationId: string): Promise<Hol
   const del = supabase.from("reservation_hold").delete().eq("id", id);
   const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)
     .select("id, reservation_id");
-  if (error) throw new Error(wasRefusedByDatabase(error) ? HOLD_DELETE_FAILED : HOLD_DELETE_UNCONFIRMED);
+  if (error) {
+    // DECIDED — a real SQLSTATE, so nothing was deleted. Thrown, so it reads RED.
+    if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);
+    // LOST — the row MAY already be gone. RETURNED, so the caller renders it AMBER; same
+    // reasoning as the update above, and the same placement before the recompute.
+    return holdUnconfirmed(HOLD_DELETE_UNCONFIRMED);
+  }
   const row = data?.[0];
   if (!row) throw new Error(NOT_FOUND);
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.

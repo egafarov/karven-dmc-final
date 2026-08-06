@@ -112,13 +112,24 @@ describe("no raw driver text survives on any red path", () => {
     );
     expect(code, "addHold: lost answer RETURNED, so the caller can paint it amber")
       .toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
-    expect(code.replace(/\s+/g, " "), "the compare-and-swap update").toContain(
-      "isMissingReservationForHold(error) ? NOT_FOUND : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED : HOLD_UPDATE_UNCONFIRMED)",
+    // UPDATED BY THE HOLD LOST-ANSWER FINISH. Both of these used to be single ternary THROWS, and
+    // that was an exact description of the code. It was never an exact description of what the
+    // operator saw: a thrown sentence is replaced by Next in a production build, so the two LOST
+    // answers — the branch that means "this may have landed" — arrived red, which is the tone that
+    // teaches a second press. The DECIDED halves still throw and still read red; only the lost
+    // halves became returns. The mapping this test protects is otherwise identical, including the
+    // 0078-first ordering (23503 would also satisfy wasRefusedByDatabase).
+    expect(code.replace(/\s+/g, " "), "the compare-and-swap update: decided halves still throw").toContain(
+      "if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND); if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
     );
+    expect(code, "…and its lost answer is RETURNED, to be painted amber")
+      .toContain("return holdUnconfirmed(HOLD_UPDATE_UNCONFIRMED);");
     // delete -> its own pair, and no 0078 map (no BIU trigger fires on DELETE)
     expect(code).toContain(
-      "if (error) throw new Error(wasRefusedByDatabase(error) ? HOLD_DELETE_FAILED : HOLD_DELETE_UNCONFIRMED);",
+      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
     );
+    expect(code, "…and its lost answer is RETURNED too")
+      .toContain("return holdUnconfirmed(HOLD_DELETE_UNCONFIRMED);");
   });
 
   it("the NOT_FOUND branches that were already safe are still there", () => {

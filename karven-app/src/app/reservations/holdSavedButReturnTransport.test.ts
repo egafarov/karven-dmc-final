@@ -266,7 +266,11 @@ describe("PROOF 6 — red stays red", () => {
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);",
       "if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
       "if (!data?.length) throw new Error(HOLD_CHANGED);",
-      "if (error) throw new Error(wasRefusedByDatabase(error) ? HOLD_DELETE_FAILED : HOLD_DELETE_UNCONFIRMED);",
+      // UPDATED: the delete branch split when its LOST answer became a return. The DECIDED half
+      // is what this test is about, and it still throws.
+      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
+      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
+      "if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND);",
     ]) expect(h, t).toContain(t);
     // None of them was converted into an outcome — that would have turned red into amber.
     expect(h).not.toMatch(/holdSavedBut\(\s*(NOT_FOUND|HOLD_WRITE_FAILED|HOLD_CHANGED|HOLD_DELETE_FAILED)/);
