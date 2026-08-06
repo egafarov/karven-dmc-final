@@ -194,12 +194,25 @@ describe("PROOF 3/4 — the client reads it as a landed write, not as a refusal"
     expect(u).toContain('{msgErr ? "Refused. " : msgWarn ? "Not confirmed. " : ""}');
   });
 
-  it("the refresh cannot be skipped — the finally still revalidates both paths", () => {
+  it("the refresh cannot be skipped — the client refreshes on every outcome", () => {
+    // UPDATED BY THE OUTCOME-SURVIVABILITY SLICE: the `finally { revalidatePath… }` that used to
+    // close this shape was REMOVED. It sat between the formed outcome and its return, and it set
+    // the very flag Next reads to render the page into the action response, so it could destroy
+    // the outcome it was standing next to. The convert-never-swallow property this pin exists for
+    // is unchanged; the refresh is `router.refresh()` in the client wrapper.
     const h = H();
-    const guarded = h.match(
-      /catch \(e\) \{ outcome = savedButFrom\(e\); \}\s*finally \{ revalidatePath\(`\/reservations\/\$\{\w+\}`\); revalidatePath\("\/reservations"\); \}/g) ?? [];
-    expect(guarded.length, "addHold, updateHold, deleteHold all revalidate in finally").toBe(3);
-    // …and the client refreshes in its own finally too, on every outcome.
+    const guarded = h.match(/catch \(e\) \{ outcome = savedButFrom\(e\); \}/g) ?? [];
+    expect(guarded.length, "addHold, updateHold, deleteHold all convert").toBe(3);
+    // Scoped to the three WRITE actions: createDefaultHolds keeps its two calls on purpose — it
+    // returns a plain count, so it has no outcome for a same-response render to destroy.
+    for (const fn of ["addHold", "updateHold", "deleteHold"]) {
+      const a = h.indexOf(`export async function ${fn}(`);
+      const b = h.indexOf("export async function ", a + 10);
+      const body = h.slice(a, b === -1 ? h.length : b);
+      expect(body.length, `${fn} body located`).toBeGreaterThan(200);
+      expect(body, `${fn} still revalidates`).not.toContain("revalidatePath");
+    }
+    // The refresh now lives entirely in the client, in a finally, so it runs on every outcome.
     expect(U()).toContain("finally { router.refresh(); setBusy(false); }");
   });
 

@@ -223,8 +223,13 @@ describe("nothing from PR #117 or before moved", () => {
     const h = H();
     expect(HOLD()).toContain('const RECOMPUTE_FAILED = "The hold was saved, but the reservation option-release deadline could not be updated";');
     expect(h).toContain("return holdSavedBut(m.startsWith(RECOMPUTE_FAILED) ? m : `${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);");
+    // UPDATED BY THE OUTCOME-SURVIVABILITY SLICE: the `finally { revalidatePath… }` that used to
+    // close this shape was REMOVED. It sat between the formed outcome and its return, and it set
+    // the very flag Next reads to render the page into the action response, so it could destroy
+    // the outcome it was standing next to. The convert-never-swallow property this pin exists for
+    // is unchanged; the refresh is `router.refresh()` in the client wrapper.
     const guarded = h.match(
-      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*catch \(e\) \{ outcome = savedButFrom\(e\); \}\s*finally \{ revalidatePath\(`\/reservations\/\$\{\w+\}`\); revalidatePath\("\/reservations"\); \}/g) ?? [];
+      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*catch \(e\) \{ outcome = savedButFrom\(e\); \}/g) ?? [];
     expect(guarded.length, "addHold, updateHold, deleteHold").toBe(3);
     expect((h.match(/return outcome;/g) ?? []).length).toBe(3);
     expect(RECOMPUTE_FAILED().startsWith(SAVED_BUT())).toBe(true);
