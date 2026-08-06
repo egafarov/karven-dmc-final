@@ -421,15 +421,25 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
     // HERE, before the recompute below, so this path skips it exactly as the old throw did.
     return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);
   }
-  // REVALIDATE IN `finally`. The insert above has already COMMITTED — server actions are not
-  // transactional — so the screen must be refreshed whether or not the recompute that follows
-  // succeeds. While these calls sat BELOW the await, a RECOMPUTE_FAILED skipped them entirely: the
-  // user read "The hold was saved…" beside a table that still did not show it, and added it again.
-  // That is the exact duplicate-row outcome the message exists to prevent. The error still throws.
+  // NO REVALIDATE — and this is the third form of the same lesson. These two lines used to sit
+  // BELOW the await (a RECOMPUTE_FAILED skipped the refresh); PR #110 moved them into a `finally`
+  // so they could not be skipped; and PR #117 put the outcome-forming `catch` beside them. That
+  // left the last version of the hazard: `revalidatePath` sets `pathWasRevalidated`, and Next
+  // reads exactly that flag to decide whether to render the page INTO THIS RESPONSE
+  //     skipPageRendering ||= workStore.pathWasRevalidated === undefined || … ActionDidNotRevalidate
+  // so these calls were opting a committed hold into a same-response render of two force-dynamic
+  // routes — the heavy render W3-004-A identified as the 503 source. A failure there reaches the
+  // browser as an error, `wrap` paints it RED, and the outcome this function carefully computed is
+  // never read. Red over a hold that landed is how the duplicate gets entered.
+  //
+  // Nothing is lost by dropping them. Both routes are `force-dynamic`, so there is no cached
+  // render to invalidate server-side, and the client already refreshes unconditionally in
+  // `wrap`'s finally — `router.refresh()` bumps the GLOBAL segment-cache version, so the
+  // reservations LIST is invalidated too, which is what these calls were reaching for. Same
+  // decision, same reasoning, as headerActions / dayActions / serviceLineActions in PR #113.
   let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, reservationId); }
   catch (e) { outcome = savedButFrom(e); }
-  finally { revalidatePath(`/reservations/${reservationId}`); revalidatePath("/reservations"); }
   // Reached whenever the insert was CONFIRMED. `outcome` is a clean `saved` unless the recompute
   // failed, in which case it carries the authored SAVED_BUT sentence — RETURNED now rather than
   // thrown, because a thrown one is replaced by Next in production and the hold, which really is
@@ -520,12 +530,11 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
   // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
   if (!data?.length) throw new Error(HOLD_CHANGED);
-  // `finally` — the update has already committed; see addHold for why the refresh must not depend
-  // on the recompute succeeding.
+  // No revalidate — see addHold: the client refreshes, and these calls only coupled a committed
+  // write to a same-response render that can destroy the outcome below.
   let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, target); }
   catch (e) { outcome = savedButFrom(e); }
-  finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
   return outcome;
 }
 
@@ -572,10 +581,9 @@ export async function deleteHold(id: string, reservationId: string): Promise<Hol
   if (!row) throw new Error(NOT_FOUND);
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.
   const target = String(row.reservation_id ?? "") || reservationId;
-  // `finally` — the row is already gone; see addHold.
+  // No revalidate — see addHold.
   let outcome: HoldWriteOutcome = holdSaved();
   try { await recomputeOptionRelease(supabase, target); }
   catch (e) { outcome = savedButFrom(e); }
-  finally { revalidatePath(`/reservations/${target}`); revalidatePath("/reservations"); }
   return outcome;
 }

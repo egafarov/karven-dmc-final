@@ -237,9 +237,30 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // now REQUIRED rather than forbidden, and what this pins is that it converts rather than
     // swallows: the catch must assign the saved-but outcome, and the finally must still revalidate
     // both paths so the refresh cannot be skipped.
+    // ── UPDATED BY THE OUTCOME-SURVIVABILITY SLICE, and the old pin became WRONG, not merely
+    // stale. It required every hold write to end in two `revalidatePath` calls so "the refresh
+    // cannot be skipped". That was right about refreshing and wrong about the mechanism: Next
+    // decides whether to render the page INTO THE ACTION RESPONSE from exactly that flag —
+    //   skipPageRendering ||= workStore.pathWasRevalidated === undefined || … ActionDidNotRevalidate
+    // (next/dist/server/app-render/action-handler.js) — so the pin was requiring the very coupling
+    // that can destroy the outcome it exists to protect: a committed hold, a failed same-response
+    // render of two force-dynamic routes, and a RED message over a hold that landed.
+    //
+    // The REQUIREMENT is unchanged and is asserted below: the screen, including the list, must
+    // refresh after every hold write, and the refresh must not depend on the recompute. It is met
+    // by `router.refresh()` in the client wrapper's own `finally`, which bumps the GLOBAL
+    // segment-cache version — same decision PR #113 made for headerActions / dayActions.
     const guarded = src.match(
-      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*catch \(e\) \{ outcome = savedButFrom\(e\); \}\s*finally \{ revalidatePath\(`\/reservations\/\$\{\w+\}`\); revalidatePath\("\/reservations"\); \}/g) ?? [];
-    expect(guarded.length, "every recompute must convert-and-revalidate, never swallow").toBe(3);
+      /try \{ await recomputeOptionRelease\(supabase, \w+\); \}\s*catch \(e\) \{ outcome = savedButFrom\(e\); \}/g) ?? [];
+    expect(guarded.length, "every recompute must convert, never swallow").toBe(3);
+    // …and nothing may run between the conversion and the return that could throw the outcome away.
+    for (const fn of ["addHold", "updateHold", "deleteHold"]) {
+      const from = src.indexOf(`export async function ${fn}(`);
+      const tail = src.slice(src.indexOf("catch (e) { outcome = savedButFrom(e); }", from));
+      const upToReturn = tail.slice(0, tail.indexOf("return outcome;"));
+      expect(upToReturn, `${fn}: nothing between the outcome and its return`).not.toContain("revalidatePath");
+      expect(upToReturn, `${fn}: no await between them either`).not.toContain("await ");
+    }
     expect(src, "the catch must never silently drop the failure").not.toMatch(/catch \([\w]*\) \{\s*\}/);
     // createDefaultHolds is the deliberate exception — it only seeds rows and never recomputes, so
     // it revalidates directly. Pinned in both directions: a future author must not add a recompute
@@ -249,10 +270,22 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     expect(seed, "the seeding action does not recompute").not.toContain("recomputeOptionRelease");
     expect(seed).toContain("revalidatePath(`/reservations/${reservationId}`);");
     expect(seed).toContain('revalidatePath("/reservations");');
-    // 8 = four actions × two paths. A ninth call means a new write action appeared; a seventh means
-    // one action stopped refreshing the list, where the option deadline is also shown.
+    // 2, not 8. The six calls in addHold/updateHold/deleteHold were removed: each sat between a
+    // formed HoldWriteOutcome and its `return`, and each opted a committed hold into a
+    // same-response render that can fail and take the outcome with it. createDefaultHolds keeps
+    // its two — it returns a plain count, has no outcome to lose, and is out of this slice.
     expect((src.match(/revalidatePath\(/g) ?? []).length,
-      "every hold write must refresh both the detail page and the list").toBe(8);
+      "only the seeding action still revalidates").toBe(2);
+    // Comment-stripped: the code now EXPLAINS why these calls were removed, naming the very thing
+    // this scan forbids. Without the strip the prose would fail the assertion it is describing.
+    const live = src.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
+    for (const fn of ["addHold", "updateHold", "deleteHold"]) {
+      const a = live.indexOf(`export async function ${fn}(`);
+      const b = live.indexOf("export async function ", a + 10);
+      const body = live.slice(a, b === -1 ? live.length : b);
+      expect(body.length, `${fn} body located`).toBeGreaterThan(200);
+      expect(body, `${fn} must not couple its outcome to a route render`).not.toContain("revalidatePath");
+    }
   });
 
   it("createDefaultHolds fails CLOSED — a lost count never seeds a second default set", () => {
