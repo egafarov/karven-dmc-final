@@ -185,7 +185,7 @@ describe("the client half is already in place, and covers all three", () => {
     expect(u).toContain('if (kind === "saved") setMsg("Hold added.");');
     // Row-level edits have no form to reset, so an unconfirmed there is purely the amber sentence.
     const guard = u.indexOf('if (kind === "unconfirmed") {');
-    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(clear, "the reset stays in the else arm").toBeGreaterThan(guard);
   });
 });

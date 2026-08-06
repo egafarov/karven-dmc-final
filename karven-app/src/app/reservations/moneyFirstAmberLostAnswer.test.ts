@@ -262,7 +262,7 @@ describe("success still succeeds, and an unconfirmed save keeps the operator's t
     // UPDATED: the amber sentence is no longer set at this call site — `wrap` renders it from the
     // RETURNED outcome — so this pins the FORM decision, which is what the test was always about.
     const guard = u.indexOf('if (kind === "unconfirmed") {');
-    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(guard, "the unconfirmed arm exists").toBeGreaterThan(-1);
     expect(clear, "the clear exists").toBeGreaterThan(-1);
     expect(clear, "the clear is in the else arm, not on the unconfirmed path").toBeGreaterThan(guard);

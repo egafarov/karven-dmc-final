@@ -309,11 +309,17 @@ describe("every word on a hold line comes from ONE shared vocabulary", () => {
 });
 
 describe("the table holds together, and an empty one still says something true", () => {
-  it("seven headers, and the empty row spans exactly seven", () => {
+  it("eight headers, and the empty row spans exactly eight", () => {
     // Scoped to the holds card on purpose: the page carries other tables, and one of them
     // also spans seven columns.
-    expect((section.match(/scope="col"/g) ?? []).length).toBe(7);
-    expect(section).toContain("colSpan={7}");
+    //
+    // SEVEN became EIGHT in DR-1, when "Stay" joined the table. The property this pin protects is
+    // unchanged and is the reason it is written as a PAIR: the empty-state row must span exactly
+    // as many columns as the header declares, or a table with no holds renders a ragged gap where
+    // the honest "No holds yet." sentence should be. Adding a column without moving the colSpan is
+    // precisely the mistake this catches, so both numbers move together or neither does.
+    expect((section.match(/scope="col"/g) ?? []).length).toBe(8);
+    expect(section).toContain("colSpan={8}");
   });
   it("the actions column is announced to a screen reader instead of being left nameless", () => {
     expect(section).toContain('<th scope="col"><span className="sr-only">Actions</span></th>');
@@ -397,7 +403,7 @@ describe("an empty rooms box never reaches the server as 0", () => {
     // `refuse` returns early, so the reset below is never reached; and the reset itself stays inside
     // the landed branch, which is the S3e-3 rule this fix must not quietly undo.
     const wrapped = ui.indexOf("if (await wrap(() => addHold(r.id, {");
-    const cleared = ui.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    const cleared = ui.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(wrapped, "the add must still run through wrap").toBeGreaterThan(-1);
     expect(cleared, "the form reset must still exist").toBeGreaterThan(wrapped);
   });

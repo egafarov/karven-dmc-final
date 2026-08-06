@@ -63,7 +63,15 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     supabase.from("payment").select("amount, currency, voided").eq("reservation_id", id).eq("kind", "client"), // P0-2 header: AR side only
     supabase.from("reservation_commission").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("itinerary_day").select("*").eq("reservation_id", id).order("day_no"),
-    supabase.from("reservation_hold").select("*").eq("reservation_id", id).order("release_date"),
+    // DR-1 — ordered by the STAY the group actually travels, not by the hotel's give-back
+    // deadline. `release_date` is set per hotel and can be equal or inverted across a split
+    // stay, which is what made Baku 10-11 / Sheki 11-12 come out backwards. Undated rows sort
+    // last (nullsFirst: false) so the lines nobody has filled in do not head the itinerary.
+    // The select is already `*`, so check_in / check_out were being fetched and thrown away.
+    supabase.from("reservation_hold").select("*").eq("reservation_id", id)
+      .order("check_in", { ascending: true, nullsFirst: false })
+      .order("check_out", { ascending: true, nullsFirst: false })
+      .order("release_date", { ascending: true, nullsFirst: false }),
     supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note"),

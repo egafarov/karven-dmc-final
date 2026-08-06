@@ -158,7 +158,7 @@ describe("PROOF 7/8/10 — behaviour and scope are unchanged", () => {
     expect(u).toContain('if (kind === "unconfirmed") {');
     expect(u).toContain('if (kind === "saved") setMsg("Hold added.");');
     const guard = u.indexOf('if (kind === "unconfirmed") {');
-    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(clear, "the reset is the else arm — both landed kinds reach it").toBeGreaterThan(guard);
     expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
     expect(u).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
