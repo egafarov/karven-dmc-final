@@ -638,8 +638,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     setMsg(out.message); setMsgErr(false); setMsgWarn(true);
   };
 
-  /** Returns whether the write LANDED. True on success — and ALSO true for a saved-but-incomplete
-   *  failure, so a caller can clear its form instead of inviting the user to enter the row twice. */
+  /** Returns true when the action did NOT throw — which is not the same as "the write landed".
+   *
+   *  It WAS the same, and this docblock was exact when it was written. Before A-008 the only
+   *  non-throwing outcome was a clean success, and a saved-but-incomplete failure arrived as a
+   *  throw carrying the SAVED_BUT prefix, which the catch below recognised and still reported as
+   *  landed. "LANDED" described the boolean precisely.
+   *
+   *  It stopped being precise when hold writes began REPORTING their outcome instead of throwing
+   *  it. `true` now covers three of them: `saved` and `saved_but` — both of which really did land
+   *  — and `unconfirmed`, which did not, or may not have. The TONE is right in every case, because
+   *  `renderHoldOutcome` paints both amber kinds amber before this returns. The hazard is a caller
+   *  that decides to CLEAR ITS FORM on this boolean alone: on a lost answer that wipes the
+   *  operator's only copy of what they typed and invites exactly the duplicate the amber warns
+   *  about. The add form therefore asks the returned OUTCOME's kind, never this boolean.
+   *
+   *  So: false means "it threw" — a decided refusal, painted red. True means "it did not throw",
+   *  and nothing more; ask the outcome what actually happened. */
   async function wrap(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
     let landed = true;
