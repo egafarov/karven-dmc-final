@@ -58,8 +58,10 @@ const AUTHORED_KEPT = [NOT_FOUND, RESERVATION_CLOSED, HOLD_CHANGED];
 
 describe("no raw driver text survives on any red path", () => {
   it("the driver message is read in exactly ONE place — the 0078 mapper", () => {
+    // Two reads now — see holdRecomputeSanitized for the second (`savedButFrom`), which is
+    // guarded so it can never echo driver text.
     const reads = code.match(/\.message\b/g) ?? [];
-    expect(reads.length, "only isMissingReservationForHold may look at it").toBe(1);
+    expect(reads.length, "isMissingReservationForHold and savedButFrom").toBe(2);
     expect(code).toContain(
       'e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");',
     );
@@ -109,7 +111,7 @@ describe("no raw driver text survives on any red path", () => {
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND); if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
     );
     expect(code, "addHold: lost answer RETURNED, so the caller can paint it amber")
-      .toContain("return HOLD_ADD_UNCONFIRMED;");
+      .toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
     expect(code.replace(/\s+/g, " "), "the compare-and-swap update").toContain(
       "isMissingReservationForHold(error) ? NOT_FOUND : wasRefusedByDatabase(error) ? HOLD_WRITE_FAILED : HOLD_UPDATE_UNCONFIRMED)",
     );

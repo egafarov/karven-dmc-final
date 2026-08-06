@@ -75,7 +75,7 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
   it("keeps the guarded bare-thunk wrap() shape AND adds a guarded success line", () => {
     expect(detail).toContain("if (await wrap(() => addHold(r.id,");
     expect(detail).not.toContain("wrap(async () => { await addHold(");
-    expect(detail).toContain('if (clean) setMsg("Hold added.");');
+    expect(detail).toContain('if (kind === "saved") setMsg("Hold added.");');
   });
 
   it("the success flag is a LOCAL of the call, never shared screen state", () => {
@@ -92,14 +92,27 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
     // value rather than assuming a resolve means a clean write. `clean` is still armed only when
     // the database actually confirmed (`u === null`), so a lost answer can no longer print
     // "Hold added." — which the old `clean = true` on any resolve would now have done.
-    expect(detail).toContain("let clean = false;");
-    expect(detail).toContain("let unconfirmed: string | null = null;");
-    expect(detail).toContain(".then((u) => { unconfirmed = u; clean = u === null; })");
+    // UPDATED BY THE A-008 HOLD TRANSPORT SLICE. `clean` was a boolean because the only two
+    // outcomes the call site could tell apart were "resolved" and "lost answer". There are three,
+    // and the third — the hold LANDED but the option-release recompute after it failed — used to
+    // arrive by throwing, which is why it never needed a flag here. It cannot arrive that way any
+    // more: Next replaces a thrown server-action message in production, so the prefix `wrap`
+    // matched on never came, and a saved hold was reported RED. The action returns its outcome now
+    // and the flag is that outcome. The protection this test exists for is unchanged: the value is
+    // still a LOCAL of this invocation, still set by the action's OWN promise, so a row edit that
+    // resolves first cannot carry its result into this message.
+    expect(detail).toContain("let outcome: HoldWriteOutcome | null = null;");
+    expect(detail).toContain(".then((o) => { outcome = o; return o; })");
+    expect(detail, "the outcome must be RETURNED too, or wrap cannot render its amber")
+      .toMatch(/\.then\(\(o\) => \{ outcome = o; return o; \}\)/);
     expect(detail, "a bare resolve must no longer count as a clean write").not.toContain(".then(() => { clean = true; })");
     expect(detail).not.toContain("cleanWrite");
     // …and `wrap` itself is back to exactly what s3e2 pins — Pack C left its contract alone.
     expect(detail).toMatch(/setBusy\(true\); setMsg\(null\); setMsgErr\(false\); setMsgWarn\(false\);\s*\r?\n/);
-    expect(detail).toContain("try { await fn(); }");
+    // `wrap` now inspects the RESOLVED value as well as the thrown one, because a hold write
+    // reports its outcome instead of throwing it. The renderer is type-guarded, so every other
+    // panel sharing this wrapper is untouched — which is what Pack C cared about.
+    expect(detail).toContain("try { renderHoldOutcome(await fn()); }");
     expect(detail).toContain("landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed);");
   });
 

@@ -295,7 +295,9 @@ describe("the two call sites re-throw the decision in the BROWSER", () => {
 describe("this slice touched nothing it was not asked to", () => {
   it("addHold and SAVED_BUT are untouched", () => {
     // addHold already returns its unconfirmed sentence (A-008 Slice 1) and is not part of this PR.
-    expect(H()).toContain("return HOLD_ADD_UNCONFIRMED;");
+    // The constant is now carried by the typed outcome (A-008 hold transport slice); the property
+    // this pin protects — the lost answer is RETURNED, not thrown — is unchanged.
+    expect(H()).toContain("return holdUnconfirmed(HOLD_ADD_UNCONFIRMED);");
     expect(H(), "holdActions did not adopt the new result type in this PR").not.toContain("saveResult");
     expect(U()).toContain('const SAVED_BUT = "The hold was saved, but";');
     expect(U()).toContain("landed = m.startsWith(SAVED_BUT);");
