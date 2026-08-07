@@ -8,7 +8,7 @@ import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable }
 import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
-import { canHoldAction } from "@/lib/reservation/holdGuards";
+import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
 import { HOLD_ROOM_TYPE_OPTIONS, HOLD_DEFAULT_ROOM_TYPE, holdRoomTypeLabel, holdRoomTypeValue, holdStatusLabel, holdStatusTone, holdDeadlineStatus, holdRoomsCaption, holdBinds, readRoomsInput } from "@/lib/reservation/holdDisplay";
@@ -413,6 +413,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // because the structural guard bans it as a literal string on this screen, comments included.
     const got = readRoomsInput(hd.rooms);
     if (got.problem !== null) return refuse(got.problem);
+    // ALPHA FIX A — an inverted stay is refused HERE, in the screen's own words, before the action
+    // is called at all. It used to travel to the server, where parseStayDates THREW the sentence,
+    // and Next replaced a thrown server-action message in a production build with "An error
+    // occurred in the Server Components render..." plus a digest — which is what the alpha tester
+    // saw. Refusing first is the same shape PR #116/#117 settled on for money, reached the cheaper
+    // way: nothing is written, so there is nothing to report an outcome about. The server keeps
+    // throwing the identical sentence as the backup a bypassed screen cannot get past.
+    if (stayDatesInverted(hd.checkIn, hd.checkOut)) return refuse(STAY_DATES_INVERTED);
     // Pack A left this form the only add-form on the screen with no success line, for two reasons:
     // the success could not be set inside the callback (the guards pin the bare thunk and ban the
     // async wrapper), and setting it after `wrap` would have painted over the amber saved-but-
@@ -1059,19 +1067,29 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             fires change on every keystroke, so typing a year would save four times.
                             The label above each input is the operator's word, not the column name. */}
                         <td className="whitespace-nowrap py-1 pr-2">
-                          {/* ADDENDUM — the two fields bound EACH OTHER, so the picker cannot offer an
-                              inverted stay in the first place. `max` on check-in and `min` on check-out
-                              come from the value already SAVED on the other side (0078's CHECK enforces
-                              the same rule, so a stored pair is never already inverted), and `wrap`
-                              refreshes the row in its `finally`, so the bound follows the last save.
-                              These are hints, not a gate: a typed out-of-range value still reaches the
-                              action, and holdGuards still answers it with the authored refusal. Moving a
-                              whole stay stays possible in both directions — widen the far end first, then
-                              bring the near one across. */}
+                          {/* ALPHA FIX B — the cross-field `max`/`min` that used to sit on these two
+                              inputs are GONE, and the sentence they were added under ("hints, not a
+                              gate: a typed out-of-range value still reaches the action") was wrong in
+                              the way that mattered. A native date picker GREYS OUT everything past
+                              `max`: the operator clicks the day they want, nothing is selected, the
+                              picker closes and the field still holds the old value. Blur then fires,
+                              `v` equals the stored value, the equality check one line down returns
+                              early — and the attempted edit vanishes with no request, no error and no
+                              change. That is precisely the alpha report: "works the first time" (with
+                              one side still blank there IS no constraint) and then silently refuses to
+                              persist once both dates are set.
+
+                              Both constraints had to go, not one: `min` on check-out blocks moving a
+                              stay EARLIER in exactly the same silent way if the operator starts with
+                              the check-out. What replaces them refuses OUT LOUD instead — the pair is
+                              checked here, the field is put back to the value that is actually stored
+                              so the screen never shows an unsaved date, and the message names the
+                              order to use. Inversion still cannot be written: this check, then
+                              parseStayDates on the server, then 0078's own CHECK. */}
                           <div className="flex items-center gap-1">
-                            <input type="date" aria-label="Hold check-in" title="Check-in" max={h.check_out ?? undefined} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, h.check_out)) { e.target.value = h.check_in ?? ""; return refuse(STAY_DATES_INVERTED_HINT); } wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                             <span aria-hidden="true" className="text-slate-400">&rarr;</span>
-                            <input type="date" aria-label="Hold check-out" title="Check-out" min={h.check_in ?? undefined} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-out" title="Check-out" defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(h.check_in, v)) { e.target.value = h.check_out ?? ""; return refuse(STAY_DATES_INVERTED_HINT); } wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                           </div>
                           {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
                               line that makes a split stay readable at a glance without reading two date
@@ -1175,8 +1193,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       checkIn / checkOut since 0078; the form simply never offered them, so every hold
                       was born with no stay and somebody had to go back and fill it in. Both are
                       optional: a hold whose dates are not settled yet is still worth writing down. */}
-                  <label className="text-[11px] text-slate-600">Check-in<input type="date" aria-label="New hold check-in" max={hd.checkOut || undefined} value={hd.checkIn} onChange={(e) => setHd({ ...hd, checkIn: e.target.value })} className={inp + " block w-[9rem]"} /></label>
-                  <label className="text-[11px] text-slate-600">Check-out<input type="date" aria-label="New hold check-out" min={hd.checkIn || undefined} value={hd.checkOut} onChange={(e) => setHd({ ...hd, checkOut: e.target.value })} className={inp + " block w-[9rem]"} /></label>
+                  <label className="text-[11px] text-slate-600">Check-in<input type="date" aria-label="New hold check-in" value={hd.checkIn} onChange={(e) => setHd({ ...hd, checkIn: e.target.value })} className={inp + " block w-[9rem]"} /></label>
+                  <label className="text-[11px] text-slate-600">Check-out<input type="date" aria-label="New hold check-out" value={hd.checkOut} onChange={(e) => setHd({ ...hd, checkOut: e.target.value })} className={inp + " block w-[9rem]"} /></label>
                   <input type="number" aria-label="New hold rooms" min={1} step={1} placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
                   {/* S3e-3 — the room type is asked for HERE, while the hold is being written down,
                       because that is the moment the operator has the hotel's answer in front of them.
