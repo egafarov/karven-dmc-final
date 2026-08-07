@@ -219,7 +219,7 @@ describe("PROOF 3/4 — the client reads it as a landed write, not as a refusal"
   it("the add form RESETS on a landed warning, exactly as on a clean save", () => {
     const u = U();
     const guard = u.indexOf('if (kind === "unconfirmed") {');
-    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });');
+    const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(guard, "the unconfirmed arm exists").toBeGreaterThan(-1);
     expect(clear, "the reset exists").toBeGreaterThan(-1);
     // The reset is in the ELSE — reached by `saved` AND by `saved_but`, because both landed. That

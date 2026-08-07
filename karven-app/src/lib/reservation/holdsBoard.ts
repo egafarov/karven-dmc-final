@@ -26,6 +26,10 @@ export interface HoldsBoardHold extends Hold {
   reservation_id?: string | null;
   hotel_name?: string | null;
   room_type?: string | null;
+  /** DR-1 — 0078's stay columns. Optional so a legacy caller that has not widened its select
+   *  still type-checks and simply shows no stay, rather than failing to compile. */
+  check_in?: string | null;
+  check_out?: string | null;
 }
 
 export interface HoldsBoardReservation {
@@ -53,6 +57,10 @@ export interface HoldsBoardRow {
   holdState: "held" | "requested";
   holdStatusLabel: string;
   releaseDate: string | null;
+  /** DR-1 — the stay this line covers. Distinct from releaseDate on purpose: one is when the
+   *  group sleeps there, the other is when the rooms go back if nobody confirms. */
+  checkIn: string | null;
+  checkOut: string | null;
   clock: OptionRelease;
   /** A HELD line on a LIVE reservation (option / confirmed / in_operation) with NO release
    *  date anywhere on the line — the riskiest state there is (rooms stand, nothing counts
@@ -101,6 +109,8 @@ export function buildHoldsBoard(
       holdState: binds ? "held" : "requested",
       holdStatusLabel: holdStatusLabel(h),
       releaseDate: h.release_date ?? null,
+      checkIn: h.check_in ?? null,
+      checkOut: h.check_out ?? null,
       clock: holdDeadlineStatus(res.status, h, today, undefined, res.start_date),
       // S3e-4b: "held, but nobody wrote down until when" is a live gap on a confirmed group
       // exactly as it is on an option — and it stops being actionable at the same moment the

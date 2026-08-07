@@ -25,7 +25,11 @@ export default async function HoldsBoardPage() {
   // most-urgent (earliest-dated) lines land INSIDE the page — what a cap cuts is the
   // far-future/undated tail, never the overdue head.
   const { data: holdRows, error: holdErr } = await supabase.from("reservation_hold")
-    .select("id, reservation_id, hotel_name, room_type, rooms, rooms_released, status, confirmed, release_date")
+    // DR-1: check_in / check_out added. They have existed since 0078 and this page never asked
+    // for them, so the board could not show the stay at all. The ORDER below is deliberately
+    // left on release_date: this is the give-back-deadline board — "what expires next" — and
+    // sorting it by travel date would break the one job it has.
+    .select("id, reservation_id, hotel_name, room_type, rooms, rooms_released, status, confirmed, release_date, check_in, check_out")
     .or("status.is.null,status.in.(requested,held)")
     .order("release_date", { ascending: true, nullsFirst: false })
     .range(0, 999);

@@ -4,6 +4,7 @@
 // server actions imported — the row's code links to the reservation where people act.
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { stayLabel } from "@/lib/reservation/holdStay";
 import PageHeader from "@/components/nav/PageHeader";
 import { formatDMY } from "@/lib/format/date";
 import {
@@ -111,7 +112,10 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                   <th className="px-4 py-2" scope="col">Code</th><th scope="col">Partner / group</th>
-                  <th scope="col">Reservation</th><th scope="col">Hotel</th><th scope="col">Room type</th>
+                  {/* DR-1 — "Stay" beside the hotel; "Release date" keeps its own column further
+                      right. On this board the two are most easily confused, because the board exists
+                      to chase deadlines — so they are never adjacent and never share a word. */}
+                  <th scope="col">Reservation</th><th scope="col">Hotel</th><th scope="col">Stay</th><th scope="col">Room type</th>
                   <th className="text-right" scope="col">Rooms</th><th scope="col">Release date</th>
                   <th scope="col">Hold</th><th scope="col">Office</th>
                 </tr>
@@ -131,6 +135,7 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
                         {closed && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="The reservation is finished or cancelled, but this line still holds rooms at the hotel — open the reservation and decide.">{CLOSED_STILL_HELD_TEXT}</span>}
                       </td>
                       <td className="whitespace-nowrap">{r.hotel}</td>
+                      <td className="whitespace-nowrap text-slate-600" title={r.checkIn || r.checkOut ? `Check-in ${r.checkIn ?? "?"} · Check-out ${r.checkOut ?? "?"}` : "No stay dates recorded"}>{stayLabel({ check_in: r.checkIn, check_out: r.checkOut })}</td>
                       <td className="uppercase text-slate-600">{r.roomTypeLabel}</td>
                       <td className="text-right tabular-nums">{r.rooms}</td>
                       <td className="whitespace-nowrap text-xs">
@@ -143,8 +148,12 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
                     </tr>
                   );
                 })}
+                {/* colSpan follows the TEN headers above. DR-1 added "Stay" and left this at 9, so
+                    the empty row under-spanned the table by one column and the message sat short of
+                    the right edge. Both tables are now counted by a guard rather than eyeballed —
+                    a literal number in a test only records the drift, it does not prevent it. */}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={9} className="py-8 text-center text-slate-400">
+                  <tr><td colSpan={10} className="py-8 text-center text-slate-400">
                     {rows.length === 0
                       ? "No live hold lines anywhere you can see — nothing is held or waiting right now."
                       : "No hold lines match the filters."}

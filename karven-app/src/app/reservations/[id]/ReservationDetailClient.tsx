@@ -26,6 +26,7 @@ import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, se
 import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { type HoldWriteOutcome, isHoldWriteOutcome } from "@/lib/reservation/holdOutcome";
+import { stayLabel, stayNights, sortHoldsByStay } from "@/lib/reservation/holdStay";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
 import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
@@ -195,7 +196,10 @@ type SupPay = { id: string; supplier_id: string | null; office_id: string | null
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 // 0078 added the lifecycle and room-type columns; they arrive through the page's select("*").
 // Optional so legacy rows (and any caller that has not been widened yet) still type-check.
-type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null; room_type?: string | null };
+// DR-1 — check_in / check_out join the type. 0078 added the columns, addHold writes them and
+// updateHold patches them, and the page has always fetched them through select("*") — they were
+// simply never typed here, so nothing could render them.
+type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null; room_type?: string | null; check_in?: string | null; check_out?: string | null; created_at?: string | null };
 type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
 type GCash = { id: string; guide_name: string; kind: string; amount: number; currency: string; spent_on: string | null; note: string | null };
 type RSeg = { id: string; office_id: string; country: string | null; label: string; segment_sell: number; currency: string; is_lead: boolean };
@@ -355,7 +359,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const deadlineWord = deadlineHeading.toLowerCase();
   const opt = deadlineLive ? releaseCountdown(r.option_release_date, today) : { state: "none" as const, daysLeft: null };
 
-  const holds = props.holds ?? [];
+  // DR-1 — rendered in the order the group TRAVELS. The page already orders by check_in /
+  // check_out / release_date, and this repeats the same rule client-side so the rendered order is
+  // deterministic and provable in a unit test regardless of what the caller passes in.
+  const holds = sortHoldsByStay(props.holds ?? []);
   const holdSum = holdsSummary(holds);
   // S3e-2 — the SAME matrix the server actions enforce (lib/reservation/holdGuards). The UI only
   // hides what the action would refuse anyway; the server remains the authority. Fail-closed: a
@@ -391,7 +398,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // while the reservation row was not writable. Both cases are stale-deadline states, so neither
   // may sit under a reassuring chip.
   const deadlineDiverged = !manualDeadline && (holdSum.derivedRelease ?? "") !== (r.option_release_date ?? "");
-  const [hd, setHd] = useState({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
+  const [hd, setHd] = useState({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });
   // Clear the form when the row LANDED — not when the action merely resolved. A recompute failure
   // rejects the promise while the hold is already in the table, so clearing inside the wrapped
   // callback (the pattern every other add-form here uses) left the values on screen under a message
@@ -422,7 +429,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // answered; the shape of the call is unchanged, because the guards pin `wrap(() => addHold(`
     // as a bare thunk and the amber it protects — RECOMPUTE_FAILED — still arrives by throwing.
     let outcome: HoldWriteOutcome | null = null;
-    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null }).then((o) => { outcome = o; return o; }))) {
+    if (await wrap(() => addHold(r.id, { hotelName: hd.hotelName || "Hotel", rooms: got.rooms, roomType: hd.roomType, releaseDate: hd.releaseDate || null, checkIn: hd.checkIn || null, checkOut: hd.checkOut || null }).then((o) => { outcome = o; return o; }))) {
       // The `.then` RETURNS the outcome as well as capturing it: `wrap` renders the amber for both
       // of its two amber kinds, and this branch decides only what happens to the FORM.
       const kind: HoldWriteOutcome["kind"] | null = outcome === null ? null : (outcome as HoldWriteOutcome).kind;
@@ -433,7 +440,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
       } else {
         // LANDED — clean or saved-but-incomplete. The hold is on the record either way, so the form
         // is cleared and must not invite a second add.
-        setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "" });
+        setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });
         // Only a CLEAN save prints "Hold added." — writing it on a saved-but-incomplete would paint
         // over the very warning that slice exists to deliver.
         if (kind === "saved") setMsg("Hold added.");
@@ -989,7 +996,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Hotel</th><th className="text-right" scope="col">Rooms</th><th scope="col">Room type</th><th scope="col">Release date</th><th scope="col">Confirmed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                  {/* DR-1 — "Stay" sits immediately after the hotel, because that is the question an operator
+                        is answering when they read this table: which hotel, which nights. "Release" keeps its
+                        own column further right and its own word: it is the deadline for giving the rooms
+                        back, not the day the group checks out, and the two must never read as one field. */}
+                  <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-1" scope="col">Hotel</th><th scope="col">Stay</th><th className="text-right" scope="col">Rooms</th><th scope="col">Room type</th><th scope="col">Release date</th><th scope="col">Confirmed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     {/* S3e-2 — the row controls mirror the server matrix in lib/reservation/holdGuards. The UI only
                         hides what the action would refuse anyway; the server action stays the authority. A released
@@ -1041,6 +1052,35 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             refuse a keyboard walk across it — untouched must always cost nothing, valid or
                             not. The old expression is described rather than quoted for the same reason as in
                             addHd: the structural guard bans it as a literal string, comments included. */}
+                        {/* DR-1 — the stay, editable in place. Both fields are ordinary `edit` rights in
+                            holdGuards (check_in / check_out : "edit"), and they travel through the SAME
+                            updateHold action as every other cell — no new write path. onBlur, not
+                            onChange, for the reason the release cell already documents: a date input
+                            fires change on every keystroke, so typing a year would save four times.
+                            The label above each input is the operator's word, not the column name. */}
+                        <td className="whitespace-nowrap py-1 pr-2">
+                          {/* ADDENDUM — the two fields bound EACH OTHER, so the picker cannot offer an
+                              inverted stay in the first place. `max` on check-in and `min` on check-out
+                              come from the value already SAVED on the other side (0078's CHECK enforces
+                              the same rule, so a stored pair is never already inverted), and `wrap`
+                              refreshes the row in its `finally`, so the bound follows the last save.
+                              These are hints, not a gate: a typed out-of-range value still reaches the
+                              action, and holdGuards still answers it with the authored refusal. Moving a
+                              whole stay stays possible in both directions — widen the far end first, then
+                              bring the near one across. */}
+                          <div className="flex items-center gap-1">
+                            <input type="date" aria-label="Hold check-in" title="Check-in" max={h.check_out ?? undefined} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <span aria-hidden="true" className="text-slate-400">&rarr;</span>
+                            <input type="date" aria-label="Hold check-out" title="Check-out" min={h.check_in ?? undefined} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                          </div>
+                          {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
+                              line that makes a split stay readable at a glance without reading two date
+                              pickers. Nights are REPORTED from the two dates, never assumed — a half
+                              written stay says so instead of counting. */}
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {stayLabel(h)}{stayNights(h) !== null && <span> · {stayNights(h)} night{stayNights(h) === 1 ? "" : "s"}</span>}
+                          </div>
+                        </td>
                         <td className="text-right"><input type="number" aria-label="Rooms held" min={1} step={1} defaultValue={h.rooms} disabled={!mayEditHold || !active} onBlur={(e) => { const raw = e.target.value; if (raw === String(h.rooms)) return; const got = readRoomsInput(raw, h.rooms); if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; } const v = got.rooms; if (v === h.rooms) return; wrap(() => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} /></td>
                         {/* S3e-3 — SNG / DBL / TWN / DBL+EXB / TRPL is what an operator actually says to
                             a hotel, so it belongs on the line rather than buried in a note. The picker is
@@ -1118,17 +1158,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       </tr>
                       );
                     })}
-                    {/* colSpan follows the SEVEN headers above (Room type joined them in S3e-3);
+                    {/* colSpan follows the EIGHT headers above (Room type joined them in S3e-3,
+                        Stay in DR-1);
                         a short row would leave a ragged gap where the table ought to be empty.
                         "yet" belongs to a booking that still has a future — on a cancelled or
                         archived one the honest statement is that none was ever recorded. */}
-                    {holds.length === 0 && <tr><td colSpan={7} className="py-2 text-center text-slate-500">{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</td></tr>}
+                    {holds.length === 0 && <tr><td colSpan={8} className="py-2 text-center text-slate-500">{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</td></tr>}
                   </tbody>
                 </table>
               </div>
               {mayAddHold && (
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <input aria-label="New hold hotel" placeholder="Hotel" value={hd.hotelName} onChange={(e) => setHd({ ...hd, hotelName: e.target.value })} className={inp + " w-44"} />
+                  {/* DR-1 — the stay is asked for HERE, next to the hotel, because the hotel's answer
+                      ("we can hold you 10th to 12th") arrives as one sentence. addHold has accepted
+                      checkIn / checkOut since 0078; the form simply never offered them, so every hold
+                      was born with no stay and somebody had to go back and fill it in. Both are
+                      optional: a hold whose dates are not settled yet is still worth writing down. */}
+                  <label className="text-[11px] text-slate-600">Check-in<input type="date" aria-label="New hold check-in" max={hd.checkOut || undefined} value={hd.checkIn} onChange={(e) => setHd({ ...hd, checkIn: e.target.value })} className={inp + " block w-[9rem]"} /></label>
+                  <label className="text-[11px] text-slate-600">Check-out<input type="date" aria-label="New hold check-out" min={hd.checkIn || undefined} value={hd.checkOut} onChange={(e) => setHd({ ...hd, checkOut: e.target.value })} className={inp + " block w-[9rem]"} /></label>
                   <input type="number" aria-label="New hold rooms" min={1} step={1} placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
                   {/* S3e-3 — the room type is asked for HERE, while the hold is being written down,
                       because that is the moment the operator has the hotel's answer in front of them.
