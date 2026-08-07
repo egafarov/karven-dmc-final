@@ -13,6 +13,8 @@ import { type Stay, buildQuoteHotels, addDaysStr, unpricedNights } from "@/lib/q
 import { type QuotationStatus, QUOTATION_STATUSES, QUOTATION_LABEL } from "@/lib/quote/status";
 import { parseSnapshot } from "@/lib/quote/snapshot";
 import { MAX_ALTS, findDuplicateOptions, type HotelAlt } from "@/lib/quote/hotelOptions";
+// MC-1 — place labels + the client-side picker filter. Pure and import-free; see the module header.
+import { hotelPlaceLabel, visibleHotelOptions } from "@/lib/quote/hotelPickerLabel";
 import { ORDER_TYPES, headerMetaFromSnapshot, headerMetaToSnapshotFields } from "@/lib/quote/headerMeta";
 import { fxForNewQuote } from "@/lib/settings/config";
 import type { Tier } from "@/lib/pricing/engine";
@@ -175,6 +177,16 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }];
     return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0, alts: [] as HotelAlt[], orSimilar: true }));
   });
+  // MC-1 — the hotel-picker filter, one box per STAY ROW. Deliberately NOT global: an operator
+  // hunting a Tbilisi hotel for stay 2 would otherwise see stay 1's and stay 3's dropdowns narrow
+  // at the same time, including rows they had already decided. One box per row also beats one per
+  // select — the lead picker and that row's alternates are the same question, so they share it.
+  // Kept in its OWN state, parallel to `stays`: UIStay is the snapshot shape, and a view aid has no
+  // business inside the thing that gets frozen. Spliced by the same two call sites that splice
+  // stays, so a removed row cannot leave its filter behind on the next one.
+  const [hotelQ, setHotelQ] = useState<string[]>([]);
+  const setHotelQAt = (i: number, v: string) =>
+    setHotelQ((p) => { const nx = [...p]; while (nx.length <= i) nx.push(""); nx[i] = v; return nx; });
   // A NEW quote starts from the original safe base lines (NOT auto-seeded from meal defaults — owner
   // watchpoint 2026-07-24: never blindly pull in all defaults across unrelated countries/offices). The
   // operator EXPLICITLY inserts a typical-meal line via the "Add typical meal" picker below. A LOADED
@@ -710,14 +722,25 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             {stays.map((s, i) => {
               const isManual = s.hotelId === MANUAL;
               const showManual = isManual || s.useManual;
+              // MC-1 — what THIS row's pickers may show. The list is only ever narrowed on screen:
+              // the option set is still exactly what RLS returned, minus what the operator typed.
+              const q = hotelQ[i] ?? "";
+              const pickable = visibleHotelOptions(props.hotels, q, s.hotelId);
               const nightsOfStay = built.nights.filter((nn) => nn.stayIndex === i);
               return (
                 <div key={i} className="rounded-xl border border-slate-200 p-3">
                   <div className="flex flex-wrap items-end gap-3">
                     <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Hotel</div>
-                      <Sel value={s.hotelId} options={[...props.hotels.map((h) => h.id), MANUAL]}
-                        labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, h.name])), [MANUAL]: "— Manual / off-catalogue —" }}
-                        w="w-60" onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } })} /></label>
+                      <Sel value={s.hotelId} options={[...pickable.map((h) => h.id), MANUAL]}
+                        labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, hotelPlaceLabel(h) || h.id])), [MANUAL]: "— Manual / off-catalogue —" }}
+                        w="w-60" onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } })} />
+                      {/* MC-1 — a view aid, nothing more. It never writes to a stay, and the chosen
+                          hotel is pinned into the list above by visibleHotelOptions even when it does
+                          not match, so filtering after choosing cannot lose the choice. Clearing the
+                          box restores the full RLS-visible list, because an empty query matches all. */}
+                      <input value={q} onChange={(e) => setHotelQAt(i, e.target.value)}
+                        aria-label={`Filter hotels for stay ${i + 1}`} placeholder="Filter hotels…"
+                        className="mt-1 block w-60 rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-[#16a9c7] focus:outline-none" /></label>
                     {isManual && (<label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Name</div>
                       <TxtIn w="w-44" value={s.hotelName} onChange={(v) => patchStay(i, (st) => { st.hotelName = v; })} /></label>)}
                     <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Check-in</div>
@@ -728,7 +751,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       <Sel value={s.board} options={BOARDS} w="w-20" onChange={(v) => patchStay(i, (st) => { st.board = v; })} /></label>
                     {!isManual && (<label className="flex items-center gap-1.5 pb-1.5 text-xs text-slate-600">
                       <input type="checkbox" checked={s.useManual} onChange={(e) => patchStay(i, (st) => { st.useManual = e.target.checked; })} className="h-4 w-4 accent-[#16a9c7]" />manual override</label>)}
-                    {stays.length > 1 && <button onClick={() => setStays((p) => p.filter((_, k) => k !== i))} className="ml-auto pb-1.5 text-slate-400 hover:text-red-600" title="Remove stay">✕</button>}
+                    {stays.length > 1 && <button onClick={() => { setStays((p) => p.filter((_, k) => k !== i)); setHotelQ((p) => p.filter((_, k) => k !== i)); }} className="ml-auto pb-1.5 text-slate-400 hover:text-red-600" title="Remove stay">✕</button>}
                   </div>
 
                   {showManual && (
@@ -763,8 +786,8 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                       {s.alts.map((a, ai) => (
                         <span key={ai} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
                           <span className="rounded bg-slate-200 px-1 py-0.5 text-[10px] font-bold text-slate-600">ALT</span>
-                          <Sel value={a.hotelId ?? MANUAL} options={[...props.hotels.map((h) => h.id), MANUAL]}
-                            labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, h.name])), [MANUAL]: "— typed name —" }}
+                          <Sel value={a.hotelId ?? MANUAL} options={[...visibleHotelOptions(props.hotels, q, a.hotelId).map((h) => h.id), MANUAL]}
+                            labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, hotelPlaceLabel(h) || h.id])), [MANUAL]: "— typed name —" }}
                             w="w-44"
                             onChange={(v) => patchStay(i, (st) => {
                               st.alts[ai] = v === MANUAL ? { hotelName: st.alts[ai].hotelName || "Hotel" } : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };
@@ -808,7 +831,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               );
             })}
           </div>
-          <button onClick={() => setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }])}
+          <button onClick={() => { setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }]); setHotelQ((p) => [...p, ""]); }}
             className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stay</button>
         </Card>
 
