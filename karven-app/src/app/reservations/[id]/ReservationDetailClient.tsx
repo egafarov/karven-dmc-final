@@ -199,7 +199,7 @@ type Trav = { id: string; full_name: string | null; kind: string; room_no: strin
 // DR-1 — check_in / check_out join the type. 0078 added the columns, addHold writes them and
 // updateHold patches them, and the page has always fetched them through select("*") — they were
 // simply never typed here, so nothing could render them.
-type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null; room_type?: string | null; check_in?: string | null; check_out?: string | null };
+type Hold = { id: string; hotel_name: string; rooms: number; release_date: string | null; confirmed: boolean; note: string | null; status?: string | null; rooms_released?: number | null; room_type?: string | null; check_in?: string | null; check_out?: string | null; created_at?: string | null };
 type Optional = { id: string; name: string; channel: string; price_pp: number; cost_pp: number; currency: string; min_pax: number; pax: number; guide_pct: number; tl_pct: number; note: string | null };
 type GCash = { id: string; guide_name: string; kind: string; amount: number; currency: string; spent_on: string | null; note: string | null };
 type RSeg = { id: string; office_id: string; country: string | null; label: string; segment_sell: number; currency: string; is_lead: boolean };
@@ -1059,10 +1059,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             fires change on every keystroke, so typing a year would save four times.
                             The label above each input is the operator's word, not the column name. */}
                         <td className="whitespace-nowrap py-1 pr-2">
+                          {/* ADDENDUM — the two fields bound EACH OTHER, so the picker cannot offer an
+                              inverted stay in the first place. `max` on check-in and `min` on check-out
+                              come from the value already SAVED on the other side (0078's CHECK enforces
+                              the same rule, so a stored pair is never already inverted), and `wrap`
+                              refreshes the row in its `finally`, so the bound follows the last save.
+                              These are hints, not a gate: a typed out-of-range value still reaches the
+                              action, and holdGuards still answers it with the authored refusal. Moving a
+                              whole stay stays possible in both directions — widen the far end first, then
+                              bring the near one across. */}
                           <div className="flex items-center gap-1">
-                            <input type="date" aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-in" title="Check-in" max={h.check_out ?? undefined} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                             <span aria-hidden="true" className="text-slate-400">&rarr;</span>
-                            <input type="date" aria-label="Hold check-out" title="Check-out" defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-out" title="Check-out" min={h.check_in ?? undefined} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                           </div>
                           {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
                               line that makes a split stay readable at a glance without reading two date
@@ -1149,7 +1158,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       </tr>
                       );
                     })}
-                    {/* colSpan follows the SEVEN headers above (Room type joined them in S3e-3);
+                    {/* colSpan follows the EIGHT headers above (Room type joined them in S3e-3,
+                        Stay in DR-1);
                         a short row would leave a ragged gap where the table ought to be empty.
                         "yet" belongs to a booking that still has a future — on a cancelled or
                         archived one the honest statement is that none was ever recorded. */}
@@ -1165,8 +1175,8 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       checkIn / checkOut since 0078; the form simply never offered them, so every hold
                       was born with no stay and somebody had to go back and fill it in. Both are
                       optional: a hold whose dates are not settled yet is still worth writing down. */}
-                  <label className="text-[11px] text-slate-600">Check-in<input type="date" aria-label="New hold check-in" value={hd.checkIn} onChange={(e) => setHd({ ...hd, checkIn: e.target.value })} className={inp + " block w-[9rem]"} /></label>
-                  <label className="text-[11px] text-slate-600">Check-out<input type="date" aria-label="New hold check-out" value={hd.checkOut} onChange={(e) => setHd({ ...hd, checkOut: e.target.value })} className={inp + " block w-[9rem]"} /></label>
+                  <label className="text-[11px] text-slate-600">Check-in<input type="date" aria-label="New hold check-in" max={hd.checkOut || undefined} value={hd.checkIn} onChange={(e) => setHd({ ...hd, checkIn: e.target.value })} className={inp + " block w-[9rem]"} /></label>
+                  <label className="text-[11px] text-slate-600">Check-out<input type="date" aria-label="New hold check-out" min={hd.checkIn || undefined} value={hd.checkOut} onChange={(e) => setHd({ ...hd, checkOut: e.target.value })} className={inp + " block w-[9rem]"} /></label>
                   <input type="number" aria-label="New hold rooms" min={1} step={1} placeholder="Rooms" value={hd.rooms} onChange={(e) => setHd({ ...hd, rooms: e.target.value })} className={inp + " w-20"} />
                   {/* S3e-3 — the room type is asked for HERE, while the hold is being written down,
                       because that is the moment the operator has the hotel's answer in front of them.

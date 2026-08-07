@@ -85,7 +85,11 @@ describe("PROOF 1 — the data reaches both screens", () => {
   });
 
   it("the client Hold type finally admits they exist", () => {
-    expect(U()).toContain("check_in?: string | null; check_out?: string | null }");
+    // ADDENDUM — the type gained created_at too (the seeded-order tiebreak), so the pin moved one
+    // field along. The old wording was RIGHT about the old type: check_out really did close the
+    // declaration then, and pinning the closing brace is what makes this a shape test rather than
+    // a substring that would also pass on a comment.
+    expect(U()).toContain("check_in?: string | null; check_out?: string | null; created_at?: string | null }");
   });
 });
 
@@ -142,7 +146,18 @@ describe("PROOF 3 — stay dates travel through the existing action shape only",
     const u = U();
     expect(u).toContain("wrap(() => updateHold(h.id, r.id, { check_in: v }))");
     expect(u).toContain("wrap(() => updateHold(h.id, r.id, { check_out: v }))");
-    expect(u, "onChange would save on every keystroke of a typed year").not.toContain('aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onChange');
+    // ADDENDUM — this pin used to be one long literal starting `aria-label="Hold check-in"
+    // title="Check-in" defaultValue=…`. MINOR 3 inserts `max=` into that tag, which would have
+    // made the literal impossible to match and the negative assertion unfalsifiable while still
+    // passing green. The same rule is now stated so that attribute ORDER cannot silence it, and it
+    // is proved for both inputs in holdsNightsDr1Addendum.test.ts.
+    for (const label of ["Hold check-in", "Hold check-out"]) {
+      const i = u.indexOf(`aria-label="${label}"`);
+      const tag = u.slice(u.lastIndexOf("<input", i), u.indexOf("/>", i) + 2);
+      expect(tag, `${label} is missing`).toContain("type=\"date\"");
+      expect(tag, `${label} must commit on blur`).toContain("onBlur=");
+      expect(tag, `${label}: onChange would save on every keystroke of a typed year`).not.toContain("onChange=");
+    }
   });
 
   it("no new server action, table or write path was introduced", () => {
@@ -181,7 +196,10 @@ describe("PROOF 4 — holds order by the stay, not by the deadline", () => {
     const dated = { id: "d", check_in: "2026-09-10", check_out: "2026-09-11", release_date: null };
     const blank = { id: "z", check_in: null, check_out: null, release_date: null };
     expect(sortHoldsByStay([blank, dated]).map((h) => h.id), "empty rows must not head the itinerary").toEqual(["d", "z"]);
-    // Identical on every key but the id — a stable tiebreak, so the list does not reshuffle.
+    // Identical on every key, and carrying no created_at either — so the id is still the final
+    // resort and the comparator stays a TOTAL order. (The ADDENDUM added created_at as the fourth
+    // key, ahead of the id; these two rows have none, which is exactly why they still land here.
+    // Proved in holdsNightsDr1Addendum.test.ts.)
     const p = { id: "p", check_in: "2026-09-10", check_out: "2026-09-11", release_date: "2026-08-01" };
     const q = { id: "q", check_in: "2026-09-10", check_out: "2026-09-11", release_date: "2026-08-01" };
     expect(compareHoldsByStay(p, q)).toBeLessThan(0);

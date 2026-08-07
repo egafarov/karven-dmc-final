@@ -148,8 +148,12 @@ export default function HoldsBoardClient({ rows, officeCodes, possiblyTruncated,
                     </tr>
                   );
                 })}
+                {/* colSpan follows the TEN headers above. DR-1 added "Stay" and left this at 9, so
+                    the empty row under-spanned the table by one column and the message sat short of
+                    the right edge. Both tables are now counted by a guard rather than eyeballed —
+                    a literal number in a test only records the drift, it does not prevent it. */}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={9} className="py-8 text-center text-slate-400">
+                  <tr><td colSpan={10} className="py-8 text-center text-slate-400">
                     {rows.length === 0
                       ? "No live hold lines anywhere you can see — nothing is held or waiting right now."
                       : "No hold lines match the filters."}

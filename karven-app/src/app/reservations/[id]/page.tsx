@@ -71,7 +71,11 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     supabase.from("reservation_hold").select("*").eq("reservation_id", id)
       .order("check_in", { ascending: true, nullsFirst: false })
       .order("check_out", { ascending: true, nullsFirst: false })
-      .order("release_date", { ascending: true, nullsFirst: false }),
+      .order("release_date", { ascending: true, nullsFirst: false })
+      // ADDENDUM — the seeded set ties on all three keys above (createDefaultHolds writes every
+      // row with no stay dates and one shared suggested release date), so without this the server
+      // order fell back to whatever the planner returned. created_at is immutable per 0078.
+      .order("created_at", { ascending: true }),
     supabase.from("optional_tour").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("guide_cash").select("*").eq("reservation_id", id).order("created_at"),
     supabase.from("blackout").select("country, city, name, kind, from_date, to_date, note"),

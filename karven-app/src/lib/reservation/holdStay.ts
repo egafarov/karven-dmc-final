@@ -21,6 +21,11 @@ export interface HoldStayFields {
   readonly check_in?: string | null;
   readonly check_out?: string | null;
   readonly release_date?: string | null;
+  /** When the row was written. IMMUTABLE — 0078's `reservation_hold_biu` trigger restores
+   *  `old.created_at` on every update — which is what makes it usable as an ordering key at all.
+   *  Compared as a string: PostgREST renders `timestamptz` as ISO-8601 at a fixed `+00:00`
+   *  offset, so lexicographic order is chronological order. */
+  readonly created_at?: string | null;
 }
 
 /** Shown when a hold carries no stay dates at all. Deliberately not blank: an empty cell reads as
@@ -66,20 +71,38 @@ export function stayNights(h: HoldStayFields): number | null {
 const LAST = "9999-99-99";
 const key = (v: string | null | undefined) => (v ?? "").trim() || LAST;
 
-/** THE ORDERING RULE: check_in, then check_out, then release_date, then a stable id tiebreak.
+/** THE ORDERING RULE: check_in, then check_out, then release_date, then created_at, then id.
  *
  *  check_in first because that is the order the group travels in — the one thing the list is for.
  *  check_out second so two hotels sharing a check-in day (a split arrival) still read in the order
  *  they end. release_date only third: it is the hotel's deadline for giving rooms back, it is set
  *  per hotel, and using it as the primary key is what made Baku 10–11 / Sheki 11–12 come out
- *  backwards. The id tiebreak keeps the order stable across renders for rows that match on all
- *  three, so a list does not reshuffle under the operator between refreshes. */
+ *  backwards.
+ *
+ *  created_at fourth, and it is the one that matters for a FRESHLY SEEDED reservation.
+ *  `createDefaultHolds` writes one row per snapshot stay, every one of them with NO stay dates and
+ *  with the SAME suggested release date — so all three keys above tie and whatever comes next is
+ *  the whole order. A `gen_random_uuid()` id is random, so the route came out shuffled on exactly
+ *  the screen this module exists to put in route order. Insertion time is not random: it is the
+ *  order somebody wrote the itinerary down in.
+ *
+ *  HONEST LIMIT, so the next reader does not over-trust this key: PostgreSQL's `now()` is the
+ *  TRANSACTION timestamp, and `createDefaultHolds` inserts its rows in ONE multi-row insert, so
+ *  that batch shares an identical `created_at` and still falls through to the id below. This key
+ *  fixes holds added one at a time — each its own transaction, each its own timestamp — and is
+ *  neutral, never worse, for the seeded batch. Recovering route order INSIDE one batch would mean
+ *  writing an explicit ordinal in the seeder, i.e. changing hold WRITE logic, which is out of
+ *  scope here and is recorded as a follow-up rather than smuggled in.
+ *
+ *  id stays LAST so the comparator remains a TOTAL order: two rows equal on all four keys still
+ *  compare deterministically, and the list cannot reshuffle under the operator between refreshes. */
 export function compareHoldsByStay(
   a: HoldStayFields & { id?: string }, b: HoldStayFields & { id?: string },
 ): number {
   return key(a.check_in).localeCompare(key(b.check_in))
     || key(a.check_out).localeCompare(key(b.check_out))
     || key(a.release_date).localeCompare(key(b.release_date))
+    || key(a.created_at).localeCompare(key(b.created_at))
     || String(a.id ?? "").localeCompare(String(b.id ?? ""));
 }
 
