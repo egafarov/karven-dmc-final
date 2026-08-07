@@ -71,7 +71,13 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
   it("EXECUTED: the sentence has ONE source, and the hint names the way out", () => {
     expect(STAY_DATES_INVERTED).toBe("Check-out cannot be earlier than check-in.");
     expect(STAY_DATES_INVERTED_HINT.startsWith(STAY_DATES_INVERTED), "same sentence, then the way out").toBe(true);
-    expect(STAY_DATES_INVERTED_HINT).toContain("change the check-out first");
+    // ADDENDUM — the advice is SYMMETRIC now. The old pin was right about the old sentence, and the
+    // old sentence was right in only one direction: see the "both directions" test below.
+    expect(STAY_DATES_INVERTED_HINT).toContain("Change the other date first");
+    expect(STAY_DATES_INVERTED_HINT, "it must not name a direction the screen cannot know")
+      .not.toMatch(/move a stay (later|earlier)/i);
+    expect(STAY_DATES_INVERTED_HINT, "nor a specific field, which is what made it one-directional")
+      .not.toMatch(/change the check-(in|out) first/i);
     // Neither may ever read like the thing the tester actually saw.
     for (const s of [STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT]) {
       expect(s).not.toContain("Server Components");
@@ -184,14 +190,43 @@ describe("ALPHA B — the silent block is gone, and an edit can no longer vanish
     expect(stayDatesInverted("2026-09-10", co), "so the operator moves the check-in, as told").toBe(false);
   });
 
-  it("EXECUTED: moving a stay LATER works, and the message says which end to move first", () => {
-    // 10-12 -> 20-22. Check-out first is the order, and the hint is what makes it knowable.
+  it("EXECUTED: moving a stay LATER works, and the refused order is the one the message redirects", () => {
+    // 10-12 -> 20-22. Check-out first is the order here.
     const ci = "2026-09-10", co = "2026-09-12";
     expect(stayDatesInverted("2026-09-20", co), "check-in first is refused").toBe(true);
-    expect(STAY_DATES_INVERTED_HINT, "…and the refusal says what to do instead")
-      .toContain("change the check-out first, then the check-in");
     expect(stayDatesInverted(ci, "2026-09-22"), "check-out first is accepted").toBe(false);
     expect(stayDatesInverted("2026-09-20", "2026-09-22"), "then the check-in follows").toBe(false);
+  });
+
+  it("EXECUTED: ONE message is true in BOTH directions — the Revisor MINOR, proved", () => {
+    // The old sentence read "To move a stay later, change the check-out first, then the check-in."
+    // Correct going later; going EARLIER it told an operator who had just been refused for touching
+    // the check-out to touch the check-out again. This test is what stops that coming back.
+    //
+    // The rule the message actually states: whichever field you just changed, the OTHER goes first.
+    // So for each direction, take the REFUSED first move and check that following the advice —
+    // moving the other end instead — is accepted, and that the original move then succeeds.
+    const cases = [
+      { name: "later:  10-12 -> 20-22", from: { ci: "2026-09-10", co: "2026-09-12" }, to: { ci: "2026-09-20", co: "2026-09-22" }, refusedField: "ci" as const },
+      { name: "earlier: 20-22 -> 10-12", from: { ci: "2026-09-20", co: "2026-09-22" }, to: { ci: "2026-09-10", co: "2026-09-12" }, refusedField: "co" as const },
+    ];
+    for (const c of cases) {
+      const invertedAfter = (f: "ci" | "co") =>
+        f === "ci" ? stayDatesInverted(c.to.ci, c.from.co) : stayDatesInverted(c.from.ci, c.to.co);
+      const other = c.refusedField === "ci" ? "co" : "ci";
+      // 1. the operator's first instinct is refused…
+      expect(invertedAfter(c.refusedField), `${c.name}: the natural first move is refused`).toBe(true);
+      // 2. …and doing what the message says — the OTHER date first — is accepted…
+      expect(invertedAfter(other as "ci" | "co"), `${c.name}: the advised move is accepted`).toBe(false);
+      // 3. …after which the originally refused move goes through.
+      expect(stayDatesInverted(c.to.ci, c.to.co), `${c.name}: the pair ends valid`).toBe(false);
+      // 4. THE POINT: the advice must not be the action that was just refused.
+      const refusedFieldWord = c.refusedField === "ci" ? "check-in" : "check-out";
+      expect(STAY_DATES_INVERTED_HINT.toLowerCase(), `${c.name}: must not tell them to repeat ${refusedFieldWord}`)
+        .not.toContain(`change the ${refusedFieldWord} first`);
+    }
+    // And it says the one thing that is true in every case.
+    expect(STAY_DATES_INVERTED_HINT).toContain("Change the other date first");
   });
 
   it("the field is reset to the STORED value on a refusal, so no unsaved date sits on screen", () => {

@@ -357,10 +357,20 @@ export function parseRoomsReleased(x: unknown, rooms: number): number {
 export const STAY_DATES_INVERTED = "Check-out cannot be earlier than check-in.";
 
 /** …and the same sentence with the way OUT of it. A refusal that only says "no" leaves the operator
- *  to work out, unaided, that a stay is moved later by shifting the check-out first. Saying so is
- *  what turns an order they had to guess into one they are told. */
+ *  to work out, unaided, which end of the stay to move first — so it says that too.
+ *
+ *  ADDENDUM (Revisor MINOR on PR #123): the advice used to read "To move a stay later, change the
+ *  check-out first, then the check-in." That is right in ONE direction and actively wrong in the
+ *  other. An operator moving a stay EARLIER — 20-22 down to 10-12 — who starts with the check-out
+ *  gets refused and is then told to change the check-out first, which is precisely the action that
+ *  was just refused. A refusal that instructs you to repeat it is worse than one that says nothing.
+ *
+ *  The replacement is symmetric because it is stated RELATIVE to the field the operator just
+ *  touched: whichever one that was, the OTHER goes first. Moving later, the other end is the
+ *  check-out; moving earlier, it is the check-in. One sentence, true both ways, and it never has to
+ *  name a direction the screen cannot know the operator intended. */
 export const STAY_DATES_INVERTED_HINT =
-  `${STAY_DATES_INVERTED} To move a stay later, change the check-out first, then the check-in.`;
+  `${STAY_DATES_INVERTED} Change the other date first — the far end of the stay before the near one.`;
 
 /** Does this PAIR read backwards? PURE and NON-THROWING, so the browser can ask before it submits.
  *  Blank or unparseable on either side is not an inversion — there is no pair yet to be wrong. */
