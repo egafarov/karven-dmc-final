@@ -145,10 +145,14 @@ describe("ADDENDUM 2 — seeded holds tie-break on created_at, not on a random i
   it("the key sits in the right PLACE in the comparator, not merely somewhere in it", () => {
     const s = code(STAY());
     const body = s.slice(s.indexOf("export function compareHoldsByStay("), s.indexOf("export function sortHoldsByStay"));
-    expect(body).toContain("|| key(a.created_at).localeCompare(key(b.created_at))");
+    // DR-2 / NIT-1 — the comparison moved from localeCompare to ordinary < / >, because these keys
+    // are machine strings and created_at's fractional seconds are variable-width. The KEY and its
+    // POSITION are what this test is about, and both are unchanged; only the comparison changed,
+    // and holdSeedStayDr2.test.ts proves it reorders nothing.
+    expect(body).toContain("|| cmpKey(key(a.created_at), key(b.created_at))");
     expect(body.indexOf("a.created_at"), "after release_date").toBeGreaterThan(body.indexOf("a.release_date"));
     expect(body.indexOf("a.created_at"), "and before the id").toBeLessThan(body.indexOf("String(a.id"));
-    expect(body, "the id must stay as the final resort, or the order stops being total").toContain('String(a.id ?? "").localeCompare(String(b.id ?? ""))');
+    expect(body, "the id must stay as the final resort, or the order stops being total").toContain('cmpKey(String(a.id ?? ""), String(b.id ?? ""))');
     expect(s, "the field has to be declared, or every hold reads as undefined").toContain("readonly created_at?: string | null;");
   });
 
