@@ -193,32 +193,47 @@ function inputTag(src: string, label: string): string {
   return src.slice(src.lastIndexOf("<input", i), src.indexOf("/>", i) + 2);
 }
 
-describe("ADDENDUM 3 — check-in and check-out bound each other in the browser", () => {
-  it("the row inputs take their bounds from the SAVED value on the other side", () => {
+// REVERSED BY THE ALPHA FIX, and the reversal is the honest part of this file.
+//
+// This block used to REQUIRE the cross-field `max`/`min` on the four stay-date inputs, on the
+// stated grounds that they were "hints, not a gate: a typed out-of-range value still reaches the
+// action". That was true of the VALUE and false of the PICKER, and the picker is what an operator
+// uses: a native date input GREYS OUT every day past the bound, so the click selects nothing, the
+// field keeps its old value, blur fires with an UNCHANGED value and the equality check returns
+// early. No request, no message, no change. The alpha script hit exactly that — an already-set
+// stay date that looked edited and was gone after a reload, five times out of five.
+//
+// So the guards below now demand the opposite, and the behaviour that replaces the bounds — a
+// visible refusal that names the order to use, with the field put back to what is stored — is
+// proved in holdStayDateAlphaFix.test.ts.
+describe("ADDENDUM 3 — check-in and check-out are validated OUT LOUD, not fenced silently", () => {
+  it("no stay-date input bounds the picker by the other date", () => {
     const ci = inputTag(U(), "Hold check-in");
     const co = inputTag(U(), "Hold check-out");
     expect(ci, "the check-in tag was not found").not.toBe("");
     expect(co, "the check-out tag was not found").not.toBe("");
-    expect(ci, "check-in may not be after check-out").toContain("max={h.check_out ?? undefined}");
-    expect(co, "check-out may not be before check-in").toContain("min={h.check_in ?? undefined}");
-    // The bounds must not be crossed over — that would forbid every stay instead of the inverted one.
-    expect(ci, "a min on check-in bounded by check-out is the inverted rule").not.toContain("min={h.check_out");
-    expect(co, "a max on check-out bounded by check-in is the inverted rule").not.toContain("max={h.check_in");
+    for (const [tag, label] of [[ci, "check-in"], [co, "check-out"]] as const)
+      expect(tag, `${label} must not grey out days it should refuse out loud`).not.toMatch(/\b(min|max)=/);
+    // The four exact strings that caused the silent swallow.
+    for (const gone of ["max={h.check_out ?? undefined}", "min={h.check_in ?? undefined}"])
+      expect(U(), gone).not.toContain(gone);
   });
 
-  it("the add form uses its own live state, so the bound moves as the operator types", () => {
+  it("the add form is not fenced either, and refuses before it calls the action", () => {
     const ci = inputTag(U(), "New hold check-in");
     const co = inputTag(U(), "New hold check-out");
-    expect(ci).toContain("max={hd.checkOut || undefined}");
-    expect(co).toContain("min={hd.checkIn || undefined}");
-    expect(ci).not.toContain("min={hd.checkOut");
-    expect(co).not.toContain("max={hd.checkIn");
+    for (const tag of [ci, co]) expect(tag).not.toMatch(/\b(min|max)=/);
+    for (const gone of ["max={hd.checkOut || undefined}", "min={hd.checkIn || undefined}"])
+      expect(U(), gone).not.toContain(gone);
+    expect(U(), "the screen says it in its own words, so Next cannot mask a throw")
+      .toContain("if (stayDatesInverted(hd.checkIn, hd.checkOut)) return refuse(STAY_DATES_INVERTED);");
   });
 
-  it("adding the attribute did not turn the blur-not-keystroke rule into a no-op", () => {
-    // This replaces a guard that pinned one long literal beginning `aria-label="Hold check-in"
-    // title="Check-in" defaultValue=…`. Inserting `max=` into that tag would have made the old
-    // negative assertion unfalsifiable while still passing. Same rule, stated structurally.
+  it("the blur-not-keystroke rule is still stated in a way an edit cannot silence", () => {
+    // This replaced a guard that pinned one long literal beginning `aria-label="Hold check-in"
+    // title="Check-in" defaultValue=…`. Inserting an attribute into that tag would have made the
+    // old negative assertion unfalsifiable while still passing. Same rule, stated structurally —
+    // which is why removing `max=` again did not silently break it.
     for (const label of ["Hold check-in", "Hold check-out"]) {
       const tag = inputTag(U(), label);
       expect(tag, `${label} must commit on blur`).toContain("onBlur=");
@@ -227,10 +242,13 @@ describe("ADDENDUM 3 — check-in and check-out bound each other in the browser"
   });
 
   it("the two dates are still never labelled as one, and the server keeps the last word", () => {
-    // The bounds are a HINT. A typed out-of-range value still reaches the action, so the authored
-    // refusal must still exist — this addendum must not have quietly made it unreachable-by-design
-    // and then deleted it.
-    expect(code(RAW("lib/reservation/holdGuards.ts"))).toContain('throw new Error("Check-out cannot be earlier than check-in.");');
+    // The server refusal must still exist: the screen refusing first is a convenience, not the
+    // authority. The ALPHA FIX moved the sentence into a named constant so the browser can say the
+    // identical words before submitting — the old pin was right about the old code, where the
+    // literal was the only copy of it.
+    expect(code(RAW("lib/reservation/holdGuards.ts"))).toContain("throw new Error(STAY_DATES_INVERTED);");
+    expect(code(RAW("lib/reservation/holdGuards.ts")))
+      .toContain('export const STAY_DATES_INVERTED = "Check-out cannot be earlier than check-in.";');
     expect(UI()).toContain('title="Check-in"');
     expect(UI()).toContain('title="Check-out"');
     // No transport work leaked in: the hold outcome shape is exactly what PR #117/#118/#119 left.

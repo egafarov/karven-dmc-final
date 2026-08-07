@@ -346,13 +346,41 @@ export function parseRoomsReleased(x: unknown, rooms: number): number {
 }
 
 /** 0078: check_out is null or check_in is null or check_out >= check_in. */
+/** ALPHA FIX — the authored sentence, in ONE place.
+ *
+ *  It used to exist only as a string literal thrown inside `parseStayDates`, which meant the SCREEN
+ *  could not say it before calling the action — and a sentence thrown from a server action is
+ *  replaced by Next in a production build with "An error occurred in the Server Components
+ *  render..." plus a digest. The alpha tester met exactly that on `+ Add hold`. Naming it lets the
+ *  client refuse in its own words while the server keeps throwing the identical text as the backup
+ *  that a bypassed client can never get past. */
+export const STAY_DATES_INVERTED = "Check-out cannot be earlier than check-in.";
+
+/** …and the same sentence with the way OUT of it. A refusal that only says "no" leaves the operator
+ *  to work out, unaided, that a stay is moved later by shifting the check-out first. Saying so is
+ *  what turns an order they had to guess into one they are told. */
+export const STAY_DATES_INVERTED_HINT =
+  `${STAY_DATES_INVERTED} To move a stay later, change the check-out first, then the check-in.`;
+
+/** Does this PAIR read backwards? PURE and NON-THROWING, so the browser can ask before it submits.
+ *  Blank or unparseable on either side is not an inversion — there is no pair yet to be wrong. */
+export function stayDatesInverted(checkIn: unknown, checkOut: unknown): boolean {
+  const ci = String(checkIn ?? "").trim();
+  const co = String(checkOut ?? "").trim();
+  if (!DATE_RE.test(ci) || !DATE_RE.test(co)) return false;
+  return co < ci;
+}
+
 export function parseStayDates(
   checkIn: unknown, checkOut: unknown,
 ): { checkIn: string | null; checkOut: string | null } {
   const ci = parseHoldDate(checkIn, "Check-in");
   const co = parseHoldDate(checkOut, "Check-out");
+  // UNCHANGED BEHAVIOUR, single source for the words. This throw is the BACKUP: the screen refuses
+  // first now, but a caller that skips the screen still cannot write an inverted pair here, and the
+  // 0078 CHECK still cannot be written past even if this were removed.
   if (ci !== null && co !== null && co < ci)
-    throw new Error("Check-out cannot be earlier than check-in.");
+    throw new Error(STAY_DATES_INVERTED);
   return { checkIn: ci, checkOut: co };
 }
 

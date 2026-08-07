@@ -338,7 +338,10 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       .toBeLessThan(addForm.indexOf('aria-label="New hold release date"'));
     expect(addForm.indexOf('aria-label="New hold release date"'), "the add-form deadline input must exist to order against").toBeGreaterThan(0);
     // the UI mirrors the SAME matrix — it must not invent its own role list
-    expect(ui).toContain('import { canHoldAction } from "@/lib/reservation/holdGuards"');
+    // ALPHA FIX — the import widened to carry the stay-date predicate and its authored sentence,
+    // so the screen can refuse an inverted pair before the action runs. The rule this guard exists
+    // for is unchanged: the row controls are still derived from canHoldAction and nowhere else.
+    expect(ui).toContain('import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards"');
     for (const cap of ["mayAddHold", "mayEditHold", "mayExtendHold", "mayReleaseHold", "mayCancelHold", "mayDeleteHold"]) {
       expect(ui, `${cap} must be derived from canHoldAction`).toContain(`const ${cap} = canHoldAction(holdRole,`);
     }
