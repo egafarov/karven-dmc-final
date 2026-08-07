@@ -24,6 +24,8 @@ import {
   type HoldWriteOutcome, holdSaved, holdSavedBut, holdUnconfirmed,
 } from "@/lib/reservation/holdOutcome";
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
+// DR-2 — the pure snapshot->stay-dates derivation. Import-free by design; see the module header.
+import { seedStayDates } from "@/lib/reservation/holdSeedStay";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { cap } from "@/lib/validate";
 import {
@@ -314,7 +316,7 @@ function normalizeHoldState(patch: Record<string, unknown>, cur: CurrentHold): R
   return out;
 }
 
-type Stay = { hotelId?: string; hotelName?: string };
+type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };
 
 /** Seed one hold per hotel from the frozen snapshot (idempotent — only if none yet). */
 export async function createDefaultHolds(reservationId: string): Promise<number> {
@@ -335,15 +337,30 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   if (ec) throw new Error(HOLD_READ_FAILED);
   if ((count ?? 0) > 0) return 0;
 
-  const stays = ((r.snapshot ?? {}) as { stays?: Stay[] }).stays ?? [];
-  // The snapshot carries no per-hotel dates, so the suggested deadline is anchored on arrival.
+  const snap = (r.snapshot ?? {}) as { stays?: Stay[]; checkIns?: unknown };
+  const stays = snap.stays ?? [];
+  // DR-2 — the RELEASE DEADLINE is computed exactly as before: manual null, checkIn null, anchored
+  // on the reservation's arrival. The stay dates seeded below are a DIFFERENT date, and feeding one
+  // into the other is the single mistake this slice must not make. Passing the new check-in as the
+  // second argument here would silently move every seeded deadline, so the call stays byte-for-byte
+  // what it was and a guard pins it.
   const suggested = resolveCreateReleaseDate(null, null, r.start_date as string | null, todayIso());
-  const rows = stays.filter((st) => st.hotelName).map((st) => ({
-    tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-    supplier_id: uuidOrNull(st.hotelId), hotel_name: parseHotelName(st.hotelName),
-    rooms: 0, rooms_released: 0, release_date: suggested,
-    status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,
-  }));
+  // The index is captured BEFORE the hotel-name filter, and that ordering is the whole correctness
+  // of this change: snapshot.checkIns is aligned with the FULL stays array, so a stay with no hotel
+  // name - dropped by the filter - would shift every later hold onto the previous stay's dates.
+  // Wrong dates on a hotel hold are worse than no dates, which is why the pairing happens first.
+  const rows = stays
+    .map((st, index) => ({ st, index }))
+    .filter(({ st }) => st.hotelName)
+    .map(({ st, index }) => ({
+      tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
+      supplier_id: uuidOrNull(st.hotelId), hotel_name: parseHotelName(st.hotelName),
+      rooms: 0, rooms_released: 0, release_date: suggested,
+      // Blank stays blank when the booking does not say: seedStayDates returns both null unless the
+      // snapshot recorded a real check-in for THIS stay and a whole number of nights beside it.
+      ...seedStayDates(snap.checkIns, index, st.nights),
+      status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,
+    }));
   if (rows.length === 0) return 0;
   const { error: ei } = await supabase.from("reservation_hold").insert(rows);
   if (ei) throw new Error(

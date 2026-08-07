@@ -71,6 +71,20 @@ export function stayNights(h: HoldStayFields): number | null {
 const LAST = "9999-99-99";
 const key = (v: string | null | undefined) => (v ?? "").trim() || LAST;
 
+/** NIT-1 (Revisor, PR #120) — ordinary `<` / `>`, never `localeCompare`.
+ *
+ *  Every key this comparator handles is a MACHINE string: an ISO date, an ISO timestamp, a UUID.
+ *  Locale collation is built for human text — it may treat punctuation as ignorable and it varies
+ *  with the runtime's locale data — so it is the wrong instrument for all of them, and code-unit
+ *  order is the right one.
+ *
+ *  It becomes a real risk, not just a wrong instrument, on `created_at`: PostgREST renders
+ *  `timestamptz` with as many fractional digits as the value needs, so "…:00.5+00:00" and
+ *  "…:00.45+00:00" differ in WIDTH, and a collation that skips the dot would compare "5" against
+ *  "45". The date keys are fixed-width `YYYY-MM-DD`, where the two agree — which is exactly why
+ *  switching them costs nothing and is proved to change no order in holdSeedStayDr2.test.ts. */
+const cmpKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** THE ORDERING RULE: check_in, then check_out, then release_date, then created_at, then id.
  *
  *  check_in first because that is the order the group travels in — the one thing the list is for.
@@ -99,11 +113,11 @@ const key = (v: string | null | undefined) => (v ?? "").trim() || LAST;
 export function compareHoldsByStay(
   a: HoldStayFields & { id?: string }, b: HoldStayFields & { id?: string },
 ): number {
-  return key(a.check_in).localeCompare(key(b.check_in))
-    || key(a.check_out).localeCompare(key(b.check_out))
-    || key(a.release_date).localeCompare(key(b.release_date))
-    || key(a.created_at).localeCompare(key(b.created_at))
-    || String(a.id ?? "").localeCompare(String(b.id ?? ""));
+  return cmpKey(key(a.check_in), key(b.check_in))
+    || cmpKey(key(a.check_out), key(b.check_out))
+    || cmpKey(key(a.release_date), key(b.release_date))
+    || cmpKey(key(a.created_at), key(b.created_at))
+    || cmpKey(String(a.id ?? ""), String(b.id ?? ""));
 }
 
 /** Same rule, applied to a list, without mutating the caller's array. */
