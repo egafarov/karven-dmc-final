@@ -26,6 +26,11 @@
 // builderDurationDecision (which itself delegates to the B1.3 persistence functions), and the
 // reservation's own durationNights — plus source pins on the two files a future edit could
 // silently un-fix. Relative imports throughout: the vitest config resolves no "@/" alias.
+//
+// SIZE, STATED PRECISELY (the first report of this file said "69 tests" without saying what was
+// being counted): this file declares 35 `it(...)` blocks — 31 plain and 4 `it.each(...)` — and
+// vitest reports 70 executed cases, because the four `it.each` blocks expand their tables. Both
+// numbers are real; they count different things. Anyone quoting one should say which.
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -522,6 +527,28 @@ describe("DR-A · structural pins", () => {
     // the first edit promotes the draft — through the pure transition this test exercises directly
     expect(src).toContain("applyProgrammeEdit(prev, programDraft, updater)");
     expect(src).toMatch(/useMemo\(\(\) => draftProgramme\(stays\), \[stays\]\)/);
+  });
+
+  // ADDENDUM (PR #124 review, MINOR). Two ways to re-freeze the draft at mount that the pins above
+  // did not both catch. Measured before adding these, by mutating QuoteClient.tsx and re-running:
+  //
+  //   useMemo(() => draftProgramme(stays), [])                          -> already KILLED
+  //   useState<ProgramDay[] | null>(() => …: draftProgramme(stays))     -> SURVIVED
+  //
+  // The second is the real gap, and it is the nastier of the two: seeding the "not yet edited"
+  // state with a copy of the draft keeps `useState<ProgramDay[] | null>`, keeps
+  // `draftProgramme(stays)` and keeps `effectiveProgramme(programEdited, programDraft)` in the
+  // file, so every pin above still passed — while `programEdited` would be non-null from the
+  // first render, `effectiveProgramme` would always return that frozen mount-time copy, and the
+  // exact defect DR-A exists to remove would be back with the fix's own vocabulary on top of it.
+  // `null` is not an implementation detail here; it IS the "the operator has not written one yet"
+  // fact, and these two lines are pinned verbatim so it cannot be paraphrased away.
+  it("neither re-freeze regression can slip back in: live draft deps, and a null unedited programme", () => {
+    const src = client();
+    expect(src, "the draft must follow the CURRENT stays, not the ones at mount")
+      .toContain("const programDraft = useMemo(() => draftProgramme(stays), [stays]);");
+    expect(src, "an unedited programme must start as null, never as a seeded copy")
+      .toContain("return fromSnap.length ? fromSnap : null;");
   });
 
   it("the placeholder seed this test reproduces is still the one the builder mounts with", () => {
