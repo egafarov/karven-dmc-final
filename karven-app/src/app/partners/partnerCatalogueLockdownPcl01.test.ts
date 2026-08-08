@@ -212,7 +212,53 @@ describe("PCL-01 §2 — refusals are authored, not echoed", () => {
   it("the free-text note names the real downstream consequence, with an example number", () => {
     expect(PARTNER_FREE_TEXT_NOTE).toMatch(/invoice/i);
     expect(PARTNER_FREE_TEXT_NOTE).toContain("WGN-2706-03");
-    expect(PARTNER_FREE_TEXT_NOTE).toMatch(/Admin or Master/);
+    // it must say what actually happens: internal number, and it cannot be sent
+    expect(PARTNER_FREE_TEXT_NOTE).toMatch(/internal number/i);
+    expect(PARTNER_FREE_TEXT_NOTE).toMatch(/cannot be marked as sent/i);
+    // and name something the reader can really do
+    expect(PARTNER_FREE_TEXT_NOTE).toMatch(/check with your Admin/i);
+  });
+
+  it("NO authored sentence promises that a partner can be linked to an existing booking", () => {
+    // REVISOR MINOR-2/MINOR-3. Two sentences used to end "an Admin or Master can link the partner
+    // record later" and "which Admin or Master sets up". That action does not exist: an exhaustive
+    // search of src/ finds no code path that assigns reservation.partner_id or
+    // quotation.partner_id to an ALREADY CREATED row — the only two writes are the inserts in
+    // directActions.ts and quote/actions.ts. Copy that describes a remedy KARVEN cannot perform
+    // is worse than a bare refusal, because the reader stops looking for a real one.
+    //
+    // The rule is asserted on the SENTENCES, not on one wording, so a future rephrasing that
+    // reintroduces the promise fails here too.
+    const PROMISES = [
+      /can link the partner/i,
+      /will link the partner/i,
+      /links? (?:it|the partner|the record) later/i,
+      /\blater\b[^.]*\blink/i,
+      /\blink[^.]*\blater\b/i,
+      /which Admin(?: or Master)? sets up/i,
+      /can be linked/i,
+      /once (?:an? )?(?:Admin|Master)[^.]*links?/i,
+    ];
+    for (const sentence of AUTHORED) {
+      for (const promise of PROMISES) {
+        expect(`${promise} in "${sentence}": ${promise.test(sentence)}`)
+          .toBe(`${promise} in "${sentence}": false`);
+      }
+    }
+  });
+
+  it("the linking action really is absent from the codebase — the copy is not being pessimistic", () => {
+    // The claim above is only honest while it is TRUE. If someone ships the follow-up slice, this
+    // test fails and forces the copy to be revisited rather than left quietly wrong.
+    for (const [name, src] of [
+      ["reservations/directActions.ts", stripTs(directActions)],
+      ["quote/actions.ts", stripTs(quoteActions)],
+      ["partners/actions.ts", stripTs(partnerActions)],
+      ["settings/brandActions.ts", stripTs(brandActions)],
+    ] as const) {
+      // an UPDATE that sets partner_id on an existing row is the shape being ruled out
+      expect(`${name}: ${/\.update\(\s*\{[^}]*partner_id/s.test(src)}`).toBe(`${name}: false`);
+    }
   });
 });
 
@@ -578,14 +624,61 @@ describe("PCL-01 §8 — free-text company authoring", () => {
     expect(quoteClient).toContain("PARTNER_FREE_TEXT_NOTE");
   });
 
-  it("the direct-reservation page and form do the same", () => {
-    expect(at(newResPage, "const canPick = canUsePartnerCatalogue(role);"))
-      .toBeLessThan(at(newResPage, 'from("partner").select("id, name, office_id")'));
+  it("the direct-reservation form is wired to the server's decision", () => {
     expect(newResPage).toContain("canPickPartner={canPick}");
     expect(newResForm).toContain("const canPickPartner = props.canPickPartner !== false;");
     expect(newResForm).toContain("validateDirectCreate(d, canPickPartner)");
     expect(newResForm).toContain("...(canPickPartner ? { partnerId: d.partnerId } : { partnerName: d.partnerName }),");
-    expect(newResForm).toContain(PARTNER_FREE_TEXT_LABEL === "Company / partner name" ? "PARTNER_FREE_TEXT_LABEL" : "PARTNER_FREE_TEXT_LABEL");
+    expect(newResForm).toContain("PARTNER_FREE_TEXT_LABEL");
+    expect(newResForm).toContain("PARTNER_FREE_TEXT_NOTE");
+    expect(PARTNER_FREE_TEXT_LABEL).toBe("Company / partner name");
+  });
+
+  /* REVISOR: /reservations/new had only an ORDERING pin — "the decision happens before the
+   * query" — which a mutant that deletes the ternary and leaves the query unconditional would
+   * survive, because the decision would still be computed first and simply ignored. The quote
+   * page had the guarded-query assertion; this route did not. These four close that gap. */
+
+  it("/reservations/new — the catalogue query is GUARDED, not merely preceded", () => {
+    const page = stripTs(newResPage);
+    const decide = at(page, "const canPick = canUsePartnerCatalogue(role);");
+    const query = at(page, 'from("partner").select("id, name, office_id")');
+    expect(decide).toBeLessThan(query);
+    // between the decision and the query there must be a conditional that consumes it
+    const between = page.slice(decide, query);
+    expect(between, "the query must sit on the true branch of canPick").toMatch(/canPick\s*\r?\n?\s*\?\s*supabase\.$/);
+    // and the false branch must resolve to an empty list rather than issuing any query.
+    // Scoped to the else branch ITSELF — the same Promise.all legitimately goes on to read
+    // `office`, so a blanket "no supabase below this point" would fail on unrelated code and
+    // would be asserting the wrong thing.
+    const after = page.slice(query);
+    const elseAt = after.indexOf(": Promise.resolve({ data: [] as");
+    expect(elseAt, "the guarded query has no empty-list else branch").toBeGreaterThan(-1);
+    const elseBranch = after.slice(elseAt, after.indexOf("\n", elseAt));
+    expect(elseBranch, "the else branch must not touch the database").not.toContain("supabase");
+  });
+
+  it("/reservations/new — the module issues exactly ONE partner query, the guarded one", () => {
+    // An unconditional second read anywhere on this route would defeat the guard entirely.
+    const page = stripTs(newResPage);
+    expect((page.match(/from\("partner"\)/g) ?? []).length).toBe(1);
+    expect((page.match(/from\("partner_contact"\)/g) ?? []).length).toBe(0);
+  });
+
+  it("/reservations/new — finance is refused before the catalogue is reachable at all", () => {
+    const page = stripTs(newResPage);
+    expect(at(page, 'from("profile").select("role, office_id")')).toBeLessThan(at(page, 'if (role === "finance")'));
+    expect(at(page, 'if (role === "finance")')).toBeLessThan(at(page, "const canPick = canUsePartnerCatalogue(role);"));
+    expect(at(page, 'if (role === "finance")')).toBeLessThan(at(page, 'from("partner")'));
+  });
+
+  it("/reservations/new — the free-text branch never renders a partner name from the catalogue", () => {
+    // props.partners is [] for these roles, but the branch must not read it either: a stale
+    // `props.partners.find(...)` would render nothing today and everything the day the query
+    // came back.
+    const free = newResForm.slice(at(newResForm, "PCL-01 — no picker"), at(newResForm, "Internal note"));
+    expect(free).not.toContain("props.partners");
+    expect(free).not.toContain('href="/partners"');
   });
 
   it("the free-text branch offers no link into a route that would refuse the reader", () => {
@@ -657,6 +750,59 @@ describe("PCL-01 §9 — 0079", () => {
     expect(migration).toContain("not in ('full_prepayment','upon_arrival','split_50_50','credit')");
     // never overwrites a decision the caller already made
     expect(migration).toContain("if new.payment_term_code is not null");
+  });
+
+  it("the snapshot trigger is PROVENANCE-BOUND — it cannot be used to read payment terms", () => {
+    // REVISOR MINOR-1. reservation_write (0033) resolves to auth_can_manage_office, whose 0066
+    // body grants EVERY role its own office, and an FK check bypasses RLS. Without a provenance
+    // clause a Supervisor could harvest a partner_id off a reservation they can already read,
+    // insert a throwaway reservation carrying it, and read the four payment columns back off
+    // their own row — the catalogue lockdown intact, the terms leaked anyway.
+    const body = migrationCode().slice(
+      at(migrationCode(), "create or replace function private.reservation_fill_partner_payment_snapshot"),
+      at(migrationCode(), "revoke all on function private.reservation_fill_partner_payment_snapshot"),
+    );
+
+    // 1. a reservation that is not a conversion is refused outright
+    expect(body).toContain("if new.quotation_id is null then");
+
+    // 2. and the source quotation must already carry THIS partner, in THIS tenant
+    expect(body).toContain("select 1 from public.quotation q");
+    expect(body).toMatch(/where q\.id = new\.quotation_id/);
+    expect(body).toMatch(/and q\.tenant_id = new\.tenant_id/);
+    expect(body).toMatch(/and q\.partner_id = new\.partner_id/);
+    expect(body).toContain("if not exists (");
+
+    // 3. the gate runs BEFORE the partner is read — a check after the read would still have
+    //    pulled the terms into the transaction
+    const gate = at(body, "if new.quotation_id is null then");
+    const read = at(body, "from public.partner");
+    expect(gate).toBeLessThan(read);
+
+    // 4. the caller's ROLE is deliberately not the gate: binding to it would have reinstated the
+    //    silent four-NULL snapshot for the Supervisor conversion this trigger exists to fix
+    expect(body).not.toContain("auth_role()");
+  });
+
+  it("the provenance gate does not disturb any legitimate insert path", () => {
+    // Every shipped caller, checked against the gate's three exits:
+    //   · Admin/Master conversion — app supplies the four values, so the DECISION guard returns
+    //     first and the gate is never reached (byte-identical to pre-PCL-01);
+    //   · Admin/Master direct create — quotation_id is null AND the app supplies the values;
+    //   · Supervisor/Regular direct create — partner_id is null, refused at the first guard;
+    //   · Supervisor conversion of an Admin's partner-linked quote — quotation_id set and the
+    //     partner matches, so it fills. This is the one case the trigger exists for.
+    expect(quoteActions).toContain("quotation_id: q.id, partner_id: q.partner_id");
+    expect(directActions).toContain("quotation_id: null,");
+    // the direct path never sends a quotation_id, so it can never satisfy the provenance gate
+    const create = directActions.slice(
+      at(directActions, "export async function createDirectReservation"),
+      at(directActions, "export async function finalizeDirectReservation"),
+    );
+    // lookahead placed immediately after the colon: with `\s*` OUTSIDE it, the engine backtracks
+    // the whitespace to zero width and the lookahead then compares against " nul", which passes
+    // on the very text it was meant to reject.
+    expect(create).not.toMatch(/quotation_id:(?!\s*null\b)/);
   });
 
   it("the snapshot helper is trigger-only — no client may execute it", () => {

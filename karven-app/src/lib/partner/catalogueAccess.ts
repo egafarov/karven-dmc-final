@@ -92,15 +92,25 @@ export const PARTNER_CATALOGUE_WRITE_DENIED =
 
 /** Refusal when a non-Admin/Master request carries a `partner_id`. Separate from the write
  *  refusal because this one is about ATTACHING, and the honest instruction differs: type the
- *  company name instead. */
+ *  company name instead.
+ *
+ *  IT PROMISES NOTHING. An earlier draft ended "— an Admin or Master can link the partner record
+ *  later", which describes an action KARVEN cannot perform: no code path anywhere sets
+ *  `reservation.partner_id` or `quotation.partner_id` after the row is created. A refusal that
+ *  offers a remedy that does not exist is worse than a bare refusal, because the reader stops
+ *  looking for a real one. */
 export const PARTNER_LINK_DENIED =
-  "You may not link a partner record to this booking. Type the company name instead — an Admin or Master can link the partner record later.";
+  "You may not link a partner record to this booking. Type the company name instead.";
 
 /** Shown ON the quotation and direct-reservation create screens for Supervisor/Regular, next to
  *  the free-text company field. It exists so the invoice-time consequence is learned at the
- *  moment the booking is created, not weeks later by Finance. */
+ *  moment the booking is created, not weeks later by Finance.
+ *
+ *  Same rule as above: it states the CONSEQUENCE and names an action the reader can actually
+ *  take — ask before the booking is invoiced — rather than implying someone can convert this
+ *  booking to a partner-numbered one afterwards. Today nobody can. */
 export const PARTNER_FREE_TEXT_NOTE =
-  "Company name is recorded as free text. A partner-numbered invoice (e.g. WGN-2706-03) needs a linked partner record, which Admin or Master sets up.";
+  "Company name is recorded as free text. Without a linked partner record this booking is invoiced under an internal number instead of a partner number like WGN-2706-03, and an internal number cannot be marked as sent. Check with your Admin before it is invoiced.";
 
 /** The label above that free-text field. */
 export const PARTNER_FREE_TEXT_LABEL = "Company / partner name";

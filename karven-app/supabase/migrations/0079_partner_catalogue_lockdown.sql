@@ -114,6 +114,10 @@ create policy partner_migration_review_select on public.partner_migration_review
 -- trigger with the values already set and is returned untouched. Behaviour for those callers is
 -- byte-identical to before; for a caller whose policy hides the partner it is the difference
 -- between the true policy and four silent NULLs.
+--
+-- It fires ONLY for a conversion whose source quotation already carries the same partner. That
+-- provenance binding is what stops the trigger from becoming a read channel for payment terms —
+-- see the block inside the function body for the attack it closes and the residual it does not.
 create or replace function private.reservation_fill_partner_payment_snapshot()
 returns trigger
 language plpgsql security definer set search_path to 'public'
@@ -130,6 +134,39 @@ begin
      or new.credit_days is not null then
     return new;
   end if;
+
+  -- PROVENANCE (REVISOR MINOR-1). Without this clause the trigger is a narrow READ CHANNEL for
+  -- partner payment terms. `reservation_write` (0033) resolves to auth_can_manage_office, whose
+  -- 0066 body grants EVERY role its own office, and a foreign-key check bypasses RLS — so a
+  -- Supervisor could harvest a partner_id off any reservation they can already read, insert a
+  -- throwaway reservation carrying it, and read the four payment columns straight back off their
+  -- own row. The lockdown above would have been intact and the terms would still have leaked.
+  --
+  -- The fill is therefore bound to PROVENANCE, not to the caller: it happens only when this
+  -- reservation is a CONVERSION whose source quotation already carries that same partner, in the
+  -- same tenant. That is precisely the case the trigger exists for — a Supervisor converting an
+  -- Admin's partner-linked quotation — and a forged insert has no such quotation to point at.
+  --
+  -- Binding to the caller's role instead would have closed the channel too, but it would have
+  -- reinstated the silent defect this trigger was added to fix: the Supervisor conversion would
+  -- again write four NULLs indistinguishable from a legitimately grandfathered partner.
+  --
+  -- KNOWN RESIDUAL, weighed and owner-accepted (2026-08-08): `quotation_write` is also
+  -- auth_can_manage_office, so the same actor could insert a quotation carrying a harvested
+  -- partner_id and then convert it — two steps instead of one. Closing that needs the source
+  -- quotation's AUTHOR role as well; it was considered and deliberately left out of this slice.
+  if new.quotation_id is null then
+    return new;
+  end if;
+  if not exists (
+    select 1 from public.quotation q
+     where q.id = new.quotation_id
+       and q.tenant_id = new.tenant_id
+       and q.partner_id = new.partner_id
+  ) then
+    return new;
+  end if;
+
   select payment_term_code, payment_method, prepayment_days_before_arrival, credit_days
     into p
     from public.partner
