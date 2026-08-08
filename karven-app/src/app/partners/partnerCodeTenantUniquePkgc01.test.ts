@@ -35,7 +35,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  isPartnerCodeConflict, isDecidedRefusal,
+  isPartnerCodeConflict, isDecidedRefusal, insertWithFreeCode,
   PARTNER_CODE_ATTEMPT_CAP, PARTNER_CODE_UNIQUE_CONSTRAINT, UNIQUE_VIOLATION,
   PARTNER_CODE_TAKEN, PARTNER_CODE_EXHAUSTED, PARTNER_CREATE_REFUSED, PARTNER_CREATE_UNCONFIRMED,
 } from "../../lib/partner/codeConflict";
@@ -91,130 +91,156 @@ describe("PKGC-01 · reading the driver error", () => {
    2 · THE CREATE, PLAYED AGAINST A FAKE DATABASE
    ────────────────────────────────────────────────────────────────────────── */
 
-type Outcome =
-  | { ok: true; code: string; attempts: number }
-  | { ok: false; message: string; codeOnScreen: string; attempts: number };
+// ADDENDUM (REVIZOR MINOR-1). This section used to run a TRANSCRIPT of the loop written in this
+// file. It was correct, which was the problem: four mutations of the SHIPPED loop — dropping the `!`
+// from the conflict check, making `taken.add(code)` dead, moving it after the next proposal, and
+// starting the attempt counter at 0 — all left it green. The loop now lives in the pure module and
+// what follows CALLS IT. The only thing still written here is the fake database.
+//
+// Why not import `createPartner` itself: it imports `@/lib/...` and the vitest config resolves no
+// `@/` alias, so importing the action would mean editing `vitest.config.ts` — a config change this
+// addendum may not make. Moving the loop is what makes real execution possible without one; what
+// stays in the action is the row it writes and the wording of each outcome, and §3 pins those.
 
-/**
- * The action's algorithm, written once here and pinned against the source in §3.
- *
- * `visible` is what the caller's RLS-scoped SELECT returns. `tenant` is what the UNIQUE constraint
- * actually knows — deliberately a superset, because that gap IS the bug.
- */
-function playCreate(o: {
-  name: string;
-  visible: string[];
-  tenant: Set<string>;
-  typedCode?: string;
-  cap?: number;
-  failWith?: { code?: string; message: string };
-}): Outcome {
-  const cap = o.cap ?? PARTNER_CODE_ATTEMPT_CAP;
-  const typed = (o.typedCode ?? "").toUpperCase();
-  const codeWasTyped = !!typed;
-  const taken = new Set<string>();
-  let code = typed;
-  if (!code) {
-    for (const c of o.visible) taken.add(c.toUpperCase());
-    code = suggestPartnerCode(o.name, [...taken]);
-  }
-  for (let attempt = 1; ; attempt++) {
-    const error = o.failWith ?? (o.tenant.has(code) ? conflict() : null);
-    if (!error) { o.tenant.add(code); return { ok: true, code, attempts: attempt }; }
-    if (!isPartnerCodeConflict(error)) {
-      if (isDecidedRefusal(error)) return { ok: false, message: PARTNER_CREATE_REFUSED, codeOnScreen: code, attempts: attempt };
-      throw new Error(PARTNER_CREATE_UNCONFIRMED);
-    }
-    if (codeWasTyped) return { ok: false, message: PARTNER_CODE_TAKEN, codeOnScreen: code, attempts: attempt };
-    if (attempt >= cap) return { ok: false, message: PARTNER_CODE_EXHAUSTED, codeOnScreen: code, attempts: attempt };
-    taken.add(code);
-    code = suggestPartnerCode(o.name, [...taken]);
-  }
+/** A fake tenant. `visible` is what the caller's RLS-scoped read returns; `tenant` is what the
+ *  UNIQUE constraint actually knows — deliberately a superset, because that gap IS the bug. */
+function fakeInsert(tenant: Set<string>, failWith?: { code?: string; message: string }) {
+  const proposed: string[] = [];
+  const insert = async (code: string) => {
+    proposed.push(code);
+    if (failWith) return { data: null, error: failWith };
+    if (tenant.has(code)) return { data: null, error: conflict() };
+    tenant.add(code);
+    return { data: `id-for-${code}`, error: null };
+  };
+  return { insert, proposed };
 }
 
-describe("PKGC-01 · the create, end to end", () => {
+/** Drives the SHIPPED loop exactly as `createPartner` does. */
+function run(o: { name: string; visible?: string[]; tenant: Set<string>; typedCode?: string; cap?: number; failWith?: { code?: string; message: string } }) {
+  const seen = (o.visible ?? []).map((c) => c.toUpperCase());
+  const typed = (o.typedCode ?? "").toUpperCase();
+  const { insert, proposed } = fakeInsert(o.tenant, o.failWith);
+  return insertWithFreeCode<string>({
+    firstCode: typed || suggestPartnerCode(o.name, seen),
+    codeWasTyped: !!typed,
+    seen,
+    nextCode: (taken) => suggestPartnerCode(o.name, taken),
+    insert,
+    attemptCap: o.cap,
+  }).then((outcome) => ({ outcome, proposed }));
+}
+
+describe("PKGC-01 · the create, end to end (the shipped loop, executed)", () => {
   const NAME = "ZZ ALPHA TEST GE PKGC01";   // → base code "ZZA", the exact repro
 
-  it("THE BUG: a GE Master collides with a code they cannot see — and now succeeds", () => {
+  it("THE BUG: a GE Master collides with a code they cannot see — and now succeeds", async () => {
     // The tenant already holds ZZA, in an office this Master cannot read. Their SELECT returns
     // nothing, so the first proposal is exactly the code that is taken.
+    // KILLS M1: with the `!` dropped, the collision falls into the not-ours branch and refuses.
     const tenant = new Set(["ZZA"]);
-    const got = playCreate({ name: NAME, visible: [], tenant });
-    expect(got.ok, "the partner is created").toBe(true);
-    if (!got.ok) return;
-    expect(got.attempts, "one collision, then one more proposal").toBe(2);
-    expect(got.code, "and the code it settled on is a free one").toBe("ZZA2");
+    const { outcome, proposed } = await run({ name: NAME, tenant });
+    expect(outcome.kind, "the partner is created").toBe("created");
+    if (outcome.kind !== "created") return;
+    expect(outcome.attempts, "one collision, then one more proposal").toBe(2);
+    expect(outcome.code, "and the code it settled on is a free one").toBe("ZZA2");
+    expect(outcome.data).toBe("id-for-ZZA2");
+    expect(proposed, "exactly these two codes were sent").toEqual(["ZZA", "ZZA2"]);
     expect(tenant.has("ZZA2")).toBe(true);
   });
 
-  it("it keeps walking when several hidden codes are taken", () => {
+  it("MUTATION — the walk NEVER proposes the same code twice", async () => {
+    // KILLS M5 (the add is dead) and M10 (the add moves after the next proposal): both leave the
+    // suggester looking at a stale set, so it hands back the code that was just refused, forever.
     const tenant = new Set(["ZZA", "ZZA2", "ZZA3", "ZZA4"]);
-    const got = playCreate({ name: NAME, visible: [], tenant });
-    expect(got.ok).toBe(true);
-    if (!got.ok) return;
-    expect(got.code).toBe("ZZA5");
-    expect(got.attempts).toBe(5);
+    const { outcome, proposed } = await run({ name: NAME, tenant });
+    expect(outcome.kind).toBe("created");
+    if (outcome.kind !== "created") return;
+    expect(outcome.code).toBe("ZZA5");
+    expect(outcome.attempts).toBe(5);
+    expect(proposed).toEqual(["ZZA", "ZZA2", "ZZA3", "ZZA4", "ZZA5"]);
+    expect(new Set(proposed).size, "every proposal is a NEW code").toBe(proposed.length);
   });
 
-  it("NO REGRESSION: the AZ Supervisor, who can see the colliding rows, is unaffected", () => {
+  it("NO REGRESSION: the AZ Supervisor, who can see the colliding rows, is unaffected", async () => {
     // Their visible set already contains ZZA, so the very first proposal is free: one round-trip,
     // exactly as before this slice.
     const tenant = new Set(["ZZA"]);
-    const got = playCreate({ name: NAME, visible: ["ZZA"], tenant });
-    expect(got.ok).toBe(true);
-    if (!got.ok) return;
-    expect(got.attempts, "still a single insert").toBe(1);
-    expect(got.code).toBe("ZZA2");
+    const { outcome, proposed } = await run({ name: NAME, visible: ["ZZA"], tenant });
+    expect(outcome.kind).toBe("created");
+    if (outcome.kind !== "created") return;
+    expect(outcome.attempts, "still a single insert").toBe(1);
+    expect(outcome.code).toBe("ZZA2");
+    expect(proposed).toEqual(["ZZA2"]);
   });
 
-  it("a first guess that is genuinely free still costs exactly one insert", () => {
-    const got = playCreate({ name: "Wonder Travel", visible: [], tenant: new Set() });
-    expect(got.ok).toBe(true);
-    if (!got.ok) return;
-    expect(got.attempts).toBe(1);
-    expect(got.code).toBe("WON");
+  it("a first guess that is genuinely free still costs exactly one insert", async () => {
+    const { outcome, proposed } = await run({ name: "Wonder Travel", tenant: new Set() });
+    expect(outcome.kind).toBe("created");
+    if (outcome.kind !== "created") return;
+    expect(outcome.attempts).toBe(1);
+    expect(outcome.code).toBe("WON");
+    expect(proposed).toEqual(["WON"]);
   });
 
-  it("MUTATION — a code the operator TYPED is refused, never silently changed", () => {
+  it("MUTATION — a code the operator TYPED is refused, never silently changed", async () => {
     const tenant = new Set(["WGN"]);
-    const got = playCreate({ name: "Wingon", visible: [], tenant, typedCode: "WGN" });
-    expect(got.ok).toBe(false);
-    if (got.ok) return;
-    expect(got.message).toBe(PARTNER_CODE_TAKEN);
-    expect(got.codeOnScreen, "the typed code is still the typed code").toBe("WGN");
-    expect(got.attempts, "and it was attempted exactly once — no walk").toBe(1);
-    expect(tenant.has("WGN2"), "nothing was created under a different code").toBe(false);
-    expect(tenant.size).toBe(1);
+    const { outcome, proposed } = await run({ name: "Wingon", tenant, typedCode: "WGN" });
+    expect(outcome.kind).toBe("typed_code_taken");
+    if (outcome.kind !== "typed_code_taken") return;
+    expect(outcome.code, "the typed code is still the typed code").toBe("WGN");
+    expect(outcome.attempts, "and it was attempted exactly once — no walk").toBe(1);
+    expect(proposed, "nothing else was ever proposed").toEqual(["WGN"]);
+    expect(tenant.size, "nothing was created under a different code").toBe(1);
   });
 
-  it("MUTATION — the walk is capped, and the cap ends in a sentence", () => {
+  it("MUTATION — the cap is the number of inserts actually made", async () => {
+    // KILLS M12: starting the counter at 0 spends CAP+1 round-trips before giving up.
     const tenant = new Set(Array.from({ length: 200 }, (_, i) => (i === 0 ? "ZZA" : `ZZA${i + 1}`)));
-    const got = playCreate({ name: NAME, visible: [], tenant });
-    expect(got.ok).toBe(false);
-    if (got.ok) return;
-    expect(got.attempts).toBe(PARTNER_CODE_ATTEMPT_CAP);
-    expect(got.message).toBe(PARTNER_CODE_EXHAUSTED);
-    expect(got.message).toMatch(/type a short code yourself/i);
+    const { outcome, proposed } = await run({ name: NAME, tenant });
+    expect(outcome.kind).toBe("exhausted");
+    if (outcome.kind !== "exhausted") return;
+    expect(outcome.attempts).toBe(PARTNER_CODE_ATTEMPT_CAP);
+    expect(proposed.length, "exactly CAP inserts, not one more").toBe(PARTNER_CODE_ATTEMPT_CAP);
   });
 
-  it("a DECIDED refusal that is not the collision is reported without driver text", () => {
-    const got = playCreate({
-      name: NAME, visible: [], tenant: new Set(),
+  it("the cap is honoured at a small value too, so the number is not baked in", async () => {
+    const tenant = new Set(Array.from({ length: 50 }, (_, i) => (i === 0 ? "ZZA" : `ZZA${i + 1}`)));
+    const { outcome, proposed } = await run({ name: NAME, tenant, cap: 3 });
+    expect(outcome.kind).toBe("exhausted");
+    if (outcome.kind !== "exhausted") return;
+    expect(outcome.attempts).toBe(3);
+    expect(proposed).toEqual(["ZZA", "ZZA2", "ZZA3"]);
+  });
+
+  it("MUTATION — a DECIDED refusal that is not the collision is never retried", async () => {
+    // KILLS M1 from the other side: with the `!` dropped, an unrelated refusal enters the walk and
+    // is re-sent until the cap.
+    const { outcome, proposed } = await run({
+      name: NAME, tenant: new Set(),
       failWith: { code: "42501", message: 'new row violates row-level security policy for table "partner"' },
     });
-    expect(got.ok).toBe(false);
-    if (got.ok) return;
-    expect(got.message).toBe(PARTNER_CREATE_REFUSED);
-    expect(got.message).not.toMatch(/row-level security|policy|partner"/);
-    expect(got.attempts, "a refusal is not retried").toBe(1);
+    expect(outcome.kind).toBe("write_refused");
+    expect(outcome.attempts, "a refusal is not retried").toBe(1);
+    expect(proposed.length).toBe(1);
   });
 
-  it("MUTATION — a LOST answer throws and is never retried", () => {
+  it("MUTATION — a LOST answer is reported as unconfirmed and never retried", async () => {
     // No SQLSTATE ⇒ the row MAY exist. Retrying would create a second partner; calling it a
     // refusal would state "nothing was written", which nobody knows.
-    expect(() => playCreate({
-      name: NAME, visible: [], tenant: new Set(), failWith: { message: "fetch failed" },
-    })).toThrow(PARTNER_CREATE_UNCONFIRMED);
+    const { outcome, proposed } = await run({
+      name: NAME, tenant: new Set(), failWith: { message: "fetch failed" },
+    });
+    expect(outcome.kind).toBe("unconfirmed");
+    expect(outcome.attempts).toBe(1);
+    expect(proposed.length, "a lost answer is never re-sent").toBe(1);
+  });
+
+  it("the operator-facing sentence for each outcome is the authored one", () => {
+    // The mapping itself lives in the action (pinned in §3); these are the words it maps onto.
+    expect(PARTNER_CODE_TAKEN).toMatch(/choose another code/i);
+    expect(PARTNER_CODE_EXHAUSTED).toMatch(/type a short code yourself/i);
+    expect(PARTNER_CREATE_REFUSED).not.toMatch(/row-level security|policy|partner"/);
   });
 });
 
@@ -226,7 +252,7 @@ describe("PKGC-01 · createPartner is wired to the database's answer", () => {
   it("returns a SaveResult instead of throwing the driver sentence", () => {
     expect(actions).toContain("export async function createPartner(input: CreatePartnerInput): Promise<SaveResult<string>>");
     expect(actions).toContain('from "@/lib/ui/saveResult"');
-    expect(createSrc, "the success is returned as data").toMatch(/return\s+saved\(data\.id as string\)/);
+    expect(createSrc, "the success is returned as data").toMatch(/return\s+saved\(outcome\.data\)/);
   });
 
   it("MUTATION — the raw driver sentence can no longer reach the operator", () => {
@@ -235,25 +261,35 @@ describe("PKGC-01 · createPartner is wired to the database's answer", () => {
     expect(createSrc).not.toContain("error.message");
   });
 
-  it("MUTATION — the retry exists, is bounded, and is driven by the constraint", () => {
-    expect(createSrc).toMatch(/isPartnerCodeConflict\(error\)/);
-    expect(createSrc).toMatch(/attempt >= PARTNER_CODE_ATTEMPT_CAP/);
-    expect(createSrc, "the refused code is remembered so the walk advances").toMatch(/taken\.add\(code\)/);
-    expect(createSrc, "and the next proposal comes from the same pure suggester")
-      .toMatch(/code = suggestPartnerCode\(input\.name, \[\.\.\.taken\]\)/);
+  it("the action delegates the walk to the executed module, and re-implements none of it", () => {
+    // ADDENDUM: the loop is no longer inline, so these pins say WHO decides rather than HOW. The
+    // how is executed in §2 against the shipped function.
+    expect(createSrc).toMatch(/await insertWithFreeCode<string>\(\{/);
+    expect(createSrc, "the visible codes are still only a first guess")
+      .toContain('supabase.from("partner").select("code")');
+    expect(createSrc).toMatch(/nextCode: \(taken\) => suggestPartnerCode\(input\.name, taken\)/);
+    // No second copy of the loop may grow back inside the action.
+    for (const reimplementation of ["for (let attempt", "while (", "isPartnerCodeConflict(", "taken.add("])
+      expect(createSrc, `${reimplementation} would be a second, drifting copy of the walk`)
+        .not.toContain(reimplementation);
   });
 
-  it("MUTATION — a typed code is refused, an auto code is re-proposed", () => {
+  it("MUTATION — every outcome maps to its own authored sentence, and the mapping is total", () => {
     expect(createSrc).toMatch(/const codeWasTyped = !!code;/);
-    expect(createSrc).toMatch(/if \(codeWasTyped\) return refused\("INVALID_INPUT", PARTNER_CODE_TAKEN\)/);
-    // The typed-code branch must come BEFORE the cap/advance, or a typed code would be walked.
-    expect(createSrc.indexOf("codeWasTyped) return refused"))
-      .toBeLessThan(createSrc.indexOf("taken.add(code)"));
+    expect(createSrc).toMatch(/outcome\.kind === "created"/);
+    expect(createSrc).toMatch(/if \(outcome\.kind === "typed_code_taken"\) return refused\("INVALID_INPUT", PARTNER_CODE_TAKEN\)/);
+    expect(createSrc).toMatch(/if \(outcome\.kind === "exhausted"\) return refused\("WRITE_REFUSED", PARTNER_CODE_EXHAUSTED\)/);
+    expect(createSrc).toMatch(/if \(outcome\.kind === "write_refused"\) return refused\("WRITE_REFUSED", PARTNER_CREATE_REFUSED\)/);
+    // The five kinds the module can return are all handled; `unconfirmed` is the fall-through.
+    expect(createSrc).toMatch(/throw new Error\(PARTNER_CREATE_UNCONFIRMED\)/);
+    // …and only a CREATED outcome revalidates the directory.
+    expect(createSrc.indexOf('outcome.kind === "created"'))
+      .toBeLessThan(createSrc.indexOf('revalidatePath("/partners")'));
   });
 
-  it("MUTATION — a lost answer still throws, a decided one returns", () => {
-    expect(createSrc).toMatch(/if \(isDecidedRefusal\(error\)\) return refused\("WRITE_REFUSED", PARTNER_CREATE_REFUSED\)/);
-    expect(createSrc).toMatch(/throw new Error\(PARTNER_CREATE_UNCONFIRMED\)/);
+  it("the module still exposes exactly the five outcome kinds the action maps", () => {
+    for (const kind of ["created", "typed_code_taken", "exhausted", "write_refused", "unconfirmed"])
+      expect(mod, `the module must be able to report "${kind}"`).toContain(`kind: "${kind}"`);
   });
 
   it("the screen reads the refusal and keeps what was typed", () => {
@@ -337,13 +373,25 @@ describe("PKGC-01 · boundaries are exactly where they were", () => {
   });
 
   it("nothing invisible was smuggled into the new module", () => {
+    // The DR-B lesson: a module that READ as "join on nothing" while BEHAVING as "join on a
+    // separator", because the tooling had written raw control characters into empty strings.
+    //
+    // Classified by Unicode CATEGORY rather than an allowlist of code points. An allowlist has to be
+    // extended every time someone writes an em dash or a box-drawing rule, and a rule that must be
+    // widened to let ordinary prose through is a rule that will eventually be widened until it lets
+    // the dangerous byte through too. Cf/Cc/Co/Cs is exactly the set with no visible glyph —
+    // zero-width joiners, bidi overrides, BOMs, control codes — which is exactly the hazard.
     const offenders: string[] = [];
-    for (let i = 0; i < mod.length; i += 1) {
-      const c = mod.codePointAt(i)!;
-      const printable = c === 0x0a || c === 0x0d || c === 0x09 || (c >= 0x20 && c <= 0x7e);
-      const allowed = [0x2013, 0x2014, 0x2026].includes(c);
-      if (!printable && !allowed) offenders.push(`${i}:U+${c.toString(16).toUpperCase()}`);
+    for (const ch of mod) {
+      if (ch === "\n" || ch === "\r" || ch === "\t") continue;
+      if (/[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/u.test(ch))
+        offenders.push(`U+${ch.codePointAt(0)!.toString(16).toUpperCase()}`);
     }
-    expect(offenders, "every byte must be one a reviewer can see").toEqual([]);
+    expect(offenders, "every character must be one a reviewer can see").toEqual([]);
+    // …and the check must be able to fail. The probe character is BUILT FROM ITS CODE POINT, never
+    // pasted: writing a literal zero-width space here would put the very thing this test forbids
+    // into the file that forbids it, invisible to the next reviewer.
+    const zeroWidthSpace = String.fromCharCode(0x200b);
+    expect(/[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/u.test(zeroWidthSpace), "the detector works").toBe(true);
   });
 });

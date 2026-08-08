@@ -11,7 +11,7 @@ import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
 import {
-  isPartnerCodeConflict, isDecidedRefusal, PARTNER_CODE_ATTEMPT_CAP,
+  insertWithFreeCode,
   PARTNER_CODE_TAKEN, PARTNER_CODE_EXHAUSTED, PARTNER_CREATE_REFUSED, PARTNER_CREATE_UNCONFIRMED,
 } from "@/lib/partner/codeConflict";
 
@@ -49,45 +49,46 @@ export async function createPartner(input: CreatePartnerInput): Promise<SaveResu
   // The visible codes are a first GUESS, not the authority. `partner_select` scopes this read to the
   // caller's office subtree (0053/0066) while the constraint is tenant-wide (0010), so a code that
   // looks free here can still be taken. The database settles it below; see lib/partner/codeConflict.
-  const taken = new Set<string>();
+  const seen: string[] = [];
   if (!code) {
     const { data: existing } = await supabase.from("partner").select("code");
-    for (const r of existing ?? []) taken.add(String(r.code).toUpperCase());
-    code = suggestPartnerCode(input.name, [...taken]);
+    for (const r of existing ?? []) seen.push(String(r.code).toUpperCase());
+    code = suggestPartnerCode(input.name, seen);
   }
-  for (let attempt = 1; ; attempt++) {
-    const { data, error } = await supabase.from("partner").insert({
-      tenant_id: tenantId, office_id: officeId, code, name: input.name.trim(),
-      country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
-      currency: input.currency || "USD",
-      segment_focus: input.segmentFocus || null,
-      // Owner decision (2026-07-24): only Admin/Master/Finance may set credit_limit (gated like the
-      // commercial terms). A non-privileged creator's value is ignored (stored null); no create UI
-      // exposes it today.
-      credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,
-      default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
-      created_by: userId, // commercial policy starts unset (0070 canonical: null term + null days)
-    }).select("id").single();
-    if (!error) {
-      revalidatePath("/partners");
-      return saved(data.id as string);
-    }
-    // Not our collision. A SQLSTATE means the database judged it and rolled back — say so, in an
-    // authored sentence that names no table, column or constraint. No SQLSTATE means the answer was
-    // lost and the row MAY exist: that is not a decision, so it keeps THROWING (saveResult.ts).
-    if (!isPartnerCodeConflict(error)) {
-      if (isDecidedRefusal(error)) return refused("WRITE_REFUSED", PARTNER_CREATE_REFUSED);
-      throw new Error(PARTNER_CREATE_UNCONFIRMED);
-    }
-    // A code the operator typed is theirs: it becomes the invoice prefix, so it is refused out loud
-    // rather than quietly replaced with a different one than the one they are looking at.
-    if (codeWasTyped) return refused("INVALID_INPUT", PARTNER_CODE_TAKEN);
-    if (attempt >= PARTNER_CODE_ATTEMPT_CAP) return refused("WRITE_REFUSED", PARTNER_CODE_EXHAUSTED);
-    // The refused code is now KNOWN taken even though it was never visible. Adding it guarantees the
-    // next suggestion differs from every code already tried, so the loop always advances.
-    taken.add(code);
-    code = suggestPartnerCode(input.name, [...taken]);
+  // ADDENDUM (REVIZOR MINOR-1): the propose/confirm loop lives in the pure module, where a test can
+  // execute the SHIPPED code instead of a transcript of it. This function keeps only what needs the
+  // request: the row it writes, and how each outcome is reported to the operator.
+  const outcome = await insertWithFreeCode<string>({
+    firstCode: code, codeWasTyped, seen,
+    nextCode: (taken) => suggestPartnerCode(input.name, taken),
+    insert: async (candidate) => {
+      const { data, error } = await supabase.from("partner").insert({
+        tenant_id: tenantId, office_id: officeId, code: candidate, name: input.name.trim(),
+        country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
+        currency: input.currency || "USD",
+        segment_focus: input.segmentFocus || null,
+        // Owner decision (2026-07-24): only Admin/Master/Finance may set credit_limit (gated like the
+        // commercial terms). A non-privileged creator's value is ignored (stored null); no create UI
+        // exposes it today.
+        credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,
+        default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
+        created_by: userId, // commercial policy starts unset (0070 canonical: null term + null days)
+      }).select("id").single();
+      return { data: (data?.id as string) ?? null, error };
+    },
+  });
+  if (outcome.kind === "created") {
+    revalidatePath("/partners");
+    return saved(outcome.data);
   }
+  // A typed code is refused out loud rather than quietly replaced — it becomes the invoice prefix.
+  if (outcome.kind === "typed_code_taken") return refused("INVALID_INPUT", PARTNER_CODE_TAKEN);
+  if (outcome.kind === "exhausted") return refused("WRITE_REFUSED", PARTNER_CODE_EXHAUSTED);
+  // The database DECIDED and rolled back — said in an authored sentence that names no table, column
+  // or constraint. A LOST answer is not a decision: the row MAY exist, so it keeps THROWING and is
+  // read as "we do not know" rather than "nothing was written" (saveResult.ts doctrine).
+  if (outcome.kind === "write_refused") return refused("WRITE_REFUSED", PARTNER_CREATE_REFUSED);
+  throw new Error(PARTNER_CREATE_UNCONFIRMED);
 }
 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
