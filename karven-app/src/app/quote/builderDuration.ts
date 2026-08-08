@@ -79,7 +79,23 @@ export function builderDurationDecision(state: BuilderDurationState): BuilderDur
   }
 }
 
-/** Advisory notices the builder surfaces (per B1.1): long duration + programme/date mismatch. */
+/**
+ * Advisory notices the builder surfaces (per B1.1): long duration + programme/date mismatch,
+ * and — DR-A — accommodation that claims MORE nights than the programme allows.
+ *
+ * WHY `hotels_over` AND NOT `hotels_under`. Before DR-A the draft programme was frozen at mount,
+ * so programme and stays drifted apart silently and constantly; the signal would have been noise.
+ * Now the draft FOLLOWS the stays until the operator writes a programme of their own, so while
+ * they are drafting the two agree by construction and neither notice fires. Divergence therefore
+ * means something specific: the operator owns the programme AND the stays have since moved past
+ * it. `hotels_over` is the half of that which is an actual inconsistency — hotel nights that the
+ * tour has no room for — and the analyzer already rates it `warning`. `hotels_under` is rated
+ * `info` for good reason: covering 3 of 5 nights is an ordinary, correct quote whose remaining
+ * nights are non-hotel accommodation, and promoting it here would put a warning on almost every
+ * quotation in progress. Surfacing noise is how a real warning stops being read.
+ */
 export function builderDurationWarnings(notices: DurationNotice[]): DurationNotice[] {
-  return notices.filter((n) => n.code === "long_duration" || n.code === "programme_days_mismatch");
+  return notices.filter(
+    (n) => n.code === "long_duration" || n.code === "programme_days_mismatch" || n.code === "hotels_over",
+  );
 }

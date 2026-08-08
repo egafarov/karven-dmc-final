@@ -22,7 +22,10 @@ import {
   resolvePaxTiers, parsePartnerPaxTiers, PAX_TIERS_ORIGIN_LABEL, type PaxTiersOrigin,
   addTierRow, removeTierRow, duplicateTierRow, moveTierRow,
 } from "@/lib/pricing/paxTiers";
-import { type ProgramDay, type ProgramCat, seedProgram, usageCount, cleanProgram } from "@/lib/quote/program";
+import { type ProgramDay, type ProgramCat, usageCount, cleanProgram } from "@/lib/quote/program";
+// DR-A — the draft programme follows the stays until the operator writes one of their own.
+// CORE-2B is untouched: the programme is still the sole authority for duration.
+import { draftProgramme, effectiveProgramme, applyProgrammeEdit } from "@/lib/quote/draftProgramme";
 import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
@@ -238,12 +241,38 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [validUntil, setValidUntil] = useState<string>(() =>
     loaded && !isConstructor ? "" : addDaysStr(props.today, Math.max(1, Math.floor(props.validityDaysDefault ?? 30))));
   // day-by-day commercial programme (descriptive — no pricing effect)
-  const [program, setProgram] = useState<ProgramDay[]>(() => {
+  // DR-A — THE FROZEN PLACEHOLDER IS GONE.
+  //
+  // This used to be a useState INITIALIZER that summed the stays ONCE, at mount, when `stays` was
+  // still the placeholder seed (props.hotels.slice(0, 3), nights [2, 1, 3]). The operator then
+  // built the real itinerary and the programme never moved — and since CORE-2B makes the
+  // programme the sole authority for duration, the saved end_date, the reservation converted from
+  // it and the header summary all reported a number computed before any real data existed. With a
+  // two-hotel catalogue that number was 2+1 = 3 nights, on every booking, which is why it read as
+  // a hardcoded "start + 3".
+  //
+  // Now there are two clearly separated things:
+  //   · `programEdited` — the operator's OWN programme. A loaded snapshot's programme counts as
+  //     theirs immediately, so opening an existing quote can never reseed it. `null` means they
+  //     have never touched it.
+  //   · `draftProgramme(stays)` — a convenience skeleton, RECOMPUTED EVERY RENDER from the
+  //     current stays, so before they write a programme the draft follows the itinerary instead
+  //     of a stale snapshot of it. Zero stay-nights yields an EMPTY programme, which the builder
+  //     already reports as its authored "needs at least 2 days" refusal rather than a made-up trip.
+  //
+  // CORE-2B IS NOT CHANGED. Stays still never become the persisted source of truth: they seed a
+  // DRAFT the operator can overwrite, and the programme alone is what deriveNewQuoteDuration reads.
+  const [programEdited, setProgramEdited] = useState<ProgramDay[] | null>(() => {
     const fromSnap = cleanProgram((loaded?.snapshot as { program?: unknown } | null)?.program);
-    if (fromSnap.length) return fromSnap;
-    const totalN = stays.reduce((a, s) => a + Math.max(0, Math.floor(s.nights)), 0);
-    return seedProgram(totalN + 1);
+    return fromSnap.length ? fromSnap : null;
   });
+  const programDraft = useMemo(() => draftProgramme(stays), [stays]);
+  const program = effectiveProgramme(programEdited, programDraft);
+  // Every existing call site keeps its `setProgram(prev => …)` shape. The FIRST edit promotes the
+  // draft the operator is looking at into their own copy, which is what stops a later stay change
+  // silently rewriting a programme they have started authoring.
+  const setProgram = (updater: ProgramDay[] | ((p: ProgramDay[]) => ProgramDay[])) =>
+    setProgramEdited((prev) => applyProgrammeEdit(prev, programDraft, updater));
   const cat = props.programCatalog ?? { land: [], meal: [] };
   const patchDay = (di: number, fn: (d: ProgramDay) => void) =>
     setProgram((p) => { const nx = structuredClone(p); fn(nx[di]); return nx; });
