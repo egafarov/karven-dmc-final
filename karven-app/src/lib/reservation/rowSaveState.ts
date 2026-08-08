@@ -1,0 +1,159 @@
+// DR-C — AN IN-PLACE ROW EDIT STOPS SAVING IN SILENCE. Pure, import-free.
+//
+// THE DEFECT. Every editable cell in the hotel-hold table and the Optional-tours table is an
+// UNCONTROLLED input (`defaultValue`) that commits on blur. Blur fires, a server action runs, and
+// the cell itself says nothing at all — not while it is in flight, not when it lands, not when it
+// is refused. The screen has one message box, at the top of a very long page, and by the time an
+// operator has tabbed across four cells that box holds one sentence about one of them.
+//
+// So four different facts all look identical at the row: the value saved, the value was never
+// sent (an equality check returned early), the server REFUSED it, and the answer was LOST. The
+// last two are the dangerous pair, because an uncontrolled box keeps showing what was typed
+// whatever happened — a refused figure sits on a money screen looking exactly like a saved one,
+// and is read back off it an hour later as if it were the record.
+//
+// WHAT THIS MODULE IS. The state machine for ONE cell, and nothing else. Four states:
+//
+//   saving       the action is in flight. Says "your keystroke left the building".
+//   saved        the server answered and the write is on the record.
+//   refused      the server DECIDED against it. Nothing was written, so the box must be put
+//                back to the last value the server confirmed — see `restoresServerValue`.
+//   unconfirmed  no usable answer came back. It MAY be on the record. The typed value STAYS on
+//                screen, because it is the operator's only copy of it.
+//
+// It deliberately mirrors the vocabulary of `lib/ui/saveOutcome.ts` rather than inventing a
+// second one: the cell must never say something the message box above it contradicts.
+//
+// KEYED BY ROW ID AND FIELD, NEVER BY POSITION. Both tables re-order and re-length themselves
+// from server props on every refresh — a hold can be released, an optional removed, another
+// operator can add a row. An index-keyed map would move a "Saved" tick, or worse a "Not saved"
+// restore, onto a different booking's row the moment the list shifted under it. `cellKey` is the
+// only way a key is built anywhere in this feature.
+//
+// PURE: no React, no DOM, no timers, no clock, no database. The screen decides WHEN to call it.
+
+export type RowSaveState = "saving" | "saved" | "refused" | "unconfirmed";
+
+/** What the screen holds: one state per edited cell. Absent means "nothing to say about this
+ *  cell", which is the correct resting state — a row that has not been touched this session must
+ *  not display anything at all. */
+export type RowSaveMap = Readonly<Record<string, RowSaveState>>;
+
+/**
+ * The identity of one editable cell: the ROW's database id and the FIELD's name.
+ *
+ * Both halves are percent-encoded before they are joined, so the separator cannot occur inside
+ * either half and two different cells can never collide on one key. That matters more than it
+ * looks: a collision would show one cell's outcome on another cell, which on a refusal means
+ * restoring a value into a box the operator never touched.
+ *
+ * The separator is a plain visible colon on purpose. A sibling module in this feature was once
+ * written with invisible control characters as delimiters and read as though it had none; nothing
+ * here may depend on a byte a reviewer cannot see.
+ */
+export function cellKey(rowId: unknown, field: unknown): string {
+  return `${encodeURIComponent(String(rowId ?? ""))}:${encodeURIComponent(String(field ?? ""))}`;
+}
+
+/** Read one cell's state. `null`, never `undefined`, so a caller cannot accidentally render a
+ *  missing key as a falsy state and a real one as truthy in the same expression. */
+export function cellState(map: RowSaveMap, key: string): RowSaveState | null {
+  const v = map[key];
+  return v === undefined ? null : v;
+}
+
+/** Record a state for one cell. Returns a NEW map — React state is replaced, never mutated, and a
+ *  mutated map would not re-render the row that just saved. */
+export function markCell(map: RowSaveMap, key: string, state: RowSaveState): RowSaveMap {
+  return { ...map, [key]: state };
+}
+
+/** Forget a cell. Called when the operator starts editing it again: a tick that was earned by a
+ *  previous save must not sit beside a value that has since been typed over, which is the same
+ *  false confidence this module exists to remove. */
+export function clearCell(map: RowSaveMap, key: string): RowSaveMap {
+  if (!(key in map)) return map;
+  const next: Record<string, RowSaveState> = { ...map };
+  delete next[key];
+  return next;
+}
+
+/**
+ * A HOLD write reports its outcome as data (`lib/reservation/holdOutcome.ts`), so the cell reads
+ * the kind rather than a message.
+ *
+ *   saved       → saved.
+ *   saved_but   → saved. The hold IS on the record; only the option-release recompute after it
+ *                 failed. The VALUE in the box is therefore true and must not be put back, and
+ *                 the message box above already carries the amber sentence explaining the rest.
+ *                 Calling this cell "unconfirmed" would tell the operator to go and check a write
+ *                 the server has explicitly confirmed.
+ *   unconfirmed → unconfirmed.
+ *
+ * Anything else — including a value that is not a hold outcome at all — is `unconfirmed`, never
+ * `saved`. Guessing "saved" invents a confirmation; guessing "unconfirmed" costs one refresh.
+ */
+export function holdOutcomeState(outcome: unknown): RowSaveState {
+  const kind = typeof outcome === "object" && outcome !== null
+    ? (outcome as { kind?: unknown }).kind
+    : undefined;
+  if (kind === "saved" || kind === "saved_but") return "saved";
+  return "unconfirmed";
+}
+
+/**
+ * A MONEY write reports a three-state `SaveOutcome` (`lib/ui/saveOutcome.ts`). The mapping is
+ * one-to-one, with the same deny-by-default rule: only the literal "saved" and "refused" are
+ * believed, and everything else is `unconfirmed`.
+ */
+export function saveOutcomeState(outcome: unknown): RowSaveState {
+  if (outcome === "saved") return "saved";
+  if (outcome === "refused") return "refused";
+  return "unconfirmed";
+}
+
+/**
+ * MAY the screen put the last server value back into the box?
+ *
+ * ONLY on a decided refusal. That is the single case in which we know the record did not move, so
+ * showing the stored value is showing the truth.
+ *
+ * On `unconfirmed` it must NOT: the write may well have committed, and even if it did not, the
+ * typed value is the operator's only copy of what they meant to enter. Overwriting it would
+ * destroy work AND assert a certainty nobody has. On `saved` there is nothing to put back, and on
+ * `saving` the answer has not arrived.
+ *
+ * The Optional-tours actions carry no refusal marker at all — by construction, recorded in
+ * `optionalActions.ts` — so `saveOutcomeState` can never return "refused" for them and no
+ * optional cell is ever restored. That is correct and deliberate, not an oversight: a block that
+ * cannot prove a refusal must not act as though it had one.
+ */
+export function restoresServerValue(state: RowSaveState): boolean {
+  return state === "refused";
+}
+
+/** Enter commits the cell. It does so by BLURRING the box, so the save travels the same onBlur
+ *  path as every other commit and no second write path exists to drift from it. Only Enter — a
+ *  keyboard walk across a row (Tab, arrows, Escape) must never write. */
+export function isSaveKey(key: unknown): boolean {
+  return key === "Enter";
+}
+
+/** What the cell SHOWS. Short, because it sits inside a table column a few characters wide.
+ *  "Not saved" rather than "Refused": the operator's question is what happened to their number,
+ *  and "refused" invites the reading "the system is broken" instead of "correct it and retry". */
+export const CELL_STATE_TEXT: Readonly<Record<RowSaveState, string>> = Object.freeze({
+  saving: "Saving…",
+  saved: "✓ Saved",
+  refused: "⛔ Not saved",
+  unconfirmed: "⚠ Not confirmed",
+});
+
+/** What a screen reader says. Longer, because it has no colour and no icon to lean on, and
+ *  because the amber case has to name the ACTION — go and look — not just the state. */
+export const CELL_STATE_SPOKEN: Readonly<Record<RowSaveState, string>> = Object.freeze({
+  saving: "Saving.",
+  saved: "Saved.",
+  refused: "Not saved. The value shown is the saved one.",
+  unconfirmed: "Not confirmed. Reload the page and check this row before you change it again.",
+});

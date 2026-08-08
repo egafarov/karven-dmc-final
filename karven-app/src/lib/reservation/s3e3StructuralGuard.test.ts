@@ -416,7 +416,19 @@ describe("an empty rooms box never reaches the server as 0", () => {
   it("a cleared rooms cell puts the stored number back and calls nothing", () => {
     const cell = field("Rooms held");
     expect(cell).toContain("const got = readRoomsInput(raw, h.rooms);");
-    expect(cell).toContain("if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; }");
+    // DR-C — the refusal branch now MARKS the cell as well, so this pin states the rule instead of
+    // quoting the whole branch as one literal. Nothing is given up: every fact the literal carried
+    // is asserted below, in order, plus the new one. A single long literal can only ever say
+    // "these bytes, exactly" — the first byte added to the branch for any reason breaks it without
+    // saying which of the four things it was protecting has actually changed.
+    expect(cell, "an unreadable box is judged before anything is written").toContain("if (got.problem !== null) {");
+    expect(cell, "the stored number goes straight back in the box").toContain("e.target.value = String(h.rooms);");
+    expect(cell, "the operator is told out loud, in the message box").toContain("refuse(got.problem);");
+    expect(cell, "…and the cell itself says it was refused")
+      .toContain('cellSettle(hKey("rooms"), null, "", "refused");');
+    expect(cell, "the branch returns — updateHold is never called").toMatch(/refuse\(got\.problem\);\s*return;\s*\}/);
+    expect(cell.indexOf("e.target.value = String(h.rooms);"), "the box is put back first")
+      .toBeLessThan(cell.indexOf("refuse(got.problem);"));
     // An untouched cell — INCLUDING a 0-room draft row — must not even be judged, or a keyboard walk
     // across the table would answer a refusal to somebody who typed nothing.
     expect(cell).toContain("const raw = e.target.value; if (raw === String(h.rooms)) return;");
