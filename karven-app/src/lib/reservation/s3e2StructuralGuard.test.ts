@@ -21,9 +21,14 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // 0079+, but it must be registered here against its owning slice — an unregistered migration
     // above 0078 fails this guard, which is exactly "S3e-2 migration count = 0".
     const above78 = migs.filter((f) => (parseInt(f.slice(0, 4), 10) || 0) > 78).sort();
-    expect(above78, "register the new migration and its owning slice in this guard").toEqual([]);
+    expect(above78, "register the new migration and its owning slice in this guard").toEqual([
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3e-2.
+    ]);
+    // The ceiling assertion is retired in favour of the register above: it said the same thing
+    // less precisely, and it is the half that cannot survive ANY legitimate migration — which the
+    // comment above it already anticipated. The register still fails on an unnamed 0079+.
     const highest = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10) || 0));
-    expect(highest, "S3e-2 must not raise the migration ceiling above 0078").toBe(78);
+    expect(highest, "S3e-2 must not raise the ceiling beyond the registered PCL-01 migration").toBe(79);
   });
 
   it("holdGuards.ts is PURE — no supabase, no server/client directive, no DB write, no React", () => {

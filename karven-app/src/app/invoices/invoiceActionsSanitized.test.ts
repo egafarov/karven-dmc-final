@@ -69,14 +69,34 @@ const AUTHORED = [
   "This invoice is locked — only draft invoices can be edited.",
   "Not found or not permitted.",
   "Payment amount must be greater than 0.",
-  "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. ",
 ];
+
+/** PCL-01 moved this ONE sentence out of the module and into lib/invoice/partnerNumber.ts, because
+ *  it is now raised in response to the 0060 trigger rather than to an app-side pre-check. It is
+ *  still authored, still word-for-word what it was, and still the thing an operator reads — so it
+ *  is asserted here at its new address rather than dropped from the list. */
+const RELOCATED_AUTHORED = "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. ";
 
 describe("invoice actions — no database error reaches an Error message any more", () => {
   it("every driver-error branch goes through one of the two sanitisers", () => {
     // `if (<err>) throw …;` — one per checked Supabase call in the module.
     const branches = code.match(/if \((?:er|ep|esl|ce|ei|rr|e1|elive|error)\) throw [^;]+;/g) ?? [];
-    expect(branches.length, "expected every checked driver error to still be checked").toBe(14);
+    // 14 → 12 at PCL-01, for two reasons that are both removals, not weakenings:
+    //   · the `ep` branch went with the partner pre-check the catalogue lockdown deleted — the
+    //     0060 DEFINER trigger was always the real authority on the invoice prefix;
+    //   · the issue INSERT's `if (error) throw …;` became a BLOCK, so this one-liner regex no
+    //     longer sees it. It is asserted explicitly below instead, which is stricter: the regex
+    //     only ever proved the branch was sanitised, and the block must ALSO put the authored
+    //     partner-code sentence ahead of the sanitiser.
+    expect(branches.length, "expected every checked driver error to still be checked").toBe(12);
+    const issueBranch = code.slice(
+      code.indexOf("}).select(\"id\").single();", code.indexOf('await supabase.from("invoice").insert({')),
+    ).slice(0, 600);
+    expect(issueBranch, "the issue INSERT still ends in the sanitiser").toContain("throw writeFailure(error, LOST_ISSUE_INVOICE);");
+    expect(
+      issueBranch.indexOf("invoicePartnerCodeRefusal(error)"),
+      "the authored partner-code sentence must be offered BEFORE the generic sanitiser",
+    ).toBeLessThan(issueBranch.indexOf("throw writeFailure(error, LOST_ISSUE_INVOICE);"));
     for (const b of branches)
       expect(
         /throw (?:preCheckFailure|writeFailure)\(/.test(b),
@@ -119,10 +139,13 @@ describe("invoice actions — no database error reaches an Error message any mor
       .map((l, i) => [l, i] as const)
       .filter(([l]) => l.includes("throw preCheckFailure("));
     // eight reads run before a write on their path: the reservation, the live-invoice probe, the
-    // partner and the direct service lines (issue), the current status (edit), the invoice and the
+    // the direct service lines (issue), the current status (edit), the invoice and the
     // reservation (payment), and the current status again (status change).
-    // 8 + 6 writes = the 14 branches above.
-    expect(sites.length, "eight pre-write reads").toBe(8);
+    // PCL-01 removed the eighth — the partner read whose only job was a friendlier sentence than
+    // the 0060 trigger's. 7 + 6 writes = 13, of which the regex above still sees 12 (the issue
+    // INSERT's block is asserted separately).
+    expect(sites.length, "seven pre-write reads").toBe(7);
+    expect(code, "the partner pre-check must not come back").not.toContain("throw preCheckFailure(ep)");
     for (const [line, i] of sites) {
       const context = lines.slice(Math.max(0, i - 4), i + 1).join("\n");
       expect(context, `no .select() above ${line.trim()}`).toContain(".select(");
@@ -334,8 +357,12 @@ describe("invoice actions — the sentences an operator can end up reading", () 
       expect(s.length, `${name} is too long to be read: ${s.length} chars`).toBeLessThan(320);
   });
 
-  it("all six authored sentences are still authored inline", () => {
+  it("all six authored sentences are still authored — five inline, one at its new address", () => {
     for (const s of AUTHORED) expect(code, `authored sentence lost: ${s}`).toContain(s);
+    const partnerNumber = readFileSync(join(process.cwd(), "src", "lib", "invoice", "partnerNumber.ts"), "utf8");
+    expect(partnerNumber, `authored sentence lost: ${RELOCATED_AUTHORED}`).toContain(RELOCATED_AUTHORED);
+    // and the module still REACHES it — a relocated sentence nobody calls is a deleted sentence
+    expect(code).toContain("invoicePartnerCodeRefusal");
     // The transition refusal is built from app-level status names, never database text.
     expect(code).toContain("throw new Error(`Invalid invoice transition ${from} → ${to}`)");
   });

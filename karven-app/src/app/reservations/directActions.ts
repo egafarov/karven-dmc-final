@@ -21,12 +21,18 @@ import { parseTenantConfig, fxForNewQuote } from "@/lib/settings/config";
 import { renderNumber } from "@/lib/settings/numbering";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
 import { isDirectReservation } from "@/lib/reservation/direct";
+import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
+import { DIRECT_COMPANY_NAME_REQUIRED } from "@/lib/reservation/directUi";
 import { DEMO_INPUT } from "../pricing/demoInput";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface CreateDirectReservationInput {
-  partnerId: string;               // REQUIRED — internal events use the own-company partner record
+  /** Admin/Master only, and REQUIRED for them — internal events use the own-company partner record. */
+  partnerId?: string;
+  /** PCL-01 — free-text company for Supervisor/Regular, who may not open the partner catalogue.
+   *  REQUIRED for them, IGNORED for Admin/Master (whose partner row supplies the name). */
+  partnerName?: string;
   title?: string;
   market: "group" | "individual";
   startDate: string;               // REQUIRED (YYYY-MM-DD)
@@ -41,14 +47,49 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
   const { supabase, userId, tenantId, officeId, role } = await actionContext();
   if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");
 
-  // partner: REQUIRED, must exist and belong to the actor's office (mirror saveQuotation)
-  if (!input.partnerId) throw new Error("Partner is required for a direct reservation.");
-  const { data: partner } = await supabase
-    .from("partner")
-    .select("id, office_id, name, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
-    .eq("id", input.partnerId).single();
-  if (!partner) throw new Error("Partner not found or not visible.");
-  if (partner.office_id !== officeId) throw new Error("That partner belongs to another office.");
+  // PCL-01 — WHO the booking is for, in one of two shapes. A role with catalogue access LINKS a
+  // real partner (unchanged: still required, still office-scoped, still the source of the name
+  // and the payment policy). A role without it TYPES the company, which lands in the same
+  // `partner_name` column every reservation already has. Exactly one shape per role — never a
+  // choice, because a partner_id chosen by someone who cannot read the directory could only have
+  // been guessed, and a name typed by someone who could have linked the record throws away the
+  // invoice prefix for nothing.
+  const mayLink = canLinkPartner(role);
+  if (input.partnerId && !mayLink) throw new Error(PARTNER_LINK_DENIED);
+
+  let partnerId: string | null = null;
+  let partnerName: string | null = null;
+  let paymentSnapshot: Record<string, unknown> = {};
+
+  if (mayLink) {
+    // partner: REQUIRED, must exist and belong to the actor's office (mirror saveQuotation)
+    if (!input.partnerId) throw new Error("Partner is required for a direct reservation.");
+    const { data: partner } = await supabase
+      .from("partner")
+      .select("id, office_id, name, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
+      .eq("id", input.partnerId).single();
+    if (!partner) throw new Error("Partner not found or not visible.");
+    if (partner.office_id !== officeId) throw new Error("That partner belongs to another office.");
+    partnerId = partner.id as string;
+    partnerName = (partner.name as string) ?? null;
+    // partner payment-policy snapshot: SAME rule as convertToReservation (canonical term copied
+    // as one unit; grandfathered/unset partner contributes nothing; LEG-002..004). The 0079
+    // trigger would produce the identical four values from the identical row; it sees them
+    // already set here and returns the row untouched.
+    paymentSnapshot = normalizePaymentSnapshot({
+      payment_term_code: partner.payment_term_code as string | null,
+      payment_method: partner.payment_method as string | null,
+      prepayment_days_before_arrival: partner.prepayment_days_before_arrival as number | null,
+      credit_days: partner.credit_days as number | null,
+    });
+  } else {
+    const typed = String(input.partnerName ?? "").trim();
+    if (!typed) throw new Error(DIRECT_COMPANY_NAME_REQUIRED);
+    partnerName = cap(typed, 200);
+    // partner_id stays NULL, so no payment policy is snapshotted — there is no partner record to
+    // take one from. That is the honest state: the schedule shows "unresolved" rather than
+    // inventing deadlines from a company that exists only as a string.
+  }
 
   // dates: REQUIRED and ordered
   if (!ISO_DATE.test(input.startDate ?? "") || !ISO_DATE.test(input.endDate ?? ""))
@@ -73,19 +114,10 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
   // (audited: quotedRevenueUSD is never called for direct; stays/program/results absent → empty states)
   const snapshot = { direct: true, saleCurrency: sale, fx, startDate: input.startDate };
 
-  // partner payment-policy snapshot: SAME rule as convertToReservation (canonical term
-  // copied as one unit; grandfathered/unset partner contributes nothing; LEG-002..004)
-  const paymentSnapshot = normalizePaymentSnapshot({
-    payment_term_code: partner.payment_term_code as string | null,
-    payment_method: partner.payment_method as string | null,
-    prepayment_days_before_arrival: partner.prepayment_days_before_arrival as number | null,
-    credit_days: partner.credit_days as number | null,
-  });
-
   const { data: res, error } = await supabase.from("reservation").insert({
     tenant_id: tenantId, office_id: officeId, code,
     quotation_id: null, // DIRECT: no origin quotation (single source rule — lib/reservation/direct.ts)
-    partner_id: partner.id, partner_name: (partner.name as string) ?? null,
+    partner_id: partnerId, partner_name: partnerName,
     title: cap(input.title, 160) || "Untitled reservation",
     market, start_date: input.startDate, end_date: input.endDate,
     // DRAFT lifecycle: a direct reservation starts as a discardable draft; the operator
@@ -98,7 +130,8 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
   if (error) throw new Error(error.message);
 
   revalidatePath("/reservations");
-  revalidatePath(`/partners/${partner.id}`);
+  // only a LINKED partner has a profile page whose booking history just changed
+  if (partnerId) revalidatePath(`/partners/${partnerId}`);
   return res.id as string;
 }
 
@@ -112,7 +145,7 @@ export async function finalizeDirectReservation(reservationId: string): Promise<
   if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");
 
   const { data: r, error } = await supabase.from("reservation")
-    .select("id, quotation_id, status, partner_id, start_date, end_date, expected_pax, snapshot")
+    .select("id, quotation_id, status, partner_id, partner_name, start_date, end_date, expected_pax, snapshot")
     .eq("id", reservationId).single();
   if (error) throw new Error(error.message);
   if (!isDirectReservation(r)) throw new Error("Only direct reservations use draft finalization.");
@@ -120,9 +153,19 @@ export async function finalizeDirectReservation(reservationId: string): Promise<
   if (r.status === "cancelled") throw new Error("This reservation is already cancelled.");
   if (r.status !== "draft") return; // already finalized — idempotent
 
-  if (!r.partner_id) throw new Error("Partner is required — set it before finalizing.");
-  const { data: partner } = await supabase.from("partner").select("id").eq("id", r.partner_id).single();
-  if (!partner) throw new Error("Partner not found or not visible.");
+  // PCL-01 — the booking must still name WHO it is for, in whichever shape its author was
+  // allowed to use. A draft with neither a linked partner nor a typed company is not finalizable.
+  if (!r.partner_id && !String(r.partner_name ?? "").trim())
+    throw new Error("A partner or company name is required — set it before finalizing.");
+  // The visibility re-read runs only for a role that can still SELECT the catalogue. It never
+  // proved EXISTENCE — partner_id is a foreign key, so a non-null value on a row this actor is
+  // already holding cannot dangle — it proved office scope, and reservation_select has applied
+  // that scope to the row above. Keeping it unconditional would mean a Supervisor could no
+  // longer finalize a draft an Admin created, which is a break this slice must not introduce.
+  if (r.partner_id && canLinkPartner(role)) {
+    const { data: partner } = await supabase.from("partner").select("id").eq("id", r.partner_id).single();
+    if (!partner) throw new Error("Partner not found or not visible.");
+  }
   const s = String(r.start_date ?? ""), e = String(r.end_date ?? "");
   if (!ISO_DATE.test(s) || !ISO_DATE.test(e)) throw new Error("Start and end dates are required (YYYY-MM-DD).");
   if (e < s) throw new Error("End date must not be before the start date.");

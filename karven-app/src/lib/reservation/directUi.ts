@@ -108,6 +108,10 @@ export function validateServiceLineDraft(d: ServiceLineDraft): string | null {
 /* ---- direct-reservation create draft + validation (mirror of createDirectReservation) ---- */
 export interface DirectCreateDraft {
   partnerId: string;
+  /** PCL-01 — the company as TEXT, for authors who may not open the partner catalogue. It lands
+   *  in `reservation.partner_name` (0009), the same denormalised column every reservation has
+   *  always carried and the one the list, the invoice and the reports already read. */
+  partnerName: string;
   title: string;
   market: "group" | "individual";
   startDate: string;
@@ -119,12 +123,32 @@ export interface DirectCreateDraft {
 }
 
 export const emptyDirectCreateDraft = (): DirectCreateDraft => ({
-  partnerId: "", title: "", market: "group", startDate: "", endDate: "",
+  partnerId: "", partnerName: "", title: "", market: "group", startDate: "", endDate: "",
   pax: 1, foc: 0, saleCurrency: "USD", paxNote: "",
 });
 
-export function validateDirectCreate(d: DirectCreateDraft): string | null {
-  if (!d.partnerId) return "Partner is required for a direct reservation.";
+/** PCL-01 — the client-side sentence for a missing free-text company. Exported so the form and
+ *  the server action say the SAME thing; a mirror that drifts is worse than no mirror. */
+export const DIRECT_COMPANY_NAME_REQUIRED = "Company name is required for a direct reservation.";
+
+/**
+ * Friendly mirror of createDirectReservation's own checks.
+ *
+ * `canPickPartner` decides WHICH identity field is required, not whether one is. An author with
+ * catalogue access must still choose a real partner — that rule is unchanged and deliberately
+ * so: an Admin or Master typing a name when they could have linked the record would create the
+ * un-numbered invoice case for no reason. An author without catalogue access must type a name.
+ * Exactly one of the two is required in either mode; a booking with no company at all was never
+ * allowed and still is not.
+ *
+ * The parameter defaults to `true` so every pre-PCL-01 caller and test keeps its old meaning.
+ */
+export function validateDirectCreate(d: DirectCreateDraft, canPickPartner = true): string | null {
+  if (canPickPartner) {
+    if (!d.partnerId) return "Partner is required for a direct reservation.";
+  } else if (!String(d.partnerName ?? "").trim()) {
+    return DIRECT_COMPANY_NAME_REQUIRED;
+  }
   if (!d.startDate || !d.endDate) return "Start and end dates are required.";
   if (d.endDate < d.startDate) return "End date must not be before the start date.";
   if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return "Pax must be at least 1.";

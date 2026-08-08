@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { buildTours, type NormQuote, type TourRow } from "@/lib/library/tours";
+import { canUsePartnerCatalogue } from "@/lib/partner/catalogueAccess";
 import LibraryClient from "./LibraryClient";
 
 export const dynamic = "force-dynamic";
@@ -32,11 +33,20 @@ export default async function LibraryPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // PCL-01 — the catalogue read is skipped for roles that may not browse it. Nothing is lost
+  // that this page needed: the partner column already falls back to `q.partner_name`, the
+  // snapshot taken when the quotation was saved. The live read exists only so a RENAMED partner
+  // shows its current name, and a role without catalogue access is not the audience for that.
+  const { data: prof } = await supabase.from("profile").select("role").eq("id", user.id).single();
+  const catalogue = canUsePartnerCatalogue((prof?.role as string) ?? "regular");
+
   const [{ data: quotes }, { data: partners }, { data: templates }] = await Promise.all([
     supabase.from("quotation")
       .select("id, parent_quotation_id, version, title, status, partner_id, partner_name, countries, halal_friendly, template_id, snapshot, created_at, created_by")
       .order("created_at", { ascending: false }),
-    supabase.from("partner").select("id, name"), // S1/LEG-001: source market removed
+    catalogue
+      ? supabase.from("partner").select("id, name") // S1/LEG-001: source market removed
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
     supabase.from("program_template").select("id, name, market, countries, halal_friendly, version, snapshot, updated_at"),
   ]);
 

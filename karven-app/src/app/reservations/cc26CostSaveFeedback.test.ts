@@ -510,8 +510,10 @@ describe("CC-26 · app-only", () => {
     const files = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     // A registration pin, not an absolute count: a legitimate future migration must not fail this
     // test, but CC-26 itself must not introduce one. 0079/0080/0081 are reserved elsewhere.
+    // PCL-01 took 0079 for the partner catalogue lockdown — registered here by name, exactly as
+    // this comment anticipated. Anything else above 0078 still fails.
     const above = files.filter((f) => /^00(79|8\d|9\d)/.test(f)).sort();
-    expect(above, "CC-26 is app-only — it must add no migration").toEqual([]);
+    expect(above, "CC-26 is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
     expect(files).toContain("0078_reservation_hold_lines.sql");
   });
 

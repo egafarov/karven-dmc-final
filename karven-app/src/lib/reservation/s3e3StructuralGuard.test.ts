@@ -32,11 +32,17 @@ const control = (gate: string): string => {
 };
 
 describe("S3e-3 is APP-ONLY — it adds no migration", () => {
-  it("the migration ceiling is still 0078", () => {
+  it("S3e-3 still adds no migration — everything above 0078 is registered to another slice", () => {
     const files = migrations();
-    expect(files.filter((f) => Number(f.slice(0, 4)) > 78)).toEqual([]);
-    expect(Math.max(...files.map((f) => Number(f.slice(0, 4))))).toBe(78);
-    expect(files.filter((f) => f.startsWith("0079"))).toEqual([]);
+    // Was three assertions saying "the ceiling is 0078". PCL-01 legitimately took 0079, so they
+    // become one REGISTER: name every file above 0078 and say who owns it. S3e-3 contributing a
+    // migration of its own would still fail here, which is the whole claim of this test.
+    expect(files.filter((f) => Number(f.slice(0, 4)) > 78).sort()).toEqual([
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3e-3.
+    ]);
+    for (const f of files) {
+      expect(f, `unexpected S3e-3 migration ${f}`).not.toMatch(/s3e[_-]?3|refresh|row[_-]?edit/i);
+    }
   });
   it("the section is a screen, not a schema claim — no SQL/RLS wording was added to it", () => {
     expect(section).not.toMatch(/CREATE POLICY|ALTER TABLE|GRANT |row level security/i);

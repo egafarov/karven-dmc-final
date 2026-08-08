@@ -133,7 +133,11 @@ describe("Pack A / A8 — detail-header release clock aligned to the list vocabu
 describe("Pack A — app-only: zero new migrations", () => {
   it("adds no migration file (highest stays 0078)", () => {
     const migs = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    const highest = Math.max(...migs.map((f) => parseInt(f.slice(0, 4), 10)).filter((n) => !Number.isNaN(n)));
-    expect(highest).toBe(78);
+    // PCL-01 (0079) is the first legitimate migration above the ceiling this guard was written
+    // against. The claim is unchanged — PACK A added no SQL — but it is now made by NAMING every
+    // file above 0078 rather than by asserting the ceiling never moves. An unregistered 0079+
+    // still fails here, which is the only thing this test was ever protecting.
+    const above = migs.filter((f) => Number(f.slice(0, 4)) > 78).sort();
+    expect(above, "Pack A is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
   });
 });

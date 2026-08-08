@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import NewDirectReservationForm from "./NewDirectReservationForm";
+import { canUsePartnerCatalogue } from "@/lib/partner/catalogueAccess";
 import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +36,16 @@ export default async function NewDirectReservationPage() {
   // Partner is REQUIRED and must belong to the creator's office (same rule as quotation
   // authoring — the server action re-enforces it). The picker therefore offers exactly
   // the partners the action will accept.
+  //
+  // PCL-01 — for a role without catalogue access the query is not issued at all, and the form
+  // shows a free-text company field instead of a picker. Fetching the directory and then
+  // rendering a different control would still have put every partner name of the office into
+  // this page's RSC payload, which is the leak the whole slice exists to close.
+  const canPick = canUsePartnerCatalogue(role);
   const [{ data: partners }, { data: office }] = await Promise.all([
-    supabase.from("partner").select("id, name, office_id").order("name"),
+    canPick
+      ? supabase.from("partner").select("id, name, office_id").order("name")
+      : Promise.resolve({ data: [] as { id: string; name: string; office_id: string }[] }),
     officeId
       ? supabase.from("office").select("id, code, name").eq("id", officeId).maybeSingle()
       : Promise.resolve({ data: null } as { data: { id: string; code: string; name: string } | null }),
@@ -47,6 +56,7 @@ export default async function NewDirectReservationPage() {
   return (
     <NewDirectReservationForm
       partners={ownPartners}
+      canPickPartner={canPick}
       officeLabel={office ? `${office.code} — ${office.name}` : "—"}
       today={operationalToday()}
     />

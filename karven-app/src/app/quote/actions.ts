@@ -18,6 +18,7 @@ import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
+import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
 import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration, resolveNewQuoteOrigin } from "@/lib/quote/persistDuration";
 
@@ -97,7 +98,13 @@ async function quotationSaveContext(snapshot: unknown) {
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
   // S3/LEG-010 (Finance read-only) + S3c-1 (owner-office approval of commercial date ranges)
   // are both asserted inside quotationSaveContext, marked as refusals.
-  const { supabase, userId, tenantId, officeId } = await quotationSaveContext(input.snapshot);
+  const { supabase, userId, tenantId, officeId, role } = await quotationSaveContext(input.snapshot);
+  // PCL-01 — LINKING IS READING. A role that may not open the catalogue may not attach a
+  // partner_id to a quotation either: the id could only have come from a directory it is not
+  // allowed to browse. Supervisor and Regular author against `partner_name` free text instead,
+  // which this table has always supported (0009). The office check below is unchanged and now
+  // runs only for callers whose partner_select still returns rows.
+  if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
@@ -147,7 +154,10 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
  *  attribution is preserved. */
 export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
   // Same marked preamble as saveQuotation — Finance read-only + owner-office sale-range approval.
-  const { supabase, userId, officeId } = await quotationSaveContext(input.snapshot);
+  const { supabase, userId, officeId, role } = await quotationSaveContext(input.snapshot);
+  // PCL-01 — same rule as saveQuotation: a new VERSION may not introduce a partner link the
+  // author could not have chosen. Asserted before the source row is read so nothing is written.
+  if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
   if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
@@ -269,6 +279,17 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // contributes NOTHING — all four fields stay NULL, no term is ever manufactured, and
   // unrelated legacy conversions never fail on payment data. return_home_date is NEVER
   // set here — it is entered manually later (LEG-004; not derived from any tour date).
+  //
+  // PCL-01 — this read is now a FAST PATH, not the guarantee. `.maybeSingle()` returns null
+  // WITHOUT an error when the row is not visible, and normalizePaymentSnapshot(null) returns {},
+  // so after the catalogue lockdown a Supervisor converting an Admin's partner-linked quotation
+  // would have written a reservation with all four payment fields NULL — indistinguishable from
+  // a legitimately grandfathered one, and wrong in a way nothing would have reported. The
+  // reservation_partner_payment_snapshot trigger (0079) fills exactly the same four fields, by
+  // exactly the same canonical rule, inside the database. When this read succeeds the trigger
+  // sees the values already set and returns the row untouched, so an Admin/Master conversion is
+  // byte-identical to before; when it comes back empty the trigger is what makes the snapshot
+  // true instead of silently absent.
   let paymentSnapshot: Record<string, unknown> = {};
   if (q.partner_id) {
     const { data: pp } = await supabase.from("partner")

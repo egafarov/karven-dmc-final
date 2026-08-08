@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 
 import { isValidStampUrl } from "@/lib/settings/brand";
+import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
 
 export interface BrandInput {
   name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -79,7 +80,13 @@ export async function deleteBrand(id: string): Promise<void> {
 
 /** Partner's default brand for its documents (null = use the tenant default). */
 export async function setPartnerDefaultBrand(partnerId: string, brandId: string | null): Promise<void> {
-  const { supabase } = await actionContext();
+  const { supabase, role } = await actionContext();
+  // PCL-01 — this is a partner-row UPDATE, reached only from the partner detail screen, which is
+  // now Admin/Master. Guarded here too because `UPDATE … RETURNING id` needs the row to be
+  // visible under partner_select as well as writable under partner_write: after 0079 a
+  // non-catalogue role would have got the bare "Not found or not permitted." below, which is
+  // both true and useless. An authored sentence before the write says the same thing usefully.
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.from("partner").update({ default_brand_id: brandId }).eq("id", partnerId).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

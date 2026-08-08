@@ -31,6 +31,7 @@ import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealP
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { savePartnerPaxTiers } from "../partners/actions";
 import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
+import { PARTNER_FREE_TEXT_LABEL, PARTNER_FREE_TEXT_NOTE } from "@/lib/partner/catalogueAccess";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { hasStartDate, templateAutoName, START_DATE_REQUIRED } from "@/lib/quote/startDate";
 import { constructorOriginUi } from "@/lib/quote/constructorOriginUi";
@@ -131,11 +132,22 @@ const COUNTRY_OPTS: [string, string][] = [["AZ", "Azerbaijan"], ["GE", "Georgia"
 
 type ProgramCatalog = { land: { name: string; desc: string; city: string }[]; meal: { name: string; city: string }[] };
 
-export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[]; loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[]; blackouts?: Blackout[];
+export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; stops: RawStop[]; partners: PartnerOpt[];
+  /** PCL-01 — may this reader choose from the partner catalogue? Decided on the SERVER from the
+   *  profile role; `partners` arrives empty when this is false, so the picker has nothing to
+   *  show even if this flag were ignored. Both halves are deliberate: the flag changes what the
+   *  screen SAYS (a free-text field with an explanatory note instead of a dropdown), the empty
+   *  array is what makes the data not be there. Defaults to true so every existing call site —
+   *  and every test that renders this component without the prop — keeps the old behaviour. */
+  canPickPartner?: boolean;
+  loaded?: Loaded; templateRecalc?: boolean; programCatalog?: ProgramCatalog; fxDefaults?: Record<string, number>; validityDaysDefault?: number; commercialDefaults?: { leaders: number; tiers: Tier[] }; role?: string; mealDefaults?: MealPriceDefault[]; blackouts?: Blackout[];
   /** The Baku operational day, computed ONCE on the server for this request. Required, not
    *  optional: a default would silently reintroduce the client-side clock this prop removes. */
   today: string }) {
   const router = useRouter();
+  // PCL-01 — server-decided, never inferred from `props.role` here: the client role is a display
+  // value and this screen must not become a second place where the catalogue rule is written.
+  const canPickPartner = props.canPickPartner !== false;
   const loaded = props.loaded ?? null;
   // CORE-2B B2: a Constructor import seeds programme/title/countries/halal from the draft, but
   // otherwise behaves like a BRAND-NEW quote (fresh commercial defaults, empty stays) - so it is
@@ -1056,14 +1068,19 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         {/* SAVE */}
         <Card title="Save quotation" accent sub="Freezes this calculation (itinerary + prices + results) under the partner. A quotation is not a reservation until confirmed.">
           <div className="flex flex-wrap items-end gap-4">
-            <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
+            {canPickPartner && <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner</div>
               <select value={partnerId} onChange={(e) => { const v = e.target.value; setPartnerId(v); const found = props.partners.find((x) => x.id === v); if (found) setPartnerName(found.name); onPartnerPicked(v); }}
                 className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]">
                 <option value="">— free text / none —</option>
                 {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select></label>
-            {!partnerId && <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Partner name (free)</div>
-              <TxtIn w="w-44" value={partnerName} onChange={setPartnerName} /></label>}
+              </select></label>}
+            {/* PCL-01 — the free-text field is the ONLY company input for a reader without
+                catalogue access, so it is no longer conditional on an empty picker that is not
+                rendered. The note beside it exists so the invoicing consequence is learned here,
+                at the moment the quotation is authored, rather than by Finance weeks later. */}
+            {(!canPickPartner || !partnerId) && <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">{canPickPartner ? "Partner name (free)" : PARTNER_FREE_TEXT_LABEL}</div>
+              <TxtIn w="w-44" value={partnerName} onChange={setPartnerName} />
+              {!canPickPartner && <span className="mt-1 block max-w-[18rem] text-[11px] font-normal normal-case leading-snug text-slate-500">{PARTNER_FREE_TEXT_NOTE}</span>}</label>}
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Title</div>
               <TxtIn w="w-64" value={title} onChange={setTitle} /></label>
             <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Status</div>

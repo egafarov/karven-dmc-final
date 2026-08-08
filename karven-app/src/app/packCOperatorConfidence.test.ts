@@ -225,6 +225,10 @@ describe("Pack C — app-only: zero new migrations", () => {
     // Ceiling only. A count equality would additionally assert the numbering is gapless and that
     // no supplementary .sql may ever exist — assumptions this pack has no business making, and
     // which would fail the first legitimate 0079 under a heading that names the wrong pack.
-    expect(highest).toBe(78);
+    // That 0079 has now arrived (PCL-01), so the ceiling assertion becomes a REGISTER: every file
+    // above 0078 is named, and one that is not named still fails under this pack's heading.
+    void highest;
+    const above = migs.filter((f) => Number(f.slice(0, 4)) > 78).sort();
+    expect(above, "Pack C is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
   });
 });
