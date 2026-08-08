@@ -128,8 +128,8 @@ describe("PROOF 2/3/4 — saved_but, unconfirmed and red are untouched", () => {
 describe("PROOF 5/6 — router.refresh() is the refresh, and the recompute still runs", () => {
   it("the client refreshes unconditionally, in a finally, on every outcome", () => {
     const u = U();
-    expect(u).toContain("finally { router.refresh(); setBusy(false); }");
-    expect((u.match(/finally \{ router\.refresh\(\); setBusy\(false\); \}/g) ?? []).length, "wrap and wrapMoney").toBe(2);
+    expect(u).toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
+    expect((u.match(/finally \{ startRefresh\(\(\) => \{ router\.refresh\(\); \}\); setSaving\(false\); \}/g) ?? []).length, "wrap and wrapMoney").toBe(2);
     expect(u).toContain('import { useRouter } from "next/navigation";');
     expect(u).toContain("const router = useRouter();");
   });

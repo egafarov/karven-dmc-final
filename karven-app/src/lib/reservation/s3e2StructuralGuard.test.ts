@@ -388,7 +388,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // message beside a table that did not show the row. Both halves are needed: the server
     // revalidates the cache, this re-fetches it.
     expect(ui, "the refresh must not depend on the action succeeding")
-      .toContain("finally { router.refresh(); setBusy(false); }");
+      .toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
     expect(ui, "the failure must still be shown, not swallowed")
       .toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
     // A guard refusal ("Finance may not change hotel holds.") shared one neutral grey box with

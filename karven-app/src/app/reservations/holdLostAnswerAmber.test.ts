@@ -176,7 +176,7 @@ describe("the client half is already in place, and covers all three", () => {
   });
 
   it("the screen still refreshes on every outcome, thrown or returned", () => {
-    expect(U()).toContain("finally { router.refresh(); setBusy(false); }");
+    expect(U()).toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 
   it("only the ADD form resets, and it still asks the outcome's kind, never the boolean", () => {

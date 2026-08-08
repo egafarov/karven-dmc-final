@@ -101,7 +101,12 @@ describe("read-only means read-only — for a role AND for a closed reservation"
     // the click, and failed afterwards — the exact shape of thing this slice exists to remove.
     // Ticking a Waiting hold UP to Held stays an ordinary edit, so the gate is conditional on `binds`.
     expect(field("Hotel hold confirmed"))
-      .toContain("disabled={!mayEditHold || !active || (binds && !mayReleaseHold)}");
+      .toContain("!mayEditHold || !active || (binds && !mayReleaseHold)}");
+    // DR-B put `busy ||` in front of it: the box is also closed while its OWN save is in flight,
+    // so a second tick cannot be sent into the gap before the refreshed row arrives. The rights
+    // test above is unchanged - this is an addition to it, never a replacement.
+    expect(field("Hotel hold confirmed"), "and it is closed while a save is in flight")
+      .toContain("disabled={busy || !mayEditHold");
     expect(section).toContain("Un-ticking Confirmed on a hold that is already Held gives the rooms back, so that box closes to you once the hotel has confirmed it");
   });
   it("a viewer sees the room type as a WORD — no dropdown that looks usable", () => {

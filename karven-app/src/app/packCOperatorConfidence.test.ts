@@ -108,7 +108,7 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
     expect(detail, "a bare resolve must no longer count as a clean write").not.toContain(".then(() => { clean = true; })");
     expect(detail).not.toContain("cleanWrite");
     // …and `wrap` itself is back to exactly what s3e2 pins — Pack C left its contract alone.
-    expect(detail).toMatch(/setBusy\(true\); setMsg\(null\); setMsgErr\(false\); setMsgWarn\(false\);\s*\r?\n/);
+    expect(detail).toMatch(/setSaving\(true\); setMsg\(null\); setMsgErr\(false\); setMsgWarn\(false\);\s*\r?\n/);
     // `wrap` now inspects the RESOLVED value as well as the thrown one, because a hold write
     // reports its outcome instead of throwing it. The renderer is type-guarded, so every other
     // panel sharing this wrapper is untouched — which is what Pack C cared about.

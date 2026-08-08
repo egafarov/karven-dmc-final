@@ -213,7 +213,7 @@ describe("PROOF 3/4 — the client reads it as a landed write, not as a refusal"
       expect(body, `${fn} still revalidates`).not.toContain("revalidatePath");
     }
     // The refresh now lives entirely in the client, in a finally, so it runs on every outcome.
-    expect(U()).toContain("finally { router.refresh(); setBusy(false); }");
+    expect(U()).toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 
   it("the add form RESETS on a landed warning, exactly as on a clean save", () => {

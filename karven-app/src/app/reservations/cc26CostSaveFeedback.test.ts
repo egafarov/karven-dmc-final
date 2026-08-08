@@ -238,7 +238,7 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     const end = ui.indexOf("\n  const generate =", start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
-    expect(ui.slice(start, end)).toContain("finally { router.refresh(); setBusy(false); }");
+    expect(ui.slice(start, end)).toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 
   it("a REFUSED edit that cannot be reverted says so — and only where reverting is impossible", () => {
@@ -252,7 +252,7 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // UNCONTROLLED `defaultValue` — nothing this screen sets can move it back).
     const staleSites = allIndexes(ui, ", true)");
     expect(staleSites.length, "exactly three call sites may claim a stale screen value").toBe(3);
-    expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE, true);");
+    expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true);");
     expect(ui).toContain("`Commission status saved: ${(c.description || \"Commission\").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)}");
     // D1-A added the third: ONE helper behind all nine optional-row inputs. They are
     // uncontrolled too, and although that table re-renders from props after a refresh,
@@ -309,8 +309,8 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
   it("each cost-line action reports SUCCESS in words, and names its object", () => {
     // the echo names what the SERVER stores (blank → "Cost") and is bounded, so a pasted supplier
     // note cannot drag the page down
-    expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`);');
-    expect(ui).toContain('setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`);');
+    expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`);');
+    expect(ui).toContain('setMsg(`Cost line added. ${COST_TABLE_VERIFY}`);');
     expect(ui).toContain('setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`);');
@@ -322,19 +322,28 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(ui).toContain("cost line(s) from the quotation");
   });
 
-  it("a SUCCESS on the cost table admits the table cannot show it", () => {
-    // `lines` is seeded once at mount and never re-seeded (no useEffect in this file), so
-    // router.refresh() cannot add, remove or update one cost row. A bare green "Cost line added."
-    // above an unchanged table is the false CONFIRMATION half of W3-004 — the operator presses the
-    // button again. The direct-services panel already says its own version of this.
+  it("a SUCCESS on the cost table names the safe move if the table did not move", () => {
+    // CC-26 wrote this test when `lines` was seeded once at mount, so its sentence had to say the
+    // table CANNOT show the change. DR-B unfroze the table (lib/reservation/costLineSync.ts), so
+    // that wording would now be false — but the reason the clause exists survives untouched:
+    // `router.refresh()` reports nothing back, so a refresh can fail on its own leg and leave a
+    // green line above a table that did not move. That is still the false CONFIRMATION half of
+    // W3-004, and the sentence still has to name the safe move. What changed is only which half is
+    // true, so the pin follows the sentence rather than the old mechanism.
+    //
+    // The `useEffect` ban stays: the re-seed is React's "adjust state during render" pattern, and
+    // an effect here would paint one frame of the stale table on a money screen.
     expect(ui).not.toContain("useEffect");
-    expect(uiConst("COST_TABLE_NEEDS_RELOAD")).toContain("does not update by itself");
+    expect(uiConst("COST_TABLE_VERIFY")).toContain("updates by itself");
+    expect(uiConst("COST_TABLE_VERIFY")).toContain("reload the page");
+    expect(uiConst("COST_TABLE_VERIFY")).toContain("rather than pressing the button again");
     for (const success of [
       "setMsg(`Cost line saved:", "setMsg(`Cost line added.", "setMsg(n ? `Drafted",
-    ]) expect(ui.slice(ui.indexOf(success), ui.indexOf(success) + 400), `${success} must carry the reload notice`)
-      .toContain("COST_TABLE_NEEDS_RELOAD");
-    // …and the DELETE says the opposite, because the row STAYS until a reload
-    expect(ui).toContain("It stays on screen until you reload the page.");
+      "setMsg(`Cost line deleted:",
+    ]) expect(ui.slice(ui.indexOf(success), ui.indexOf(success) + 400), `${success} must carry the verify notice`)
+      .toContain("COST_TABLE_VERIFY");
+    // …and the DELETE no longer says the row stays put, because it no longer does
+    expect(ui).not.toContain("It stays on screen until you reload the page.");
   });
 
   it("each operation gets the sentence that names ITS OWN button", () => {

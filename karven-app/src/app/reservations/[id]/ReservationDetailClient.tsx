@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, type ReactNode } from "react";
+import { useState, useRef, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
@@ -8,6 +8,9 @@ import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable }
 import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
+// DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
+// is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
+import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
 import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
@@ -56,12 +59,11 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 // row should be GONE, so telling them to look at it points at the opposite of the truth. One
 // sentence covering all of them would be wrong on most.
 //
-// They say "RELOAD THE PAGE", not "refresh", deliberately. The cost table renders from `lines`,
-// which is seeded ONCE at mount from props and is never re-seeded, so the `router.refresh()` this
-// screen already runs cannot change a single cost row — the operator would "check the row", see
-// their own typed value, and conclude nothing saved. Only a real page load can answer the question.
-// (Re-seeding `lines` from props would be the better fix and is a separate slice; the wording must
-// not promise something this screen does not do in the meantime.)
+// They say "RELOAD THE PAGE", not "refresh", and DR-B leaves that alone on purpose. It was written
+// when the cost table was frozen at mount; DR-B unfroze it, so the table now follows a successful
+// refresh. But these sentences are for the case where NO ANSWER CAME BACK — and a lost answer means
+// the refresh that rides in the same `finally` may equally have died. "Reload" is still the only
+// instruction that can actually settle the question, so amber keeps saying it.
 //
 // Each one ends with the CONSEQUENCE, like its siblings in lib/ui/saveOutcome.ts. That clause is
 // the whole value of amber: "try again" without it is how the duplicate gets created. They live
@@ -80,12 +82,26 @@ type Day = { id: string; day_no: number; day_date: string | null; title: string 
 // The instruction that can lose typed work comes FIRST, because under time pressure only the first
 // and last clause get read.
 
-/** The cost table is client state seeded ONCE at mount and never re-seeded, so nothing this screen
- *  does can add, remove or update a cost row. Appended to the cost-line SUCCESS messages too: a
- *  green line above a table that cannot show the change is the false CONFIRMATION half of W3-004,
- *  and the direct-services panel beside it already says its own version of this under every save. */
-export const COST_TABLE_NEEDS_RELOAD =
-  "The Supplier cost lines table does not update by itself — reload the page to see it.";
+/** DR-B — the table DOES update now, so the old sentence ("does not update by itself — reload the
+ *  page to see it") became a lie in the other direction, and a false instruction on a money screen
+ *  is not better for pointing the safe way. What survives from CC-26 is the part that was never
+ *  about the freeze: `router.refresh()` reports nothing back, so a refresh can still fail on its
+ *  own leg and leave a green line above a table that did not move — the false CONFIRMATION half of
+ *  W3-004. The sentence therefore states what the screen now does, and names the safe move if it
+ *  did not: RELOAD, never press the button again. It is the cost-table twin of
+ *  SAVED_BUT_VERIFY_LIST, which the direct-services panel beside it already prints under every
+ *  save; the wording differs only because it must name this table and this screen's buttons. */
+export const COST_TABLE_VERIFY =
+  "The Supplier cost lines table above updates by itself — if it does not show this, reload the page rather than pressing the button again.";
+
+/** DR-B — the same guarantee-plus-escape-hatch for the hold row, in the hold block's own words.
+ *  The Confirmed box is drawn from the SERVER's `h.confirmed`, so it can only ever show what the
+ *  record says — it cannot be left ticked by a save that did not land. What it cannot do is prove
+ *  the refresh arrived, so the sentence points at the row and names the safe move. "Held" is the
+ *  word printed in the Status column for a confirmed hold, so the operator is told to look for the
+ *  thing they will actually see. */
+export const HOLD_ROW_VERIFY =
+  "If the hold row above does not show it, reload the page rather than ticking the box again.";
 
 /** EDIT of a cost line (amount, description, office, variance reason). */
 export const UNCONFIRMED_COST_LINE =
@@ -243,8 +259,40 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     if (v && v.trim()) { correctionReasonRef.current = v.trim(); return correctionReasonRef.current; }
     return undefined;
   }
-  const [lines, setLines] = useState<Cost[]>(props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
-  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<Cost[]>(() => props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
+  // DR-B — …and now it FOLLOWS the server, which it did not before.
+  //
+  // `costSeed` is the last thing the server told us. Comparing its signature with the incoming one
+  // answers "has the record changed since we looked?" without an effect and without a wasted
+  // frame — React's documented "adjust state during render" pattern, the same one `optDate`
+  // fifteen lines up already uses for the stored deadline. An effect would paint the stale table
+  // first, which on a money screen is exactly the false picture this slice exists to remove.
+  //
+  // `mergeCostLines` keeps a locally-typed amount on any row the server has NOT moved, so the
+  // refresh that runs in `wrap`'s `finally` after EVERY action on this screen can no longer wipe
+  // an edit in progress. The loop terminates because `setCostSeed(incoming)` makes the next
+  // render's signatures equal.
+  const [costSeed, setCostSeed] = useState<Cost[]>(() => props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
+  const incomingCosts = props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) }));
+  if (costRowsSignature(costSeed) !== costRowsSignature(incomingCosts)) {
+    setCostSeed(incomingCosts);
+    setLines((current) => mergeCostLines(costSeed, current, incomingCosts));
+  }
+  // DR-B — `busy` is now TWO facts, and the second one is the whole point.
+  //
+  // `saving` is "the server action is in flight". It used to be the only one, and it cleared in
+  // `finally` — beside a `router.refresh()` that returns void and is therefore never waited for.
+  // The controls re-enabled the instant the action resolved, while the refreshed table was still
+  // on its way, so `+ Add cost line` was clickable again above a table that still showed the old
+  // rows. That is the double-click that produced the stray empty line.
+  //
+  // `refreshing` closes that window: `startRefresh` wraps the refresh in a transition, so React
+  // reports it pending until the new server render actually commits. Every existing
+  // `disabled={busy …}` on this screen therefore now also covers the refresh, with no change at
+  // any of those call sites — `busy` stayed a boolean and only its definition moved.
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = saving || refreshing;
   const [msg, setMsg] = useState<string | null>(null);
   // Successes and refusals shared one neutral grey box, so "Finance may not change hotel holds."
   // looked exactly like "Generated 7-day skeleton." A refusal has to READ as a refusal.
@@ -671,13 +719,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  So: false means "it threw" — a decided refusal, painted red. True means "it did not throw",
    *  and nothing more; ask the outcome what actually happened. */
   async function wrap(fn: () => Promise<unknown>): Promise<boolean> {
-    setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
+    setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
     let landed = true;
     // REFRESH IN `finally`, not after a successful await. Server actions are not transactional, so a
     // failure can arrive AFTER the row was already written — a hold saves, then the reservation-level
     // recompute fails. Refreshing only on success left that message sitting beside a stale table that
-    // did not show the saved row, and it was entered a second time. Unsaved edits survive: `lines` is
-    // seeded once at mount, and the deadline draft re-seeds only when the STORED value changes.
+    // did not show the saved row, and it was entered a second time. Unsaved edits survive: DR-B's
+    // `mergeCostLines` keeps a typed amount on any row the server has not moved, and the deadline
+    // draft re-seeds only when the STORED value changes.
     // A-008 HOLD TRANSPORT — a hold write REPORTS its outcome instead of throwing it, so the
     // resolved value is inspected as well as the thrown one. `renderHoldOutcome` is type-guarded
     // and returns immediately for anything that is not a hold outcome, so every other panel that
@@ -688,7 +737,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // that now arrives above, as data — but it stays as written because `wrap` is shared, and
     // because it remains the correct reading of any message that does still carry the prefix.
     catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }
-    finally { router.refresh(); setBusy(false); }
+    // DR-B — the refresh runs INSIDE a transition so `refreshing` stays true until the new server
+    // render commits, and `busy` therefore keeps every control on this screen disabled until the
+    // screen actually shows the result. `setSaving(false)` alone re-enabled them a beat too early.
+    finally { startRefresh(() => { router.refresh(); }); setSaving(false); }
     return landed;
   }
 
@@ -713,7 +765,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  a lost answer shown as red costs a duplicate cost line, because the operator presses save
    *  again. The cheap mistake is the one this chooses. */
   async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE, staleOnRefusal = false): Promise<SaveOutcome> {
-    setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
+    setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
     let outcome: SaveOutcome = "saved";
     try { await fn(); }
     catch (e) {
@@ -731,16 +783,17 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     }
     // Same reason as `wrap`: refresh in `finally`, because a committed write can still be followed
     // by a failed answer, and the operator must not be left reading a message beside a stale table.
-    finally { router.refresh(); setBusy(false); }
+    // DR-B: inside a transition, so the cost buttons stay disabled until the refreshed table lands.
+    finally { startRefresh(() => { router.refresh(); }); setSaving(false); }
     return outcome;
   }
 
-  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost line(s) from the quotation. ${COST_TABLE_NEEDS_RELOAD}` : `Cost lines already exist on this reservation. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_DRAFT);
+  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost line(s) from the quotation. ${COST_TABLE_VERIFY}` : `Cost lines already exist on this reservation. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_DRAFT);
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.
-  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE, true);
-  const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`); }, UNCONFIRMED_COST_LINE_ADD);
+  const saveLine = (l: Cost) => wrapMoney(async () => { await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true);
+  const add = () => wrapMoney(async () => { await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); setMsg(`Cost line added. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`.
    *
@@ -752,9 +805,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  authority to delete a cost line lives in assertCanEditMoney and in RLS. This dialog is a
    *  last-chance prompt for a human, and nothing on the server may rely on it having been shown. */
   const confirmWrapMoney = (message: string, fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE) => { if (typeof window === "undefined" || window.confirm(message)) wrapMoney(fn, unconfirmed); };
-  // The deleted row stays on screen until a reload, so saying only "deleted" invites a second ✕ —
-  // which lands on a row that is already gone and answers with a red "not found or not permitted".
-  const del = (id: string, what: string) => confirmWrapMoney(`Delete the cost line "${(what || "Cost").slice(0, 60)}"?`, async () => { await deleteCostLine(id, r.id); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. It stays on screen until you reload the page.`); }, UNCONFIRMED_COST_LINE_DELETE);
+  // The deleted row now disappears from the table on the refresh, but saying only "deleted" still
+  // invites a second ✕ during the beat before it does — which lands on a row that is already gone
+  // and answers with a red "not found or not permitted". `busy` covers that beat now (DR-B).
+  // DR-B — the row now DISAPPEARS on the refresh, so "it stays on screen until you reload" became
+  // the false half of the same problem: an operator told the row would remain, seeing it remain,
+  // learns nothing about whether the delete landed. The success says what it did and, like its
+  // siblings, names the safe move if the table does not show it.
+  const del = (id: string, what: string) => confirmWrapMoney(`Delete the cost line "${(what || "Cost").slice(0, 60)}"?`, async () => { await deleteCostLine(id, r.id); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_DELETE);
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and
   // it STAYS one. But a confirmed hold BINDS its release date, and the earliest binding date becomes
   // the reservation's option deadline — so the tick can MOVE a deadline that the same role is told
@@ -773,7 +831,29 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // keeps none). The prompt names the date by WHERE IT LIVES, never by who put it there — the
   // standing value may equally have come from an import, a seed, or a hold since released.
   const tickConfirmed = (h: Hold, next: boolean) => {
-    const save = () => updateHold(h.id, r.id, { confirmed: next });
+    // DR-B — A CLEAN SUCCESS USED TO SAY NOTHING AT ALL.
+    //
+    // `wrap` clears the message box, and `renderHoldOutcome` returns immediately for `saved`
+    // because "the call sites own their own success wording" — but this call site owned none. So
+    // the single most consequential tick on the screen (it decides whether rooms are held, and it
+    // can move the reservation's deadline) produced an empty message area. The checkbox is
+    // controlled by `h.confirmed`, which comes from the server props, so it also snapped back to
+    // its old value for the beat before the refresh landed. Nothing said saved; something looked
+    // un-saved; the operator ticked again. That is the reported symptom, and this is the sentence.
+    //
+    // It is set INSIDE the action and BEFORE `wrap` inspects the outcome, so both amber kinds still
+    // overwrite it: `saved_but` and `unconfirmed` are painted by `renderHoldOutcome` afterwards and
+    // a lost answer therefore never shows this green line. The hold amber / SAVED_BUT discipline is
+    // untouched — nothing here reads, re-tones or bypasses it.
+    const save = async () => {
+      const out = await updateHold(h.id, r.id, { confirmed: next });
+      if (isHoldWriteOutcome(out) && out.kind === "saved") {
+        setMsg(next
+          ? `Hold confirmed with ${h.hotel_name}. ${HOLD_ROW_VERIFY}`
+          : `Hold set back to waiting with ${h.hotel_name}. ${HOLD_ROW_VERIFY}`);
+      }
+      return out;
+    };
     const standing = r.option_release_date ?? "";
     const after = deriveOptionRelease(holds.map((x) => (x.id === h.id
       ? { ...x, confirmed: next, status: next ? "held" : (x.status === "held" ? "requested" : x.status) }
@@ -1130,7 +1210,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             box whose save is then refused is exactly what this slice exists to stop, so
                             the box carries that right too — but only while the hold actually BINDS.
                             Ticking a Waiting hold up to Held stays an ordinary edit and stays theirs. */}
-                        <td><input type="checkbox" aria-label="Hotel hold confirmed" checked={h.confirmed} disabled={!mayEditHold || !active || (binds && !mayReleaseHold)} onChange={(e) => tickConfirmed(h, e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" /></td>
+                        <td><input type="checkbox" aria-label="Hotel hold confirmed" checked={h.confirmed} disabled={busy || !mayEditHold || !active || (binds && !mayReleaseHold)} onChange={(e) => tickConfirmed(h, e.target.checked)} className="h-4 w-4 accent-[#16a9c7]" /></td>
                         {/* S3e-3 — ONE word per state, taken from the shared vocabulary, so the table,
                             the confirmations and the tests cannot drift apart. The per-hold clock only
                             appears on a hold that actually BINDS, and only while the RESERVATION's
