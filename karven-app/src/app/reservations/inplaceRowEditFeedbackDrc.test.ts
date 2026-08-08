@@ -23,6 +23,32 @@
 //   8 · that the existing amber / SAVED_BUT / lost-answer semantics are untouched;
 //   9 · that no raw database or framework text can reach the operator through the new wording.
 //
+// WHY SOME OF THIS IS A SOURCE PIN AND SOME OF IT IS NOT — the split is deliberate.
+//
+// Sections 1 and 2 are REAL behaviour: the pure module is imported and called, and section 2 plays
+// a whole blur-save through a model of the screen with a fake box, so success / refusal / lost
+// answer / row identity / refresh survival are proved by running code, not by reading text. That is
+// where every rule that could be got WRONG lives, so that is where the runtime coverage is.
+//
+// Sections 3 and 4 are source pins, because there is no render harness available for this file and
+// the repo has already settled that question. `vitest.config.ts` runs `environment: "node"` and its
+// own comment says presentational components are rendered "via react-dom/server … no jsdom needed".
+// `ReservationDetailClient.tsx` is not presentational: it is `"use client"` with useState,
+// useTransition, useRef and useRouter, and it imports sixteen server-action modules. A server render
+// cannot run those hooks, and the repo says so out loud wherever it hits the same wall — see
+// `components/nav/pageShellRolloutB1.test.ts` ("these client pages use hooks, so no
+// react-dom/server render"), `reservationHeaderSourceLink.test.tsx` ("per repo convention we assert
+// via a stable readFileSync pin") and `itinerariesIntegration.test.ts`. Every existing guard on this
+// file — s3e2, s3e3, saveFeedbackDrb, cc26, d1a, packA, packC — is a source pin for that same reason.
+//
+// So the pins below are kept, but kept HONEST about their own weakness. They state RULES rather
+// than quoting whole formatted lines wherever a rule can carry the same weight: a long literal
+// breaks on a harmless reformat and, worse, can quietly stop matching anything at all while still
+// passing green — which is exactly what `holdsNightsDr1.test.ts` recorded in its own ADDENDUM after
+// an added attribute made one of its literals unfalsifiable. Literals are kept only where the exact
+// bytes ARE the subject: an import path, a short declaration, or a line this slice promises not to
+// have touched (and which another guard already pins verbatim, so it cannot drift here alone).
+//
 // Relative imports throughout: the vitest config resolves no "@/" alias.
 
 import { describe, it, expect } from "vitest";
@@ -332,30 +358,52 @@ describe("DR-C · ReservationDetailClient is wired to the state machine", () => 
   });
 
   it("MUTATION — a refusal is put back through one helper, never re-decided per call site", () => {
-    expect(ui).toContain("if (el && restoresServerValue(state)) el.value = previous;");
+    // Rule, not a formatted line: the restore is GUARDED by restoresServerValue and writes
+    // `previous` into the element. Whitespace and line breaks may move; the guard may not.
+    expect(ui, "the restore must be gated on the STATE, not on merely having an element")
+      .toMatch(/if\s*\(\s*el\s*&&\s*restoresServerValue\(state\)\s*\)\s*el\.value\s*=\s*previous;/);
     // Exactly one place in the whole screen may put a value back on an OUTCOME.
     expect((ui.match(/restoresServerValue\(/g) ?? []).length, "one decision, one place").toBe(1);
-    // MUTATION — "leave false value after refusal": deleting that line, or widening the condition
-    // to any state, both fail here.
-    expect(ui, "the restore must be conditional on the STATE, not on merely having an element")
-      .not.toMatch(/if \(el\) el\.value = previous;/);
+    // MUTATION — "leave false value after refusal": deleting the line fails the pattern above;
+    // widening it to "any element" fails here.
+    expect(ui, "an unguarded restore would overwrite an unconfirmed save")
+      .not.toMatch(/if\s*\(\s*el\s*\)\s*el\.value\s*=\s*previous;/);
   });
 
   it("MUTATION — the hold wrapper does not swallow anything, and stays on `wrap`", () => {
-    expect(ui).toContain("return wrap(async () => { const out = await run(); reported = holdOutcomeState(out); return out; })");
-    expect(ui).toContain('.then((landed) => cellSettle(key, el, previous, reported ?? (landed ? "saved" : "refused")));');
     const at = ui.indexOf("const holdCell = (");
+    expect(at, "holdCell must exist").toBeGreaterThan(0);
     const body = ui.slice(at, ui.indexOf("const optCell = (", at));
     expect(body.length, "the holdCell slice must be bounded").toBeGreaterThan(80);
+    // Four rules, each one a mutant this slice must not survive.
+    expect(body, "the write still goes through `wrap` — the message box and tone are unchanged")
+      .toMatch(/return\s+wrap\(/);
+    expect(body, "the action's RESOLVED value is read, not just the fact that it resolved")
+      .toMatch(/await\s+run\(\)/);
+    expect(body, "…and it is read through the shared hold mapping")
+      .toMatch(/reported\s*=\s*holdOutcomeState\(/);
+    // MUTATION — "swallow the error" / "treat every non-throw as saved": the fallback must
+    // discriminate on `wrap`'s boolean, and a throw must land on "refused", never "saved".
+    expect(body, "a thrown action is a refusal; a returned outcome wins over the fallback")
+      .toMatch(/reported\s*\?\?\s*\(\s*landed\s*\?\s*"saved"\s*:\s*"refused"\s*\)/);
     expect(body, "holdCell must not catch — `wrap` owns the message box and the tone")
       .not.toContain("catch");
     expect(body, "and it must never be moved onto the money wrapper").not.toContain("wrapMoney");
   });
 
   it("the optional wrapper leaves the money wrapper exactly as it found it", () => {
-    // The pinned definition, verbatim and unchanged by this slice.
+    // This ONE literal is deliberate and stays byte-exact: it is the line this slice promises not
+    // to have touched, and four other guards (cc26, d1a, moneyFirstAmberLostAnswer,
+    // optionalActionsSanitized) pin the same bytes — so it cannot drift here on its own.
     expect(ui).toContain("const optField = (id: string, patch: Record<string, unknown>) => wrapMoney(() => updateOptional(id, r.id, patch), UNCONFIRMED_OPTIONAL_EDIT, true);");
-    expect(ui).toContain("return optField(id, patch).then((outcome) => cellSettle(key, el, previous, saveOutcomeState(outcome)));");
+    const at = ui.indexOf("const optCell = (");
+    expect(at, "optCell must exist").toBeGreaterThan(0);
+    const body = ui.slice(at, at + 600);
+    expect(body, "the optional cell delegates to the untouched money wrapper")
+      .toMatch(/return\s+optField\(id,\s*patch\)/);
+    expect(body, "and settles on the three-state outcome it returns")
+      .toMatch(/cellSettle\([^)]*saveOutcomeState\(outcome\)\)/);
+    expect(body, "optCell must not catch — wrapMoney already owns the tone").not.toContain("catch");
     for (const regression of ["wrap(() => updateOptional", "wrap(async () => { await addOptional"])
       expect(ui, `${regression} would put a money write back on the hold wrapper`).not.toContain(regression);
   });
@@ -388,15 +436,24 @@ describe("DR-C · every field named in the slice actually reports", () => {
   it("Optional Min pax still calls the real update flow, with the real column", () => {
     // The live repro: Min Pax 0 → 7 sent POST 200 and survived a hard reload. That path must be
     // exactly the one still in use — same action, same patch, same money wrapper underneath.
-    expect(ui).toContain('optCell(o.id, "min_pax", ev.target, String(o.min_pax), { min_pax: parseInt(ev.target.value) || 0 })');
+    // Rule-shaped: the FIELD, the element, the last stored value and the real patch key with the
+    // real parser. Argument spacing may move; none of those four may.
+    expect(ui, "Min pax must still travel the same action with the same column")
+      .toMatch(/optCell\(o\.id,\s*"min_pax",\s*ev\.target,\s*String\(o\.min_pax\),\s*\{\s*min_pax:\s*parseInt\(ev\.target\.value\)\s*\|\|\s*0\s*\}\)/);
     expect(ui).toContain("wrapMoney(() => updateOptional(id, r.id, patch)");
   });
 
   it("Enter commits by blurring, so there is no second write path to drift", () => {
-    expect(ui).toContain("const saveOnEnter = (ev: { key: string; currentTarget: { blur: () => void } }) => { if (isSaveKey(ev.key)) ev.currentTarget.blur(); };");
+    const at = ui.indexOf("const saveOnEnter = (");
+    expect(at, "saveOnEnter must exist").toBeGreaterThan(0);
+    const body = ui.slice(at, at + 220);
+    expect(body, "Enter is judged by the shared predicate").toMatch(/isSaveKey\(ev\.key\)/);
+    expect(body, "…and it commits by BLURRING, not by calling an action")
+      .toMatch(/ev\.currentTarget\.blur\(\)/);
     expect((ui.match(/onKeyDown=\{saveOnEnter\}/g) ?? []).length,
       "five hold boxes and eight optional boxes commit on Enter").toBe(13);
-    expect(ui, "Enter must not call a server action of its own").not.toMatch(/isSaveKey\([^)]*\)\)\s*(holdCell|optCell|update)/);
+    expect(body, "Enter must not call a server action of its own")
+      .not.toMatch(/holdCell\(|optCell\(|update[A-Z]/);
   });
 
   it("the boxes stay UNCONTROLLED, so a refresh mid-edit cannot fight the typist", () => {
