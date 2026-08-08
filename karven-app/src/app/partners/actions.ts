@@ -9,6 +9,11 @@ import type { Tier as PaxTier } from "@/lib/pricing/engine";
 import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
+import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
+import {
+  insertWithFreeCode,
+  PARTNER_CODE_TAKEN, PARTNER_CODE_EXHAUSTED, PARTNER_CREATE_REFUSED, PARTNER_CREATE_UNCONFIRMED,
+} from "@/lib/partner/codeConflict";
 
 // S1 / LEG-001 — Partner geography is CONTROLLED: country is a required ISO 3166-1 code,
 // city is an approved tenant catalogue row (tenant-bound composite FK in 0069 makes a
@@ -27,7 +32,7 @@ export interface CreatePartnerInput {
   creditLimit?: number | null; defaultCommissionPct?: number; notes?: string;
 }
 
-export async function createPartner(input: CreatePartnerInput): Promise<string> {
+export async function createPartner(input: CreatePartnerInput): Promise<SaveResult<string>> {
   const { supabase, userId, tenantId, officeId, role } = await context();
   if (!input.name?.trim()) throw new Error("Partner name is required.");
   const countryCode = input.countryCode?.trim().toUpperCase();
@@ -39,24 +44,51 @@ export async function createPartner(input: CreatePartnerInput): Promise<string> 
   // must be 2-5 chars A-Z/0-9. (Auto-suggested codes are unchanged; invoice issue re-validates.)
   if (code && !isValidPartnerCode(code))
     throw new Error("Partner code must be 2-5 characters, A-Z or 0-9 only — it is used as the invoice prefix (e.g. WGN → WGN-2706-03).");
+  // PKGC-01 — the operator's own code is never rewritten; only a SUGGESTED one may be re-proposed.
+  const codeWasTyped = !!code;
+  // The visible codes are a first GUESS, not the authority. `partner_select` scopes this read to the
+  // caller's office subtree (0053/0066) while the constraint is tenant-wide (0010), so a code that
+  // looks free here can still be taken. The database settles it below; see lib/partner/codeConflict.
+  const seen: string[] = [];
   if (!code) {
     const { data: existing } = await supabase.from("partner").select("code");
-    code = suggestPartnerCode(input.name, (existing ?? []).map((r) => r.code as string));
+    for (const r of existing ?? []) seen.push(String(r.code).toUpperCase());
+    code = suggestPartnerCode(input.name, seen);
   }
-  const { data, error } = await supabase.from("partner").insert({
-    tenant_id: tenantId, office_id: officeId, code, name: input.name.trim(),
-    country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
-    currency: input.currency || "USD",
-    segment_focus: input.segmentFocus || null,
-    // Owner decision (2026-07-24): only Admin/Master/Finance may set credit_limit (gated like payment
-    // terms). A non-privileged creator's value is ignored (stored null); no create UI exposes it today.
-    credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,
-    default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
-    created_by: userId, // payment policy starts unset (0070 canonical: null term + null days)
-  }).select("id").single();
-  if (error) throw new Error(error.message);
-  revalidatePath("/partners");
-  return data.id as string;
+  // ADDENDUM (REVIZOR MINOR-1): the propose/confirm loop lives in the pure module, where a test can
+  // execute the SHIPPED code instead of a transcript of it. This function keeps only what needs the
+  // request: the row it writes, and how each outcome is reported to the operator.
+  const outcome = await insertWithFreeCode<string>({
+    firstCode: code, codeWasTyped, seen,
+    nextCode: (taken) => suggestPartnerCode(input.name, taken),
+    insert: async (candidate) => {
+      const { data, error } = await supabase.from("partner").insert({
+        tenant_id: tenantId, office_id: officeId, code: candidate, name: input.name.trim(),
+        country_code: countryCode, tier: input.tier ?? "regular", status: input.status ?? "active",
+        currency: input.currency || "USD",
+        segment_focus: input.segmentFocus || null,
+        // Owner decision (2026-07-24): only Admin/Master/Finance may set credit_limit (gated like the
+        // commercial terms). A non-privileged creator's value is ignored (stored null); no create UI
+        // exposes it today.
+        credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,
+        default_commission_pct: input.defaultCommissionPct ?? 0, notes: input.notes || null,
+        created_by: userId, // commercial policy starts unset (0070 canonical: null term + null days)
+      }).select("id").single();
+      return { data: (data?.id as string) ?? null, error };
+    },
+  });
+  if (outcome.kind === "created") {
+    revalidatePath("/partners");
+    return saved(outcome.data);
+  }
+  // A typed code is refused out loud rather than quietly replaced — it becomes the invoice prefix.
+  if (outcome.kind === "typed_code_taken") return refused("INVALID_INPUT", PARTNER_CODE_TAKEN);
+  if (outcome.kind === "exhausted") return refused("WRITE_REFUSED", PARTNER_CODE_EXHAUSTED);
+  // The database DECIDED and rolled back — said in an authored sentence that names no table, column
+  // or constraint. A LOST answer is not a decision: the row MAY exist, so it keeps THROWING and is
+  // read as "we do not know" rather than "nothing was written" (saveResult.ts doctrine).
+  if (outcome.kind === "write_refused") return refused("WRITE_REFUSED", PARTNER_CREATE_REFUSED);
+  throw new Error(PARTNER_CREATE_UNCONFIRMED);
 }
 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {

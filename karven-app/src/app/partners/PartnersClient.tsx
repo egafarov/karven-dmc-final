@@ -36,7 +36,14 @@ export default function PartnersClient({ rows, cityRequests, canReviewCities }: 
     if (!f.countryCode) { setMsg("Country is required."); return; }
     setBusy(true); setMsg(null);
     try {
-      const id = await createPartner({ ...f, countryCode: f.countryCode });
+      // PKGC-01 — a DECIDED refusal now arrives as DATA, not as a throw. A thrown server-action
+      // message is replaced in production by a generic sentence plus a digest, which is how a
+      // duplicate partner code reached the operator as a bare HTTP 500 with nothing to act on.
+      // Returned, the authored sentence survives the trip. The form is NOT cleared on a refusal:
+      // what was typed is the operator's only copy, and on a taken code they need it to edit it.
+      const res = await createPartner({ ...f, countryCode: f.countryCode });
+      if (!res.ok) { setMsg(res.message); return; }
+      const id = res.data;
       setOpen(false); setF({ name: "", countryCode: null, tier: "regular", status: "active", currency: "USD", defaultCommissionPct: 0, code: "" });
       // ALPHA-002: refresh the client Router Cache so the newly-created partner appears in the
       // directory immediately on return. The server action already revalidatePath("/partners")
