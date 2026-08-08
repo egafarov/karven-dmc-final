@@ -317,7 +317,7 @@ describe("the heavy revalidatePath coupling is gone, matching serviceLineActions
     expect((u.match(/router\.refresh\(\);/g) ?? []).length, "exactly one refresh in this component").toBe(1);
     // And the day plan's caller has always refreshed in its own `finally` (`wrap`).
     expect(code(RAW("app/reservations/[id]/ReservationDetailClient.tsx")))
-      .toContain("finally { router.refresh(); setBusy(false); }");
+      .toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 });
 

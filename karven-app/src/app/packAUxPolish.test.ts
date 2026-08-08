@@ -53,9 +53,10 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
       // D1-A: the same shared channel, now naming the optional that landed - an operator
       // adds several in a row and "Optional tour added." never said which one was saved.
       'setMsg(`Optional added: ${addName}.`)',
-      // CC-26: still announced on the shared channel, now with the notice that the cost table
-      // below is client state and cannot show the new line until the page is reloaded.
-      'setMsg(`Cost line added. ${COST_TABLE_NEEDS_RELOAD}`)',
+      // CC-26 announced it on the shared channel with a notice that the cost table could not
+      // show the new line until a reload. DR-B made the table follow the server, so the notice
+      // now states what the screen does and names the safe move if the refresh itself failed.
+      'setMsg(`Cost line added. ${COST_TABLE_VERIFY}`)',
       'setMsg("Supplier payment recorded.")',
       'setMsg("Co-work segment added.")',
       'setMsg("Cash movement recorded.")',

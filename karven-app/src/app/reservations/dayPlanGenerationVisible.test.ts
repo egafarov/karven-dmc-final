@@ -134,14 +134,14 @@ describe("the refusal actually reaches the operator", () => {
     const u = UI();
     expect(u, "the message is printed, not discarded")
       .toContain("catch (e) { const m = e instanceof Error ? e.message : String(e);");
-    expect(u).toContain("finally { router.refresh(); setBusy(false); }");
+    expect(u).toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 
   it("the button cannot be double-clicked while a generate is in flight", () => {
     const raw = RAW("app/reservations/[id]/ReservationDetailClient.tsx");
     expect(raw).toMatch(/onClick=\{genDays\}\s+disabled=\{busy\}/);
     // ...and `busy` is really raised by `wrap` before the await, or the guard would be decorative.
-    expect(UI()).toContain("setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);");
+    expect(UI()).toContain("setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false);");
   });
 });
 
@@ -256,10 +256,10 @@ describe("ADDENDUM MINOR-1 — the lost answer is amber and says what to check",
     // This is why setting state inside the callback survives. If wrap ever wrote to msg outside its
     // own catch, the amber would be clobbered and this fix would silently stop working.
     const u = UI();
-    expect(u).toContain("setBusy(true); setMsg(null); setMsgErr(false); setMsgWarn(false);");
+    expect(u).toContain("setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false);");
     expect(u, "wrap writes to msg in exactly one other place: its catch")
       .toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
-    expect(u, "…and still refreshes either way").toContain("finally { router.refresh(); setBusy(false); }");
+    expect(u, "…and still refreshes either way").toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");
   });
 
   it("the hold-specific SAVED_BUT prefix is NOT reused for the day plan", () => {
