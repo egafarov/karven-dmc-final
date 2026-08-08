@@ -409,7 +409,12 @@ describe("the invariants this slice must not have touched", () => {
 
   it("PR #108's sanitisers still cover every driver-error branch", () => {
     const branches = actions.match(/if \((?:er|ep|esl|ce|ei|rr|e1|elive|error)\) throw [^;]+;/g) ?? [];
-    expect(branches.length, "the 14 branches PR #108 left behind").toBe(14);
+    // 14 → 12 at PCL-01: the partner pre-check branch was deleted with the read it guarded (the
+    // 0060 DEFINER trigger owns the invoice prefix), and the issue INSERT's branch became a block
+    // this one-liner regex no longer matches. Both are covered in invoiceActionsSanitized.test.ts,
+    // which is where that module's branch accounting lives; this slice only ever cared that
+    // whatever branches DO exist are sanitised — the loop below, which is unchanged.
+    expect(branches.length, "the branches PR #108 left behind, less the two PCL-01 removed").toBe(12);
     for (const b of branches)
       expect(/throw (?:preCheckFailure|writeFailure)\(/.test(b), `unsanitised branch: ${b}`).toBe(true);
     // and no raw driver message came back with this slice's new error bindings

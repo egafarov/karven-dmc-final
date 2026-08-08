@@ -5,7 +5,7 @@ import { actionContext } from "@/lib/supabase/actionContext";
 import { assertMoneyPrivileged, assertPaymentInsertAllowed } from "@/lib/reservation/moneyGuards";
 import { type InvoiceLine, type DirectSellLine, buildDefaultInvoiceLines, buildDirectInvoiceLines, invoiceCurrencyFromSnapshot, invoiceTotal } from "@/lib/invoice/lines";
 import { isDirectReservation } from "@/lib/reservation/direct";
-import { isValidPartnerCode, assertSendableInvoiceNumber, bakuTodayISO } from "@/lib/invoice/partnerNumber";
+import { invoicePartnerCodeRefusal, assertSendableInvoiceNumber, bakuTodayISO } from "@/lib/invoice/partnerNumber";
 import { sumPayments } from "@/lib/payment/balance";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { saleCcy, cap } from "@/lib/validate";
@@ -179,18 +179,18 @@ export async function createInvoiceForReservation(reservationId: string): Promis
   // return above stays open so anyone may still OPEN an existing invoice).
   assertMoneyPrivileged(role, "issue invoices");
 
-  // P2.1C: a linked partner must carry a valid short code BEFORE an invoice can be issued —
-  // its code becomes the invoice prefix (WGN-2706-03). Partner-less reservations still get an
+  // P2.1C: a linked partner must carry a valid short code before an invoice can be issued — its
+  // code becomes the invoice prefix (WGN-2706-03). Partner-less reservations still get an
   // internal INV- draft (0038 fallback) which is blocked from ever being sent.
-  if (r.partner_id) {
-    const { data: p, error: ep } = await supabase.from("partner").select("code").eq("id", r.partner_id).single();
-    if (ep) throw preCheckFailure(ep);
-    if (!isValidPartnerCode(String(p.code ?? "")))
-      throw new Error(
-        "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. " +
-        "Set a 2-5 character code (A-Z/0-9, e.g. WGN) on the partner card first.",
-      );
-  }
+  //
+  // PCL-01 removed the pre-check that used to live here (`from("partner").select("code")`). It
+  // was a convenience, never the authority: 0060's BEFORE INSERT trigger reads the partner as
+  // SECURITY DEFINER and raises INVALID_PARTNER_CODE / PARTNER_NOT_FOUND itself. Keeping the
+  // read would have broken Finance outright — after 0079 Finance cannot SELECT a partner, so a
+  // read whose only job was to be helpful would have refused every partner invoice. Dropping it
+  // also closes the race the comment block at the top of this file already described: the app
+  // read and this INSERT are two statements, and a code emptied between them slipped through.
+  // The authored sentences now come from invoicePartnerCodeRefusal at the insert below.
 
   // Direct reservations (PR-3): the draft comes from the ACTIVE service SELL lines — the query
   // selects the sale side ONLY (no cost/net/supplier columns), so internal AP values can never
@@ -220,7 +220,16 @@ export async function createInvoiceForReservation(reservationId: string): Promis
     issue_date: bakuTodayISO(), // DDMM source for the partner number (Asia/Baku business date)
     // number assigned by the DB trigger: partner → CODE-DDMM-SEQ (0060), else INV- (0038 fallback)
   }).select("id").single();
-  if (error) throw writeFailure(error, LOST_ISSUE_INVOICE);
+  if (error) {
+    // PCL-01 — the 0060 trigger's own partner-prefix refusals, restated in KARVEN's words before
+    // the generic sanitiser sees them. Both arrive as P0001, which the sanitiser would let
+    // through verbatim: "INVALID_PARTNER_CODE: partner code must be 2-5 characters A-Z/0-9 to be
+    // used as the invoice prefix" is true but reads like a database, and does not say WHERE to
+    // fix it. Anything that is not one of those two tags falls through untouched.
+    const authored = invoicePartnerCodeRefusal(error);
+    if (authored) throw new Error(authored);
+    throw writeFailure(error, LOST_ISSUE_INVOICE);
+  }
   revalidatePath("/reservations");
   revalidatePath(`/reservations/${reservationId}`);
   return data.id as string;

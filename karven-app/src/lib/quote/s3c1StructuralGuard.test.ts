@@ -55,6 +55,7 @@ describe("S3c-1 structural guard — additive, app-only, owner-office gated, NO 
     const above77 = migs.filter((f) => (parseInt(f.slice(0, 4), 10) || 0) > 77).sort();
     expect(above77, "register the new migration and its owning slice in this guard").toEqual([
       "0078_reservation_hold_lines.sql", // S3e-1 — hotel hold lines. NOT S3c-1.
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3c-1.
     ]);
   });
 });

@@ -71,3 +71,55 @@ export function nextInvoiceSeq(counters: Map<string, number>, tenantId: string, 
   counters.set(key, next);
   return next;
 }
+
+/* ── PCL-01: the partner-code guard becomes the DATABASE's, and speaks in KARVEN's words ──────
+ *
+ * `createInvoiceForReservation` used to read `partner.code` before inserting, purely to produce
+ * a friendly sentence when the code could not serve as an invoice prefix. After the catalogue
+ * lockdown (0079) Finance can no longer SELECT a partner, so that read returns PGRST116 and the
+ * pre-check — which existed only to be helpful — would have become the thing that stopped
+ * Finance issuing any partner invoice at all.
+ *
+ * It was never the authority. The number is assigned by the BEFORE INSERT trigger
+ * `invoice_set_number` → private.set_invoice_number_v2 → private.next_partner_invoice_number
+ * (0060), which is SECURITY DEFINER: it reads the partner inside the database, where no
+ * caller's policy applies, and raises PARTNER_NOT_FOUND / INVALID_PARTNER_CODE itself. That
+ * check is also strictly better than the app one, because it cannot be raced — the app read and
+ * the insert were two statements, and a code emptied between them slipped through.
+ *
+ * So the read goes, and this function turns the trigger's raise into the same operator sentence
+ * the app used to print. The DB text is matched on its stable ERROR TAG, never on its prose.
+ */
+
+/** The two tags 0060 raises from `next_partner_invoice_number`. Matched as substrings because
+ *  Postgres prefixes nothing and postgrest-js appends nothing, but the human half after the
+ *  colon is free to be reworded in a later migration without breaking this. */
+export const PARTNER_CODE_INVALID_TAG = "INVALID_PARTNER_CODE";
+export const PARTNER_MISSING_TAG = "PARTNER_NOT_FOUND";
+
+/** Same sentence the pre-check used to raise, kept word for word so the operator experience is
+ *  unchanged: it names the fix (a 2-5 character code) and where to make it (the partner card). */
+export const INVOICE_PARTNER_CODE_INVALID =
+  "Cannot issue the invoice: the linked partner's code is not valid as an invoice prefix. " +
+  "Set a 2-5 character code (A-Z/0-9, e.g. WGN) on the partner card first.";
+
+/** The partner behind this reservation is gone or belongs to another tenant. Rare, and not
+ *  something the reader can fix alone, so it says who to ask instead of what to type. */
+export const INVOICE_PARTNER_MISSING =
+  "Cannot issue the invoice: the partner linked to this reservation no longer exists. Ask your Admin or office Master to check the reservation's partner.";
+
+/**
+ * Is this insert failure the partner-prefix guard, and if so what should the operator read?
+ * Returns null for everything else, so the caller falls through to its normal
+ * decision/lost-answer sanitiser and nothing is swallowed.
+ *
+ * Both tags arrive as SQLSTATE P0001 (a bare `raise exception`), which is a DECISION: the
+ * statement reached the database and rolled back. Saying "cannot issue" is therefore a fact.
+ */
+export function invoicePartnerCodeRefusal(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const message = String((error as { message?: unknown }).message ?? "");
+  if (message.includes(PARTNER_CODE_INVALID_TAG)) return INVOICE_PARTNER_CODE_INVALID;
+  if (message.includes(PARTNER_MISSING_TAG)) return INVOICE_PARTNER_MISSING;
+  return null;
+}

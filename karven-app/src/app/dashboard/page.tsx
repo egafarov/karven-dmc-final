@@ -10,6 +10,7 @@ import { sumPayments, balance } from "@/lib/payment/balance";
 import { holdDeadlineAlert, holdAlertText, holdDeadlineActionable, type HoldDeadlineAlert } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
+import { filterPartnerNav } from "@/lib/partner/catalogueAccess";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 
 export const dynamic = "force-dynamic";
@@ -126,6 +127,11 @@ export default async function Dashboard() {
     { href: "/users", label: "Users", desc: "Team accounts, roles & offices" },
     { href: "/pricing", label: "Pricing sandbox", desc: "Raw pricing engine" },
   ];
+  // PCL-01 — the Partners tile is removed for roles that may not open the catalogue. This is
+  // discoverability, NOT access control: the route guard on /partners and the 0079 policies are
+  // what actually refuse. A hidden link on a page whose URL is guessable would be theatre on its
+  // own, which is why the same predicate is asserted at all three layers.
+  const modules = filterPartnerNav(navCards, (profile?.role as string) ?? "regular");
 
   return (
     <main className="min-h-screen bg-slate-50 p-8">
@@ -216,7 +222,7 @@ export default async function Dashboard() {
         <section>
           <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">Modules</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {navCards.map((c) => (
+            {modules.map((c) => (
               <Link key={c.href} href={c.href} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-[#16a9c7]">
                 <div className="font-bold text-[#1b2c46] group-hover:text-[#0c6f84]">{c.label} →</div>
                 <div className="text-xs text-slate-500">{c.desc}</div>

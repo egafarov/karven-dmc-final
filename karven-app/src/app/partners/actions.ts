@@ -10,6 +10,7 @@ import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
+import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
 import {
   insertWithFreeCode,
   PARTNER_CODE_TAKEN, PARTNER_CODE_EXHAUSTED, PARTNER_CREATE_REFUSED, PARTNER_CREATE_UNCONFIRMED,
@@ -34,6 +35,11 @@ export interface CreatePartnerInput {
 
 export async function createPartner(input: CreatePartnerInput): Promise<SaveResult<string>> {
   const { supabase, userId, tenantId, officeId, role } = await context();
+  // PCL-01 — FIRST statement after the context, before validation and before any read of the
+  // existing codes. A refusal returned here can say "nothing was written" as a fact rather than
+  // an inference, and the caller never learns whether the name or the code they typed was even
+  // plausible. 0079 refuses the INSERT independently; this is the authored half.
+  if (!canUsePartnerCatalogue(role)) return refused("NOT_PERMITTED", PARTNER_CATALOGUE_WRITE_DENIED);
   if (!input.name?.trim()) throw new Error("Partner name is required.");
   const countryCode = input.countryCode?.trim().toUpperCase();
   if (!countryCode) throw new Error("Country is required.");
@@ -93,6 +99,12 @@ export async function createPartner(input: CreatePartnerInput): Promise<SaveResu
 
 export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
   const { supabase, role } = await context();
+  // PCL-01 — before the allowlist is even applied. Every partner edit on the detail screen
+  // funnels through here, including the geography and payment saves below, so this one line is
+  // the choke point for "may this person change a partner at all". The finer-grained gates that
+  // follow (credit_limit, payment terms) stay untouched: they answer a different question —
+  // which FIELDS a permitted editor may change — and are still needed for Admin/Master.
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const allowed = ["name", "country_code", "city_id", "tier", "status", "currency",
     "segment_focus", "credit_limit", "default_commission_pct", "notes", "active",
     "payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"];
@@ -170,7 +182,11 @@ export async function savePartnerGeography(
   partnerId: string,
   input: { countryCode: string; cityId: string | null; languageCodes: string[] },
 ): Promise<void> {
-  const { supabase } = await context();
+  const { supabase, role } = await context();
+  // PCL-01 — guarded here as well as inside updatePartner. This action ALSO calls the
+  // set_partner_languages RPC, which updatePartner never reaches, so relying on the delegation
+  // would leave the language half of a geography save ungated.
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const unknown = (input.languageCodes ?? []).filter((c) => !isValidLanguageCode(c));
   if (unknown.length) throw new Error(`Unknown language code(s): ${unknown.join(", ")}`);
   const codes = normalizeLanguageCodes(input.languageCodes);
@@ -193,7 +209,13 @@ export async function savePartnerGeography(
 export type CityRequestResult = "exists" | "already_pending" | "requested";
 
 export async function requestCity(input: { countryCode: string; name: string; partnerId: string }): Promise<CityRequestResult> {
-  const { supabase } = await context();
+  const { supabase, role } = await context();
+  // PCL-01 — a city request names a PARTNER, and this UI lives on the partner detail screen that
+  // is now Admin/Master only. The 0069 RPC still carries its own older role check ('admin',
+  // 'master','finance') and is deliberately NOT rewritten by this slice: it is a write path that
+  // returns no catalogue data, and reopening a DEFINER function to change one literal is a larger
+  // risk than the gate it would close. This line closes it from the application side instead.
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.rpc("request_city", {
     p_partner_id: input.partnerId,
     p_country_code: input.countryCode,
@@ -216,7 +238,8 @@ export async function requestCity(input: { countryCode: string; name: string; pa
 /** Admin (tenant-global) / Master (own office tree) approve: links or creates the
  *  canonical City under the request's country — enforced inside the 0069 DEFINER RPC. */
 export async function approveCityRequest(requestId: string, partnerId?: string | null): Promise<string> {
-  const { supabase } = await context();
+  const { supabase, role } = await context();
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.rpc("approve_city_request", { p_request_id: requestId });
   if (error) {
     if (error.message.includes("CITY_APPROVAL_FORBIDDEN")) throw new Error("Only Admin or the office-tree Master may approve city requests.");
@@ -237,7 +260,8 @@ export async function rejectCityRequest(requestId: string, reason: string, partn
   const clean = (reason ?? "").trim();
   if (clean === "") throw new Error("A rejection reason is required (1–300 characters).");
   if (clean.length > 300) throw new Error("The rejection reason must be at most 300 characters.");
-  const { supabase } = await context();
+  const { supabase, role } = await context();
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const { error } = await supabase.rpc("reject_city_request", { p_request_id: requestId, p_reason: clean });
   if (error) {
     if (error.message.includes("CITY_REJECTION_REASON_REQUIRED")) throw new Error("A rejection reason is required (1–300 characters).");
@@ -258,7 +282,11 @@ export async function rejectCityRequest(requestId: string, reason: string, partn
  *  Finance / Supervisor / Regular are rejected. Saved quotations are NEVER touched by this. */
 export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | null): Promise<void> {
   const { supabase, role } = await context();
-  if (role !== "admin" && role !== "master")
+  // PCL-01 — this gate predates the slice and already named exactly Admin/Master. It now asks
+  // the shared predicate instead of repeating the two literals, so the catalogue role set can
+  // never drift apart across the nine actions in this file. The message stays as it was: it is
+  // more specific than the generic catalogue refusal and names what the reader was trying to do.
+  if (!canUsePartnerCatalogue(role))
     throw new Error("Partner default tiers are managed by Admin or the office-tree Master only.");
   const clean = validatePartnerPaxTiersInput(tiers);
   const { data, error } = await supabase.from("partner")
@@ -279,7 +307,11 @@ export interface AddContactInput {
   channel?: Channel | null; language?: string; isDecisionMaker?: boolean; isEmergency?: boolean; notes?: string;
 }
 export async function addContact(input: AddContactInput): Promise<void> {
-  const { supabase, userId, tenantId, officeId } = await context();
+  const { supabase, userId, tenantId, officeId, role } = await context();
+  // PCL-01 — contacts are catalogue detail (names, direct emails and phones of the partner's
+  // decision makers). Same gate as the partner row itself, and 0079 tightens partner_contact's
+  // own policies to match.
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   if (!input.name?.trim()) throw new Error("Contact name is required.");
   const { error } = await supabase.from("partner_contact").insert({
     tenant_id: tenantId, office_id: officeId, partner_id: input.partnerId, name: input.name.trim(),
@@ -294,7 +326,8 @@ export async function addContact(input: AddContactInput): Promise<void> {
 
 /** Never hard-delete — deactivate. */
 export async function setContactActive(id: string, partnerId: string, active: boolean): Promise<void> {
-  const { supabase } = await context();
+  const { supabase, role } = await context();
+  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.from("partner_contact").update({ active }).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");

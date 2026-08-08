@@ -4,7 +4,11 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+// PCL-01 — the catalogue role rule moved into a pure module, so this guard can now EXECUTE it
+// rather than pin the characters that used to spell it out inline.
+import { canUsePartnerCatalogue } from "../../lib/partner/catalogueAccess";
 
+const ALL_ROLES = ["admin", "master", "supervisor", "regular", "finance"] as const;
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const quoteClient = read("app", "quote", "QuoteClient.tsx");
 const quoteActions = read("app", "quote", "actions.ts");
@@ -33,7 +37,12 @@ describe("S3 roles — server actions", () => {
   });
 
   it("savePartnerPaxTiers is Admin/Master-only and strictly validates the payload", () => {
-    expect(partnerActions).toContain('if (role !== "admin" && role !== "master")');
+    // PCL-01 replaced the two inline literals with the shared catalogue predicate, so the nine
+    // partner actions can no longer drift apart on which roles they admit. The RULE is unchanged
+    // and is asserted here by executing it, not by pinning the characters that express it.
+    expect(partnerActions).toContain("if (!canUsePartnerCatalogue(role))");
+    expect(partnerActions).toContain("Partner default tiers are managed by Admin or the office-tree Master only.");
+    expect(ALL_ROLES.filter(canUsePartnerCatalogue)).toEqual(["admin", "master"]);
     expect(partnerActions).toContain("validatePartnerPaxTiersInput(tiers)");
     expect(partnerActions).toContain("PARTNER_PAX_TIERS_FORBIDDEN");
   });

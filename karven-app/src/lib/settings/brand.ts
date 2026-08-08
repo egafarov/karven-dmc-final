@@ -86,26 +86,39 @@ async function loadBrandById(supabase: DB, id: string | null | undefined): Promi
   return data ? brandFromRow(data) : null;
 }
 
+/* PCL-01 — WHY BOTH RESOLVERS BELOW STOPPED READING `partner`.
+ *
+ * Each used to do `from("partner").select("default_brand_id") … .maybeSingle()`. `.maybeSingle()`
+ * returns null WITHOUT an error when a row is not visible, and null then fell through to the
+ * tenant default. That was already a latent defect — a viewer outside the partner's office saw a
+ * different letterhead on the SAME document — and the 0079 catalogue lockdown would have turned
+ * it into the normal case for Supervisor, Regular and Finance: a client-facing voucher whose
+ * letterhead depended on who opened it.
+ *
+ * `public.document_brand_id` (0079) resolves the whole precedence chain inside the database. It
+ * is keyed by the RESERVATION or QUOTATION — never by partner id — so it cannot be walked to
+ * discover which partners exist, and it re-applies the caller's own tenant/office scope before
+ * answering, so a record the reader could not open still yields null exactly as before. It
+ * returns one uuid: a letterhead choice already visible on every document these roles render.
+ * No partner name, code, terms, commission or credit crosses it.
+ *
+ * The RPC failing (offline, not yet migrated) is not fatal: `data` is null and both functions
+ * fall back to the tenant default, which is the same answer the old code gave when the partner
+ * was invisible. A document always renders.
+ */
+
 /** Brand for a reservation's documents: reservation override → partner default → tenant default. */
 export async function loadBrandForReservation(supabase: DB, reservationId: string): Promise<Brand> {
-  const { data: r } = await supabase.from("reservation").select("brand_id, partner_id").eq("id", reservationId).maybeSingle();
-  const own = await loadBrandById(supabase, r?.brand_id);
-  if (own) return own;
-  if (r?.partner_id) {
-    const { data: p } = await supabase.from("partner").select("default_brand_id").eq("id", r.partner_id).maybeSingle();
-    const partnerBrand = await loadBrandById(supabase, p?.default_brand_id);
-    if (partnerBrand) return partnerBrand;
-  }
+  const { data } = await supabase.rpc("document_brand_id", { p_reservation: reservationId, p_quotation: null });
+  const resolved = await loadBrandById(supabase, data as string | null);
+  if (resolved) return resolved;
   return loadBrand(supabase);
 }
 
 /** Brand for a quotation's Sales Itinerary: partner default → tenant default. */
 export async function loadBrandForQuotation(supabase: DB, quotationId: string): Promise<Brand> {
-  const { data: q } = await supabase.from("quotation").select("partner_id").eq("id", quotationId).maybeSingle();
-  if (q?.partner_id) {
-    const { data: p } = await supabase.from("partner").select("default_brand_id").eq("id", q.partner_id).maybeSingle();
-    const partnerBrand = await loadBrandById(supabase, p?.default_brand_id);
-    if (partnerBrand) return partnerBrand;
-  }
+  const { data } = await supabase.rpc("document_brand_id", { p_reservation: null, p_quotation: quotationId });
+  const resolved = await loadBrandById(supabase, data as string | null);
+  if (resolved) return resolved;
   return loadBrand(supabase);
 }

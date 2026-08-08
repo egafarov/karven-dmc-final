@@ -72,7 +72,12 @@ describe("create + finalize — draft first, validated finalize second", () => {
   });
   it("finalize re-validates the basics and flips draft → option with an optimistic guard", () => {
     expect(directActions).toContain("export async function finalizeDirectReservation");
-    expect(directActions).toContain("Partner is required — set it before finalizing.");
+    // PCL-01 — a draft must still name WHO it is for before it can be finalized, but the shape of
+    // that identity now depends on the author's role: Admin/Master link a partner record,
+    // Supervisor/Regular type the company. The sentence was widened to say both, and the check
+    // below is the same check it always was — one of the two must be present.
+    expect(directActions).toContain('if (!r.partner_id && !String(r.partner_name ?? "").trim())');
+    expect(directActions).toContain("A partner or company name is required — set it before finalizing.");
     expect(directActions).toContain("Pax must be at least 1.");
     expect(directActions).toContain("Sale currency must be USD or EUR.");
     expect(directActions).toContain('.update({ status: "option", updated_at: new Date().toISOString() })');

@@ -12,12 +12,20 @@ import PageHeader from "@/components/nav/PageHeader";
 import { inp } from "@/components/ui";
 import { createDirectReservation } from "../directActions";
 import { emptyDirectCreateDraft, validateDirectCreate, type DirectCreateDraft } from "@/lib/reservation/directUi";
+import { PARTNER_FREE_TEXT_LABEL, PARTNER_FREE_TEXT_NOTE } from "@/lib/partner/catalogueAccess";
 
-export default function NewDirectReservationForm(props: { partners: { id: string; name: string }[]; officeLabel: string;
+export default function NewDirectReservationForm(props: { partners: { id: string; name: string }[];
+  /** PCL-01 — server-decided catalogue access. `partners` is empty when this is false, so the
+   *  picker could not list anything even if the flag were ignored; the flag is what swaps the
+   *  control for a free-text company field and shows the invoice-numbering note beside it.
+   *  Defaults to true, so any existing render of this form keeps the picker it had. */
+  canPickPartner?: boolean;
+  officeLabel: string;
   /** The Baku operational day, computed ONCE on the server for this request. Required, not
    *  optional: a default would silently reintroduce the wall clock this prop exists to remove. */
   today: string }) {
   const router = useRouter();
+  const canPickPartner = props.canPickPartner !== false;
   const [d, setD] = useState<DirectCreateDraft>(emptyDirectCreateDraft());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -25,7 +33,7 @@ export default function NewDirectReservationForm(props: { partners: { id: string
 
   async function submit() {
     if (busy) return; // double-submit guard
-    const problem = validateDirectCreate(d);
+    const problem = validateDirectCreate(d, canPickPartner);
     if (problem) { setErr(problem); return; }
     // Past dates stay LEGAL (historical / backfilled bookings) but are almost always a typo —
     // confirm once instead of hard-blocking. end >= start is enforced by validateDirectCreate.
@@ -39,7 +47,11 @@ export default function NewDirectReservationForm(props: { partners: { id: string
     setBusy(true); setErr(null);
     try {
       const id = await createDirectReservation({
-        partnerId: d.partnerId, title: d.title || undefined, market: d.market,
+        // Exactly one identity field is sent, chosen by the same flag the screen rendered from —
+        // never both. The action re-decides from the SERVER role and refuses a partnerId it did
+        // not expect, so a tampered payload cannot link a partner this reader may not read.
+        ...(canPickPartner ? { partnerId: d.partnerId } : { partnerName: d.partnerName }),
+        title: d.title || undefined, market: d.market,
         startDate: d.startDate, endDate: d.endDate,
         pax: Math.round(d.pax), foc: Math.round(d.foc) || 0,
         saleCurrency: d.saleCurrency, paxNote: d.paxNote || undefined,
@@ -62,19 +74,31 @@ export default function NewDirectReservationForm(props: { partners: { id: string
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Partner (client) *</span>
-              <select value={d.partnerId} onChange={(e) => set("partnerId", e.target.value)} className={inp + " w-full"}>
-                <option value="">— select partner —</option>
-                {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <span className="mt-1 block text-[11px] text-slate-400">Required. For internal events use your own-company partner record. Partners of your office: {props.officeLabel}.</span>
-              {props.partners.length === 0 && (
-                <span className="mt-1 block rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
-                  Your office has no partners yet — <Link href="/partners" className="font-semibold underline">create the partner</Link> first, then come back here.
-                </span>
-              )}
-            </label>
+            {canPickPartner ? (
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Partner (client) *</span>
+                <select value={d.partnerId} onChange={(e) => set("partnerId", e.target.value)} className={inp + " w-full"}>
+                  <option value="">— select partner —</option>
+                  {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <span className="mt-1 block text-[11px] text-slate-400">Required. For internal events use your own-company partner record. Partners of your office: {props.officeLabel}.</span>
+                {props.partners.length === 0 && (
+                  <span className="mt-1 block rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+                    Your office has no partners yet — <Link href="/partners" className="font-semibold underline">create the partner</Link> first, then come back here.
+                  </span>
+                )}
+              </label>
+            ) : (
+              /* PCL-01 — no picker, and no link to /partners either: that route would refuse this
+                 reader, and offering a door that does not open is worse than not offering one. */
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">{PARTNER_FREE_TEXT_LABEL} *</span>
+                <input value={d.partnerName} onChange={(e) => set("partnerName", e.target.value)}
+                  placeholder="e.g. Wagon Travel Ltd" maxLength={200} className={inp + " w-full"} />
+                <span className="mt-1 block text-[11px] leading-snug text-slate-400">Required. Your office: {props.officeLabel}.</span>
+                <span className="mt-1 block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] leading-snug text-slate-600">{PARTNER_FREE_TEXT_NOTE}</span>
+              </label>
+            )}
 
             <label className="block sm:col-span-2">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Title</span>

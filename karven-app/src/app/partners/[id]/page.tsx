@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { parseTenantConfig } from "@/lib/settings/config";
 import { canAccessOffice, type OfficeNode } from "@/lib/auth/officeScope";
 import PartnerDetailClient from "./PartnerDetailClient";
+import CatalogueDenied from "../CatalogueDenied";
+import { canUsePartnerCatalogue } from "@/lib/partner/catalogueAccess";
 import { canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 
 export const dynamic = "force-dynamic";
@@ -13,15 +15,26 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // PCL-01 — the role decides BEFORE the row is fetched. `select("*")` on this route returns the
+  // entire commercial profile in one object: tier, credit limit, commission, internal notes and
+  // the payment policy. Reading it and then choosing not to render it is not a guard — the row
+  // has already left the database and lives in the response's server memory. So the profile read
+  // moves ahead of it and a refused reader never causes a partner row to be selected at all.
+  // The stripping below (payment terms, credit limit) stays exactly as it was: it protects the
+  // Admin/Master-adjacent cases this gate no longer reaches, and removing it would be a silent
+  // widening of what leaves the server.
+  const { data: prof } = await supabase.from("profile").select("role, office_id, tenant_id").eq("id", user.id).single();
+  const role = (prof?.role as string) ?? "regular";
+  if (!canUsePartnerCatalogue(role)) return <CatalogueDenied />;
+
   const { data: partner } = await supabase.from("partner").select("*").eq("id", id).single();
   if (!partner) notFound();
 
-  const [{ data: contacts }, { data: quotations }, { data: reservations }, { data: brands }, { data: prof }, { data: offices }, { data: ts }, { data: langRows }, { data: cities }, { data: pendingReqs }, { data: reviewRows }] = await Promise.all([
+  const [{ data: contacts }, { data: quotations }, { data: reservations }, { data: brands }, { data: offices }, { data: ts }, { data: langRows }, { data: cities }, { data: pendingReqs }, { data: reviewRows }] = await Promise.all([
     supabase.from("partner_contact").select("*").eq("partner_id", id).order("created_at"),
     supabase.from("quotation").select("id,title,market,start_date,end_date,status,created_at").eq("partner_id", id).order("created_at", { ascending: false }),
     supabase.from("reservation").select("id,code,title,status,start_date,end_date,created_at").eq("partner_id", id).order("created_at", { ascending: false }),
     supabase.from("brand").select("id, name").order("is_default", { ascending: false }).order("name"),
-    supabase.from("profile").select("role, office_id, tenant_id").eq("id", user.id).single(), // S3/LEG-010
     supabase.from("office").select("id, tenant_id, parent_office_id"),                        // F1 office graph
     supabase.from("tenant_settings").select("config").maybeSingle(),                          // global default ladder
     supabase.from("partner_language").select("language_code").eq("partner_id", id).order("language_code"), // S1
@@ -32,7 +45,7 @@ export default async function PartnerDetailPage({ params }: { params: Promise<{ 
 
   // S3 / LEG-010: partner default tiers are managed by Admin (global) or Master over the
   // partner's office TREE — computed server-side with the F1 capability layer (never client role).
-  const role = (prof?.role as string) ?? "regular";
+  // `role` is resolved above, before the catalogue gate; it is the same value, read once.
   const officeNodes: OfficeNode[] = (offices ?? []).map((o) => ({
     id: o.id as string, tenantId: o.tenant_id as string, parentOfficeId: (o.parent_office_id as string | null) ?? null,
   }));
