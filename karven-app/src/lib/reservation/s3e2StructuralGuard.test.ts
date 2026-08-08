@@ -354,10 +354,20 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // On the deadline cell that meant typing "2026" saved four updateHold calls — 0002, 0020, 0202,
     // 2026 — and recomputeOptionRelease rolled each garbage year up to the reservation deadline.
     // Whichever call the server finished last won. The two cells beside it already commit on blur.
+    // DR-C — the end marker was `/></td>`, i.e. "this input is the last thing in its cell". That
+    // was never what this test is about, and it silently stopped being true: DR-C prints a save
+    // mark after each of these inputs, inside the same `<td>`. With the old marker the search
+    // walked past the cell into the next ones and every slice below covered five columns, so the
+    // `onChange=` ban would have been satisfied by a NEIGHBOUR's onChange and passed green while
+    // proving nothing. The boundary is now the input's OWN self-close — the same robust shape
+    // s3e3StructuralGuard and holdsNightsDr1 already use — which is strictly TIGHTER than before
+    // and cannot be widened by anything added after the tag.
     const cell = (label: string) => {
       const at = ui.indexOf(`aria-label="${label}"`);
       expect(at, `the ${label} cell must exist`).toBeGreaterThan(0);
-      return ui.slice(at, ui.indexOf("/></td>", at));
+      const end = ui.indexOf("/>", at);
+      expect(end, `the ${label} input tag must be self-closing`).toBeGreaterThan(at);
+      return ui.slice(at, end + 2);
     };
     for (const label of ["Hotel name", "Rooms held", "Hold release date"]) {
       const c = cell(label);
@@ -571,7 +581,8 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     ] as const) {
       const at = ui.indexOf(`aria-label="${label}"`);
       expect(at, `the ${label} cell must exist`).toBeGreaterThan(0);
-      expect(ui.slice(at, ui.indexOf("/></td>", at)), `${label} must not write when nothing changed`).toContain(guard);
+      // DR-C — same boundary change, same reason as above: the tag's own `/>`, not the cell's end.
+      expect(ui.slice(at, ui.indexOf("/>", at) + 2), `${label} must not write when nothing changed`).toContain(guard);
     }
   });
 

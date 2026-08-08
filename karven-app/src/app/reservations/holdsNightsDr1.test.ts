@@ -144,8 +144,23 @@ describe("PROOF 3 — stay dates travel through the existing action shape only",
 
   it("row edits go through updateHold, on blur, like every other cell", () => {
     const u = U();
-    expect(u).toContain("wrap(() => updateHold(h.id, r.id, { check_in: v }))");
-    expect(u).toContain("wrap(() => updateHold(h.id, r.id, { check_out: v }))");
+    // DR-C — the call is still the SAME action with the SAME patch, and it still travels the hold
+    // wrapper: `holdCell` is a thin shell that names the cell, marks it, and hands the work to
+    // `wrap` unchanged. What moved is only who calls whom, so the pin follows the payload rather
+    // than the wrapper's name — and the next two assertions prove the wrapper is still `wrap` and
+    // has NOT quietly become the money wrapper, which the old literal also happened to cover.
+    expect(u).toContain("holdCell(hKey(\"check_in\"), e.target, h.check_in ?? \"\", () => updateHold(h.id, r.id, { check_in: v }))");
+    expect(u).toContain("holdCell(hKey(\"check_out\"), e.target, h.check_out ?? \"\", () => updateHold(h.id, r.id, { check_out: v }))");
+    // Stated as a RULE inside holdCell's own body, not as one formatted line. A whole-line literal
+    // is what this file's ADDENDUM below already warns about: it breaks on a harmless reformat and
+    // it can stop matching anything at all while still passing green.
+    const at = u.indexOf("const holdCell = (");
+    expect(at, "holdCell must exist").toBeGreaterThan(0);
+    const cellWrapper = u.slice(at, u.indexOf("const optCell = (", at));
+    expect(cellWrapper.length, "the holdCell slice must be bounded").toBeGreaterThan(80);
+    expect(cellWrapper, "the hold cell wrapper must still delegate to `wrap`").toMatch(/return\s+wrap\(/);
+    expect(cellWrapper, "and it must never be moved onto the money wrapper").not.toContain("wrapMoney");
+    expect(u, "a hold write must never be moved onto wrapMoney").not.toMatch(/wrapMoney\([^;]{0,120}updateHold\(/);
     // ADDENDUM — this pin used to be one long literal starting `aria-label="Hold check-in"
     // title="Check-in" defaultValue=…`. MINOR 3 inserts `max=` into that tag, which would have
     // made the literal impossible to match and the negative assertion unfalsifiable while still

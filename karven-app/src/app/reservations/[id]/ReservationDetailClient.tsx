@@ -29,6 +29,11 @@ import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, se
 import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { type HoldWriteOutcome, isHoldWriteOutcome } from "@/lib/reservation/holdOutcome";
+import {
+  CELL_STATE_SPOKEN, CELL_STATE_TEXT, cellKey, cellState, clearCell, holdOutcomeState,
+  isSaveKey, markCell, restoresServerValue, saveOutcomeState,
+  type RowSaveMap, type RowSaveState,
+} from "@/lib/reservation/rowSaveState";
 import { stayLabel, stayNights, sortHoldsByStay } from "@/lib/reservation/holdStay";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
@@ -602,6 +607,76 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   }
   const optField = (id: string, patch: Record<string, unknown>) => wrapMoney(() => updateOptional(id, r.id, patch), UNCONFIRMED_OPTIONAL_EDIT, true);
 
+  /* ── DR-C — THE ROW CELLS STOP SAVING IN SILENCE ──────────────────────────────────────────────
+   *
+   * Both tables below edit IN PLACE: an uncontrolled box, a blur, a server action, and — until
+   * this slice — not one word from the cell itself. Four different outcomes looked identical at
+   * the row (saved · never sent · refused · lost answer), and two of them leave the typed value
+   * sitting there looking exactly like a saved one. On a money screen that value is read back an
+   * hour later as if it were the record.
+   *
+   * The vocabulary, the rules and the wording live in `lib/reservation/rowSaveState.ts`. What
+   * lives here is only WHEN they are applied. The message box above keeps its job unchanged: the
+   * cell mark says what happened to THIS field, the box says what happened to the reservation.
+   *
+   * Keyed by row id and field name, never by position: both tables re-render from server props
+   * after every action on this screen, and a positional key would carry one booking's outcome —
+   * including a refusal that puts a value back — onto a different row the moment a hold is
+   * released or an optional removed.
+   *
+   * No effect, no timer, no clock. A mark is set by the save that earned it and cleared when the
+   * operator returns to that cell. The boxes stay uncontrolled, so an unrelated refresh can
+   * neither wipe an edit in progress nor disturb a mark.
+   */
+  type CellBox = { value: string };
+  const [cellStates, setCellStates] = useState<RowSaveMap>({});
+  const cellSaving = (key: string) => setCellStates((m) => markCell(m, key, "saving"));
+  const cellForget = (key: string) => setCellStates((m) => clearCell(m, key));
+  /** Record the outcome and — on a DECIDED refusal only — put the last confirmed server value
+   *  back in the box. `restoresServerValue` owns that decision so no call site can re-decide it:
+   *  an amber "we do not know" must never overwrite the operator's only copy of what they typed. */
+  const cellSettle = (key: string, el: CellBox | null, previous: string, state: RowSaveState) => {
+    setCellStates((m) => markCell(m, key, state));
+    if (el && restoresServerValue(state)) el.value = previous;
+    return state;
+  };
+  /** A HOLD cell. The write still goes through `wrap`, which keeps the message box, the tone
+   *  rules and the refresh exactly as they were. The cell reads the outcome the way `wrap` reads
+   *  it: the RETURNED hold outcome when there is one, otherwise its boolean — `false` means the
+   *  action threw, and holdActions throws only when the server DECIDED against the write; a lost
+   *  answer is returned as `unconfirmed`, never thrown. */
+  const holdCell = (key: string, el: CellBox | null, previous: string, run: () => Promise<unknown>) => {
+    cellSaving(key);
+    let reported: RowSaveState | null = null;
+    return wrap(async () => { const out = await run(); reported = holdOutcomeState(out); return out; })
+      .then((landed) => cellSettle(key, el, previous, reported ?? (landed ? "saved" : "refused")));
+  };
+  /** An OPTIONAL cell. `optField` is untouched — it is the money wrapper, and it already returns
+   *  the three-state outcome this needs. optionalActions carries no refusal marker by
+   *  construction, so an optional cell can only ever be saved or unconfirmed, and is therefore
+   *  never put back. A block that cannot prove a refusal must not act as though it had one. */
+  const optCell = (id: string, field: string, el: CellBox | null, previous: string, patch: Record<string, unknown>) => {
+    const key = cellKey(id, field);
+    cellSaving(key);
+    return optField(id, patch).then((outcome) => cellSettle(key, el, previous, saveOutcomeState(outcome)));
+  };
+  /** Enter commits, by BLURRING the box — so it travels the same onBlur path as every other
+   *  commit and adds no second write path that could drift from it. */
+  const saveOnEnter = (ev: { key: string; currentTarget: { blur: () => void } }) => { if (isSaveKey(ev.key)) ev.currentTarget.blur(); };
+  const CELL_MARK_TONE: Record<RowSaveState, string> = { saving: "text-slate-500", saved: "text-emerald-700", refused: "text-red-700", unconfirmed: "text-amber-700" };
+  /** The mark under one cell. Nothing at all until that cell has been saved this session, so a
+   *  table nobody has touched stays exactly as quiet as it is today. */
+  const cellMark = (key: string, what?: string) => {
+    const state = cellState(cellStates, key);
+    if (state === null) return null;
+    return (
+      <span className={`mt-0.5 block text-[10px] font-semibold leading-tight ${CELL_MARK_TONE[state]}`}>
+        <span className="sr-only">{what ? `${what}: ` : ""}{CELL_STATE_SPOKEN[state]}</span>
+        <span aria-hidden="true">{what ? `${what} ` : ""}{CELL_STATE_TEXT[state]}</span>
+      </span>
+    );
+  };
+
   const guideCash = props.guideCash ?? [];
   const gBalances = guideBalances(guideCash, props.fx);
   const [gc, setGc] = useState({ guideName: "", kind: "advance", amount: "", currency: "USD" });
@@ -1124,13 +1199,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                         : afterClose === "" ? `\n\nCareful: this is the only hold behind the ${deadlineWord} ${standingDate}. That date stays on the reservation, but no rooms will be held behind it any more.`
                         : afterClose === standingDate ? ""
                         : `\n\nThe ${deadlineWord} then moves from ${standingDate} to ${afterClose}.`;
+                      // DR-C — every mark on this row is addressed by the hold's OWN id, so a
+                      // released or re-sorted table can never move one onto a different booking.
+                      const hKey = (f: string) => cellKey(h.id, f);
                       return (
                       <tr key={h.id} className={`border-t border-slate-100 ${!active ? "text-slate-600 line-through decoration-slate-400" : h.confirmed ? "" : "text-slate-500"}`}>
                         {/* Blur fires on every tab-through, not only after an edit, so an untouched cell
                             used to fire a full round-trip — and on the rooms cell that round-trip now
                             runs the release check. Comparing against the row first makes leaving a
                             field alone cost nothing and, more to the point, never look like a refusal. */}
-                        <td className="py-1 pr-2"><input aria-label="Hotel name" defaultValue={h.hotel_name} disabled={!mayEditHold || !active} onBlur={(e) => { if (e.target.value === h.hotel_name) return; wrap(() => updateHold(h.id, r.id, { hotel_name: e.target.value })); }} className={inp + " w-44 disabled:bg-slate-50 disabled:text-slate-500"} /></td>
+                        <td className="py-1 pr-2"><input aria-label="Hotel name" defaultValue={h.hotel_name} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("hotel_name"))} onKeyDown={saveOnEnter} onBlur={(e) => { if (e.target.value === h.hotel_name) return; holdCell(hKey("hotel_name"), e.target, h.hotel_name, () => updateHold(h.id, r.id, { hotel_name: e.target.value })); }} className={inp + " w-44 disabled:bg-slate-50 disabled:text-slate-500"} />{cellMark(hKey("hotel_name"))}</td>
                         {/* Blank is not zero. The reader this cell used to have (parse the box, fall back to
                             nought) read an emptied box as a deliberate 0, so clearing the cell and merely
                             tabbing out handed the whole allotment back — a hold still on the table, holding
@@ -1167,9 +1245,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                               order to use. Inversion still cannot be written: this check, then
                               parseStayDates on the server, then 0078's own CHECK. */}
                           <div className="flex items-center gap-1">
-                            <input type="date" aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, h.check_out)) { e.target.value = h.check_in ?? ""; return refuse(STAY_DATES_INVERTED_HINT); } wrap(() => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_in"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, h.check_out)) { e.target.value = h.check_in ?? ""; cellSettle(hKey("check_in"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_in"), e.target, h.check_in ?? "", () => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                             <span aria-hidden="true" className="text-slate-400">&rarr;</span>
-                            <input type="date" aria-label="Hold check-out" title="Check-out" defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(h.check_in, v)) { e.target.value = h.check_out ?? ""; return refuse(STAY_DATES_INVERTED_HINT); } wrap(() => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-out" title="Check-out" defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_out"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(h.check_in, v)) { e.target.value = h.check_out ?? ""; cellSettle(hKey("check_out"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_out"), e.target, h.check_out ?? "", () => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                           </div>
                           {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
                               line that makes a split stay readable at a glance without reading two date
@@ -1178,8 +1256,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                           <div className="mt-0.5 text-[11px] text-slate-500">
                             {stayLabel(h)}{stayNights(h) !== null && <span> · {stayNights(h)} night{stayNights(h) === 1 ? "" : "s"}</span>}
                           </div>
+                          {/* DR-C — one mark per date, NAMED, because two boxes share this cell and an
+                              unlabelled tick under them would not say which of the two it belongs to. */}
+                          <div className="flex flex-wrap gap-x-3">{cellMark(hKey("check_in"), "Check-in")}{cellMark(hKey("check_out"), "Check-out")}</div>
                         </td>
-                        <td className="text-right"><input type="number" aria-label="Rooms held" min={1} step={1} defaultValue={h.rooms} disabled={!mayEditHold || !active} onBlur={(e) => { const raw = e.target.value; if (raw === String(h.rooms)) return; const got = readRoomsInput(raw, h.rooms); if (got.problem !== null) { e.target.value = String(h.rooms); refuse(got.problem); return; } const v = got.rooms; if (v === h.rooms) return; wrap(() => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} /></td>
+                        <td className="text-right"><input type="number" aria-label="Rooms held" min={1} step={1} defaultValue={h.rooms} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("rooms"))} onKeyDown={saveOnEnter} onBlur={(e) => { const raw = e.target.value; if (raw === String(h.rooms)) return; const got = readRoomsInput(raw, h.rooms); if (got.problem !== null) { e.target.value = String(h.rooms); cellSettle(hKey("rooms"), null, "", "refused"); refuse(got.problem); return; } const v = got.rooms; if (v === h.rooms) return; holdCell(hKey("rooms"), e.target, String(h.rooms), () => updateHold(h.id, r.id, { rooms: v })); }} className={inp + " w-16 text-right disabled:bg-slate-50 disabled:text-slate-500"} />{cellMark(hKey("rooms"))}</td>
                         {/* S3e-3 — SNG / DBL / TWN / DBL+EXB / TRPL is what an operator actually says to
                             a hotel, so it belongs on the line rather than buried in a note. The picker is
                             built from the SAME list the server validates against, so it can never offer a
@@ -1190,12 +1271,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             unexpected stored value visible instead of folding it into "Other". */}
                         <td className="pr-2 no-underline">
                           {mayEditHold && active ? (
-                            <select aria-label="Hold room type" defaultValue={holdRoomTypeValue(h.room_type)} onChange={(e) => { if (e.target.value === holdRoomTypeValue(h.room_type)) return; wrap(() => updateHold(h.id, r.id, { room_type: e.target.value })); }} className={inp + " w-[5.5rem]"}>
+                            <select aria-label="Hold room type" defaultValue={holdRoomTypeValue(h.room_type)} onChange={(e) => { if (e.target.value === holdRoomTypeValue(h.room_type)) return; holdCell(hKey("room_type"), e.target, holdRoomTypeValue(h.room_type), () => updateHold(h.id, r.id, { room_type: e.target.value })); }} className={inp + " w-[5.5rem]"}>
                               {HOLD_ROOM_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                             </select>
                           ) : (
                             <span className="text-xs font-semibold">{holdRoomTypeLabel(h.room_type)}</span>
                           )}
+                          {cellMark(hKey("room_type"))}
                         </td>
                         {/* onBlur, NOT onChange. A date input fires `change` on EVERY keystroke once its three
                             segments are filled, so typing the year 2026 would save four holds updates in a row —
@@ -1203,7 +1285,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             The two cells to the left already commit on blur; this one now matches them.
                             No `title` here either: it would only ever be set while the input is disabled, and a
                             disabled control fires no mouse events — the visible caption below the table says it. */}
-                        <td><input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} disabled={!mayExtendHold || !active} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; wrap(() => updateHold(h.id, r.id, { release_date: v })); }} className={inp + " disabled:bg-slate-50 disabled:text-slate-500"} /></td>
+                        <td><input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} disabled={!mayExtendHold || !active} onFocus={() => cellForget(hKey("release_date"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; holdCell(hKey("release_date"), e.target, h.release_date ?? "", () => updateHold(h.id, r.id, { release_date: v })); }} className={inp + " disabled:bg-slate-50 disabled:text-slate-500"} />{cellMark(hKey("release_date"))}</td>
                         {/* Un-ticking a hold the hotel has ALREADY confirmed is a release wearing a
                             checkbox: holdGuards.unholdAction maps {confirmed:false} on a binding row to
                             the `release` right, so the server bounces it for a Regular. A live-looking
@@ -1602,17 +1684,27 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               <tbody>
                 {optionals.map((o) => {
                   const e = optionalEcon(o);
+                  // DR-C — by the optional's OWN id. This table is re-rendered straight from server
+                  // props after every action on the screen, so a positional key would slide a mark
+                  // onto a neighbouring optional the moment one is removed.
+                  const oKey = (f: string) => cellKey(o.id, f);
                   return (
                     <tr key={o.id} className={`border-t border-slate-100 ${e.runs ? "" : "text-slate-500"}`}>
-                      <td className="py-1 pr-2"><input defaultValue={o.name} onBlur={(ev) => optField(o.id, { name: ev.target.value })} className={inp + " w-40"} /></td>
+                      {/* DR-C — the eight editable cells report their own outcome. `optField` is
+                          unchanged and still does the writing; `optCell` only names the cell, marks it
+                          and reads the outcome back. There is no refused branch here on purpose:
+                          optionalActions carries no refusal marker by construction, so this block can
+                          only ever be saved or unconfirmed — and an unconfirmed save must leave the
+                          typed value exactly where the operator can still see it. */}
+                      <td className="py-1 pr-2"><input defaultValue={o.name} onFocus={() => cellForget(oKey("name"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "name", ev.target, String(o.name ?? ""), { name: ev.target.value })} className={inp + " w-40"} />{cellMark(oKey("name"))}</td>
                       <td><select defaultValue={o.channel} onChange={(ev) => optField(o.id, { channel: ev.target.value })} className={inp + " w-32"}><option value="on_site">On-site (cash)</option><option value="operator_sold">Operator-sold</option></select></td>
-                      <td><input type="number" step="any" defaultValue={o.price_pp} onBlur={(ev) => optField(o.id, { price_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} /></td>
-                      <td><input type="number" step="any" defaultValue={o.cost_pp} onBlur={(ev) => optField(o.id, { cost_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} /></td>
-                      <td><input defaultValue={o.currency} onBlur={(ev) => optField(o.id, { currency: ev.target.value })} className={inp + " w-14"} /></td>
-                      <td><input type="number" defaultValue={o.min_pax} onBlur={(ev) => optField(o.id, { min_pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
-                      <td><input type="number" defaultValue={o.pax} onBlur={(ev) => optField(o.id, { pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
-                      <td><input type="number" step="any" defaultValue={o.guide_pct} onBlur={(ev) => optField(o.id, { guide_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
-                      <td><input type="number" step="any" defaultValue={o.tl_pct} onBlur={(ev) => optField(o.id, { tl_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} /></td>
+                      <td><input type="number" step="any" defaultValue={o.price_pp} onFocus={() => cellForget(oKey("price_pp"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "price_pp", ev.target, String(o.price_pp), { price_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} />{cellMark(oKey("price_pp"))}</td>
+                      <td><input type="number" step="any" defaultValue={o.cost_pp} onFocus={() => cellForget(oKey("cost_pp"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "cost_pp", ev.target, String(o.cost_pp), { cost_pp: parseFloat(ev.target.value) || 0 })} className={inp + " w-20 text-right"} />{cellMark(oKey("cost_pp"))}</td>
+                      <td><input defaultValue={o.currency} onFocus={() => cellForget(oKey("currency"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "currency", ev.target, String(o.currency ?? ""), { currency: ev.target.value })} className={inp + " w-14"} />{cellMark(oKey("currency"))}</td>
+                      <td><input type="number" defaultValue={o.min_pax} onFocus={() => cellForget(oKey("min_pax"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "min_pax", ev.target, String(o.min_pax), { min_pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} />{cellMark(oKey("min_pax"))}</td>
+                      <td><input type="number" defaultValue={o.pax} onFocus={() => cellForget(oKey("pax"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "pax", ev.target, String(o.pax), { pax: parseInt(ev.target.value) || 0 })} className={inp + " w-14 text-right"} />{cellMark(oKey("pax"))}</td>
+                      <td><input type="number" step="any" defaultValue={o.guide_pct} onFocus={() => cellForget(oKey("guide_pct"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "guide_pct", ev.target, String(o.guide_pct), { guide_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} />{cellMark(oKey("guide_pct"))}</td>
+                      <td><input type="number" step="any" defaultValue={o.tl_pct} onFocus={() => cellForget(oKey("tl_pct"))} onKeyDown={saveOnEnter} onBlur={(ev) => optCell(o.id, "tl_pct", ev.target, String(o.tl_pct), { tl_pct: parseFloat(ev.target.value) || 0 })} className={inp + " w-14 text-right"} />{cellMark(oKey("tl_pct"))}</td>
                       <td className="text-right font-semibold tabular-nums text-[#1b2c46]">{showProfit ? (e.runs ? `${o.currency} ${e.profit.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : "below min") : "—"}</td>
                       <td className="text-right"><button onClick={() => confirmWrapMoney(`Remove the optional "${(o.name || "Optional").slice(0, 60)}"?`, () => deleteOptional(o.id, r.id), UNCONFIRMED_OPTIONAL_DELETE)} disabled={busy} className="text-xs text-slate-500 hover:text-red-600" aria-label="Remove">✕</button></td>
                     </tr>
