@@ -533,7 +533,10 @@ describe("DR-C · nothing else moved", () => {
     // PCL-01 owns 0079 (partner catalogue lockdown) and is registered here by name. DR-C itself
     // still contributes no SQL, which is what this test exists to say; an unnamed 0079+ fails.
     expect(migs.filter((f) => Number(f.slice(0, 4)) > 78).sort(), "DR-C adds no migration")
-      .toEqual(["0079_partner_catalogue_lockdown.sql"]);
+      .toEqual([
+        "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT DR-C.
+        "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT DR-C.
+      ]);
     for (const ddl of ["alter table", "create table", "create policy", "drop column"])
       for (const [name, src] of [["ReservationDetailClient.tsx", ui], ["rowSaveState.ts", mod]] as const)
         expect(src.toLowerCase(), `${name} must carry no DDL`).not.toContain(ddl);

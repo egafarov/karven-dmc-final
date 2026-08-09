@@ -229,6 +229,9 @@ describe("Pack C — app-only: zero new migrations", () => {
     // above 0078 is named, and one that is not named still fails under this pack's heading.
     void highest;
     const above = migs.filter((f) => Number(f.slice(0, 4)) > 78).sort();
-    expect(above, "Pack C is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
+    expect(above, "Pack C is app-only — it must add no migration").toEqual([
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT Pack C.
+      "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT Pack C.
+    ]);
   });
 });
