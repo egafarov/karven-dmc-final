@@ -86,8 +86,11 @@ export type LinkDecision =
 export const LINK_NOT_PERMITTED =
   "You may not link a partner record to this booking. Ask your Admin or office Master.";
 
+/** NIT-1 — this used to end "— ask your Admin", which described a remedy that does not exist:
+ *  nothing in KARVEN changes or unlinks a partner once a booking names one, for an Admin or for
+ *  anyone else. Sending the reader to a person who also cannot do it is worse than saying so. */
 export const LINK_ALREADY_LINKED =
-  "This booking is already linked to a partner. Changing which partner a booking belongs to is not done here — ask your Admin.";
+  "This booking is already linked to a partner. KARVEN cannot yet change or remove that link.";
 
 export const LINK_NO_PARTNER_CHOSEN =
   "Choose a partner to link.";
@@ -108,6 +111,26 @@ export const LINK_PARTNER_NOT_AVAILABLE =
 export const LINK_PARTNER_OTHER_OFFICE =
   "That partner belongs to another office than this booking. Pick a partner from the booking's own office.";
 
+/* ── READ / WRITE FAILURES POINT AT THE RIGHT PROBLEM (MINOR-3) ──────────────────────────────
+ * All three of these used to return LINK_PARTNER_NOT_AVAILABLE, which sent the operator to look
+ * at the partner they had just picked from a list — the one thing that was demonstrably fine.
+ * A misleading message is worse than a vague one: it spends the reader's time in the wrong place.
+ * Each now names the step that actually failed, still without a table, a code or a driver word,
+ * and the behaviour stays fail-closed: nothing is written on any of these paths. */
+
+/** The reservation itself could not be read. */
+export const LINK_BOOKING_UNAVAILABLE =
+  "KARVEN could not open this booking just now. Nothing was changed. Reload the page and try again.";
+
+/** The live-invoice probe failed. This is the one that MUST stay fail-closed: continuing without
+ *  knowing whether an invoice exists could link a booking whose invoice is already issued. */
+export const LINK_INVOICE_CHECK_FAILED =
+  "KARVEN could not check whether this booking already has an invoice, so it did not link the partner. Nothing was changed. Reload the page and try again.";
+
+/** The UPDATE itself came back with a decided error. Nothing was written. */
+export const LINK_WRITE_FAILED =
+  "KARVEN could not link the partner. Nothing was changed. Reload the page and try again, or ask your Admin.";
+
 /** The row moved under us — someone linked it between the check and the write. Says nothing was
  *  changed, which the optimistic `partner_id IS NULL` guard on the UPDATE makes true. */
 export const LINK_RACED =
@@ -116,6 +139,35 @@ export const LINK_RACED =
 /** Confirmation. Names the consequence the operator came here for. */
 export const LINK_SAVED =
   "Partner linked. Invoices issued from now on will carry this partner's number.";
+
+/* ── THE CONFIRMATION STEP (MINOR-2) ─────────────────────────────────────────────────────────
+ * Linking is IRREVERSIBLE in this product: once a booking names a partner, `linkDecision` refuses
+ * every further attempt and no unlink exists. A one-click select-then-Link on a row of badges is
+ * not a proportionate way to make a one-way decision, so the write is now gated behind an explicit
+ * confirmation that states three things — WHICH partner, WHAT changes downstream, and that it
+ * cannot be undone here. */
+
+/** The heading of the confirm step. */
+export const LINK_CONFIRM_TITLE = "Link this partner?";
+
+/**
+ * The confirmation sentence, naming the partner the operator actually picked.
+ *
+ * The NAME is quoted verbatim from the record rather than paraphrased, because the whole point of
+ * the step is to let someone catch that they chose the wrong row in a list of similar companies.
+ * A blank or missing name would make the prompt meaningless, so it falls back to wording that is
+ * still true rather than rendering `Link this booking to ""?`.
+ */
+export function linkConfirmPrompt(partnerName: unknown): string {
+  const name = typeof partnerName === "string" ? partnerName.trim() : "";
+  const who = name ? `“${name}”` : "the partner you selected";
+  return `Link this booking to ${who}? Invoices issued from now on will use ${name ? name + "’s" : "that partner’s"} number and details. This screen cannot change or remove the link afterwards.`;
+}
+
+/** The confirm button. Says what it does, not "OK". */
+export const LINK_CONFIRM_ACTION = "Yes, link this partner";
+/** The way out. */
+export const LINK_CONFIRM_CANCEL = "Keep the typed name";
 
 /**
  * May this partner be linked to this booking?

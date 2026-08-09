@@ -10,6 +10,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { updateHeaderFields } from "../headerActions";
 import { linkReservationPartner } from "../linkPartnerActions";
+import {
+  linkConfirmPrompt, LINK_CONFIRM_TITLE, LINK_CONFIRM_ACTION, LINK_CONFIRM_CANCEL,
+} from "@/lib/partner/linkPartner";
 import { HEADER_SAVED, HEADER_SAVE_UNCONFIRMED, headerFieldMessage, type HeaderField } from "@/lib/reservation/headerSave";
 
 export type HeaderFlag = { level: "red" | "amber"; text: string };
@@ -93,6 +96,9 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
   const [linking, setLinking] = useState(false);
   const [linkMsg, setLinkMsg] = useState<string | null>(null);
   const [linkOk, setLinkOk] = useState(false);
+  // MINOR-2 — the write is IRREVERSIBLE (linkDecision refuses every later attempt and no unlink
+  // exists), so it sits behind an explicit confirm step that names the chosen partner.
+  const [linkConfirming, setLinkConfirming] = useState(false);
 
   // A-005 — SAVES ARE QUEUED, NEVER DROPPED AND NEVER CONCURRENT.
   //
@@ -138,6 +144,14 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
   // themselves to the FIRST `} catch {` and the FIRST `} finally {` in this file; putting a second
   // try/catch above runSave silently re-pointed them at the wrong function, so they still passed
   // while asserting nothing about the path they were written for. Order is load-bearing.
+  /** Step one: nothing is written. It only moves the control into its confirm state. */
+  function askLinkConfirm() {
+    if (linking) return;
+    if (!linkId) { setLinkOk(false); setLinkMsg("Choose a partner to link."); return; }
+    setLinkMsg(null); setLinkConfirming(true);
+  }
+
+  /** Step two: the write. Reachable only from the confirm panel. */
   async function doLinkPartner() {
     if (linking) return; // one in flight at a time
     if (!linkId) { setLinkOk(false); setLinkMsg("Choose a partner to link."); return; }
@@ -146,7 +160,7 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
       const res = await linkReservationPartner(h.reservationId, linkId);
       setLinkOk(res.ok);
       setLinkMsg(res.ok ? res.data : res.message);
-      if (res.ok) { setLinkOpen(false); router.refresh(); }
+      if (res.ok) { setLinkOpen(false); setLinkConfirming(false); router.refresh(); }
     } catch {
       // The action returns its refusals as data, so reaching here means the answer was LOST, not
       // that a rule said no — and a lost answer may have committed. Say that, rather than
@@ -188,6 +202,24 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
                 className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-500 hover:border-[#16a9c7] hover:text-[#0c6f84]">
                 Link partner record
               </button>
+            ) : linkConfirming ? (
+              /* MINOR-2 — the confirm step. It names the partner, states what changes downstream,
+                 and says plainly that this screen cannot undo it. Nothing has been written yet. */
+              <span role="group" aria-label={LINK_CONFIRM_TITLE}
+                className="inline-flex max-w-md flex-wrap items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5">
+                <span className="block w-full text-[11px] font-semibold text-amber-900">{LINK_CONFIRM_TITLE}</span>
+                <span className="block w-full text-[11px] leading-snug text-amber-800">
+                  {linkConfirmPrompt((h.linkablePartners ?? []).find((p) => p.id === linkId)?.name)}
+                </span>
+                <button type="button" onClick={doLinkPartner} aria-busy={linking}
+                  className="rounded bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-amber-700">
+                  {linking ? "Linking…" : LINK_CONFIRM_ACTION}
+                </button>
+                <button type="button" onClick={() => setLinkConfirming(false)}
+                  className="rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-semibold text-amber-900">
+                  {LINK_CONFIRM_CANCEL}
+                </button>
+              </span>
             ) : (
               <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
                 <select value={linkId} onChange={(e) => setLinkId(e.target.value)}
@@ -196,9 +228,9 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
                   <option value="">— choose a partner —</option>
                   {(h.linkablePartners ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
-                <button type="button" onClick={doLinkPartner} aria-busy={linking}
+                <button type="button" onClick={askLinkConfirm}
                   className="rounded bg-[#16a9c7] px-2 py-0.5 text-xs font-semibold text-white hover:bg-[#1391ab]">
-                  {linking ? "Linking…" : "Link"}
+                  Link
                 </button>
                 <button type="button" onClick={() => { setLinkOpen(false); setLinkMsg(null); }}
                   className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">

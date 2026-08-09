@@ -34,6 +34,8 @@ import {
   LINK_NOT_PERMITTED, LINK_ALREADY_LINKED, LINK_NO_PARTNER_CHOSEN,
   LINK_INVOICE_SENT, LINK_INVOICE_DRAFT, LINK_PARTNER_NOT_AVAILABLE,
   LINK_PARTNER_OTHER_OFFICE, LINK_RACED, LINK_SAVED,
+  LINK_BOOKING_UNAVAILABLE, LINK_INVOICE_CHECK_FAILED, LINK_WRITE_FAILED,
+  linkConfirmPrompt, LINK_CONFIRM_TITLE, LINK_CONFIRM_ACTION, LINK_CONFIRM_CANCEL,
 } from "../../lib/partner/linkPartner";
 import { PARTNER_CATALOGUE_ROLES, canUsePartnerCatalogue } from "../../lib/partner/catalogueAccess";
 import { normalizePaymentSnapshot } from "../../lib/partner/payment";
@@ -56,6 +58,7 @@ const LOCKED_OUT = ["finance", "supervisor", "regular"] as const;
 const AUTHORED = [
   LINK_NOT_PERMITTED, LINK_ALREADY_LINKED, LINK_NO_PARTNER_CHOSEN, LINK_INVOICE_SENT,
   LINK_INVOICE_DRAFT, LINK_PARTNER_NOT_AVAILABLE, LINK_PARTNER_OTHER_OFFICE, LINK_RACED, LINK_SAVED,
+  LINK_BOOKING_UNAVAILABLE, LINK_INVOICE_CHECK_FAILED, LINK_WRITE_FAILED,
 ];
 
 const at = (src: string, needle: string): number => {
@@ -193,13 +196,52 @@ describe("PCL-02 §2 — the sentences", () => {
     expect(/[.!]$/.test(s)).toBe(true);
   });
 
-  it("an out-of-scope partner and a non-existent one read IDENTICALLY", () => {
-    // Otherwise the refusal is an oracle: try ids until the wording changes and you have learned
-    // which partners exist outside your offices.
+  /* REVISOR MINOR-1 — ANTI-ENUMERATION. The behaviour was already right; nothing pinned it, so a
+   * later "let's be more helpful" edit could have split the two cases apart without a red test.
+   * These four make the property load-bearing. */
+
+  it("the ONE not-available path is `!p`, and it returns LINK_PARTNER_NOT_AVAILABLE", () => {
+    const c = stripTs(action);
+    // `p` is the result of the caller-scoped partner read. Out-of-scope and invented both arrive
+    // here as a null row, and there is exactly one branch, so they cannot diverge.
+    expect(c).toContain('if (!p) return refused("NOT_PERMITTED", LINK_PARTNER_NOT_AVAILABLE);');
+    // counted at the RETURN sites, not across the file — the import naturally mentions it once
+    const uses = (c.match(/refused\([^)]*LINK_PARTNER_NOT_AVAILABLE\)/g) ?? []).length;
+    expect(uses, "exactly one site, so there is nothing to diverge from").toBe(1);
+    // and it must not be reached through a second, differently-worded branch on the same read
+    const between = c.slice(at(c, 'from("partner")'), at(c, "if (p.office_id !== r.office_id)"));
+    expect((between.match(/return refused\(/g) ?? []).length).toBe(1);
+  });
+
+  it("the partner read cannot distinguish absent from out-of-scope in the first place", () => {
+    const c = stripTs(action);
+    // `.maybeSingle()` yields null for both; `.single()` would produce a DIFFERENT error object
+    // for "no rows" than for a policy miss, which is exactly the oracle this must not have.
+    expect(c).toContain('.eq("id", partnerId).maybeSingle();');
+    expect(c).not.toContain('.eq("id", partnerId).single();');
+    // and the read's own error is never inspected — inspecting it would reintroduce the split
+    expect(c).not.toMatch(/const \{ data: p, error: [a-z]+ \}/);
+  });
+
+  it("NO authored sentence anywhere says a partner does not exist", () => {
+    // Asserted across EVERY sentence this slice can show, not just the one — a new message that
+    // leaks existence is the regression being prevented, and it would not be added to the old one.
+    const EXISTENCE_LEAKS = [
+      /does not exist/i, /doesn'?t exist/i, /not found/i, /no such partner/i, /unknown partner/i,
+      /invalid partner/i, /no partner with/i, /never existed/i, /wrong id/i, /bad id/i,
+    ];
+    for (const s of AUTHORED) {
+      for (const leak of EXISTENCE_LEAKS) {
+        expect(`${leak} in "${s}": ${leak.test(s)}`).toBe(`${leak} in "${s}": false`);
+      }
+    }
+  });
+
+  it("the not-available sentence points at SCOPE, and offers the list as the way forward", () => {
     expect(LINK_PARTNER_NOT_AVAILABLE).toMatch(/not available in your offices/i);
-    expect(LINK_PARTNER_NOT_AVAILABLE).not.toMatch(/does not exist|not found|unknown id/i);
-    const uses = (stripTs(action).match(/LINK_PARTNER_NOT_AVAILABLE/g) ?? []).length;
-    expect(uses, "the same sentence must serve every not-available path").toBeGreaterThanOrEqual(3);
+    expect(LINK_PARTNER_NOT_AVAILABLE).toMatch(/pick one from the list/i);
+    // it must not hint at the id at all — echoing it back is its own small oracle
+    expect(LINK_PARTNER_NOT_AVAILABLE).not.toMatch(/\bid\b/i);
   });
 
   it("the draft-invoice refusal names the real, tested operator path", () => {
@@ -226,6 +268,154 @@ describe("PCL-02 §2 — the sentences", () => {
     for (const s of AUTHORED) {
       expect(`${s}: ${/existing invoices? will|already[- ]issued invoices? will be/i.test(s)}`).toBe(`${s}: false`);
     }
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   2b · THE ADDENDUM — MINOR-2 (confirm), MINOR-3 (right failure), NIT-1 (no false remedy)
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PCL-02 addendum §2b — confirmation, correct failures, honest wording", () => {
+  /* MINOR-2 — an irreversible write behind an explicit confirmation. */
+
+  it("the confirm prompt names the partner the operator actually picked", () => {
+    const p = linkConfirmPrompt("Wagon Travel Ltd");
+    expect(p).toContain("Wagon Travel Ltd");
+    // the point of the step is catching the wrong row in a list of similar names, so the name is
+    // quoted verbatim rather than paraphrased
+    expect(p).toMatch(/“Wagon Travel Ltd”/);
+  });
+
+  it("the confirm prompt states what changes downstream, and that it cannot be undone here", () => {
+    const p = linkConfirmPrompt("ACME");
+    expect(p).toMatch(/invoices issued from now on/i);
+    expect(p).toMatch(/number and details/i);
+    expect(p).toMatch(/cannot change or remove the link/i);
+  });
+
+  it("the confirm prompt stays true when the name is missing, rather than rendering an empty quote", () => {
+    for (const blank of ["", "   ", null, undefined, 42, {}]) {
+      const p = linkConfirmPrompt(blank);
+      expect(p).not.toMatch(/““|””|to “”/);
+      expect(p).toMatch(/the partner you selected/i);
+      expect(p).toMatch(/that partner’s number and details/i);
+      expect(p).toMatch(/cannot change or remove the link/i);
+    }
+  });
+
+  it("the write is reachable ONLY from the confirm step", () => {
+    const ui = stripTs(headerUi);
+    // step one opens the confirm panel and writes nothing
+    expect(ui).toContain("function askLinkConfirm()");
+    expect(ui).toContain("setLinkConfirming(true);");
+    const ask = ui.slice(at(ui, "function askLinkConfirm()"), at(ui, "async function doLinkPartner()"));
+    expect(ask, "the first step must not call the action").not.toContain("linkReservationPartner");
+    // the picker's Link button goes to the confirm step, never straight to the write
+    expect(ui).toContain("onClick={askLinkConfirm}");
+    // and the only onClick that performs the write lives in the confirm panel
+    const confirmPanel = ui.slice(at(ui, "linkConfirming ? ("), at(ui, "            ) : ("));
+    expect(confirmPanel).toContain("onClick={doLinkPartner}");
+    expect(confirmPanel).toContain("LINK_CONFIRM_ACTION");
+    expect(confirmPanel).toContain("linkConfirmPrompt(");
+  });
+
+  it("the confirm step still adds no `disabled`, and keeps the handler's double-submit guard", () => {
+    expect(headerUi).not.toMatch(/disabled\s*=/);
+    const handler = headerUi.slice(at(headerUi, "async function doLinkPartner()"), at(headerUi, "function save(field: HeaderField"));
+    expect(handler).toContain("if (linking) return;");
+    // and the confirm-step opener is guarded too, so a mid-flight click cannot reopen it
+    const ask = headerUi.slice(at(headerUi, "function askLinkConfirm()"), at(headerUi, "async function doLinkPartner()"));
+    expect(ask).toContain("if (linking) return;");
+  });
+
+  it("the confirm panel offers a way out that does not write", () => {
+    const ui = stripTs(headerUi);
+    const confirmPanel = ui.slice(at(ui, "linkConfirming ? ("), at(ui, "            ) : ("));
+    expect(confirmPanel).toContain("onClick={() => setLinkConfirming(false)}");
+    expect(confirmPanel).toContain("LINK_CONFIRM_CANCEL");
+    expect(LINK_CONFIRM_CANCEL).toMatch(/keep the typed name/i);
+    expect(LINK_CONFIRM_TITLE).toMatch(/link this partner\?/i);
+    expect(LINK_CONFIRM_ACTION).toMatch(/yes, link this partner/i);
+  });
+
+  it("this slice still implements no unlink and no change-partner", () => {
+    // MINOR-2 asks the copy to SAY the link cannot be changed here; that claim is only honest
+    // while it is true, so the absence is asserted rather than assumed.
+    for (const [name, src] of [
+      ["linkPartnerActions.ts", stripTs(action)],
+      ["ReservationHeader.tsx", stripTs(headerUi)],
+    ] as const) {
+      for (const forbidden of ["unlink", "Unlink", "changePartner", "partner_id: null"]) {
+        expect(`${name}/${forbidden}: ${src.includes(forbidden)}`).toBe(`${name}/${forbidden}: false`);
+      }
+    }
+  });
+
+  /* MINOR-3 — each failure names the step that actually failed. */
+
+  it("a reservation read failure does NOT blame the partner", () => {
+    const c = stripTs(action);
+    expect(c).toContain('if (er) return refused("READ_FAILED", LINK_BOOKING_UNAVAILABLE);');
+    expect(LINK_BOOKING_UNAVAILABLE).toMatch(/could not open this booking/i);
+    expect(LINK_BOOKING_UNAVAILABLE).not.toMatch(/partner/i);
+  });
+
+  it("an invoice-probe failure does NOT blame the partner, and stays fail-closed", () => {
+    const c = stripTs(action);
+    expect(c).toContain('if (ei) return refused("READ_FAILED", LINK_INVOICE_CHECK_FAILED);');
+    expect(LINK_INVOICE_CHECK_FAILED).toMatch(/could not check whether this booking already has an invoice/i);
+    expect(LINK_INVOICE_CHECK_FAILED).toMatch(/did not link the partner/i);
+    expect(LINK_INVOICE_CHECK_FAILED).toMatch(/nothing was changed/i);
+    // fail-closed in code, not just in prose: the refusal precedes the write
+    expect(at(c, "if (ei) return refused")).toBeLessThan(at(c, 'from("reservation")\n    .update({'));
+  });
+
+  it("a write failure does NOT blame the partner either", () => {
+    const c = stripTs(action);
+    expect(c).toContain('if (eu) return refused("WRITE_REFUSED", LINK_WRITE_FAILED);');
+    expect(LINK_WRITE_FAILED).toMatch(/could not link the partner/i);
+    expect(LINK_WRITE_FAILED).toMatch(/nothing was changed/i);
+  });
+
+  it("the three failure sentences are distinct from each other and from the scope refusal", () => {
+    const four = [LINK_BOOKING_UNAVAILABLE, LINK_INVOICE_CHECK_FAILED, LINK_WRITE_FAILED, LINK_PARTNER_NOT_AVAILABLE];
+    expect(new Set(four).size, "a shared sentence is what MINOR-3 was about").toBe(4);
+  });
+
+  it("the 0080 trigger's own raise text can never reach the operator", () => {
+    // It names offices and a record type; the action answers with its own neutral sentence.
+    const c = stripTs(action);
+    expect(c).not.toContain("PARTNER_BINDING_NOT_VISIBLE");
+    // `upfront.message` / `decision.message` are the module's OWN authored sentences, so a blanket
+    // ".message" ban would forbid the right thing. What must never be read is a DRIVER error's
+    // message — the three error bindings in this file.
+    for (const driverErr of ["er.message", "ei.message", "eu.message", "error.message"]) {
+      expect(`${driverErr}: ${c.includes(driverErr)}`).toBe(`${driverErr}: false`);
+    }
+    expect(c).not.toMatch(/new Error\(\s*e[a-z]*\./);
+    for (const s of AUTHORED) expect(s).not.toContain("PARTNER_BINDING_NOT_VISIBLE");
+  });
+
+  /* NIT-1 — no sentence offers a remedy the product cannot perform. */
+
+  it("the already-linked refusal no longer sends the reader to someone who also cannot help", () => {
+    expect(LINK_ALREADY_LINKED).not.toMatch(/ask your admin/i);
+    expect(LINK_ALREADY_LINKED).toMatch(/cannot yet change or remove that link/i);
+  });
+
+  it("no sentence promises an unlink or a partner change", () => {
+    const FALSE_REMEDIES = [
+      /ask (?:your )?admin to (?:change|unlink|relink)/i,
+      /can be (?:changed|unlinked|relinked)/i,
+      /(?:change|unlink) it later/i,
+      /an admin can (?:change|unlink|remove)/i,
+    ];
+    for (const s of AUTHORED.concat([linkConfirmPrompt("ACME")])) {
+      for (const bad of FALSE_REMEDIES) {
+        expect(`${bad} in "${s}": ${bad.test(s)}`).toBe(`${bad} in "${s}": false`);
+      }
+    }
+    // LINK_NOT_PERMITTED may still name Admin/Master: for THAT refusal they really can act.
+    expect(LINK_NOT_PERMITTED).toMatch(/ask your admin or office master/i);
   });
 });
 

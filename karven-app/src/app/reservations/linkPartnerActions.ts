@@ -18,6 +18,7 @@ import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
 import {
   linkDecision,
   LINK_PARTNER_NOT_AVAILABLE, LINK_PARTNER_OTHER_OFFICE, LINK_RACED, LINK_SAVED,
+  LINK_BOOKING_UNAVAILABLE, LINK_INVOICE_CHECK_FAILED, LINK_WRITE_FAILED,
 } from "@/lib/partner/linkPartner";
 
 /**
@@ -44,15 +45,18 @@ export async function linkReservationPartner(
     .from("reservation")
     .select("id, tenant_id, office_id, partner_id, partner_name")
     .eq("id", reservationId).single();
-  if (er) return refused("READ_FAILED", LINK_PARTNER_NOT_AVAILABLE);
+  // MINOR-3 — the BOOKING could not be read. Saying "partner not available" here sent the reader
+  // to inspect the partner they had just picked from a list, which was the one thing that was fine.
+  if (er) return refused("READ_FAILED", LINK_BOOKING_UNAVAILABLE);
 
   // 3 — the one live (non-cancelled) invoice, if any. Same definition the issue path uses.
   const { data: inv, error: ei } = await supabase
     .from("invoice").select("status, number")
     .eq("reservation_id", reservationId).neq("status", "cancelled").maybeSingle();
   // A failed probe is NOT "no invoice": continuing would risk linking a booking whose invoice is
-  // already issued. It precedes every write here, so nothing was changed.
-  if (ei) return refused("READ_FAILED", LINK_PARTNER_NOT_AVAILABLE);
+  // already issued. It precedes every write here, so nothing was changed — and the sentence now
+  // names THAT check rather than blaming the partner (MINOR-3).
+  if (ei) return refused("READ_FAILED", LINK_INVOICE_CHECK_FAILED);
 
   // 4 — the full decision, on real values this time.
   const decision = linkDecision({
@@ -99,7 +103,10 @@ export async function linkReservationPartner(
     .eq("id", reservationId)
     .is("partner_id", null)
     .select("id");
-  if (eu) return refused("WRITE_REFUSED", LINK_PARTNER_NOT_AVAILABLE);
+  // MINOR-3 — a failed WRITE is not a missing partner either. The 0080 trigger's own refusal also
+  // lands here; it is answered with this neutral sentence rather than its raise text, which names
+  // offices and a record type an operator cannot act on.
+  if (eu) return refused("WRITE_REFUSED", LINK_WRITE_FAILED);
   if (!upd?.length) return refused("WRITE_REFUSED", LINK_RACED);
 
   revalidatePath(`/reservations/${reservationId}`);
