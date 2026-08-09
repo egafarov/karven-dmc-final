@@ -536,6 +536,7 @@ describe("DR-C · nothing else moved", () => {
       .toEqual([
         "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT DR-C.
         "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT DR-C.
+        "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT DR-C.
       ]);
     for (const ddl of ["alter table", "create table", "create policy", "drop column"])
       for (const [name, src] of [["ReservationDetailClient.tsx", ui], ["rowSaveState.ts", mod]] as const)

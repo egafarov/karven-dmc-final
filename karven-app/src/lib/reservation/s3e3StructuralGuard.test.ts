@@ -40,6 +40,7 @@ describe("S3e-3 is APP-ONLY — it adds no migration", () => {
     expect(files.filter((f) => Number(f.slice(0, 4)) > 78).sort()).toEqual([
       "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3e-3.
       "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT S3e-3.
+      "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3e-3.
     ]);
     for (const f of files) {
       expect(f, `unexpected S3e-3 migration ${f}`).not.toMatch(/s3e[_-]?3|refresh|row[_-]?edit/i);
