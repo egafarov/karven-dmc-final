@@ -8,6 +8,7 @@ import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable }
 import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
+import { draftedNotYetVisible, holdsDraftPendingText } from "@/lib/reservation/holdsDraftPending";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
 import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
@@ -525,12 +526,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // of hotels to go and ask about, not held space. That has to be said in the same breath as the
   // count, because every other surface reads a hold as space that is actually standing, and the add
   // form beside this button refuses a 0-room hold outright.
+  //   PFR-E1-B — the count is REMEMBERED, so the table below cannot go on claiming to be empty over
+  // a draft that has already landed. Only a positive count: `createDefaultHolds` returns 0 both for
+  // "the booking names no hotel" and for "it already has holds", and neither is a row on its way.
+  // Set INSIDE the callback, so a throw — a refusal, a lost answer — never reaches it and the empty
+  // state stays honest on every path that is not a confirmed success. `wrap` clears it again at the
+  // start of the next action, which is what stops a later delete-all from inheriting this state.
+  const [draftedHolds, setDraftedHolds] = useState<number | null>(null);
   const draftHolds = () => wrap(async () => {
     const n = await createDefaultHolds(r.id);
     setMsg(n
       ? `Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting. Enter the rooms, then confirm with the hotel.`
       : "Nothing to draft — the booking does not name a hotel yet. Add a hold by hand below.");
+    if (n > 0) setDraftedHolds(n);
   });
+  /** True only in the impossible-looking state this slice exists to remove: a confirmed draft, and
+   *  a table still showing nothing. Derived every render from the two live values, never stored. */
+  const holdsDraftPending = draftedNotYetVisible(draftedHolds, holds.length);
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COMMISSION_ADD);
@@ -801,8 +813,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *
    *  So: false means "it threw" — a decided refusal, painted red. True means "it did not throw",
    *  and nothing more; ask the outcome what actually happened. */
+  //  PFR-E1-B — the drafted-count memory is cleared on the line below, with the message it belongs
+  //  to. Every action on this screen that can change the hold table runs through `wrap` (delete
+  //  goes through confirmWrap, which calls it), so an operator who drafts and later removes every
+  //  line gets "No holds yet." back rather than a pending sentence about a draft that is long gone.
+  //  This note sits ABOVE the signature on purpose: DR-B's guard reads the first 260 characters
+  //  after each wrapper opener to prove the message is cleared before anything runs, and four lines
+  //  of prose inside the body pushed that statement out of the window it inspects.
   async function wrap(fn: () => Promise<unknown>): Promise<boolean> {
-    setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false);
+    setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false); setDraftedHolds(null);
     let landed = true;
     // REFRESH IN `finally`, not after a successful await. Server actions are not transactional, so a
     // failure can arrive AFTER the row was already written — a hold saves, then the reservation-level
@@ -1162,7 +1181,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   {r.status === "option" && holdSum.belowThreshold && r.market !== "individual" && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">⚠ {holdSum.confirmedRooms} confirmed room(s) — below the 10-room group threshold</span>}
                   {holdSum.isGroup && <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Group · {holdSum.confirmedRooms} rooms</span>}
                   {holdSum.releasedRooms > 0 && <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{holdSum.releasedRooms} room(s) released</span>}
-                  {holds.length === 0 && mayAddHold && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
+                  {/* PFR-E1-B — hidden while a confirmed draft is still on its way. The button used
+                      to be safe to leave up because it only existed when the reservation had none;
+                      once the table can be empty over holds that DO exist, that stops being true.
+                      Pressing it again writes nothing (createDefaultHolds is idempotent) but it
+                      answers "the booking does not name a hotel yet" — a second false sentence, on
+                      a booking that just named two. Nothing is lost by hiding it: the row below now
+                      says what happened, and the button returns the moment the rows do. */}
+                  {holds.length === 0 && mayAddHold && !holdsDraftPending && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
                 </div>
               </div>
               <div className="overflow-x-auto">
@@ -1351,7 +1377,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                         a short row would leave a ragged gap where the table ought to be empty.
                         "yet" belongs to a booking that still has a future — on a cancelled or
                         archived one the honest statement is that none was ever recorded. */}
-                    {holds.length === 0 && <tr><td colSpan={8} className="py-2 text-center text-slate-500">{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</td></tr>}
+                    {/* PFR-E1-B — the empty state may not assert emptiness over a draft it has been
+                        told succeeded. `holdsDraftPending` is true only in that one state, and the
+                        sentence it swaps in says what happened, that it is saved, and what to do if
+                        the rows still do not arrive. It is not an error: nothing failed, so it wears
+                        the amber "not yet confirmed on screen" tone this screen already uses for
+                        landed-but-unshown, never the red of a refusal. */}
+                    {holds.length === 0 && <tr><td colSpan={8} className="py-2 text-center text-slate-500">{holdsDraftPending
+                      ? <span role="status" className="font-semibold text-amber-800">{holdsDraftPendingText(draftedHolds ?? 0)}</span>
+                      : <>{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</>}</td></tr>}
                   </tbody>
                 </table>
               </div>

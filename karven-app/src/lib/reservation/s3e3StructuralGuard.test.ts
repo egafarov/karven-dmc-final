@@ -125,7 +125,17 @@ describe("read-only means read-only — for a role AND for a closed reservation"
   });
   it("nothing that WRITES is offered without the right behind it", () => {
     expect(section).toContain("{mayAddHold && (");                       // the whole add form
-    expect(section).toContain("{holds.length === 0 && mayAddHold && <button"); // draft from booking
+    // Draft from booking. Was the whole literal `{holds.length === 0 && mayAddHold && <button`.
+    // PFR-E1-B added a FURTHER conjunct (`!holdsDraftPending`) so the button steps aside while a
+    // confirmed draft is still on its way — a restriction, never a relaxation. The claim this test
+    // makes is "the control is behind the right", so it is now stated that way: whatever the gate
+    // grows, it must still contain both the emptiness test and `mayAddHold`, and it must still be
+    // a `&&` chain that ends at the button. Dropping `mayAddHold` fails exactly as before.
+    const draftGate = section.slice(section.indexOf("{holds.length === 0 &&"), section.indexOf("<button onClick={draftHolds}"));
+    expect(draftGate, "draft from booking is gated at all").not.toBe("");
+    expect(draftGate, "…on the empty table").toContain("holds.length === 0 &&");
+    expect(draftGate, "…and on the right").toContain("mayAddHold &&");
+    expect(draftGate.trim().endsWith("&&"), "the gate reaches the button as one && chain").toBe(true);
     expect(section).toContain("{active && mayReleaseHold && <button");
     expect(section).toContain("{active && mayCancelHold && <button");
     expect(section).toContain("{mayDeleteHold && <button");
