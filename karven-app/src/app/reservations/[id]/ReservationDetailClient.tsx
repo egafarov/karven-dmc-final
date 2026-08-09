@@ -452,6 +452,14 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // may sit under a reassuring chip.
   const deadlineDiverged = !manualDeadline && (holdSum.derivedRelease ?? "") !== (r.option_release_date ?? "");
   const [hd, setHd] = useState({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });
+  // PFR-F2 — DERIVED, never stored. The add row has to answer while the operator is still looking
+  // at the two boxes, so the question "does this pair read backwards?" is asked on every render
+  // from the values themselves. A useState mirror would need clearing in four places (both date
+  // onChanges, the clear-on-landed reset, and the unconfirmed branch that deliberately does NOT
+  // clear) and the first one forgotten leaves a red sentence standing over a stay that is now fine.
+  // The same pure predicate the click guard and the row editor already use — one reading, three
+  // callers, so they cannot drift.
+  const addStayInverted = stayDatesInverted(hd.checkIn, hd.checkOut);
   // Clear the form when the row LANDED — not when the action merely resolved. A recompute failure
   // rejects the promise while the hold is already in the table, so clearing inside the wrapped
   // callback (the pattern every other add-form here uses) left the values on screen under a message
@@ -1348,6 +1356,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 </table>
               </div>
               {mayAddHold && (
+                <>
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <input aria-label="New hold hotel" placeholder="Hotel" value={hd.hotelName} onChange={(e) => setHd({ ...hd, hotelName: e.target.value })} className={inp + " w-44"} />
                   {/* DR-1 — the stay is asked for HERE, next to the hotel, because the hotel's answer
@@ -1374,8 +1383,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                        start date and is deliberately withheld when that anchor has already passed,
                        because inventing an already-overdue deadline is worse than none. */
                     : <span className="text-xs text-slate-500">Release date is suggested from the booking dates where one can be — Supervisor or above can set it explicitly.</span>}
-                  <button onClick={addHd} disabled={busy || !hd.hotelName.trim()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add hold</button>
+                  <button onClick={addHd} disabled={busy || !hd.hotelName.trim() || addStayInverted} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7] disabled:opacity-50">+ Add hold</button>
                 </div>
+                {/* PFR-F2 — THE REASON, beside the controls, the moment the pair reads backwards.
+                    A grey button is not an explanation. Worse, disabling it makes the refusal that
+                    `addHd` already carries unreachable: it is written for the click, and there is
+                    no click. The alpha tester met exactly that — a dead button and no cause.
+                    So the sentence is rendered from STATE, not from an event, and it is the HINT
+                    rather than the bare refusal, because a message that only says "no" leaves the
+                    operator to work out unaided which end of the stay to move. It is the same
+                    sentence the row editor above already shows, taken from the same constant, so
+                    the two doors into the same mistake cannot start saying different things.
+                    role="alert" so it is announced when it appears — a disabled button cannot take
+                    focus, so aria-describedby on the button would never be read out. */}
+                {addStayInverted && (
+                  <p role="alert" className="mt-1 text-xs font-semibold text-red-700">⛔ {STAY_DATES_INVERTED_HINT}</p>
+                )}
+                </>
               )}
               {/* S3e-3 — ONE idea per line. This was a single paragraph of six sentences, and the
                   people who have to act on it are reading English as a second or third language;
