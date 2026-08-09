@@ -232,6 +232,7 @@ describe("Pack C — app-only: zero new migrations", () => {
     expect(above, "Pack C is app-only — it must add no migration").toEqual([
       "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT Pack C.
       "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT Pack C.
+      "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT Pack C.
     ]);
   });
 });

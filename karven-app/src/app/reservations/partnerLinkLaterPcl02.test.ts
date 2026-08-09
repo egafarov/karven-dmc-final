@@ -724,7 +724,14 @@ describe("PCL-02 §7 — you may not bind a partner you cannot see", () => {
 
   it("is the only migration this slice adds", () => {
     const files = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(files.filter((f) => Number(f.slice(0, 4)) > 79).sort()).toEqual(["0080_partner_binding_visibility.sql"]);
+    // Was the bare "nothing above 0079 but 0080". SEC-01 legitimately took 0081, so this becomes
+    // a REGISTER in the same style as the other slice guards: every file above 0079 is named with
+    // its owning slice. A SECOND migration from PCL-02 would still be unnamed here and still fail,
+    // which is the entire claim this test makes.
+    expect(files.filter((f) => Number(f.slice(0, 4)) > 79).sort()).toEqual([
+      "0080_partner_binding_visibility.sql", // PCL-02 — this slice's one and only migration.
+      "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT PCL-02.
+    ]);
   });
 });
 
