@@ -25,6 +25,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3e-2.
       "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT S3e-2.
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3e-2.
+      "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT S3e-2.
     ]);
     // The ceiling assertion is retired in favour of the register above: it said the same thing
     // less precisely, and it is the half that cannot survive ANY legitimate migration — which the

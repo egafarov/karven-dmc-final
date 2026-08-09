@@ -58,6 +58,7 @@ describe("S3c-1 structural guard — additive, app-only, owner-office gated, NO 
       "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT S3c-1.
       "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT S3c-1.
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3c-1.
+      "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT S3c-1.
     ]);
   });
 });

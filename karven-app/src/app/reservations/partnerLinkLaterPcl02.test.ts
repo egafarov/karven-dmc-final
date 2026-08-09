@@ -731,6 +731,7 @@ describe("PCL-02 §7 — you may not bind a partner you cannot see", () => {
     expect(files.filter((f) => Number(f.slice(0, 4)) > 79).sort()).toEqual([
       "0080_partner_binding_visibility.sql", // PCL-02 — this slice's one and only migration.
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT PCL-02.
+      "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT PCL-02.
     ]);
   });
 });
