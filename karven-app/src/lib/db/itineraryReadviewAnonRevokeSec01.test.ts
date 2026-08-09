@@ -318,13 +318,21 @@ describe("SEC-01 §6 — the only caller is a signed-in server action", () => {
    7 · SEC-01 ADDS EXACTLY ONE MIGRATION
    ────────────────────────────────────────────────────────────────────────── */
 describe("SEC-01 §7 — one migration, registered", () => {
-  it("exactly one file exists above 0080, and it is this fix", () => {
-    expect(migrations().filter((f) => Number(f.slice(0, 4)) > 80)).toEqual([FIX]);
+  it("SEC-01 owns exactly one file above 0080 — every other one is registered by name", () => {
+    // Was the bare "0081 is the only file above 0080". SEC-02 legitimately took 0082, so this
+    // becomes a REGISTER in the same house style as the other slice guards: name every file above
+    // 0080 with its owning slice. A SECOND migration from SEC-01 would still be unnamed and still
+    // fail, which is the entire claim this test makes.
+    expect(migrations().filter((f) => Number(f.slice(0, 4)) > 80)).toEqual([
+      FIX,                                    // SEC-01 — this slice's one and only migration.
+      "0082_old_write_rpcs_anon_revoke.sql",  // SEC-02 — anon revoke on the four write RPCs. NOT SEC-01.
+    ]);
   });
 
-  it("the numbering is continuous and 0081 is the ceiling", () => {
+  it("the numbering has no duplicates, and SEC-01 did not raise the ceiling past its register", () => {
     const nums = migrations().map((f) => Number(f.slice(0, 4)));
-    expect(Math.max(...nums)).toBe(81);
+    const registered = migrations().filter((f) => Number(f.slice(0, 4)) > 80).map((f) => Number(f.slice(0, 4)));
+    expect(Math.max(...nums)).toBe(Math.max(...registered));
     expect(new Set(nums).size).toBe(nums.length);
   });
 });
