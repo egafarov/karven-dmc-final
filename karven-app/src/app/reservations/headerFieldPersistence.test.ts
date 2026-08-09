@@ -314,7 +314,14 @@ describe("the heavy revalidatePath coupling is gone, matching serviceLineActions
     expect(block, "the refresh is INSIDE it, so it also runs on the path that threw").toContain("router.refresh();");
     expect(block, "…and so is the busy reset").toContain("setSaving(null);");
     // The refresh must not ALSO sit outside the try/finally, which is how a mutant moved it.
-    expect((u.match(/router\.refresh\(\);/g) ?? []).length, "exactly one refresh in this component").toBe(1);
+    // Scoped to the FIELD-SAVE function rather than the whole file. The claim was always "the
+    // field save refreshes once, and does not ALSO refresh outside its try/finally" — counting
+    // the file worked only while runSave was the sole thing here. PCL-02 added a separate
+    // one-shot action (doLinkPartner) that legitimately refreshes on success, and a bare `toBe(2)`
+    // would have stopped saying anything about where runSave's refresh lives.
+    const runSaveBody = u.slice(u.indexOf("async function runSave("), u.indexOf("async function doLinkPartner("));
+    expect(runSaveBody.length, "runSave still precedes the link handler").toBeGreaterThan(0);
+    expect((runSaveBody.match(/router\.refresh\(\);/g) ?? []).length, "exactly one refresh on the field-save path").toBe(1);
     // And the day plan's caller has always refreshed in its own `finally` (`wrap`).
     expect(code(RAW("app/reservations/[id]/ReservationDetailClient.tsx")))
       .toContain("finally { startRefresh(() => { router.refresh(); }); setSaving(false); }");

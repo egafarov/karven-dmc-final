@@ -24,6 +24,7 @@ import RoomingHoldsAdvisory from "./RoomingHoldsAdvisory";
 import { reconcileRoomingVsHolds, type ReconHold } from "@/lib/reservation/roomingReconciliation";
 import type { HeaderData } from "./ReservationHeader";
 import { isRoomingReceived } from "./supplierAssignmentPanelModel";
+import { showLinkControl } from "@/lib/partner/linkPartner";
 import DirectServicesPanel from "./DirectServicesPanel";
 import DirectDraftBar from "./DirectDraftBar";
 import type { ServiceLineRow } from "../serviceLineActions";
@@ -37,7 +38,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   if (!user) redirect("/login");
 
   const { data: r } = await supabase
-    .from("reservation").select("id, code, title, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days, return_home_date").eq("id", id).single();
+    .from("reservation").select("id, code, title, partner_id, partner_name, market, status, start_date, end_date, option_release_date, brand_id, office_id, quotation_id, snapshot, selected_tier_label, selected_tier_pax, selected_tier_foc, expected_pax, expected_foc, expected_pax_note, rooming_status, actual_pax, actual_foc, room_mix, held_rooms_summary, block_log, released_rooms_note, sales_stage, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days, return_home_date").eq("id", id).single();
   if (!r) notFound();
   // PERF (no behavior change): every read that depends only on `id`/`user` is fetched in ONE parallel
   // batch instead of ~14 sequential round-trips. Identical queries, identical results; only the wire
@@ -127,6 +128,18 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const moneyEditable = canEditMoney((prof?.role as string) ?? "regular", r.status as string, r.start_date as string | null, today);
   const showProfit = canSeeProfit((prof?.role as string) ?? "regular");
   const blackouts = blackoutsForRange((allBlackouts ?? []) as Blackout[], r.start_date, r.end_date);
+
+  // PCL-02 — the link-partner repair control. `showLinkControl` answers from the ROLE and the
+  // booking's current binding, and only then is the catalogue queried. The query is GUARDED, not
+  // merely ordered: for anyone else it is never issued, so no partner name reaches this page's
+  // RSC payload — the same rule PCL-01 applies to /quote and /reservations/new. It is also
+  // narrowed to the booking's own office, because that is the only office the action will accept
+  // a partner from, and offering a choice the server would refuse is worse than offering none.
+  const canLinkPartner = showLinkControl((prof?.role as string) ?? "regular", (r.partner_id as string | null) ?? null);
+  const { data: linkablePartnerRows } = canLinkPartner
+    ? await supabase.from("partner").select("id, name")
+        .eq("office_id", r.office_id as string).eq("status", "active").order("name")
+    : { data: [] as { id: string; name: string }[] };
 
   // Direct reservations (0073): revenue comes from service lines. Fetched ONLY when the
   // reservation is direct (quotation_id IS NULL) — quote-based pages issue ZERO extra queries,
@@ -256,6 +269,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     status: r.status as string,
     statusLabel: RESERVATION_LABEL[r.status as ReservationStatus] ?? (r.status as string),
     partner: (r.partner_name as string | null) ?? "—",
+    canLinkPartner,
+    linkablePartners: (linkablePartnerRows ?? []).map((p) => ({ id: p.id as string, name: p.name as string })),
     market: r.market as string,
     title: r.title as string,
     dates: formatDMYRange(r.start_date as string | null, r.end_date as string | null),

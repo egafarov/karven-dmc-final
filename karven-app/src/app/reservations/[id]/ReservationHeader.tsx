@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { updateHeaderFields } from "../headerActions";
+import { linkReservationPartner } from "../linkPartnerActions";
 import { HEADER_SAVED, HEADER_SAVE_UNCONFIRMED, headerFieldMessage, type HeaderField } from "@/lib/reservation/headerSave";
 
 export type HeaderFlag = { level: "red" | "amber"; text: string };
@@ -20,6 +21,11 @@ export type HeaderData = {
   status: string;
   statusLabel: string;
   partner: string;
+  /** PCL-02 — the repair control's inputs, all decided on the SERVER.
+   *  `linkablePartners` arrives EMPTY unless the reader may link, so the control has nothing to
+   *  show even if the flag were ignored; the flag is what decides whether it renders at all. */
+  canLinkPartner?: boolean;
+  linkablePartners?: { id: string; name: string }[];
   market: string;
   title: string;
   dates: string;            // "2026-11-08 → 2026-11-11" or "—"
@@ -78,6 +84,16 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
   const [arr, setArr] = useState(h.flightsArrival);
   const [dep, setDep] = useState(h.flightsDeparture);
 
+  // PCL-02 — the link-partner repair control keeps its own state, deliberately separate from the
+  // header's queued field saves: this is a one-shot operation, not an on-blur field, and it must
+  // not interleave with them or share their message line. The handler itself is defined BELOW the
+  // field-save code on purpose — see the note there.
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkId, setLinkId] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [linkMsg, setLinkMsg] = useState<string | null>(null);
+  const [linkOk, setLinkOk] = useState(false);
+
   // A-005 — SAVES ARE QUEUED, NEVER DROPPED AND NEVER CONCURRENT.
   //
   // `onBlur` fires as focus LEAVES a field, so tabbing Route → Arrival → Departure starts three
@@ -118,6 +134,30 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
     }
   }
 
+  // PCL-02 — DEFINED HERE, BELOW runSave, ON PURPOSE. Two guards on the field-save path anchor
+  // themselves to the FIRST `} catch {` and the FIRST `} finally {` in this file; putting a second
+  // try/catch above runSave silently re-pointed them at the wrong function, so they still passed
+  // while asserting nothing about the path they were written for. Order is load-bearing.
+  async function doLinkPartner() {
+    if (linking) return; // one in flight at a time
+    if (!linkId) { setLinkOk(false); setLinkMsg("Choose a partner to link."); return; }
+    setLinking(true); setLinkMsg(null);
+    try {
+      const res = await linkReservationPartner(h.reservationId, linkId);
+      setLinkOk(res.ok);
+      setLinkMsg(res.ok ? res.data : res.message);
+      if (res.ok) { setLinkOpen(false); router.refresh(); }
+    } catch {
+      // The action returns its refusals as data, so reaching here means the answer was LOST, not
+      // that a rule said no — and a lost answer may have committed. Say that, rather than
+      // inviting a retry that could link twice.
+      setLinkOk(false);
+      setLinkMsg("KARVEN could not confirm whether the partner was linked. Reload the page and check before trying again.");
+    } finally {
+      setLinking(false);
+    }
+  }
+
   function save(field: HeaderField, patch: { route?: string; flightsArrival?: string; flightsDeparture?: string }) {
     if (!h.editable) return;
     chain.current = chain.current.then(() => runSave(field, patch));
@@ -132,6 +172,45 @@ export default function ReservationHeader({ h }: { h: HeaderData }) {
         <span className={`rounded px-2 py-0.5 text-xs font-bold uppercase ${STATUS_STYLE[h.status] ?? "bg-slate-100 text-slate-600"}`}>{h.statusLabel}</span>
         <span className="font-mono text-xs text-slate-500">{h.code}</span>
         <span className="text-sm font-semibold text-slate-700">{h.partner}</span>
+        {/* PCL-02 — the repair control. Deliberately quiet: one link that opens one select, only
+            on a booking that has no partner record and only for a reader who may link. It is not
+            a catalogue browser and must never become one.
+
+            NOTHING IN IT IS `disabled`. PR #113 removed disabled-mid-save from this header because
+            disabling a control under the operator's cursor moves focus to the body and loses their
+            place; two suites now guard the whole FILE against it in any spelling. The double-submit
+            protection lives in the handler (`if (linking) return`) — which is the guarantee that
+            actually mattered — and the button only reports the state. */}
+        {h.canLinkPartner && (
+          <span className="print:hidden">
+            {!linkOpen ? (
+              <button type="button" onClick={() => { setLinkOpen(true); setLinkMsg(null); }}
+                className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-500 hover:border-[#16a9c7] hover:text-[#0c6f84]">
+                Link partner record
+              </button>
+            ) : (
+              <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                <select value={linkId} onChange={(e) => setLinkId(e.target.value)}
+                  aria-label="Partner record to link"
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-800 focus:border-[#16a9c7] focus:outline-none">
+                  <option value="">— choose a partner —</option>
+                  {(h.linkablePartners ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <button type="button" onClick={doLinkPartner} aria-busy={linking}
+                  className="rounded bg-[#16a9c7] px-2 py-0.5 text-xs font-semibold text-white hover:bg-[#1391ab]">
+                  {linking ? "Linking…" : "Link"}
+                </button>
+                <button type="button" onClick={() => { setLinkOpen(false); setLinkMsg(null); }}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">
+                  Cancel
+                </button>
+              </span>
+            )}
+            {linkMsg && (
+              <span className={`ml-1.5 text-xs ${linkOk ? "text-emerald-700" : "text-red-700"}`} role="status">{linkMsg}</span>
+            )}
+          </span>
+        )}
         <span className="text-xs text-slate-500">· {h.market}</span>
         {h.phase && <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{h.phase}</span>}
         {h.releaseLabel && h.releaseLevel && h.releaseLevel !== "ok" && (

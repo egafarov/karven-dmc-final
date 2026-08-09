@@ -513,7 +513,10 @@ describe("CC-26 · app-only", () => {
     // PCL-01 took 0079 for the partner catalogue lockdown — registered here by name, exactly as
     // this comment anticipated. Anything else above 0078 still fails.
     const above = files.filter((f) => /^00(79|8\d|9\d)/.test(f)).sort();
-    expect(above, "CC-26 is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
+    expect(above, "CC-26 is app-only — it must add no migration").toEqual([
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT CC-26.
+      "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT CC-26.
+    ]);
     expect(files).toContain("0078_reservation_hold_lines.sql");
   });
 

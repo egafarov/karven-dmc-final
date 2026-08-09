@@ -138,6 +138,9 @@ describe("Pack A — app-only: zero new migrations", () => {
     // file above 0078 rather than by asserting the ceiling never moves. An unregistered 0079+
     // still fails here, which is the only thing this test was ever protecting.
     const above = migs.filter((f) => Number(f.slice(0, 4)) > 78).sort();
-    expect(above, "Pack A is app-only — it must add no migration").toEqual(["0079_partner_catalogue_lockdown.sql"]);
+    expect(above, "Pack A is app-only — it must add no migration").toEqual([
+      "0079_partner_catalogue_lockdown.sql", // PCL-01 — partner catalogue RLS. NOT Pack A.
+      "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT Pack A.
+    ]);
   });
 });
