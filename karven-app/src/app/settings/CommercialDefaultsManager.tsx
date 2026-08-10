@@ -53,6 +53,29 @@ export default function CommercialDefaultsManager({ leaders, tiers, canEdit }: {
         <div>
           <div className="mb-1 text-xs font-semibold uppercase text-slate-500">Default pricing tiers (markup ladder)</div>
           <p className="mb-2 text-xs text-slate-500">The same group size can appear more than once as different <b>transport options</b> — e.g. <b>10+1 Midi</b> and <b>10+1 Sprinter</b> are one 10+1 group, not two separate tiers. The label names the transport option; the vehicle changes the price.</p>
+          {/* SETTINGS-COMMERCIAL-01 — visible column headers for the ladder editor. The two
+              money columns previously relied on placeholder text, which disappears the moment a
+              value is typed, so a filled ladder showed two unexplained numeric fields. Wording and
+              order mirror the quote builder's own tier table, so an operator reads the same column
+              names in both screens. Each header cell repeats its input's width class EXACTLY, so
+              the headers sit over their own columns. Hidden below `md`: the editor row is ~586px
+              wide and starts wrapping under a ~676px viewport, where a fixed header row would no
+              longer line up with anything — the per-field aria-labels below still name every
+              control there. aria-hidden because every input already carries its own aria-label,
+              so this row is decoration for the eye only.
+              Font size is 10px, not the quote table's 11px, and that is measured rather than
+              taste: the longest header is 70.3px wide at 11px in the widest common UI fallback,
+              inside a 72px content box — 1.7px of slack, i.e. an overflow into the neighbouring
+              header on any machine with a slightly wider font. At 10px the worst case is 8.1px
+              of slack. Widening the column instead would have moved the inputs, which this task
+              must not do. */}
+          <div aria-hidden="true" className="mb-1 hidden items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500 md:flex">
+            <span className="w-40 shrink-0 pl-2">Label</span>
+            <span className="w-20 shrink-0 pr-2 text-right">Pax</span>
+            <span className="w-28 shrink-0 pl-2">Vehicle</span>
+            <span className="w-20 shrink-0 whitespace-nowrap pr-2 text-right">Markup %</span>
+            <span className="w-24 shrink-0 whitespace-nowrap pr-2 text-right">Markup / PP</span>
+          </div>
           <div className="space-y-2">
             {rows.map((r, i) => (
               <div key={i} className="flex flex-wrap items-center gap-2">
