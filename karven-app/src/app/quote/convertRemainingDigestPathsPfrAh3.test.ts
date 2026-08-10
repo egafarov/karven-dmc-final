@@ -106,6 +106,17 @@ describe("PFR-AH3 §2 — no refusal or failure reaches the hold seeder", () => 
     }
   });
 
+  it("NIT-2 — the Won-failure path revalidates the same three routes as success", () => {
+    // The reservation EXISTS on this path, so the partner page is as stale as the other two.
+    const b = convert();
+    const at = b.indexOf("if (eu) {");
+    expect(at).toBeGreaterThan(-1);
+    const block = b.slice(at, b.indexOf('return { kind: "converted_not_marked_won", code };'));
+    expect(block).toContain('revalidatePath("/quotations");');
+    expect(block).toContain('revalidatePath("/reservations");');
+    expect(block).toContain("if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);");
+  });
+
   it("the Won failure returns without seeding — the success path was not reached", () => {
     const b = convert();
     const at = b.indexOf("if (eu) {");

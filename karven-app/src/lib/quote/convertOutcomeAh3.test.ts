@@ -111,8 +111,37 @@ describe("PFR-AH3 · the Won-update failure never hides a real booking", () => {
   it("tells the operator NOT to convert again — the expensive mistake here", () => {
     expect(t).toContain("Do not convert it again.");
   });
-  it("names the one manual fix", () => {
-    expect(t).toContain("set it to Won by hand");
+
+  // MINOR-1 (Revisor, PR #139). This assertion used to read "names the one manual fix" and pinned
+  // "set it to Won by hand" — an instruction the app makes IMPOSSIBLE. Q_NEXT in lib/quote/status
+  // lists no source status with `won` as a target ("won is reached only via convert, not manual"),
+  // so the dropdown never offers Won and isValidQuotationTransition rejects a forced call. The pin
+  // is therefore INVERTED: the sentence must never send an operator hunting for that control.
+  it("never offers a manual Won — the state machine does not allow one", () => {
+    const low = t.toLowerCase();
+    for (const impossible of [
+      "set it to won by hand", "set it to won", "mark it as won yourself",
+      "change the status to won", "set the status to won", "mark the quotation won",
+    ]) {
+      expect(low, `impossible instruction: "${impossible}"`).not.toContain(impossible);
+    }
+    expect(low, "no 'by hand' fix of any wording survives here").not.toContain("by hand");
+  });
+
+  it("names the action that DOES exist — an Admin review", () => {
+    expect(t).toContain("ask your Admin to review its status");
+    expect(t, "and it still tells them to refresh first").toContain("refresh this page");
+  });
+});
+
+/** MINOR-1 regression: the impossible instruction must not come back anywhere in this module. */
+describe("PFR-AH3 · no sentence in the module promises a manual Won", () => {
+  it("checked across every kind's rendered message", () => {
+    for (const r of ALL) {
+      const low = convertQuotationMessage(r, OK).toLowerCase();
+      expect(low, `${r.kind}`).not.toContain("by hand");
+      expect(low, `${r.kind}`).not.toContain("set it to won");
+    }
   });
 });
 

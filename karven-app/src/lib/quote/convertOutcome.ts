@@ -137,11 +137,18 @@ export const CONVERT_CREATION_UNCONFIRMED =
   + "two bookings.";
 
 /** The reservation exists; only the quotation's own status did not move. Names the booking so the
- *  operator can see it is real, and never suggests converting again. */
+ *  operator can see it is real, and never suggests converting again.
+ *
+ *  IT MUST NOT OFFER A MANUAL "set it to Won" — that instruction was here and it was impossible.
+ *  `Q_NEXT` in lib/quote/status.ts lists no source status with `won` as a target ("won is reached
+ *  only via convert, not manual"), so the status dropdown never offers Won and
+ *  `isValidQuotationTransition` rejects a forced call. Telling an operator to do it would send them
+ *  hunting for a control that does not exist — the same defect class as the archived-adjustment
+ *  sentence CC-26 had to rewrite. The honest next step is an Admin review. */
 export function convertedNotMarkedWonText(code: string): string {
   return `Reservation ${code} was created, but this quotation could not be marked as Won. `
-    + "The booking is real — refresh this page, and if the quotation still does not show as Won, "
-    + "set it to Won by hand. Do not convert it again.";
+    + "The booking is real — refresh this page. If the quotation still does not show as Won, "
+    + "ask your Admin to review its status. Do not convert it again.";
 }
 
 /** THE mapping, total over the union. A `default` branch is deliberately absent: a new kind must

@@ -363,8 +363,11 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // success path was not reached, and the reservation still carries its own "Draft from booking"
   // button for whoever resolves the quotation afterwards.
   if (eu) {
+    // NIT-2 — the reservation EXISTS on this path, so the partner page is as stale as the other
+    // two. Same three revalidates as the success path below, for the same reason.
     revalidatePath("/quotations");
     revalidatePath("/reservations");
+    if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);
     return { kind: "converted_not_marked_won", code };
   }
 
