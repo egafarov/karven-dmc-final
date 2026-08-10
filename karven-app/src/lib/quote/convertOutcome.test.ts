@@ -15,20 +15,26 @@ const FORBIDDEN = [
   "permission denied", "stack", "server components", "Error:",
 ];
 
-describe("PFR-AH2 · the union is exactly three answers", () => {
-  it("names all three kinds, in reading order", () => {
-    expect(CONVERT_QUOTATION_KINDS).toEqual(["converted", "already_converted", "not_convertible"]);
+describe("PFR-AH2 · the three answers this slice introduced", () => {
+  // PFR-AH3 widened the union from three kinds to eight when it converted the four remaining
+  // throw/digest paths. This assertion used to read "the union is exactly three answers"; the part
+  // it still owns is that AH2's OWN three exist, are first, and are still worded. The full union
+  // and its totality are asserted in convertOutcomeAh3.test.ts.
+  it("names AH2's three kinds, still first and in reading order", () => {
+    expect([...CONVERT_QUOTATION_KINDS].slice(0, 3))
+      .toEqual(["converted", "already_converted", "not_convertible"]);
   });
   it("is frozen, so a caller cannot append a fourth at runtime", () => {
     expect(Object.isFrozen(CONVERT_QUOTATION_KINDS)).toBe(true);
   });
-  it("the mapping is TOTAL — every kind produces a usable sentence", () => {
+  it("each of AH2's three kinds produces a usable sentence", () => {
     const all: ConvertQuotationResult[] = [
       { kind: "converted", reservationId: "r1" },
       { kind: "already_converted", code: "R-260810-AB12" },
       { kind: "not_convertible", status: "lost" },
     ];
-    expect(all.map((r) => r.kind).sort()).toEqual([...CONVERT_QUOTATION_KINDS].sort());
+    // Totality over the WHOLE union moved to convertOutcomeAh3.test.ts when AH3 widened it.
+    for (const k of all.map((r) => r.kind)) expect(CONVERT_QUOTATION_KINDS).toContain(k);
     for (const r of all) {
       const t = convertQuotationMessage(r, OK);
       expect(t, `${r.kind} must be worded`).toBeTruthy();

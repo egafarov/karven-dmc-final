@@ -46,8 +46,10 @@ const convert = () => {
 describe("PFR-AH2 §1 — the action answers instead of throwing", () => {
   it("the signature carries the discriminated result, not a bare id", () => {
     expect(Q()).toContain("export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<ConvertQuotationResult> {");
+    // PFR-AH3 added the VALUE `databaseAnswered` to this import when it widened the union; the
+    // half this pin owns — that the TYPE comes from the shared module — is unchanged.
     expect(Q(), "and the type comes from the shared module")
-      .toContain('import { type ConvertQuotationResult } from "@/lib/quote/convertOutcome";');
+      .toMatch(/import \{ type ConvertQuotationResult[^}]*\} from "@\/lib\/quote\/convertOutcome";/);
   });
 
   it("the STALE-TAB guard returns already_converted — this is the branch production hit", () => {
