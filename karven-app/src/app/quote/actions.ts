@@ -16,7 +16,9 @@ import {
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 // PFR-AH2 — the three answers conversion can give. A TYPE-ONLY import: this module builds the
 // values, the quotations screen reads them, and neither owns the vocabulary alone.
-import { type ConvertQuotationResult } from "@/lib/quote/convertOutcome";
+// PFR-AH3 also imports the VALUE `databaseAnswered` — the rule that separates a database decision
+// from a lost answer, kept pure so it is executed in tests instead of trusted in a server file.
+import { type ConvertQuotationResult, databaseAnswered } from "@/lib/quote/convertOutcome";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
@@ -254,7 +256,10 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   const { supabase, userId } = await actionContext();
   const { data: q, error: eq } = await supabase
     .from("quotation").select("*").eq("id", quotationId).single();
-  if (eq) throw new Error(eq.message);
+  // PFR-AH3 — was `throw new Error(eq.message)`, which put raw PostgREST text (or, in a production
+  // build, a Next failure page with a digest) in front of the operator. A READ cannot have created
+  // anything, so this sentence may safely say nothing was created.
+  if (eq) return { kind: "quotation_unreadable" };
   // PFR-AH2 — EXPECTED refusals are RETURNED, never thrown. A sentence thrown from a server action
   // is replaced by Next in a production build with a generic page carrying a `digest`, so the
   // operator who converted from a stale tab was shown framework text about a decision the server
@@ -273,8 +278,9 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     return { kind: "not_convertible", status: String(q.status) };
   }
   // Stop-sale must block selling: refuse to confirm a quotation with any stopped night.
-  if (snapshotHasStopSale(q.snapshot))
-    throw new Error("This quotation has a stop-sale night — resolve it before converting to a reservation.");
+  // PFR-AH3 — the sentence was already authored; it was the THROW that Next replaced with a digest.
+  // Returned now. The guard itself, and the fact that it runs before any write, are unchanged.
+  if (snapshotHasStopSale(q.snapshot)) return { kind: "stop_sale" };
 
   const { reservationStatus } = convertQuotation(q.status as QuotationStatus);
   // P1-A3 — reservation code from the configured pattern; empty/invalid config renders
@@ -339,14 +345,31 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
         .select("code").eq("quotation_id", quotationId).maybeSingle();
       return { kind: "already_converted", code: (existing?.code as string | null) ?? null };
     }
-    throw new Error(er.message);
+    // PFR-AH3 — was `throw new Error(er.message)`, raw PostgREST text. The CODE is the only thing
+    // that separates "the database refused" from "we never heard back", and the difference is the
+    // whole point: claiming nothing was created when the row may exist is how a second booking gets
+    // made. See lib/quote/convertOutcome.databaseAnswered for the rule.
+    return databaseAnswered(er.code) ? { kind: "not_created" } : { kind: "creation_unconfirmed" };
   }
 
   // quotation becomes WON only if still convertible (defends the race).
   const { error: eu } = await supabase.from("quotation")
     .update({ status: "won", updated_at: new Date().toISOString() })
     .eq("id", q.id).neq("status", "won");
-  if (eu) throw new Error(eu.message);
+  // PFR-AH3 — was `throw new Error(eu.message)`, and it was the worst of the four: by this line the
+  // reservation IS on the record, so reporting a failure sent the operator to convert again. It is
+  // NOT a failed conversion — it is a converted booking whose quotation status did not move. The
+  // answer names the booking and says so, and returns here WITHOUT seeding holds: the intended
+  // success path was not reached, and the reservation still carries its own "Draft from booking"
+  // button for whoever resolves the quotation afterwards.
+  if (eu) {
+    // NIT-2 — the reservation EXISTS on this path, so the partner page is as stale as the other
+    // two. Same three revalidates as the success path below, for the same reason.
+    revalidatePath("/quotations");
+    revalidatePath("/reservations");
+    if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);
+    return { kind: "converted_not_marked_won", code };
+  }
 
   // PFR-AH — OWNER DECISION (2026-08-10). The quotation already names the hotels, so the
   // operational hold rows are prepared here instead of making the operator press "Draft from
