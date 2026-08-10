@@ -50,6 +50,9 @@ import { classifySaveError, refusalMessage, isDatabaseInternalMessage, REFUSAL_M
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
 const sync = read("lib", "reservation", "costLineSync.ts");
+// PFR-E1-D — the draft button's three sentences moved out of the component and into their own pure
+// module, so the copy pin below reads them from where they now live.
+const draftCopy = read("lib", "reservation", "draftCostLinesResult.ts");
 
 /** Same extractor CC-26 uses: the client module is `"use client"` and pulls in server actions, so
  *  the constants are read out of the source instead of imported. Reword one and the pin fails. */
@@ -144,8 +147,16 @@ describe("DR-B · Draft from quotation lands on the visible table", () => {
   });
 
   it("the draft button reports its own outcome, and its own count", () => {
-    expect(ui).toContain("cost line(s) from the quotation");
-    expect(ui).toContain("Cost lines already exist on this reservation.");
+    // PFR-E1-D moved the WORDS out of this component and into lib/reservation/draftCostLinesResult,
+    // because the old pair of sentences was reachable from the wrong branch: a count of 0 printed
+    // "Cost lines already exist on this reservation." at an operator whose snapshot simply had
+    // nothing to cost. What DR-B needs from this line is unchanged — the draft button reports its
+    // own outcome, carries its own count, and keeps its own unconfirmed sentence — so the pin now
+    // follows the copy to where it lives instead of asserting a sentence that must no longer exist.
+    expect(draftCopy).toContain("cost line(s) from the quotation");
+    expect(draftCopy, "the already-exists sentence must no longer be reachable for an empty snapshot")
+      .toContain("This reservation already has cost lines, so nothing was drafted.");
+    expect(ui, "the screen delegates rather than re-wording").toContain("draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY)");
     expect(ui).toContain("}, UNCONFIRMED_COST_DRAFT);");
   });
 });

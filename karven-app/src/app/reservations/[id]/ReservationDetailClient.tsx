@@ -10,6 +10,7 @@ import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadline
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
 import { draftedNotYetVisible, holdsDraftPendingText } from "@/lib/reservation/holdsDraftPending";
 import { draftHoldsMessage, draftHoldsSeededCount } from "@/lib/reservation/draftHoldsResult";
+import { draftCostLinesMessage } from "@/lib/reservation/draftCostLinesResult";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
 import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
@@ -902,7 +903,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     return outcome;
   }
 
-  const generate = () => wrapMoney(async () => { const n = await createDefaultCostLines(r.id); setMsg(n ? `Drafted ${n} cost line(s) from the quotation. ${COST_TABLE_VERIFY}` : `Cost lines already exist on this reservation. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_DRAFT);
+  // PFR-E1-D — the server now says WHICH decision it reached, and this branches on that `kind`,
+  // never on the count. A count of 0 meant two different things and this line printed the wrong one
+  // of them at an operator whose cost sheet was empty. The three sentences, and the proof that the
+  // mapping over the union is total, live in lib/reservation/draftCostLinesResult.ts — so a fourth
+  // answer has to be worded there before it can reach this screen at all.
+  const generate = () => wrapMoney(async () => { setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY)); }, UNCONFIRMED_COST_DRAFT);
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.

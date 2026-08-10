@@ -177,8 +177,11 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     const b = body(actions, "createDefaultCostLines");
     expect(b).toContain('const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true })');
     expect(b).toContain("if (ec) throw preCheckFailure(ec);");
+    // PFR-E1-D widened the guard's RETURN from a bare 0 to a discriminated answer. The ordering
+    // this test exists to protect is unchanged and is still the whole point: the probe's error must
+    // be judged before the seed decision reads its count, or a transient failure re-seeds the sheet.
     expect(b.indexOf("if (ec) throw preCheckFailure(ec);"), "the probe must be judged BEFORE the seed decision")
-      .toBeLessThan(b.indexOf("if ((count ?? 0) > 0) return 0;"));
+      .toBeLessThan(b.indexOf('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };'));
   });
 
   it("revalidatePath is gone from the money mutations — the client already refreshes", () => {
@@ -318,8 +321,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(ui).toContain('setMsg("Commission added.");');
     // "Commission saved." would overstate a patch that only carried { status }
     expect(ui).not.toContain('setMsg("Commission saved.");');
-    // "1 cost lines" — the hold twin two panels up already says "line(s)"
-    expect(ui).toContain("cost line(s) from the quotation");
+    // "1 cost lines" — the hold twin two panels up already says "line(s)". PFR-E1-D moved this
+    // sentence into lib/reservation/draftCostLinesResult, where the exact wording is now EXECUTED
+    // rather than string-matched; what this file still owns is that the screen prints the module's
+    // answer instead of re-wording one of its own.
+    expect(ui).toContain("setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY));");
+    expect(ui, "no hand-rolled draft sentence survives here").not.toContain("cost line(s) from the quotation");
   });
 
   it("a SUCCESS on the cost table names the safe move if the table did not move", () => {
@@ -338,7 +345,10 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(uiConst("COST_TABLE_VERIFY")).toContain("reload the page");
     expect(uiConst("COST_TABLE_VERIFY")).toContain("rather than pressing the button again");
     for (const success of [
-      "setMsg(`Cost line saved:", "setMsg(`Cost line added.", "setMsg(n ? `Drafted",
+      // PFR-E1-D: the drafter's success is composed in the shared module now, so the verify
+      // sentence reaches it as an ARGUMENT rather than inside a template. Same guarantee — the
+      // drafter's success still carries it — read at the new site.
+      "setMsg(`Cost line saved:", "setMsg(`Cost line added.", "setMsg(draftCostLinesMessage(",
       "setMsg(`Cost line deleted:",
     ]) expect(ui.slice(ui.indexOf(success), ui.indexOf(success) + 400), `${success} must carry the verify notice`)
       .toContain("COST_TABLE_VERIFY");
