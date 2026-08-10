@@ -248,9 +248,23 @@ describe("PFR-E1-C §5 — scope", () => {
     expect(m).toContain("export function draftHoldsMessage(");
   });
 
-  it("quote conversion still does not auto-seed holds", () => {
+  it("quote conversion NOW auto-seeds holds — superseded by owner decision (PFR-AH)", () => {
+    // SUPERSEDED, NOT DELETED. This assertion used to read "quote conversion still does not
+    // auto-seed holds", and it was correct for PFR-E1-B/C: that prompt drew an explicit scope fence
+    // ("Do NOT implement automatic hold seeding during quote conversion in this PR") and the pin
+    // held the fence in place. The owner reversed the decision on 2026-08-10 under the operator-
+    // ergonomics principle — the quotation already names the hotels, so the system carries them
+    // forward instead of asking the operator to press a button that only copies known data.
+    //
+    // What still needs guarding is the part that was never in question: conversion must reuse the
+    // ONE seeder, not grow a second copy of the stay-date and release-date rules.
     const q = code(RAW("app/quote/actions.ts"));
-    expect(`quote seeds holds: ${q.includes("createDefaultHolds")}`).toBe("quote seeds holds: false");
+    expect(`quote seeds holds: ${q.includes("createDefaultHolds")}`).toBe("quote seeds holds: true");
+    expect(q, "…by calling the shared seeder, never by re-implementing it")
+      .toContain('import { createDefaultHolds } from "../reservations/holdActions";');
+    expect(q, "no second copy of the stay-date derivation").not.toContain("seedStayDates");
+    expect(q, "no second copy of the release-date anchor").not.toContain("resolveCreateReleaseDate");
+    expect(q, "and conversion never writes a hold row itself").not.toContain('from("reservation_hold")');
   });
 
   it("the cost-line drafter beside it got its OWN ticket, and it was honoured", () => {

@@ -17,6 +17,11 @@ import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
+// PFR-AH — the SAME seeder the manual "Draft from booking" button calls. Imported rather than
+// re-implemented on purpose: the stay-date pairing, the release-date anchor, the row shape and the
+// fail-closed idempotency probe exist in exactly one place, and a second copy here is the one thing
+// that would let conversion and the button drift into disagreeing about a hotel's dates.
+import { createDefaultHolds } from "../reservations/holdActions";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
 import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
@@ -316,6 +321,30 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     .update({ status: "won", updated_at: new Date().toISOString() })
     .eq("id", q.id).neq("status", "won");
   if (eu) throw new Error(eu.message);
+
+  // PFR-AH — OWNER DECISION (2026-08-10). The quotation already names the hotels, so the
+  // operational hold rows are prepared here instead of making the operator press "Draft from
+  // booking" purely to copy data the system already holds. This supersedes the PFR-E1-B scope
+  // fence ("do NOT implement automatic hold seeding during quote conversion in this PR"), which
+  // was a boundary for that slice, not a permanent decision; the guard that pinned it has been
+  // restated rather than deleted.
+  //
+  // The rows are DRAFTS, not commitments: rooms 0, status `requested`, confirmed false. They are a
+  // checklist of hotels to go and confirm — createDefaultHolds writes nothing else, and the
+  // quotation may say "or similar", so the operator can still change the hotel on any row.
+  //
+  // DELIBERATELY FAIL-SAFE, and this is the safety argument of the whole slice. The reservation and
+  // the WON status are ALREADY COMMITTED above. Preparing draft rows is a convenience derived
+  // entirely from the snapshot now stored on that reservation, and the manual button can redo it at
+  // any time, idempotently. So a failure here must never turn a committed conversion into a
+  // reported failure: that would send the operator to convert again, where the
+  // reservation_one_per_quotation unique index would meet them with a flatly contradictory refusal.
+  //
+  // It also must not escalate privilege. createDefaultHolds keeps its own
+  // assertHoldAction(role, "create"), so a Finance user converting simply gets no rows — the same
+  // authority model as before, and the reservation still opens with its "Draft from booking"
+  // button for somebody who may use it.
+  try { await createDefaultHolds(res.id as string); } catch { /* convenience only — see above */ }
 
   revalidatePath("/quotations");
   revalidatePath("/reservations");

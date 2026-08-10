@@ -238,10 +238,20 @@ describe("PFR-E1-B §5 — the pinned mechanisms are all still in place", () => 
     expect(u).toContain("setMsg(said.text);");
   });
 
-  it("quote conversion still does NOT auto-seed holds — this slice did not slip that in", () => {
+  it("quote conversion NOW auto-seeds holds — superseded by owner decision (PFR-AH)", () => {
+    // SUPERSEDED, NOT DELETED — the second of the two copies of this fence (the other lives in
+    // draftHoldsDiscriminationPfrE1C.test.ts). It read "still does NOT auto-seed holds — this slice
+    // did not slip that in", and for PFR-E1-B that was exactly right: the prompt forbade seeding on
+    // conversion, and this pin proved the slice had not quietly done it anyway. The owner reversed
+    // that decision on 2026-08-10 under the operator-ergonomics principle.
+    //
+    // The half of this pin that still matters is UNCHANGED and is the reason it is restated rather
+    // than removed: quote/actions.ts must reach holds only through the shared seeder. It must never
+    // touch the reservation_hold TABLE itself, because a second writer is how the two paths would
+    // start disagreeing about a hotel's dates.
     const q = code(RAW("app/quote/actions.ts"));
-    expect(`quote actions seed holds: ${q.includes("createDefaultHolds")}`).toBe("quote actions seed holds: false");
-    expect(`quote actions touch reservation_hold: ${q.includes("reservation_hold")}`)
+    expect(`quote actions seed holds: ${q.includes("createDefaultHolds")}`).toBe("quote actions seed holds: true");
+    expect(`quote actions touch reservation_hold: ${q.includes('from("reservation_hold")')}`)
       .toBe("quote actions touch reservation_hold: false");
   });
 
