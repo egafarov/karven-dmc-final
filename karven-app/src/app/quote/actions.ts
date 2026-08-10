@@ -14,6 +14,9 @@ import {
   canConvert, convertQuotation,
 } from "@/lib/quote/status"; // makeReservationCode superseded by the A3 pattern renderer (default = same format)
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
+// PFR-AH2 — the three answers conversion can give. A TYPE-ONLY import: this module builds the
+// values, the quotations screen reads them, and neither owns the vocabulary alone.
+import { type ConvertQuotationResult } from "@/lib/quote/convertOutcome";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
@@ -247,13 +250,28 @@ export async function setQuotationDates(id: string, dates: { followUpDate?: stri
  *  1..2 = alternate. Indexes are validated server-side against the quotation's OWN
  *  snapshot (client hotel names are never trusted). The quotation snapshot itself is
  *  never modified; the picked identity is applied only to the new reservation's copy. */
-export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<string> {
+export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<ConvertQuotationResult> {
   const { supabase, userId } = await actionContext();
   const { data: q, error: eq } = await supabase
     .from("quotation").select("*").eq("id", quotationId).single();
   if (eq) throw new Error(eq.message);
-  if (!canConvert(q.status as QuotationStatus))
-    throw new Error(`Cannot convert a '${q.status}' quotation.`);
+  // PFR-AH2 — EXPECTED refusals are RETURNED, never thrown. A sentence thrown from a server action
+  // is replaced by Next in a production build with a generic page carrying a `digest`, so the
+  // operator who converted from a stale tab was shown framework text about a decision the server
+  // had made perfectly well. Nothing about the DATA changes here: this branch wrote nothing before
+  // and writes nothing now. Only the report becomes something a human can act on.
+  if (!canConvert(q.status as QuotationStatus)) {
+    // "Won" is the stale-tab case and the whole point of the slice — name the reservation that
+    // already exists so the operator can go to it instead of pressing convert a third time. The
+    // code read is best-effort: `maybeSingle` returns null WITHOUT an error when RLS hides the row,
+    // and the sentence has a second form for exactly that.
+    if ((q.status as QuotationStatus) === "won") {
+      const { data: existing } = await supabase.from("reservation")
+        .select("code").eq("quotation_id", quotationId).maybeSingle();
+      return { kind: "already_converted", code: (existing?.code as string | null) ?? null };
+    }
+    return { kind: "not_convertible", status: String(q.status) };
+  }
   // Stop-sale must block selling: refuse to confirm a quotation with any stopped night.
   if (snapshotHasStopSale(q.snapshot))
     throw new Error("This quotation has a stop-sale night — resolve it before converting to a reservation.");
@@ -311,8 +329,16 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     snapshot: resSnapshot, created_by: userId, ...truth, ...paymentSnapshot,
   }).select("id").single();
   if (er) {
-    // unique index reservation_one_per_quotation guards the double-convert race.
-    if (er.code === "23505") throw new Error("This quotation has already been converted to a reservation.");
+    // unique index reservation_one_per_quotation guards the double-convert race. PFR-AH2: this is
+    // the SAME decision as the status guard above — two tabs pressing convert at the same instant
+    // reach it instead — so it answers with the same authored result rather than a thrown sentence
+    // Next would replace with a digest. The index is untouched and is still what makes the second
+    // insert impossible; only the report changed.
+    if (er.code === "23505") {
+      const { data: existing } = await supabase.from("reservation")
+        .select("code").eq("quotation_id", quotationId).maybeSingle();
+      return { kind: "already_converted", code: (existing?.code as string | null) ?? null };
+    }
     throw new Error(er.message);
   }
 
@@ -349,7 +375,7 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   revalidatePath("/quotations");
   revalidatePath("/reservations");
   if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);
-  return res.id as string;
+  return { kind: "converted", reservationId: res.id as string };
 }
 
 export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown; countries?: string[]; halalFriendly?: boolean }

@@ -79,10 +79,13 @@ describe("PFR-AH §2 — fail-safe, because the reservation is already committed
     expect(Q()).toContain("try { await createDefaultHolds(res.id as string); } catch {");
   });
 
-  it("conversion still returns the reservation id after the seed attempt", () => {
+  it("conversion still returns the reservation after the seed attempt", () => {
+    // PFR-AH2 changed the RETURN SHAPE (bare id → discriminated answer) so an expected refusal is
+    // no longer thrown into Next's production error page. The ordering this test owns is unchanged:
+    // the seed attempt happens first and the conversion still reports success after it.
     const q = Q();
     expect(q.indexOf("await createDefaultHolds(res.id as string)"))
-      .toBeLessThan(q.indexOf("return res.id as string;"));
+      .toBeLessThan(q.indexOf('return { kind: "converted", reservationId: res.id as string };'));
   });
 
   it("the seeder keeps its OWN role gate — conversion escalates no privilege", () => {
@@ -196,7 +199,12 @@ describe("PFR-AH §4 — seeding twice writes once", () => {
     expect([...seeder().matchAll(/\.insert\(/g)]).toHaveLength(1);
   });
   it("the conversion itself is still guarded by the one-reservation-per-quotation index", () => {
-    expect(Q()).toContain('if (er.code === "23505") throw new Error("This quotation has already been converted to a reservation.");');
+    // PFR-AH2 restated the TRANSPORT, not the guard. The 23505 branch still exists and the unique
+    // index is still what makes a second insert impossible; what changed is that the branch now
+    // RETURNS an authored answer instead of throwing a sentence Next replaces with a digest in a
+    // production build. The half this test owns — that the race is still caught — is unchanged.
+    expect(Q()).toContain('if (er.code === "23505") {');
+    expect(Q(), "…and it is answered, not thrown").toContain('return { kind: "already_converted", code: (existing?.code as string | null) ?? null };');
   });
 });
 

@@ -12,6 +12,8 @@ import {
   effectiveStatus, isOverdue, kpiCounts, winRate, overdueCount, type PipelineQuote,
 } from "@/lib/quote/pipeline";
 import { setQuotationStatus, convertToReservation, setQuotationDates } from "../quote/actions";
+// PFR-AH2 — the total mapping from conversion's answer to the one sentence for it.
+import { convertQuotationMessage } from "@/lib/quote/convertOutcome";
 import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
@@ -37,6 +39,10 @@ const badge = (s: QuotationStatus) => ({
 const usd = (x: number | null) => (x != null ? "$" + Math.round(x).toLocaleString("en-US") : "—");
 const KPI_ORDER: QuotationStatus[] = ["draft", "sent", "follow_up", "revised", "won", "lost", "expired"];
 
+/** PFR-AH — the success sentence stays owned by this screen (PFR-AH2 passes it into the outcome
+ *  mapping rather than copying it into lib, so there is still exactly one place it is written). */
+const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";
+
 export default function QuotationsClient({ rows, today }: { rows: Row[]; today: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -45,9 +51,14 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
   const [fPartner, setFPartner] = useState("");
   const [q, setQ] = useState("");
 
+  // PFR-AH2 — an action may now REPORT its own outcome by resolving to a sentence. Conversion does:
+  // "this quotation is already converted" is a decision the server makes deliberately and writes
+  // nothing for, and throwing it meant Next replaced it in production with a generic page and a
+  // `digest`. A resolved value is not touched by that machinery. Actions that resolve to anything
+  // else keep the caller's `okMsg` exactly as before, so no other button on this screen moves.
   async function run(id: string, fn: () => Promise<unknown>, okMsg: string) {
     setBusy(id); setMsg(null);
-    try { await fn(); setMsg(okMsg); router.refresh(); }
+    try { const out = await fn(); setMsg(typeof out === "string" && out.trim() ? out : okMsg); router.refresh(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   }
@@ -72,7 +83,10 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     // "3 holds prepared" would be false for a Finance user, for a quotation with no hotels, and for
     // the transient failure the conversion is built to survive. Saying "go and look" is true in
     // every one of those branches — the rows themselves are the report.
-    run(r.id, () => convertToReservation(r.id, asRecord, tierIndex), "Converted → reservation created (Won). Open the reservation to check its hotel holds.");
+    // PFR-AH2 — the action answers with WHICH decision it reached, and the mapping over that union
+    // is total, so an already-converted stale tab gets an authored sentence naming the reservation
+    // that already exists instead of a framework error page. The success wording stays owned here.
+    run(r.id, async () => convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS), CONVERT_SUCCESS);
   };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });
