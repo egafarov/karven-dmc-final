@@ -182,8 +182,25 @@ describe("SETTINGS-COMMERCIAL-01 — no pricing or math change", () => {
   it("vehicle capacities are untouched", () => {
     expect(VEH_CAP).toEqual({ sedan: 4, sprinter: 14, midi: 32, bus: 55 });
   });
-  it("the editor still only coerces the two money fields, never computes them", () => {
-    expect(CODE).toContain("pct: parseFloat(r.pct)");
-    expect(CODE).toContain("pp: parseFloat(r.pp) || 0");
+  it("the editor still only coerces the tier fields, never computes them", () => {
+    // MINOR-1 (Revisor, PR #135). These were PREFIX matches: "pct: parseFloat(r.pct)" is still
+    // contained in "pct: parseFloat(r.pct) / 100", so a scaling bug on a markup percentage — the
+    // exact class of defect this assertion exists to catch — sailed straight through it. Two
+    // independent guards now, because either alone has a blind spot.
+    //
+    // 1. TERMINATED pins. The trailing comma is what makes them exact: nothing can be appended to
+    //    the coerced value without breaking the match.
+    expect(CODE).toContain("pax: parseInt(r.pax, 10),");
+    expect(CODE).toContain("pct: parseFloat(r.pct),");
+    expect(CODE).toContain("pp: parseFloat(r.pp) || 0,");
+
+    // 2. STRUCTURAL guard over the whole coercion, which does not depend on punctuation surviving a
+    //    reformat: the object that becomes a Tier row must contain no arithmetic at all. Settings
+    //    stores what the operator typed; every calculation belongs to lib/pricing.
+    const at = CODE.indexOf("const tiersOut: Tier[] = rows.map(");
+    expect(at, "the coercion must still be built here").toBeGreaterThan(-1);
+    const coercion = CODE.slice(at, CODE.indexOf("}));", at) + 4);
+    expect(coercion, "sanity: the slice really is the coercion").toContain("parseFloat(r.pct)");
+    expect(coercion, "no arithmetic may touch a tier value in Settings").not.toMatch(/[*/+-]/);
   });
 });
