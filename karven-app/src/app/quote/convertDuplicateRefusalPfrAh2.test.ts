@@ -1,0 +1,173 @@
+/**
+ * PFR-AH2 — the duplicate-conversion refusal reaches the operator as a sentence, not a digest.
+ *
+ * PRODUCTION SMOKE, 2026-08-10. Converting an already-converted quotation from a stale tab did the
+ * right thing to the DATA — no second reservation, no duplicate holds — and then reported it with a
+ * raw Next.js error page carrying a `digest`. The write was safe; the REPORT was framework text.
+ *
+ * ROOT CAUSE, verified in source rather than assumed. Two guards can reach this state and BOTH used
+ * to throw. The stale tab hits the FIRST one — `canConvert(q.status)` is false once the quotation is
+ * Won — and never reaches the 23505 branch at all; 23505 is the genuine two-tabs-at-once race. A
+ * sentence thrown from a server action is replaced by Next in a production build, which is why
+ * `refuse()` cannot fix this: the marker never arrives. holdActions recorded the same lesson in
+ * A-008, and PFR-E1-C/D applied the cure to the two seeders — RETURN the outcome.
+ *
+ * The decision and the copy are EXECUTED in lib/quote/convertOutcome.test.ts. This file pins the
+ * two ends that cannot be imported: the server action and the quotations screen.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CONVERT_QUOTATION_KINDS } from "../../lib/quote/convertOutcome";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "..", "..");
+const RAW = (p: string) => readFileSync(join(SRC, ...p.split("/")), "utf8");
+const code = (s: string) =>
+  s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*")
+    && !l.trim().startsWith("/*") && !l.trim().startsWith("{/*")).join("\n");
+const Q = () => code(RAW("app/quote/actions.ts"));
+const UI = () => code(RAW("app/quotations/QuotationsClient.tsx"));
+
+/** The conversion action's body alone, so a pin cannot be satisfied by a neighbouring action. */
+const convert = () => {
+  const q = Q();
+  const at = q.indexOf("export async function convertToReservation");
+  const end = q.indexOf("export interface SaveTemplateInput");
+  expect(at, "the action is still exported under this name").toBeGreaterThan(-1);
+  expect(end, "…and is still followed by SaveTemplateInput").toBeGreaterThan(at);
+  return q.slice(at, end);
+};
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   1 · EXPECTED REFUSALS ARE RETURNED, NEVER THROWN
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH2 §1 — the action answers instead of throwing", () => {
+  it("the signature carries the discriminated result, not a bare id", () => {
+    expect(Q()).toContain("export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<ConvertQuotationResult> {");
+    expect(Q(), "and the type comes from the shared module")
+      .toContain('import { type ConvertQuotationResult } from "@/lib/quote/convertOutcome";');
+  });
+
+  it("the STALE-TAB guard returns already_converted — this is the branch production hit", () => {
+    const b = convert();
+    expect(b).toContain('if ((q.status as QuotationStatus) === "won") {');
+    expect(b).toContain('return { kind: "already_converted", code: (existing?.code as string | null) ?? null };');
+  });
+
+  it("the old thrown sentence is gone from the action", () => {
+    const b = convert();
+    expect(b, "the status guard no longer throws").not.toContain("throw new Error(`Cannot convert a '${q.status}' quotation.`)");
+    expect(b, "and neither does the duplicate branch")
+      .not.toContain('throw new Error("This quotation has already been converted to a reservation.");');
+  });
+
+  it("a non-convertible quotation is its own answer, not the duplicate one", () => {
+    expect(convert()).toContain('return { kind: "not_convertible", status: String(q.status) };');
+  });
+
+  it("the 23505 race answers the SAME way — one decision, one sentence", () => {
+    const b = convert();
+    expect(b).toContain('if (er.code === "23505") {');
+    const at = b.indexOf('if (er.code === "23505") {');
+    expect(b.slice(at, at + 400)).toContain('return { kind: "already_converted"');
+  });
+
+  it("the three answers are exactly the three kinds, and no fourth crept in", () => {
+    const kinds = [...convert().matchAll(/kind:\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect([...new Set(kinds)].sort()).toEqual([...CONVERT_QUOTATION_KINDS].sort());
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   2 · THE DATA BEHAVIOUR IS EXACTLY WHAT IT WAS
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH2 §2 — nothing about what is WRITTEN changed", () => {
+  it("a refusal returns BEFORE the reservation insert — no second reservation", () => {
+    const b = convert();
+    const statusGuard = b.indexOf('return { kind: "already_converted"');
+    const insert = b.indexOf('from("reservation").insert');
+    expect(statusGuard).toBeGreaterThan(-1);
+    expect(insert).toBeGreaterThan(-1);
+    expect(statusGuard, "the stale-tab exit is above the insert").toBeLessThan(insert);
+  });
+
+  it("the unique index is still the thing that makes a second insert impossible", () => {
+    expect(convert(), "the 23505 branch is still handled").toContain('er.code === "23505"');
+  });
+
+  it("a refusal returns BEFORE the hold seeder — no duplicate holds", () => {
+    const b = convert();
+    // The ordering pin alone was NOT enough, and the mutation gate proved it: a mutant that added a
+    // SECOND seeding call on the refusal path survived, because this indexOf names the success
+    // call's exact argument and simply looked past the new one. Counting is what closes it — the
+    // action may seed exactly once, and only after the refusals have already returned.
+    expect([...b.matchAll(/createDefaultHolds\(/g)], "exactly one seeding call in the whole action")
+      .toHaveLength(1);
+    expect(b.indexOf('return { kind: "already_converted"'))
+      .toBeLessThan(b.indexOf("await createDefaultHolds(res.id as string)"));
+  });
+
+  it("exactly ONE reservation insert exists in the action", () => {
+    expect([...convert().matchAll(/from\("reservation"\)\.insert/g)]).toHaveLength(1);
+  });
+
+  it("the two refusal reads are reads — they select a code and write nothing", () => {
+    const b = convert();
+    const reads = [...b.matchAll(/from\("reservation"\)\s*\n?\s*\.select\("code"\)/g)];
+    expect(reads.length, "one for the status guard, one for the 23505 race").toBe(2);
+    expect(b, "and they use maybeSingle so hidden rows do not error").toContain('.eq("quotation_id", quotationId).maybeSingle();');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3 · THE FIRST CONVERSION AND PR #137 ARE UNTOUCHED
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH2 §3 — normal conversion still does everything it did", () => {
+  it("it still creates the reservation and still returns it", () => {
+    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string };');
+  });
+  it("PR #137 auto-hold seeding still runs, still through the shared seeder", () => {
+    const b = convert();
+    expect(b).toContain("try { await createDefaultHolds(res.id as string); } catch {");
+    expect(Q()).toContain('import { createDefaultHolds } from "../reservations/holdActions";');
+  });
+  it("the quotation still becomes Won, and the race guard on that update stands", () => {
+    expect(convert()).toContain('.eq("id", q.id).neq("status", "won");');
+  });
+  it("PR #137 guards hold: no direct hold write, no second copy of the date rules", () => {
+    const q = Q();
+    expect(q, "conversion never writes a hold row itself").not.toContain('from("reservation_hold")');
+    expect(q, "no second copy of the stay-date derivation").not.toContain("seedStayDates");
+    expect(q, "no second copy of the release-date anchor").not.toContain("resolveCreateReleaseDate");
+  });
+  it("still no cost lines — that remains a later slice", () => {
+    const q = Q();
+    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: false");
+    expect(q).not.toContain('from("reservation_cost")');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   4 · THE SCREEN RENDERS THE AUTHORED SENTENCE
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH2 §4 — the quotations list shows the refusal in its message area", () => {
+  it("the convert button maps the answer through the total mapping", () => {
+    expect(UI()).toContain("convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS)");
+    expect(UI()).toContain('import { convertQuotationMessage } from "@/lib/quote/convertOutcome";');
+  });
+  it("`run` prints a sentence the action resolved to, and still falls back to okMsg", () => {
+    const u = UI();
+    expect(u).toContain('setMsg(typeof out === "string" && out.trim() ? out : okMsg);');
+    expect(u, "the message area is the same one every other button uses").toContain("const [msg, setMsg] = useState<string | null>(null);");
+  });
+  it("the success wording is unchanged and still owned by this screen", () => {
+    expect(UI()).toContain('const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";');
+  });
+  it("no forbidden technical text is authored anywhere on this screen", () => {
+    const u = UI().toLowerCase();
+    for (const bad of ["digest", "application error", "pgrst", "42501", "row-level security", "permission denied"])
+      expect(u, `the quotations screen must not author "${bad}"`).not.toContain(bad);
+  });
+});
