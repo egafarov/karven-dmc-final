@@ -308,7 +308,9 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // `wrap` prints this verbatim, so the raw text put a column name on the screen.
     expect(fn).toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
     expect(fn.indexOf("if (ec) throw new Error(HOLD_READ_FAILED);"),
-      "the error must be checked BEFORE the idempotency decision").toBeLessThan(fn.indexOf("if ((count ?? 0) > 0) return 0;"));
+      // PFR-E1-C trimmed the literal: the guard returns `{ kind: "already_has_holds" }` now. The
+      // ORDERING claim — a lost count must never be read as "no holds yet" — is what matters here.
+      "the error must be checked BEFORE the idempotency decision").toBeLessThan(fn.indexOf("if ((count ?? 0) > 0) return"));
     expect(fn, "and it must not have become a driver message again").not.toMatch(/throw new Error\(ec\.message\)/);
   });
 

@@ -16,9 +16,9 @@
 // assert emptiness over a write it has been told succeeded.
 //
 // WHY NOT OPTIMISTIC ROWS. Showing the drafted rows immediately would need the rows, and
-// `createDefaultHolds` returns a COUNT — its `Promise<number>` signature is pinned by
-// holdSavedButReturnTransport.test.ts, and widening it is a server change this slice was told to
-// avoid unless proven necessary. Inventing rows client-side from the snapshot would be worse: the
+// `createDefaultHolds` returns a COUNT — PFR-E1-C later widened that to a discriminated
+// `DraftHoldsResult`, but it still carries a count and no rows, so the reasoning is unchanged.
+// Inventing rows client-side from the snapshot would be worse: the
 // stay dates, the suggested release date and the seeded defaults are all decided server-side
 // (0078 defaults, seedStayDates, resolveCreateReleaseDate), and a client that re-derives them is a
 // second implementation that can disagree with the database. The rows shown after the refresh are

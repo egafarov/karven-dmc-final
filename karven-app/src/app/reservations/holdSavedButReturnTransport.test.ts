@@ -104,7 +104,12 @@ describe("PROOF 1 — the amber warning does not cross the boundary as an except
     expect(h).toContain('return await updateHold(id, reservationId, { status: "released" });');
     expect(h).toContain('return await updateHold(id, reservationId, { status: "cancelled" });');
     // createDefaultHolds is the deliberate exception: it never recomputes, so it has no outcome.
-    expect(h).toContain("export async function createDefaultHolds(reservationId: string): Promise<number> {");
+    // PFR-E1-C: the signature now carries the discriminated result. The claim — "createDefaultHolds
+    // is the deliberate exception: it never recomputes, so it has no outcome" — is unchanged, and
+    // the second assertion states it directly rather than leaving it to the return type's name.
+    expect(h).toContain("export async function createDefaultHolds(reservationId: string): Promise<DraftHoldsResult> {");
+    expect(h.slice(h.indexOf("export async function createDefaultHolds"), h.indexOf("export interface HoldInput")),
+      "still no outcome, still no recompute").not.toContain("recomputeOptionRelease");
   });
 });
 

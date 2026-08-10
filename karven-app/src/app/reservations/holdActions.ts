@@ -26,6 +26,9 @@ import {
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
 // DR-2 — the pure snapshot->stay-dates derivation. Import-free by design; see the module header.
 import { seedStayDates } from "@/lib/reservation/holdSeedStay";
+// PFR-E1-C — the three answers the seeder can give. A TYPE-ONLY import: this module builds the
+// values, the client reads them, and neither owns the vocabulary alone.
+import { type DraftHoldsResult } from "@/lib/reservation/draftHoldsResult";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { cap } from "@/lib/validate";
 import {
@@ -318,8 +321,16 @@ function normalizeHoldState(patch: Record<string, unknown>, cur: CurrentHold): R
 
 type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };
 
-/** Seed one hold per hotel from the frozen snapshot (idempotent — only if none yet). */
-export async function createDefaultHolds(reservationId: string): Promise<number> {
+/** Seed one hold per hotel from the frozen snapshot (idempotent — only if none yet).
+ *
+ *  PFR-E1-C — it returns WHICH of its three decisions it reached, not a bare count. The count used
+ *  to be 0 for two different answers — "this reservation already has holds" and "the booking names
+ *  no hotel" — and the client, which can only test truthiness, printed the no-hotel sentence for
+ *  both. On a retry after a reload an operator was told their booking has no hotels while the
+ *  hotels sat in the table in front of them. Only this function knows which branch it took, so only
+ *  this function can say. Nothing about what is WRITTEN changes: the idempotency guard, the row
+ *  shape, the revalidates and every throw are exactly as they were. */
+export async function createDefaultHolds(reservationId: string): Promise<DraftHoldsResult> {
   const { supabase, userId, role } = await actionContext();
   assertHoldAction(role, "create");
   const { data: r, error } = await supabase.from("reservation")
@@ -335,7 +346,9 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
   const { count, error: ec } = await supabase.from("reservation_hold")
     .select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
   if (ec) throw new Error(HOLD_READ_FAILED);
-  if ((count ?? 0) > 0) return 0;
+  // IDEMPOTENCY, unchanged — same guard, same position, same "write nothing". Only the ANSWER is
+  // now distinguishable from the no-hotel one below.
+  if ((count ?? 0) > 0) return { kind: "already_has_holds" };
 
   const snap = (r.snapshot ?? {}) as { stays?: Stay[]; checkIns?: unknown };
   const stays = snap.stays ?? [];
@@ -361,7 +374,9 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
       ...seedStayDates(snap.checkIns, index, st.nights),
       status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,
     }));
-  if (rows.length === 0) return 0;
+  // The snapshot named no hotel. Reached ONLY here, after the idempotency guard above has already
+  // let this reservation through as empty — which is what makes the sentence it produces true.
+  if (rows.length === 0) return { kind: "no_hotel" };
   const { error: ei } = await supabase.from("reservation_hold").insert(rows);
   if (ei) throw new Error(
     isMissingReservationForHold(ei) ? NOT_FOUND
@@ -369,7 +384,9 @@ export async function createDefaultHolds(reservationId: string): Promise<number>
         : HOLD_ADD_UNCONFIRMED);
   revalidatePath(`/reservations/${reservationId}`);
   revalidatePath("/reservations");   // the list shows the option deadline too — same as the other three actions
-  return rows.length;
+  // `count` is rows.length and is therefore ≥ 1: the empty case returned `no_hotel` above, so a
+  // `seeded` result never carries a zero.
+  return { kind: "seeded", count: rows.length };
 }
 
 export interface HoldInput {

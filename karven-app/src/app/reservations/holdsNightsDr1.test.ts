@@ -336,7 +336,9 @@ describe("PROOF 7/8 — the hold transport and the business rules are untouched"
     expect(h).toContain('assertHoldAction(role, "delete")');
     expect(h).toContain("release_date: resolveCreateReleaseDate(");
     expect(h).toContain("input.releaseDate, createReleaseAnchor(role, checkIn), r.start_date as string | null, todayIso()),");
-    expect(h).toContain('if ((count ?? 0) > 0) return 0;');
+    // PFR-E1-C: the guard now returns `{ kind: "already_has_holds" }`. The claim is the guard's
+    // existence and its short-circuit, not the value it hands back.
+    expect(h).toContain('if ((count ?? 0) > 0) return');
     expect((h.match(/await recomputeOptionRelease\(supabase, \w+\);/g) ?? []).length).toBe(3);
   });
 

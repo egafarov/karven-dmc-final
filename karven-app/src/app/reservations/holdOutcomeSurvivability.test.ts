@@ -80,7 +80,14 @@ describe("PROOF 1 — nothing stands between the outcome and its return", () => 
     const seed = h.slice(h.indexOf("export async function createDefaultHolds"), h.indexOf("export interface HoldInput"));
     expect(seed).toContain("revalidatePath(`/reservations/${reservationId}`);");
     expect(seed).toContain('revalidatePath("/reservations");');
-    expect(seed, "and it returns a plain count, not an outcome").toContain("Promise<number>");
+    // PFR-E1-C widened the bare count to a discriminated `DraftHoldsResult`. The CLAIM here was
+    // never "it returns a number" — it was "the seeder is not part of the outcome transport", i.e.
+    // it never recomputes and therefore has no HoldWriteOutcome to survive. That is what is
+    // asserted now, and it has more teeth than the old literal: returning an outcome from the
+    // seeder would fail, where before only changing the word `number` would.
+    expect(seed, "and it returns its own result type, not a hold outcome").toContain("Promise<DraftHoldsResult>");
+    expect(seed, "no outcome is constructed here").not.toMatch(/holdSaved\(|holdSavedBut\(|holdUnconfirmed\(/);
+    expect(seed, "and it still never recomputes").not.toContain("recomputeOptionRelease");
   });
 
   it("the lost-answer returns never reached a revalidate in the first place", () => {
