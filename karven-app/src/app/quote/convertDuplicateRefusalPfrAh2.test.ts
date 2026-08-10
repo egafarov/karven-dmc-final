@@ -171,3 +171,21 @@ describe("PFR-AH2 §4 — the quotations list shows the refusal in its message a
       expect(u, `the quotations screen must not author "${bad}"`).not.toContain(bad);
   });
 });
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   5 · NOTHING INVISIBLE IN THE FILES THIS SLICE ADDED
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH2 §5 — the new files are clean text", () => {
+  // Caught for real: a stray NUL byte reached convertOutcome.test.ts on the first write of this
+  // slice — vitest parsed it happily and git quietly marked the file BINARY, which is how an
+  // unreviewable diff gets committed. Bytes, not characters, because that is the level it hid at.
+  it.each([
+    "lib/quote/convertOutcome.ts",
+    "lib/quote/convertOutcome.test.ts",
+    "app/quote/convertDuplicateRefusalPfrAh2.test.ts",
+  ])("%s carries no control or invisible characters", (f) => {
+    const offenders = [...RAW(f)].filter((ch) =>
+      /[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/u.test(ch) && ch !== "\n" && ch !== "\r" && ch !== "\t");
+    expect(offenders.map((c) => c.codePointAt(0)?.toString(16)).join(",")).toBe("");
+  });
+});
