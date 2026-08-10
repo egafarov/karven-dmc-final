@@ -66,7 +66,13 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     if (asRecord) picks.forEach((p, i) => { asRecord[i] = p; });
     const tierIndex = tierSel === "" ? null : Number(tierSel);
     setPickFor(null);
-    run(r.id, () => convertToReservation(r.id, asRecord, tierIndex), "Converted → reservation created (Won).");
+    // PFR-AH — conversion now prepares the hotel hold rows itself, but this screen is a LIST and
+    // the operator never sees them from here. The sentence therefore points at the reservation
+    // instead of claiming what was written: seeding is deliberately fail-safe and role-gated, so
+    // "3 holds prepared" would be false for a Finance user, for a quotation with no hotels, and for
+    // the transient failure the conversion is built to survive. Saying "go and look" is true in
+    // every one of those branches — the rows themselves are the report.
+    run(r.id, () => convertToReservation(r.id, asRecord, tierIndex), "Converted → reservation created (Won). Open the reservation to check its hotel holds.");
   };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });

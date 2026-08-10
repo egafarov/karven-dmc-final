@@ -1,0 +1,262 @@
+/**
+ * PFR-AH — converting a quotation PREPARES the hotel hold rows, instead of asking the operator to
+ * press a button whose only job is to copy hotels the system already knows.
+ *
+ * OWNER DECISION, 2026-08-10, under the operator-ergonomics principle. It reverses the PFR-E1-B
+ * scope fence ("Do NOT implement automatic hold seeding during quote conversion in this PR"), which
+ * was a boundary for that slice and never a permanent rule. The guard that held the fence lives in
+ * draftHoldsDiscriminationPfrE1C.test.ts and has been RESTATED there, not deleted.
+ *
+ * WHAT IS PROVEN WHERE. `convertToReservation` is "use server" and `createDefaultHolds` is too, so
+ * neither can be imported under the node test environment. This file therefore does three things:
+ *   1. pins the conversion call site — that it reuses the one seeder, fail-safe, after the commit;
+ *   2. EXECUTES the row builder against the REAL pure date module (`seedStayDates`), through a
+ *      model whose every field literal is pinned to the shipped source, so "3 stays → 3 draft rows
+ *      with the quoted hotel names and the quoted dates" is a run assertion and not a string match;
+ *   3. pins that the manual button and the cost-line drafter were not disturbed.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { seedStayDates } from "../../lib/reservation/holdSeedStay";
+import { HOLD_DEFAULT_STATUS } from "../../lib/reservation/holdGuards";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "..", "..");
+const RAW = (p: string) => readFileSync(join(SRC, ...p.split("/")), "utf8");
+/** Comment-stripped: a claim about shipped code must never be satisfied by prose in a comment.
+ *  This file's own subject matter appears in several long comments in the sources it reads. */
+const code = (s: string) =>
+  s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*")
+    && !l.trim().startsWith("/*") && !l.trim().startsWith("{/*")).join("\n");
+const Q = () => code(RAW("app/quote/actions.ts"));
+const A = () => code(RAW("app/reservations/holdActions.ts"));
+const UI = () => code(RAW("app/quotations/QuotationsClient.tsx"));
+
+/** The seeder's body, bounded exactly as its own guards bound it. */
+const seeder = () => {
+  const a = A();
+  const at = a.indexOf("export async function createDefaultHolds");
+  const end = a.indexOf("export interface HoldInput");
+  expect(at, "the seeder is still exported under this name").toBeGreaterThan(-1);
+  expect(end, "…and is still followed by HoldInput").toBeGreaterThan(at);
+  return a.slice(at, end);
+};
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   1 · CONVERSION SEEDS, BY REUSING THE ONE SEEDER
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §1 — conversion prepares the holds itself", () => {
+  it("calls the shared seeder with the reservation it just created", () => {
+    expect(Q()).toContain("await createDefaultHolds(res.id as string)");
+  });
+
+  it("imports it rather than re-implementing any part of it", () => {
+    const q = Q();
+    expect(q).toContain('import { createDefaultHolds } from "../reservations/holdActions";');
+    expect(q, "no second copy of the stay-date derivation").not.toContain("seedStayDates");
+    expect(q, "no second copy of the release-date anchor").not.toContain("resolveCreateReleaseDate");
+    expect(q, "conversion never writes a hold row itself").not.toContain('from("reservation_hold")');
+  });
+
+  it("seeds AFTER the reservation and the WON update are committed", () => {
+    const q = Q();
+    const insert = q.indexOf('from("reservation").insert');
+    const won = q.indexOf('.update({ status: "won"');
+    const seed = q.indexOf("await createDefaultHolds(res.id as string)");
+    expect(insert).toBeGreaterThan(-1);
+    expect(won).toBeGreaterThan(insert);
+    expect(seed, "the convenience runs last, on data already safely written").toBeGreaterThan(won);
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   2 · A FAILED SEED CAN NEVER FAIL THE CONVERSION
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §2 — fail-safe, because the reservation is already committed", () => {
+  it("the seed call is wrapped so nothing it throws escapes", () => {
+    expect(Q()).toContain("try { await createDefaultHolds(res.id as string); } catch {");
+  });
+
+  it("conversion still returns the reservation id after the seed attempt", () => {
+    const q = Q();
+    expect(q.indexOf("await createDefaultHolds(res.id as string)"))
+      .toBeLessThan(q.indexOf("return res.id as string;"));
+  });
+
+  it("the seeder keeps its OWN role gate — conversion escalates no privilege", () => {
+    expect(seeder()).toContain('assertHoldAction(role, "create");');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3 · WHAT THE OPERATOR GETS — EXECUTED, not string-matched
+   ────────────────────────────────────────────────────────────────────────── */
+
+// Each literal below is pinned to the shipped seeder in §3a, so the model cannot drift away from
+// the source it claims to represent. The DATES are not modelled at all — the real pure module runs.
+type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };
+const buildRows = (stays: Stay[], checkIns: unknown, release: string | null) =>
+  stays
+    .map((st, index) => ({ st, index }))
+    .filter(({ st }) => st.hotelName)
+    .map(({ st, index }) => ({
+      hotel_name: String(st.hotelName).trim(),
+      rooms: 0, rooms_released: 0, release_date: release,
+      ...seedStayDates(checkIns, index, st.nights),
+      status: HOLD_DEFAULT_STATUS, confirmed: false,
+    }));
+
+const THREE: Stay[] = [
+  { hotelName: "Wyndham Baku 4*", nights: 2 },
+  { hotelName: "Macara Sheki 4*", nights: 1 },
+  { hotelName: "Episode Tbilisi 4*", nights: 3 },
+];
+const CHECK_INS = ["2026-09-01", "2026-09-03", "2026-09-04"];
+
+describe("PFR-AH §3 — three quoted stays become three draft hold rows", () => {
+  const rows = buildRows(THREE, CHECK_INS, "2026-08-20");
+
+  it("exactly one row per quoted hotel stay", () => {
+    expect(rows).toHaveLength(3);
+  });
+
+  it("each row carries the QUOTED hotel name — the first hotel to try to confirm", () => {
+    expect(rows.map((h) => h.hotel_name))
+      .toEqual(["Wyndham Baku 4*", "Macara Sheki 4*", "Episode Tbilisi 4*"]);
+  });
+
+  it("each row carries the quoted check-in and check-out, nights apart", () => {
+    expect(rows.map((h) => [h.check_in, h.check_out])).toEqual([
+      ["2026-09-01", "2026-09-03"],   // 2 nights
+      ["2026-09-03", "2026-09-04"],   // 1 night
+      ["2026-09-04", "2026-09-07"],   // 3 nights
+    ]);
+  });
+
+  it("every row is a DRAFT: no rooms, not confirmed, waiting on the hotel", () => {
+    for (const h of rows) {
+      expect(h.rooms, "rooms must start at 0 — nothing is held yet").toBe(0);
+      expect(h.rooms_released).toBe(0);
+      expect(h.confirmed, "auto-created rows must never claim confirmation").toBe(false);
+      expect(h.status).toBe("requested");
+      expect(h.status).not.toBe("held");
+    }
+  });
+
+  it("the release deadline is the reservation's, and is NOT a stay date", () => {
+    for (const h of rows) {
+      expect(h.release_date).toBe("2026-08-20");
+      expect(h.release_date).not.toBe(h.check_in);
+    }
+  });
+});
+
+describe("PFR-AH §3a — the model above is BOUND to the shipped seeder", () => {
+  const s = () => seeder();
+  it("index is captured BEFORE the hotel-name filter, so dates cannot shift a row", () => {
+    const b = s();
+    expect(b).toContain(".map((st, index) => ({ st, index }))");
+    expect(b.indexOf(".map((st, index) => ({ st, index }))"))
+      .toBeLessThan(b.indexOf(".filter(({ st }) => st.hotelName)"));
+  });
+  it("the row literals are exactly the ones modelled", () => {
+    const b = s();
+    expect(b).toContain("rooms: 0, rooms_released: 0, release_date: suggested,");
+    expect(b).toContain("...seedStayDates(snap.checkIns, index, st.nights),");
+    expect(b).toContain("status: HOLD_DEFAULT_STATUS, confirmed: false, created_by: userId,");
+    expect(b).toContain("hotel_name: parseHotelName(st.hotelName),");
+  });
+  it("the default status really is the waiting one", () => {
+    expect(HOLD_DEFAULT_STATUS).toBe("requested");
+  });
+  it("the release date is anchored on the reservation, never on a stay", () => {
+    expect(s()).toContain("resolveCreateReleaseDate(null, null, r.start_date as string | null, todayIso())");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   4 · IDEMPOTENCY — A RETRY CANNOT DOUBLE THE ROWS
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §4 — seeding twice writes once", () => {
+  it("the idempotency guard still returns before the insert", () => {
+    const b = seeder();
+    expect(b).toContain('if ((count ?? 0) > 0) return { kind: "already_has_holds" };');
+    expect(b.indexOf('return { kind: "already_has_holds" };'))
+      .toBeLessThan(b.indexOf('from("reservation_hold").insert(rows)'));
+  });
+  it("the count probe still FAILS CLOSED — a lost read must not read as 'none yet'", () => {
+    const b = seeder();
+    expect(b).toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
+    expect(b.indexOf("if (ec) throw new Error(HOLD_READ_FAILED);"))
+      .toBeLessThan(b.indexOf('if ((count ?? 0) > 0) return { kind: "already_has_holds" };'));
+  });
+  it("exactly one insert exists in the seeder", () => {
+    expect([...seeder().matchAll(/\.insert\(/g)]).toHaveLength(1);
+  });
+  it("the conversion itself is still guarded by the one-reservation-per-quotation index", () => {
+    expect(Q()).toContain('if (er.code === "23505") throw new Error("This quotation has already been converted to a reservation.");');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   5 · THE MANUAL BUTTON AND ITS THREE ANSWERS ARE UNTOUCHED
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §5 — old reservations keep the manual path, unchanged", () => {
+  it("the seeder still answers with the discriminated result, not a count", () => {
+    expect(A()).toContain("export async function createDefaultHolds(reservationId: string): Promise<DraftHoldsResult> {");
+  });
+  it("all three answers still exist and still mean what they meant", () => {
+    const b = seeder();
+    expect(b).toContain('if ((count ?? 0) > 0) return { kind: "already_has_holds" };');
+    expect(b).toContain('if (rows.length === 0) return { kind: "no_hotel" };');
+    expect(b).toContain('return { kind: "seeded", count: rows.length };');
+  });
+  it("the screen still offers Draft from booking and still branches on kind", () => {
+    const ui = code(RAW("app/reservations/[id]/ReservationDetailClient.tsx"));
+    expect(ui).toContain("const res = await createDefaultHolds(r.id);");
+    expect(ui).toContain("draftHoldsMessage(res)");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   6 · SCOPE — COST LINES ARE A LATER SLICE
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §6 — no cost lines were seeded on the way past", () => {
+  it("conversion does not touch the cost drafter", () => {
+    const q = Q();
+    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: false");
+    expect(q).not.toContain('from("reservation_cost")');
+  });
+  it("and no money behaviour rode along", () => {
+    const q = Q();
+    expect(q, "the reservation's dates are still copied, never re-derived")
+      .toContain("start_date: q.start_date, end_date: q.end_date");
+    expect(q).toContain("const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   7 · WHAT THE OPERATOR IS TOLD
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-AH §7 — the list sentence stays true in every branch", () => {
+  const msg = () => {
+    const m = UI().match(/"(Converted → reservation created \(Won\)\.[^"]*)"/);
+    expect(m, "the convert success sentence must still be here").toBeTruthy();
+    return m![1];
+  };
+  it("it still confirms the conversion itself", () => {
+    expect(msg()).toContain("reservation created (Won)");
+  });
+  it("it points at the reservation, where the rows actually are", () => {
+    expect(msg()).toContain("Open the reservation to check its hotel holds.");
+  });
+  it("it never CLAIMS rows were written — seeding is fail-safe and role-gated", () => {
+    const m = msg();
+    expect(m).not.toMatch(/prepared|created \d|seeded|hold\(s\) from/i);
+  });
+  it("no raw database or framework text reaches this screen", () => {
+    expect(msg()).not.toMatch(/PGRST|postgres|supabase|undefined|null/i);
+  });
+});
