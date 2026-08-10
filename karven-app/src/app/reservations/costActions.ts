@@ -38,6 +38,7 @@ import { operationalToday } from "@/lib/time/operationalDay";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
+import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
 import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
 
 /** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
@@ -160,8 +161,14 @@ function assertAdjustmentReason(status: string, reason: string | null | undefine
     throw new Error(refuse("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment."));
 }
 
-/** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet). */
-export async function createDefaultCostLines(reservationId: string): Promise<number> {
+/** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet).
+ *
+ *  PFR-E1-D: answers WHICH decision it reached. It used to return a bare count, and returned 0 both
+ *  when the idempotency guard fired and when the snapshot built no rows — so the screen printed
+ *  "Cost lines already exist" at an operator whose cost sheet was empty. Only this function knows
+ *  which branch ran, so only this function can say. The three answers, their wording and the proof
+ *  that the mapping is total live in lib/reservation/draftCostLinesResult.ts. */
+export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {
   const { supabase, userId } = await saveContext();
   const { data: r, error } = await supabase
     .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
@@ -173,7 +180,7 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
   // already fails closed for this exact reason; this is the cost-sheet twin of that rule.
   const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
   if (ec) throw preCheckFailure(ec);
-  if ((count ?? 0) > 0) return 0;
+  if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };
 
   const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[] };
   const stays = s.stays ?? [];
@@ -201,10 +208,12 @@ export async function createDefaultCostLines(reservationId: string): Promise<num
       amount: Math.round(amt * 100) / 100, expected_amount: Math.round(amt * 100) / 100, currency: l.cur || "USD", created_by: userId,
     });
   }
-  if (rows.length === 0) return 0;
+  // The empty-snapshot exit sits BEFORE the insert, which is what makes `seeded` incapable of
+  // carrying a zero: every path that reaches the return below has inserted at least one row.
+  if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };
   const { error: ei } = await supabase.from("reservation_cost").insert(rows);
   if (ei) throw dbFailure(ei);
-  return rows.length;
+  return { kind: "seeded", count: rows.length };
 }
 
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
