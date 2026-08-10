@@ -253,12 +253,16 @@ describe("PFR-E1-C §5 — scope", () => {
     expect(`quote seeds holds: ${q.includes("createDefaultHolds")}`).toBe("quote seeds holds: false");
   });
 
-  it("the cost-line drafter beside it is untouched — it keeps its plain count", () => {
-    // Deliberately NOT widened in this slice. If the same ambiguity matters there it is its own
-    // ticket; changing it here would be scope creep dressed up as consistency.
-    expect(code(RAW("app/reservations/costActions.ts")))
-      .toContain("export async function createDefaultCostLines(reservationId: string): Promise<number> {");
-    expect(code(RAW("app/reservations/costActions.ts"))).toContain("if ((count ?? 0) > 0) return 0;");
+  it("the cost-line drafter beside it got its OWN ticket, and it was honoured", () => {
+    // SUPERSEDED BY PFR-E1-D. This assertion used to read "…is untouched — it keeps its plain
+    // count", and it was right to: widening it inside E1-C would have been scope creep dressed up
+    // as consistency, so E1-C registered it as its own ticket instead. That ticket is PFR-E1-D and
+    // it has now shipped, so the pin is inverted rather than deleted — what still needs guarding is
+    // that the sibling was fixed by the same pattern and did not drift into a private one.
+    const c = code(RAW("app/reservations/costActions.ts"));
+    expect(c).toContain("export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {");
+    expect(c, "no bare count survives the widening").not.toContain("if ((count ?? 0) > 0) return 0;");
+    expect(c).toContain('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };');
   });
 
   it("no migration, and no other hold action changed its contract", () => {

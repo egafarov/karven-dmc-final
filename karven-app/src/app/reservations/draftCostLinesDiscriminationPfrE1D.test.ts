@@ -1,0 +1,200 @@
+/**
+ * PFR-E1-D — `createDefaultCostLines` says WHICH decision it reached, and the screen believes it.
+ *
+ * The count was 0 for two different answers — "this reservation already has cost lines" and "the
+ * quotation snapshot has no stays and no service lines" — and the client could only test
+ * truthiness, so both printed "Cost lines already exist on this reservation." An operator drafting
+ * from an empty snapshot was told the sheet was populated, looked at an empty table, and concluded
+ * the screen had lost their money. Nothing was ever written wrongly: the ambiguity is in the
+ * report, and only the server can resolve it, because only the server knows which branch ran.
+ *
+ * The decision and the copy are EXECUTED in lib/reservation/draftCostLinesResult.test.ts. This file
+ * pins the two ends that cannot be imported under the node environment: the server action (which is
+ * "use server") and the client component (which is "use client" and uses hooks).
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DRAFT_COST_LINES_KINDS } from "../../lib/reservation/draftCostLinesResult";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "..", "..");
+const RAW = (p: string) => readFileSync(join(SRC, ...p.split("/")), "utf8");
+/** Same comment stripper the E1-C sibling uses — a claim about shipped code must never be
+ *  satisfied by prose in a comment. This file's own header names all three kinds. */
+const code = (s: string) =>
+  s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*")
+    && !l.trim().startsWith("/*") && !l.trim().startsWith("{/*")).join("\n");
+const A = () => code(RAW("app/reservations/costActions.ts"));
+const UI = () => code(RAW("app/reservations/[id]/ReservationDetailClient.tsx"));
+
+/** The drafter's body alone, so a pin cannot be satisfied by a neighbouring cost action. */
+const drafter = () => {
+  const a = A();
+  const at = a.indexOf("export async function createDefaultCostLines");
+  const end = a.indexOf("export interface CostLineInput");
+  expect(at, "the drafter is still exported under this name").toBeGreaterThan(-1);
+  expect(end, "…and is still followed by CostLineInput").toBeGreaterThan(at);
+  return a.slice(at, end);
+};
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   1 · THE SERVER RETURNS THREE DISTINGUISHABLE ANSWERS
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-E1-D §1 — three return sites, one per decision", () => {
+  it("the signature carries the discriminated result, not a bare count", () => {
+    expect(A()).toContain("export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {");
+    expect(A(), "and the type comes from the shared module")
+      .toContain('import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";');
+  });
+
+  it("already-has-cost-lines is its own answer, returned by the idempotency guard", () => {
+    expect(drafter()).toContain('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };');
+  });
+
+  it("no-cost-lines-to-draft is its own answer, returned only when the snapshot built no rows", () => {
+    expect(drafter()).toContain('if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };');
+  });
+
+  it("seeded carries the real count, and is the only answer reached after the insert", () => {
+    const s = drafter();
+    expect(s).toContain('return { kind: "seeded", count: rows.length };');
+    expect(s.indexOf('.from("reservation_cost").insert(rows)'), "the insert comes first")
+      .toBeLessThan(s.indexOf('return { kind: "seeded"'));
+  });
+
+  it("the three answers are exactly the three kinds, and no fourth crept in", () => {
+    const kinds = [...drafter().matchAll(/kind:\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(kinds.sort()).toEqual([...DRAFT_COST_LINES_KINDS].sort());
+    expect(drafter(), "no bare count survives as a return").not.toMatch(/return\s+rows\.length\s*;/);
+    expect(drafter(), "…and neither does a bare zero").not.toMatch(/return\s+0\s*;/);
+  });
+
+  it("a seeded answer can never carry zero — the empty case left before the insert", () => {
+    const s = drafter();
+    expect(s.indexOf('if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };'), "the zero exit is first")
+      .toBeLessThan(s.indexOf('return { kind: "seeded"'));
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   2 · IDEMPOTENCY AND FAIL-CLOSED SURVIVED THE WIDENING
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
+  it("the idempotency probe still runs, and is still judged before the seed decision", () => {
+    const s = drafter();
+    expect(s).toContain('const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true })');
+    expect(s).toContain("if (ec) throw preCheckFailure(ec);");
+    expect(s.indexOf("if (ec) throw preCheckFailure(ec);"))
+      .toBeLessThan(s.indexOf('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };'));
+  });
+
+  it("the guard still returns BEFORE the insert — a second press cannot duplicate the sheet", () => {
+    const s = drafter();
+    expect(s.indexOf('return { kind: "already_has_cost_lines" };'), "the guard exits first")
+      .toBeLessThan(s.indexOf('.from("reservation_cost").insert(rows)'));
+  });
+
+  it("exactly ONE insert, and the inserted row shape is untouched", () => {
+    const s = drafter();
+    expect([...s.matchAll(/\.insert\(/g)]).toHaveLength(1);
+    for (const field of ["tenant_id: r.tenant_id", "office_id: r.office_id", "reservation_id: reservationId",
+      "expected_amount: Math.round(dblRoom * 100) / 100", "expected_amount: Math.round(amt * 100) / 100",
+      "created_by: userId", 'category: "hotel"', "category: CAT[l.cat] ?? \"other\""]) {
+      expect(s, `${field} must still be written`).toContain(field);
+    }
+  });
+
+  it("the money arithmetic is byte-for-byte what it was — this slice reports, it does not compute", () => {
+    const s = drafter();
+    expect(s).toContain("const dblRoom = ns.reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0);");
+    expect(s).toContain("const amt = (Number(l.units) || 0) * (Number(l.price) || 0);");
+    expect(s).toContain("amount: Math.round(dblRoom * 100) / 100");
+    expect(s).toContain("amount: Math.round(amt * 100) / 100");
+  });
+
+  it("no revalidate was smuggled in — the client still owns the refresh", () => {
+    expect(drafter()).not.toContain("revalidatePath");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3 · THE SCREEN BRANCHES ON `kind`, AND ON NOTHING ELSE
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-E1-D §3 — the client reads the answer instead of guessing", () => {
+  /** The draft handler alone. Bounded so a neighbouring cost handler cannot satisfy a pin. */
+  const generate = () => {
+    const ui = UI();
+    const at = ui.indexOf("const generate = () =>");
+    expect(at, "the draft handler is still named `generate`").toBeGreaterThan(-1);
+    return ui.slice(at, ui.indexOf("\n", at));
+  };
+
+  it("it delegates to the total mapping, passing the screen's own table sentence", () => {
+    expect(generate()).toContain("setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY))");
+    expect(UI()).toContain('import { draftCostLinesMessage } from "@/lib/reservation/draftCostLinesResult";');
+  });
+
+  it("NO count-based branching survives on the screen", () => {
+    const g = generate();
+    // The exact shape of the defect: `const n = await …; setMsg(n ? … : …)`.
+    expect(g, "no local count variable").not.toMatch(/const\s+n\s*=/);
+    expect(g, "no ternary on the drafter's answer").not.toContain("?");
+    expect(g, "and neither of the two old sentences is re-worded here")
+      .not.toContain("cost line(s) from the quotation");
+  });
+
+  it("the dead sentence is gone from the screen for good", () => {
+    expect(UI(), "the false already-exists sentence must not survive anywhere in the component")
+      .not.toContain("Cost lines already exist on this reservation.");
+  });
+
+  it("the draft still goes through the MONEY wrapper with its own unconfirmed sentence", () => {
+    expect(generate()).toContain("wrapMoney(");
+    expect(generate()).toContain("}, UNCONFIRMED_COST_DRAFT);");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   4 · THE MAPPING IS EXHAUSTIVE BY CONSTRUCTION, NOT BY A DEFAULT BRANCH
+   ────────────────────────────────────────────────────────────────────────── */
+describe("PFR-E1-D §4 — a fourth kind must fail to compile, not fall through", () => {
+  const M = () => code(RAW("lib/reservation/draftCostLinesResult.ts"));
+
+  it("the mapping switches on kind and has NO default branch", () => {
+    const m = M();
+    const at = m.indexOf("export function draftCostLinesMessage(");
+    expect(at).toBeGreaterThan(-1);
+    const body = m.slice(at);
+    expect(body).toContain("switch (result.kind) {");
+    expect(body.slice(0, body.indexOf("\n}")), "a default branch would hide a future kind at runtime")
+      .not.toMatch(/\bdefault\s*:/);
+  });
+
+  it("every kind has a case, and the count is the only payload", () => {
+    const body = M().slice(M().indexOf("export function draftCostLinesMessage("));
+    for (const k of DRAFT_COST_LINES_KINDS) expect(body).toContain(`case "${k}":`);
+  });
+
+  it("the module is PURE — nothing is imported into it, so nothing can be mocked away", () => {
+    const m = M();
+    expect(m, "no imports").not.toMatch(/^\s*import\s/m);
+    expect(m, "no React").not.toContain("react");
+    expect(m, "no I/O").not.toMatch(/fetch\(|supabase|readFileSync/);
+    // Non-vacuity: the stripper must not have eaten the live code along with the prose.
+    expect(m).toContain("export function draftCostLinesMessage(");
+  });
+
+  it("nothing invisible was smuggled into the new module", () => {
+    const offenders = [...RAW("lib/reservation/draftCostLinesResult.ts")].filter((ch) =>
+      /[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/u.test(ch) && ch !== "\n" && ch !== "\r" && ch !== "\t");
+    expect(offenders.map((c) => c.codePointAt(0)?.toString(16)).join(",")).toBe("");
+  });
+
+  it("the holds twin is untouched by this slice — its contract is not collateral", () => {
+    const h = code(RAW("app/reservations/holdActions.ts"));
+    expect(h).toContain("export async function createDefaultHolds(reservationId: string): Promise<DraftHoldsResult> {");
+    expect(h).toContain('if ((count ?? 0) > 0) return { kind: "already_has_holds" };');
+  });
+});
