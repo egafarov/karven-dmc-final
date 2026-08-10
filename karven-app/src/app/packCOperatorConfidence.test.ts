@@ -123,15 +123,22 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
   });
 
   it("'Draft from the booking' answers, and does not oversell what it created", () => {
-    expect(detail).toContain("const n = await createDefaultHolds(r.id);");
+    // PFR-E1-C moved the three sentences into lib/reservation/draftHoldsResult.ts, because the
+    // action now reports WHICH decision it reached and the wording is part of that answer. The
+    // literals below therefore assert the module, not the component — same words, one owner. The
+    // client is pinned to render them rather than re-type them, which is the stronger claim.
+    expect(detail).toContain("const res = await createDefaultHolds(r.id);");
+    expect(detail).toContain("const said = draftHoldsMessage(res);");
+    const copy = read("lib", "reservation", "draftHoldsResult.ts");
     // The seeded lines carry 0 rooms and status Waiting (holdActions seeds `rooms: 0`), while the
     // add form beside this button REFUSES a 0-room hold. Announcing a bare count would hand the
     // operator N rows that look like held space and hold none, so the count names its own caveat.
-    expect(detail).toContain("Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting.");
-    // …and the empty answer names only the cause an operator can actually be looking at: the
-    // button renders only while the reservation has no holds, so "it already has holds" would be
-    // a reason they can see is false.
-    expect(detail).toContain("Nothing to draft — the booking does not name a hotel yet.");
+    expect(copy).toContain("Drafted ${count} hold line(s) from the booking — each one still shows 0 rooms and is Waiting.");
+    // …and the no-hotel answer is now reachable ONLY when the booking really names no hotel: the
+    // "it already has holds" case has its own sentence, so the two can no longer be confused. That
+    // ambiguity — one message for two decisions — is exactly what PFR-E1-C removed.
+    expect(copy).toContain("Nothing to draft — the booking does not name a hotel yet.");
+    expect(copy).toContain("This reservation already has hotel holds, so nothing was drafted.");
     expect(detail).not.toContain("this reservation already has holds, or the booking names no hotels");
   });
 

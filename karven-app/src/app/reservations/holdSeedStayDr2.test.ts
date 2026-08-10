@@ -216,7 +216,10 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
     ]) expect(h, field).toContain(field);
     expect(h, "a seeded hold still starts with nothing released").not.toMatch(/rooms_released:\s*[1-9]/);
     expect(h, "still ONE insert on the seed path").toContain('.from("reservation_hold").insert(rows);');
-    expect(h).toContain("if ((count ?? 0) > 0) return 0;");
+    // PFR-E1-C: the guard returns `{ kind: "already_has_holds" }` instead of 0. Same guard, same
+    // position, same "write nothing" — so the literal is trimmed to the part that carries the
+    // claim. An idempotency guard that stopped short-circuiting still fails here.
+    expect(h).toContain("if ((count ?? 0) > 0) return");
     expect((h.match(/export async function /g) ?? []).length, "still the same six actions").toBe(6);
   });
 });

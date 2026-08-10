@@ -9,6 +9,7 @@ import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
 import { draftedNotYetVisible, holdsDraftPendingText } from "@/lib/reservation/holdsDraftPending";
+import { draftHoldsMessage, draftHoldsSeededCount } from "@/lib/reservation/draftHoldsResult";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
 import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
@@ -527,17 +528,28 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // count, because every other surface reads a hold as space that is actually standing, and the add
   // form beside this button refuses a 0-room hold outright.
   //   PFR-E1-B — the count is REMEMBERED, so the table below cannot go on claiming to be empty over
-  // a draft that has already landed. Only a positive count: `createDefaultHolds` returns 0 both for
-  // "the booking names no hotel" and for "it already has holds", and neither is a row on its way.
+  // a draft that has already landed. Only rows that were actually seeded count: neither "the
+  // booking names no hotel" nor "it already has holds" is a row on its way. (PFR-E1-C: those two
+  // are now distinguishable answers rather than a shared 0 — see draftHoldsSeededCount below.)
   // Set INSIDE the callback, so a throw — a refusal, a lost answer — never reaches it and the empty
   // state stays honest on every path that is not a confirmed success. `wrap` clears it again at the
   // start of the next action, which is what stops a later delete-all from inheriting this state.
   const [draftedHolds, setDraftedHolds] = useState<number | null>(null);
+  //   PFR-E1-C — the seeder now says WHICH of its three decisions it reached, and this branches on
+  // that `kind` rather than on a count's truthiness. The count was 0 for both "already has holds"
+  // and "the booking names no hotel", so a retry after a reload told the operator their booking has
+  // no hotels while the hotels sat in the table in front of them. `already_has_holds` is amber, in
+  // the same shape the day-plan lost answer uses: nothing failed and nothing was written, so it is
+  // neither a success to celebrate nor a refusal to correct — it is a "look at this".
   const draftHolds = () => wrap(async () => {
-    const n = await createDefaultHolds(r.id);
-    setMsg(n
-      ? `Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting. Enter the rooms, then confirm with the hotel.`
-      : "Nothing to draft — the booking does not name a hotel yet. Add a hold by hand below.");
+    const res = await createDefaultHolds(r.id);
+    const said = draftHoldsMessage(res);
+    setMsg(said.text);
+    if (said.tone === "notice") { setMsgErr(false); setMsgWarn(true); }
+    // Only a `seeded` answer put rows on the record, so only a `seeded` answer may light PR #133's
+    // pending state. Feeding it anything else would put "Drafted 0 hold line(s)…" under a table
+    // that is empty for a completely different reason.
+    const n = draftHoldsSeededCount(res);
     if (n > 0) setDraftedHolds(n);
   });
   /** True only in the impossible-looking state this slice exists to remove: a confirmed draft, and

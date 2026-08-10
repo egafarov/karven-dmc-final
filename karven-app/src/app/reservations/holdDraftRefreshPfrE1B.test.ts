@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { draftedNotYetVisible, holdsDraftPendingText } from "../../lib/reservation/holdsDraftPending";
+import { draftHoldsSeededText, DRAFT_HOLDS_NO_HOTEL } from "../../lib/reservation/draftHoldsResult";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -69,9 +70,9 @@ describe("PFR-E1-B §1 — success and 'No holds yet.' cannot coexist", () => {
   });
 
   it("EXECUTED: the exhaustive state table has no cell that both reports a draft and denies it", () => {
-    const banner = (n: number | null) => (n !== null && n > 0
-      ? `Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting. Enter the rooms, then confirm with the hotel.`
-      : null);
+    // PFR-E1-C: the sentence now comes from the shared module, so the model reads it from there
+    // instead of re-typing it. Same words; one owner.
+    const banner = (n: number | null) => (n !== null && n > 0 ? draftHoldsSeededText(n) : null);
     for (const drafted of [null, 0, 1, 2] as const) {
       for (const holds of [0, 1, 2]) {
         for (const readOnly of [false, true]) {
@@ -141,7 +142,10 @@ describe("PFR-E1-B §3 — the empty state is not suppressed generally", () => {
     // setDraftedHolds sits INSIDE the wrapped callback, after the await: a throw skips it entirely.
     const u = code(UI());
     const cb = u.slice(u.indexOf("const draftHolds = () => wrap(async () => {"), u.indexOf("const holdsDraftPending ="));
-    expect(cb).toContain("const n = await createDefaultHolds(r.id);");
+    // PFR-E1-C: the awaited value is the discriminated result, and the count is derived from it.
+    // The claim — the memory is written only AFTER the write, inside the callback — is unchanged.
+    expect(cb).toContain("const res = await createDefaultHolds(r.id);");
+    expect(cb).toContain("const n = draftHoldsSeededCount(res);");
     expect(cb, "no catch swallows the throw into a success").not.toContain("catch");
     // …and `wrap` clears the memory at the start of every action, so nothing survives into the next.
     expect(u).toContain("setSaving(true); setMsg(null); setMsgErr(false); setMsgWarn(false); setDraftedHolds(null);");
@@ -183,7 +187,8 @@ describe("PFR-E1-B §4 — the rows that appear are the real ones", () => {
   it("a second press cannot duplicate: the seeder is still idempotent and still fails closed", () => {
     const h = code(RAW("app/reservations/holdActions.ts"));
     const seed = h.slice(h.indexOf("export async function createDefaultHolds"), h.indexOf("export interface HoldInput"));
-    expect(seed).toContain("if ((count ?? 0) > 0) return 0;");
+    // PFR-E1-C: the guard returns `{ kind: "already_has_holds" }`. Same guard, same short-circuit.
+    expect(seed).toContain("if ((count ?? 0) > 0) return");
     expect(seed).toContain("if (ec) throw new Error(HOLD_READ_FAILED);");
     expect((seed.match(/\.insert\(/g) ?? []).length, "one write").toBe(1);
   });
@@ -220,9 +225,17 @@ describe("PFR-E1-B §5 — the pinned mechanisms are all still in place", () => 
   });
 
   it("the success and the nothing-to-draft sentences are unchanged", () => {
+    // PFR-E1-C moved both into lib/reservation/draftHoldsResult.ts and added a third for the
+    // already-has-holds case. The WORDS are what this test protects, so it reads them from their
+    // new owner and additionally pins that the screen renders rather than re-types them.
+    expect(draftHoldsSeededText(2)).toBe(
+      "Drafted 2 hold line(s) from the booking — each one still shows 0 rooms and is Waiting. "
+      + "Enter the rooms, then confirm with the hotel.");
+    expect(DRAFT_HOLDS_NO_HOTEL)
+      .toBe("Nothing to draft — the booking does not name a hotel yet. Add a hold by hand below.");
     const u = code(UI());
-    expect(u).toContain("? `Drafted ${n} hold line(s) from the booking — each one still shows 0 rooms and is Waiting. Enter the rooms, then confirm with the hotel.`");
-    expect(u).toContain(': "Nothing to draft — the booking does not name a hotel yet. Add a hold by hand below.");');
+    expect(u).toContain("const said = draftHoldsMessage(res);");
+    expect(u).toContain("setMsg(said.text);");
   });
 
   it("quote conversion still does NOT auto-seed holds — this slice did not slip that in", () => {
