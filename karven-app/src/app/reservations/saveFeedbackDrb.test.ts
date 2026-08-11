@@ -429,12 +429,19 @@ describe("DR-B · a hold save that did not land cannot look like one that did", 
   });
 
   it("both amber kinds are painted AFTER the action, so they overwrite the green line", () => {
+    // HHR-01 RESTATED — the renderer reports landing and gained a RED `refused` kind, so the
+    // window widened and its early exit returns true. DR-B's property is untouched: both amber
+    // kinds are still painted after the action, so they still overwrite the green line. The red
+    // kind overwrites it too, which is the point — a refused Confirmed tick must not be left
+    // sitting under "Hold confirmed with …".
     const at = ui.indexOf("const renderHoldOutcome");
-    const body = ui.slice(at, at + 320);
-    expect(body).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    const body = ui.slice(at, at + 520);
+    expect(body).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect(body).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
+    expect(body, "and the refusal is red, not amber")
+      .toContain('if (out.kind === "refused") { setMsg(out.message); setMsgErr(true); setMsgWarn(false); return false; }');
     // wrap calls it with the RESOLVED value, i.e. after the success sentence was set
-    expect(ui).toContain("try { renderHoldOutcome(await fn()); }");
+    expect(ui).toContain("try { landed = renderHoldOutcome(await fn()); }");
   });
 
   it("SAVED_BUT is still recognised, still amber, and still pinned to the server's prefix", () => {

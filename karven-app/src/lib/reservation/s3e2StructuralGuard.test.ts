@@ -95,18 +95,25 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // without this a `regular` could undo a Supervisor's release with { status: "held" }
     // (classified as `edit`). The rule itself is unit-tested behaviourally in holdGuards.test.ts;
     // this pin only proves the action still CALLS it, with the row's own status.
-    expect(fn).toContain("assertHoldNotClosed(role, row.status);");
+    // HHR-01 RESTATED — the guard, its argument and its position are all unchanged; only its
+    // refusal is now carried out of the action as a value (`guardRefusal`) rather than thrown,
+    // because a thrown sentence is replaced by Next with a digest in a production build.
+    expect(fn).toContain("guardRefusal(() => assertHoldNotClosed(role, row.status))");
     expect(src).toContain("assertHoldNotClosed");   // and that it is actually imported
     // …and it must run BEFORE the write, not merely appear somewhere in the function
-    expect(fn.indexOf("assertHoldNotClosed(role, row.status);"),
+    expect(fn.indexOf("guardRefusal(() => assertHoldNotClosed(role, row.status))"),
       "the closed-hold check must precede the update").toBeLessThan(fn.indexOf(".update(clean)"));
     expect(fn.indexOf(".update(clean)"), "the update call must exist to order against").toBeGreaterThan(0);
+    // …and its refusal must actually stop the write, not merely be recorded.
+    expect(fn, "the carried refusal short-circuits the action").toContain("if (closed) return holdRefused(closed);");
     // the ROW decides which reservation is recomputed — never the caller-supplied argument
     expect(fn).toContain('.select("reservation_id, rooms, rooms_released, check_in, check_out, status, confirmed")');
-    expect(fn).toContain("if (reservationId && ownerId && ownerId !== reservationId) throw new Error(NOT_FOUND);");
+    expect(fn).toContain("if (reservationId && ownerId && ownerId !== reservationId) return holdRefused(NOT_FOUND);");
     expect(fn).toContain("await recomputeOptionRelease(supabase, target);");
     // a blank status must not silently coerce to the default and un-confirm a held hold
-    expect(fn).toContain('throw new Error("Hold status is required.");');
+    expect(fn).toContain("return holdRefused(HOLD_STATUS_REQUIRED);");
+    expect(src, "…and that constant is the same sentence it always was")
+      .toContain('const HOLD_STATUS_REQUIRED = "Hold status is required.";');
   });
 
   it("status and confirmed can never be written into disagreement", () => {
@@ -567,11 +574,13 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     expect(actions, "the rooms guard must run on every patch that carries rooms").toContain('if ("rooms" in requested) {');
     expect(actions, "binding must be judged by the SAME function the deadline uses")
       .toContain("const binds = holdBinds({");
-    expect(actions).toContain('assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds));');
+    // HHR-01 RESTATED — the same guard on the same values, its refusal carried out as a value.
+    expect(actions).toContain('guardRefusal(() => assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds)));');
+    expect(actions, "and the carried refusal stops the write").toContain("if (cut) return holdRefused(cut);");
     // …and it must run against the row as it stands BEFORE the patch is normalised, or a patch that
     // also flips the status would be judged against the value it is about to become
     expect(actions.indexOf('if ("rooms" in requested) {'), "the rooms guard must precede normalisation")
-      .toBeLessThan(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"));
+      .toBeLessThan(actions.indexOf("clean = normalizeHoldPatch(requested, row);"));
     // Release and Cancel were one-way on screen: a mis-click left the line frozen with only ✕
     // (Admin) beside it, so the practical recovery was "delete the history and retype it". The
     // server always allowed the way back; only the button was missing.
@@ -612,19 +621,22 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     expect(guards, "a legacy row carries no status, only confirmed — both readings must un-hold")
       .toContain('if (Object.prototype.hasOwnProperty.call(patch, "confirmed")) next = patch.confirmed ? "held" : "requested";');
     expect(guards).toContain("export function assertHoldNotUnheld(");
+    // HHR-01 RESTATED — same guard, same arguments, same position; refusal carried out as a value.
     expect(actions, "every hold patch must be checked for a disguised un-hold")
-      .toContain("assertHoldNotUnheld(role, row, requested);");
+      .toContain("guardRefusal(() => assertHoldNotUnheld(role, row, requested))");
+    expect(actions, "and the carried refusal stops the write").toContain("if (unheld) return holdRefused(unheld);");
     // …and it must run against the row BEFORE normalisation, exactly like the rooms guard, or the
     // pre-patch state it needs has already been overwritten.
-    expect(actions.indexOf("assertHoldNotUnheld(role, row, requested);"), "the un-hold guard must precede normalisation")
-      .toBeLessThan(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"));
+    expect(actions.indexOf("guardRefusal(() => assertHoldNotUnheld(role, row, requested))"), "the un-hold guard must precede normalisation")
+      .toBeLessThan(actions.indexOf("clean = normalizeHoldPatch(requested, row);"));
     // The same bypass reached by two users instead of two calls: a Supervisor reads the row, a
     // Regular un-holds it, the Supervisor's rooms-cut then writes against a row that no longer
     // matches what its guard judged. The UPDATE must therefore re-assert the judged state.
     expect(actions, "the write must re-assert the state its guards judged").toContain("let q = supabase.from(\"reservation_hold\").update(clean).eq(\"id\", id);");
     expect(actions, "PostgREST eq never matches NULL, so a legacy status needs is()")
       .toContain('q = row.status === null || row.status === undefined ? q.is("status", null) : q.eq("status", row.status);');
-    expect(actions, "a lost race must not be reported as a missing row").toContain("if (!data?.length) throw new Error(HOLD_CHANGED);");
+    // HHR-01 RESTATED — same authored sentence on the same branch, answered rather than thrown.
+    expect(actions, "a lost race must not be reported as a missing row").toContain("if (!data?.length) return holdRefused(HOLD_CHANGED);");
   });
 
   it("block_archived_edit — 0078 deferred it to S3e-2 by name, so every hold write enforces it", () => {
@@ -642,11 +654,16 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // that row; updateHold and deleteHold reach it through the helper. Four write paths, four checks.
     expect((actions.match(/isClosedReservation\(/g) ?? []).length,
       "the helper plus the two actions that already hold the row").toBe(3);
-    expect((actions.match(/await assertReservationOpen\(/g) ?? []).length,
+    // HHR-01 RESTATED — both actions still call the helper on every write; the call now sits
+    // inside `guardRefusalAsync` so its authored refusal is RETURNED rather than thrown out of
+    // the server action, where production would have replaced it with a digest.
+    expect((actions.match(/guardRefusalAsync\(\(\) => assertReservationOpen\(/g) ?? []).length,
       "updateHold and deleteHold must both call the helper").toBe(2);
+    expect((actions.match(/if \(readOnly\) return holdRefused\(readOnly\);/g) ?? []).length,
+      "…and both must stop on its refusal").toBe(2);
     // deleteHold resolves the owner from the ROW, never from the argument — after the delete there
     // is nothing left to resolve it from, so the read must come first.
-    expect(actions.indexOf("await assertReservationOpen(supabase, owner || reservationId);"),
+    expect(actions.indexOf("guardRefusalAsync(() => assertReservationOpen(supabase, owner || reservationId))"),
       "the reservation must be read BEFORE the row is deleted")
       .toBeLessThan(actions.indexOf('const del = supabase.from("reservation_hold").delete().eq("id", id);'));
     // The reservation-level twin of the per-hold deadline carries the same rule. Without it the one
@@ -675,14 +692,19 @@ describe("HOLD-SEED-0-ROOMS[B] — confirming an empty hold is refused on BOTH w
   });
 
   it("UPDATE refuses AFTER normalization, so both spellings of confirm are covered", () => {
-    expect(actions).toContain("assertHoldRoomsBeforeConfirm(row, clean);");
+    // HHR-01 RESTATED — this is the guard the alpha's B3 actually hit: PR #137 seeds a converted
+    // quotation's holds at 0 rooms, so the first tick of Confirmed on a fresh booking lands here.
+    // The refusal is right and unchanged; it is now RETURNED, so the operator reads the sentence
+    // instead of a Next digest and an HTTP 500.
+    expect(actions).toContain("guardRefusal(() => assertHoldRoomsBeforeConfirm(row, clean))");
+    expect(actions, "and the carried refusal stops the write").toContain("if (noRooms) return holdRefused(noRooms);");
     // …and it must be judged on the NORMALIZED patch: normalizeHoldState resolves `status` vs the
     // legacy `confirmed` boolean, so checking the raw patch could miss one spelling.
-    expect(actions.indexOf("const clean = normalizeHoldPatch(requested, row);"),
+    expect(actions.indexOf("clean = normalizeHoldPatch(requested, row);"),
       "the guard must read the normalized patch, not the raw one")
-      .toBeLessThan(actions.indexOf("assertHoldRoomsBeforeConfirm(row, clean);"));
+      .toBeLessThan(actions.indexOf("guardRefusal(() => assertHoldRoomsBeforeConfirm(row, clean))"));
     // …and it must refuse BEFORE the row is written.
-    expect(actions.indexOf("assertHoldRoomsBeforeConfirm(row, clean);"),
+    expect(actions.indexOf("guardRefusal(() => assertHoldRoomsBeforeConfirm(row, clean))"),
       "the guard must run BEFORE the update")
       .toBeLessThan(actions.indexOf('let q = supabase.from("reservation_hold").update(clean).eq("id", id);'));
   });

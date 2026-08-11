@@ -102,7 +102,20 @@ describe("read-only means read-only — for a role AND for a closed reservation"
     for (const label of ["Hotel name", "Rooms held"])
       expect(field(label), label).toContain("disabled={!mayEditHold || !active}");
     // Moving a deadline is `extend`, not `edit` — a Regular may fill the line in but not the date.
-    expect(field("Hold release date")).toContain("disabled={!mayExtendHold || !active}");
+    //
+    // HHR-01 RESTATED, and the gate got STRONGER rather than weaker. A disabled date input is a
+    // control that accepts the click, opens nothing, sends nothing and says nothing — the one
+    // genuinely silent no-op on this row, and indistinguishable from a save that failed. The cell
+    // now renders the date as TEXT for anyone without `extend`, or on a closed line, with the
+    // reason beside it; the input EXISTS only when the right and the open line are both present,
+    // which is the same rule this test was written to protect, expressed where it cannot be
+    // clicked at all.
+    expect(ui, "the release-date input exists only for a role that may move it, on a live line")
+      .toContain("<td>{mayExtendHold && active ? (");
+    expect(ui, "…and a reader is told why, instead of meeting a dead box")
+      .toContain("{active ? HOLD_RELEASE_READ_ONLY : HOLD_RELEASE_CLOSED}");
+    expect(field("Hold release date"), "the live input needs no disabled attribute any more")
+      .not.toContain("disabled=");
   });
   it("un-ticking a hold the hotel already confirmed is a RELEASE, and the box carries that right", () => {
     // holdGuards.unholdAction maps {confirmed:false} on a BINDING row to the `release` right, so the

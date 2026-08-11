@@ -158,7 +158,10 @@ describe("no unconfirmed sentence borrows saved-but, or claims the hold landed",
 describe("the client half is already in place, and covers all three", () => {
   it("the renderer paints any unconfirmed outcome amber, whichever action produced it", () => {
     const u = U();
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED, not dropped. The renderer gained a fourth kind (`refused`) and now REPORTS
+    // whether the write landed, so its opening line returns `true` instead of falling out. What
+    // this test is about is unchanged and still pinned below: an unconfirmed outcome is amber.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect(u).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
     // msgErr false + msgWarn true IS the amber channel.
     expect(u).toContain('msgErr ? "border-red-300 bg-red-50 font-semibold text-red-800" : msgWarn ? "border-amber-300 bg-amber-50');
@@ -167,7 +170,9 @@ describe("the client half is already in place, and covers all three", () => {
 
   it("the renderer is reached by EVERY hold call site, because it lives inside wrap", () => {
     const u = U();
-    expect(u).toContain("try { renderHoldOutcome(await fn()); }");
+    // HHR-01 RESTATED: `wrap` now takes its landed answer FROM the renderer, because a returned
+    // `refused` did not land. The call site is the same one, in the same place, inside the try.
+    expect(u).toContain("try { landed = renderHoldOutcome(await fn()); }");
     // Row cells, re-open, release, cancel and delete all go through wrap/confirmWrap, so none of
     // them needed its own wiring — this is why the slice is two lines of action code.
     expect(u).toContain("const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === \"undefined\" || window.confirm(message)) wrap(fn); };");
@@ -235,16 +240,24 @@ describe("nothing from PR #117 or before moved", () => {
     expect(RECOMPUTE_FAILED().startsWith(SAVED_BUT())).toBe(true);
   });
 
-  it("every DECIDED refusal still throws, and none became amber", () => {
+  it("every DECIDED refusal is still a refusal, and none became amber", () => {
+    // HHR-01 RESTATED. This test was written as "still throws", and the throw was never the point
+    // — the point is that a decided refusal must NOT be reported as "it may have landed". The
+    // alpha showed the throw defeating that intent in production, where Next replaces a thrown
+    // sentence with a digest, so the two ROW actions now RETURN `refused` instead. The claim is
+    // unchanged and is asserted more strongly than before: the same sentences, on the same
+    // branches, in a kind that `holdLanded` reports as false and the cell renders red.
+    //
+    // addHold and createDefaultHolds are outside HHR-01 and still throw theirs — pinned as such.
     const h = H();
     for (const t of [
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);",
       "if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND);",
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
-      "if (!row) throw new Error(NOT_FOUND);",
+      "if (isMissingReservationForHold(error)) return holdRefused(NOT_FOUND);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_WRITE_FAILED);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_DELETE_FAILED);",
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
+      "if (!row) return holdRefused(NOT_FOUND);",
     ]) expect(h, t).toContain(t);
     expect(h).not.toMatch(/holdUnconfirmed\(\s*(NOT_FOUND|HOLD_WRITE_FAILED|HOLD_CHANGED|HOLD_DELETE_FAILED|HOLD_READ_FAILED)/);
     expect(h).not.toMatch(/holdSavedBut\(\s*(NOT_FOUND|HOLD_WRITE_FAILED|HOLD_CHANGED|HOLD_DELETE_FAILED)/);

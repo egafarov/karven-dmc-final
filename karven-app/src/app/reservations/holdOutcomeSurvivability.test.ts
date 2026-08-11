@@ -118,14 +118,18 @@ describe("PROOF 2/3/4 — saved_but, unconfirmed and red are untouched", () => {
     expect((h.match(/return holdUnconfirmed\(/g) ?? []).length).toBe(3);
   });
 
-  it("red decided refusals still THROW", () => {
+  it("red decided refusals are still RED — the two row actions now say so as data", () => {
+    // HHR-01 RESTATED. "Still THROW" was the mechanism; "still red, still nothing written" is the
+    // property. HHR-01 kept the property and replaced the mechanism on updateHold and deleteHold,
+    // because a throw is a digest in production and the operator never saw the red at all.
+    // addHold keeps its throws (out of that slice's scope) and is pinned here unchanged.
     const h = H();
     for (const t of [
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);",
       "if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_WRITE_FAILED);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_DELETE_FAILED);",
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
     ]) expect(h, t).toContain(t);
   });
 });
@@ -167,7 +171,8 @@ describe("PROOF 7/8/10 — behaviour and scope are unchanged", () => {
     const guard = u.indexOf('if (kind === "unconfirmed") {');
     const clear = u.indexOf('setHd({ hotelName: "", rooms: "", roomType: String(HOLD_DEFAULT_ROOM_TYPE), releaseDate: "", checkIn: "", checkOut: "" });');
     expect(clear, "the reset is the else arm — both landed kinds reach it").toBeGreaterThan(guard);
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer reports landing now, so its early exit returns true.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect(u).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
   });
 

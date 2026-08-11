@@ -29,15 +29,31 @@
 //   unconfirmed  the database never answered the hold write itself. It MAY or may not be there.
 //                AMBER, and the caller must NOT reset — the typed values are the only copy.
 //
-// A DECIDED refusal is deliberately absent from this type. Those still THROW, and `wrap` still
-// paints any throw red — nothing was written, so there is no landed state to describe.
+//   refused      the server DECIDED against the write. Nothing is on the record. RED, and the
+//                caller must put the last stored value back in the box.
+//
+// HHR-01 — `refused` was deliberately absent from this type, on the reasoning quoted in the line
+// this replaces: "those still THROW, and `wrap` still paints any throw red". That reasoning was
+// already refuted by the paragraph four lines above it, and the alpha caught the contradiction in
+// the field: a THROWN sentence does not reach a production operator AT ALL. Next replaces it with
+// a generic error plus a digest and answers the action call with HTTP 500, so the whole hold row —
+// the Confirmed tick most visibly — met a framework failure page instead of the authored refusal
+// the guards had carefully worded. The same mechanism that forced `saved_but` and `unconfirmed` to
+// travel as data forces this one; there was never a reason for the refusal to be the exception.
+//
+// It is a SEPARATE kind, not a message flag, because the caller's action differs: on `refused` the
+// box is put back to the stored value (nothing was written, so showing the stored value shows the
+// truth), and on `unconfirmed` it must NOT be, because the write may have landed and the typed
+// value is the operator's only copy of it. Collapsing the two is the money-screen mistake this
+// project has refused since W3-002.
 //
 // PURE: no React, no DB, no server runtime.
 
 export type HoldWriteOutcome =
   | { readonly kind: "saved" }
   | { readonly kind: "saved_but"; readonly message: string }
-  | { readonly kind: "unconfirmed"; readonly message: string };
+  | { readonly kind: "unconfirmed"; readonly message: string }
+  | { readonly kind: "refused"; readonly message: string };
 
 /** The hold write landed and the recompute that follows it succeeded. */
 export function holdSaved(): HoldWriteOutcome {
@@ -56,8 +72,19 @@ export function holdUnconfirmed(message: string): HoldWriteOutcome {
   return { kind: "unconfirmed", message };
 }
 
+/** HHR-01 — the server DECIDED against this write and nothing is on the record.
+ *
+ *  The message must be an AUTHORED sentence: one of holdActions' own constants, or one of the app
+ *  guards' own refusals from lib/reservation/holdGuards.ts. Raw driver, PostgREST or framework
+ *  text must never reach this constructor — the whole reason the refusal now travels as data is
+ *  so the operator reads a sentence somebody wrote for them. */
+export function holdRefused(message: string): HoldWriteOutcome {
+  return { kind: "refused", message };
+}
+
 /** Did the write reach the record? True for a clean save AND for saved-but-incomplete — that is
- *  the distinction the caller resets its form on. False only when the answer was lost. */
+ *  the distinction the caller resets its form on. False when the answer was lost, and false on a
+ *  decided refusal, where "nothing was written" is a fact rather than a hope. */
 export function holdLanded(o: HoldWriteOutcome): boolean {
   return o.kind === "saved" || o.kind === "saved_but";
 }
@@ -69,6 +96,6 @@ export function isHoldWriteOutcome(v: unknown): v is HoldWriteOutcome {
   if (typeof v !== "object" || v === null) return false;
   const k = (v as { kind?: unknown }).kind;
   if (k === "saved") return true;
-  if (k !== "saved_but" && k !== "unconfirmed") return false;
+  if (k !== "saved_but" && k !== "unconfirmed" && k !== "refused") return false;
   return typeof (v as { message?: unknown }).message === "string";
 }

@@ -293,7 +293,9 @@ describe("PROOF 7/8 — the hold transport and the business rules are untouched"
     }
     const u = U();
     expect(u).toContain('const SAVED_BUT = "The hold was saved, but";');
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer reports landing now (a `refused` outcome did not land), so
+    // its early exit returns true. The transport it guards is otherwise byte-for-byte.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect(u).toContain('if (kind === "unconfirmed") {');
     expect(u).toContain('if (kind === "saved") setMsg("Hold added.");');
   });
@@ -303,7 +305,9 @@ describe("PROOF 7/8 — the hold transport and the business rules are untouched"
     for (const t of [
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);",
       "if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
+      // HHR-01 RESTATED — same authored sentence, same branch, RETURNED as `refused` so that the
+      // red the operator was promised is the red the operator actually sees in production.
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
       'if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);',
       'const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)',
       'return await updateHold(id, reservationId, { status: "released" });',

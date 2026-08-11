@@ -60,8 +60,17 @@ describe("no raw driver text survives on any red path", () => {
   it("the driver message is read in exactly ONE place — the 0078 mapper", () => {
     // Two reads now — see holdRecomputeSanitized for the second (`savedButFrom`), which is
     // guarded so it can never echo driver text.
+    //
+    // HHR-01 RESTATED — four. The two new ones are `guardRefusal` / `guardRefusalAsync`, which
+    // read a caught APP GUARD's authored sentence so the refusal can be RETURNED rather than
+    // thrown out of the server action; both pass it through `isAuthoredRefusal`, which REPLACES
+    // anything that reads like driver, framework or stack text. The property this test protects —
+    // no raw driver text reaches an operator — is stronger after the change, not weaker: before
+    // it, a guard's sentence did not reach the operator at all, and a Next digest did.
     const reads = code.match(/\.message\b/g) ?? [];
-    expect(reads.length, "isMissingReservationForHold and savedButFrom").toBe(2);
+    expect(reads.length, "the 0078 mapper, savedButFrom, and the two guard boundaries").toBe(4);
+    expect(code, "both new reads are filtered before anything is returned")
+      .toContain("return isAuthoredRefusal(m) ? m : HOLD_GUARD_FAILED; }");
     expect(code).toContain(
       'e?.code === "23503" && String(e?.message ?? "").includes("S3E: reservation");',
     );
@@ -119,14 +128,17 @@ describe("no raw driver text survives on any red path", () => {
     // teaches a second press. The DECIDED halves still throw and still read red; only the lost
     // halves became returns. The mapping this test protects is otherwise identical, including the
     // 0078-first ordering (23503 would also satisfy wasRefusedByDatabase).
-    expect(code.replace(/\s+/g, " "), "the compare-and-swap update: decided halves still throw").toContain(
-      "if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND); if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
+    // HHR-01 RESTATED — the decided halves are now RETURNED as `refused`, in the same order, with
+    // the same two sentences. 0078 still maps first (23503 would also satisfy wasRefusedByDatabase).
+    expect(code.replace(/\s+/g, " "), "the compare-and-swap update: decided halves answer red").toContain(
+      "if (isMissingReservationForHold(error)) return holdRefused(NOT_FOUND); if (wasRefusedByDatabase(error)) return holdRefused(HOLD_WRITE_FAILED);",
     );
     expect(code, "…and its lost answer is RETURNED, to be painted amber")
       .toContain("return holdUnconfirmed(HOLD_UPDATE_UNCONFIRMED);");
     // delete -> its own pair, and no 0078 map (no BIU trigger fires on DELETE)
+    // HHR-01 RESTATED — same sentence, same branch, returned rather than thrown.
     expect(code).toContain(
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_DELETE_FAILED);",
     );
     expect(code, "…and its lost answer is RETURNED too")
       .toContain("return holdUnconfirmed(HOLD_DELETE_UNCONFIRMED);");
@@ -402,8 +414,9 @@ describe("hold business behaviour is untouched — this slice changed WORDS", ()
     expect(code).toContain('q = row.status === null || row.status === undefined ? q.is("status", null) : q.eq("status", row.status);');
     expect(code).toContain('if (row.rooms !== null && row.rooms !== undefined) q = q.eq("rooms", row.rooms);');
     expect(code).toContain('if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);');
+    // HHR-01 RESTATED — same authored sentence, same branch, now answered rather than thrown.
     expect(code, "the zero-row outcome is still the authored HOLD_CHANGED")
-      .toContain("if (!data?.length) throw new Error(HOLD_CHANGED);");
+      .toContain("if (!data?.length) return holdRefused(HOLD_CHANGED);");
   });
 
   it("the closed-reservation rule and the Baku anchor are unchanged", () => {

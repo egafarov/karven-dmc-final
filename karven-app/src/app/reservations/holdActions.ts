@@ -17,11 +17,17 @@
 // lib/reservation/holdOutcome.ts for why: a thrown sentence is replaced by Next in a production
 // build, so the prefix ReservationDetailClient.wrap matched on never arrived and a hold that had
 // genuinely saved was reported as a red failure — the exact duplicate the message exists to stop.
-// DECIDED refusals still throw and still read red; recomputeOptionRelease itself is unchanged.
+//
+// HHR-01 — and the DECIDED refusals on an existing hold ROW now travel the same way. The sentence
+// this replaces read "DECIDED refusals still throw and still read red", which was true of the
+// intention and false of the delivery: a thrown sentence does not read red in production, it does
+// not read at all. `updateHold` and `deleteHold` therefore RETURN `refused`; the row actions built
+// on them (releaseHold, cancelHold) inherit it; `addHold` and `createDefaultHolds` are untouched
+// by this slice and still throw their decided refusals. recomputeOptionRelease is unchanged.
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import {
-  type HoldWriteOutcome, holdSaved, holdSavedBut, holdUnconfirmed,
+  type HoldWriteOutcome, holdSaved, holdSavedBut, holdUnconfirmed, holdRefused,
 } from "@/lib/reservation/holdOutcome";
 import { deriveOptionRelease, holdBinds, type Hold } from "@/lib/reservation/holds";
 // DR-2 — the pure snapshot->stay-dates derivation. Import-free by design; see the module header.
@@ -182,6 +188,55 @@ async function assertReservationOpen(
  *  release it was checked not to be. */
 const HOLD_CHANGED =
   "This hold could not be saved — it was changed by someone else, or you no longer have permission. Reload the reservation and try again.";
+
+/** A patch that carries a blank `status`. Its own sentence, so the refusal names the field. */
+const HOLD_STATUS_REQUIRED = "Hold status is required.";
+
+/* ── HHR-01 — CARRYING AN APP GUARD'S REFUSAL OUT AS A VALUE ──────────────────────────────────
+ *
+ * The app guards in lib/reservation/holdGuards.ts refuse by THROWING an authored sentence, and
+ * that shape is right for them: they are pure, they are used by more than one action, and a guard
+ * that returns a message every caller must remember to check is a guard that gets forgotten.
+ *
+ * What was wrong was letting the throw leave the ACTION. Across the Next server-action boundary a
+ * thrown message is not a message any more — production replaces it with a generic error plus a
+ * digest and answers HTTP 500 — so "Only Supervisor and above can move a release date." reached
+ * the operator as a framework failure page. These two helpers keep the guards exactly as they are
+ * and convert the refusal at the boundary, where the outcome type can carry it.
+ *
+ * DENY BY DEFAULT ON THE SENTENCE ITSELF. Everything holdGuards throws is `new Error(<authored
+ * sentence>)` — pinned by a test that reads that module — but the same catch would also collect a
+ * PROGRAMMING fault inside a guard, whose message is framework text of exactly the kind this whole
+ * slice exists to keep off the screen. So a caught message is passed on only when it still looks
+ * like a sentence somebody wrote; anything else becomes the module's own generic refusal. A guard
+ * runs BEFORE the write, so "nothing was saved" is a fact in either case.
+ */
+const HOLD_GUARD_FAILED =
+  "KARVEN could not check whether this change is allowed, so nothing was saved. Reload the reservation and try again.";
+
+/** Text that betrays a driver, a framework or a stack rather than an author. */
+const NOT_AUTHORED =
+  /digest|PGRST|SQLSTATE|row-level security|permission denied for|cannot read|cannot access|is not a function|is not defined|undefined|\bnull\b|\[object /i;
+
+/** Is this a sentence written for an operator? Deny by default. */
+function isAuthoredRefusal(message: string): boolean {
+  const m = message.trim();
+  if (m === "" || m.length > 400) return false;
+  if (!/[.!?]$/.test(m)) return false;
+  return !NOT_AUTHORED.test(m);
+}
+
+/** Run one pure app guard; return its refusal sentence, or null when it allowed the write. */
+function guardRefusal(run: () => void): string | null {
+  try { run(); return null; }
+  catch (e) { const m = e instanceof Error ? String(e.message ?? "") : ""; return isAuthoredRefusal(m) ? m : HOLD_GUARD_FAILED; }
+}
+
+/** The same, for the one guard that has to ask the database (block_archived_edit). */
+async function guardRefusalAsync(run: () => Promise<void>): Promise<string | null> {
+  try { await run(); return null; }
+  catch (e) { const m = e instanceof Error ? String(e.message ?? "") : ""; return isAuthoredRefusal(m) ? m : HOLD_GUARD_FAILED; }
+}
 
 /** Every caller reaches the recompute AFTER its own write has already committed — server actions
  *  are not transactional. So a failure here must never read as "your change was rejected": the user
@@ -483,40 +538,47 @@ export async function addHold(reservationId: string, input: HoldInput): Promise<
 
 export async function updateHold(id: string, reservationId: string, patch: Record<string, unknown>): Promise<HoldWriteOutcome> {
   const { supabase, role } = await actionContext();
-  if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
+  if (!isUuid(String(id ?? "").trim())) return holdRefused(NOT_FOUND);
 
   const requested: Record<string, unknown> = {};
   for (const k of HOLD_UPDATABLE_FIELDS) if (k in patch) requested[k] = patch[k];
   // A blank status is NOT "leave it alone": it would fall through to the default and silently
   // un-confirm a held hold. Refuse it rather than guess what the caller meant.
   if ("status" in requested && String(requested.status ?? "").trim() === "")
-    throw new Error("Hold status is required.");
-  assertHoldPatchAllowed(role, requested);   // throws before any read/write when the role may not
+    return holdRefused(HOLD_STATUS_REQUIRED);
+  // The role gate, before any read or write. The guard is unchanged and still throws; only the
+  // BOUNDARY changed — see guardRefusal. Same for every `guardRefusal(` below.
+  const notAllowed = guardRefusal(() => assertHoldPatchAllowed(role, requested));
+  if (notAllowed) return holdRefused(notAllowed);
 
   const { data: cur, error: ec } = await supabase.from("reservation_hold")
     .select("reservation_id, rooms, rooms_released, check_in, check_out, status, confirmed")
     .eq("id", id).single();
-  if (ec) throw new Error(isMissingRow(ec) ? NOT_FOUND : HOLD_READ_FAILED);
-  if (!cur) throw new Error(NOT_FOUND);
+  if (ec) return holdRefused(isMissingRow(ec) ? NOT_FOUND : HOLD_READ_FAILED);
+  if (!cur) return holdRefused(NOT_FOUND);
   const row = cur as CurrentHold;
 
   // The ROW decides which reservation is recomputed and revalidated — never the caller's argument.
   // Trusting the argument would recompute a foreign reservation and leave the real one stale.
   const ownerId = String(row.reservation_id ?? "");
-  if (reservationId && ownerId && ownerId !== reservationId) throw new Error(NOT_FOUND);
+  if (reservationId && ownerId && ownerId !== reservationId) return holdRefused(NOT_FOUND);
   const target = ownerId || reservationId;
 
   // Releasing or cancelling is a Supervisor+ decision, so RE-OPENING or editing a closed hold needs
   // the same authority. Without this, `regular` could undo a supervisor's release with
   // {status:'held'} — statusAction('held') classifies as a plain `edit`. The rule itself lives in
   // holdGuards so it is unit-tested behaviourally rather than pinned as a string in this file.
-  assertHoldNotClosed(role, row.status);
-  await assertReservationOpen(supabase, target);   // block_archived_edit — 0078 deferred it here
+  const closed = guardRefusal(() => assertHoldNotClosed(role, row.status));
+  if (closed) return holdRefused(closed);
+  // block_archived_edit — 0078 deferred it here
+  const readOnly = await guardRefusalAsync(() => assertReservationOpen(supabase, target));
+  if (readOnly) return holdRefused(readOnly);
 
   // …and the mirror image of that rule: taking a CONFIRMED hold back OUT of `held` is a downgrade
   // of secured space, not an edit. It also disarms the room-cut guard below — un-hold first and
   // the row "binds nothing", so cutting it to 0 reads as an ordinary edit. Both halves are needed.
-  assertHoldNotUnheld(role, row, requested);
+  const unheld = guardRefusal(() => assertHoldNotUnheld(role, row, requested));
+  if (unheld) return holdRefused(unheld);
 
   // CUTTING the room count on a BINDING hold gives hotel space back — the same real-world act as
   // Release, reached through a field the matrix calls a plain `edit`. Without this a Regular could
@@ -527,16 +589,28 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
     const binds = holdBinds({
       confirmed: row.confirmed, status: row.status, rooms: row.rooms, release_date: null,
     });
-    assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds));
+    // parseRooms is inside the guard as well: it refuses an unreadable count with its own authored
+    // sentence, and that sentence used to leave the action as a throw exactly like the rest.
+    const cut = guardRefusal(() => assertHoldAction(role, roomsChangeAction(row.rooms, parseRooms(requested.rooms), binds)));
+    if (cut) return holdRefused(cut);
   }
 
-  const clean = normalizeHoldPatch(requested, row);
+  // normalizeHoldPatch mirrors the 0078 CHECK constraints and refuses a shape they would reject —
+  // an inverted stay, a released-rooms cut, a date that is not a date. Authored sentences, all of
+  // them, and all of them previously thrown out of the action and replaced by a digest.
+  let clean: Record<string, unknown> = {};
+  const badShape = guardRefusal(() => { clean = normalizeHoldPatch(requested, row); });
+  if (badShape) return holdRefused(badShape);
   // HOLD-SEED-0-ROOMS[B]: refuse to mark a hold Confirmed/Held while it stands on no rooms.
   // Judged on `clean`, AFTER normalizeHoldState has resolved status vs the legacy boolean, so the
   // two spellings of "confirm" cannot diverge — and on the rooms the patch itself carries, so
   // typing a count and confirming in the SAME save is allowed. A patch that does not touch the
   // state is not a confirmation, so an existing 0-room held row stays editable and releasable.
-  assertHoldRoomsBeforeConfirm(row, clean);
+  // THE ALPHA'S B3, EXACTLY. PR #137 seeds a converted quotation's holds at 0 rooms, so the very
+  // first thing an operator does to one of those rows — tick Confirmed — lands here, and here is
+  // where the digest came from. The refusal is right and stays; only its transport changes.
+  const noRooms = guardRefusal(() => assertHoldRoomsBeforeConfirm(row, clean));
+  if (noRooms) return holdRefused(noRooms);
   // COMPARE-AND-SWAP on exactly the columns the guards above judged. Every decision made so far —
   // closed?, un-hold?, is this a room cut? — was taken against a row read a moment ago. Another
   // user confirming the hold, or raising its count, inside that window would turn an approved
@@ -550,10 +624,10 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   const { data, error } = await q.select("id");
   if (error) {
     // DECIDED — the 0078 trigger, then any other real SQLSTATE. Both mean the statement rolled
-    // back, so both stay THROWN and both read RED. Order preserved: the 0078 map runs first
-    // because its code (23503) would also satisfy wasRefusedByDatabase.
-    if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND);
-    if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);
+    // back, so both are RETURNED as `refused` and both read RED. Order preserved: the 0078 map
+    // runs first because its code (23503) would also satisfy wasRefusedByDatabase.
+    if (isMissingReservationForHold(error)) return holdRefused(NOT_FOUND);
+    if (wasRefusedByDatabase(error)) return holdRefused(HOLD_WRITE_FAILED);
     // LOST — no SQLSTATE, so the update MAY have landed. RETURNED, so the caller renders it
     // AMBER: a thrown sentence is replaced by Next in production and would have arrived RED,
     // and red on a write that may have committed is what teaches an operator to press again.
@@ -563,7 +637,7 @@ export async function updateHold(id: string, reservationId: string, patch: Recor
   }
   // The row was readable a line ago, so "zero rows" here is a lost race or a write-scope refusal —
   // NOT_FOUND ("Not found or not permitted") would send the user looking for a hold they can see.
-  if (!data?.length) throw new Error(HOLD_CHANGED);
+  if (!data?.length) return holdRefused(HOLD_CHANGED);
   // No revalidate — see addHold: the client refreshes, and these calls only coupled a committed
   // write to a same-response render that can destroy the outcome below.
   let outcome: HoldWriteOutcome = holdSaved();
@@ -586,17 +660,21 @@ export async function cancelHold(id: string, reservationId: string): Promise<Hol
  *  the line (and its 0078 audit trail) on the reservation. */
 export async function deleteHold(id: string, reservationId: string): Promise<HoldWriteOutcome> {
   const { supabase, role } = await actionContext();
-  assertHoldAction(role, "delete");
-  if (!isUuid(String(id ?? "").trim())) throw new Error(NOT_FOUND);
+  // HHR-01 — the row's ✕ is a visible row control like every other one, so its refusal travels the
+  // same way. Same guards, same order, same meanings: only the transport changed.
+  const notAllowed = guardRefusal(() => assertHoldAction(role, "delete"));
+  if (notAllowed) return holdRefused(notAllowed);
+  if (!isUuid(String(id ?? "").trim())) return holdRefused(NOT_FOUND);
   // block_archived_edit. The reservation must be read BEFORE the delete — afterwards the row is
   // gone and there is nothing left to resolve the owner from. Which reservation is decided by the
   // ROW, never by the argument, exactly as the delete's own filter does one line below.
   const { data: pre, error: ep } = await supabase.from("reservation_hold")
     .select("reservation_id").eq("id", id).single();
-  if (ep) throw new Error(isMissingRow(ep) ? NOT_FOUND : HOLD_READ_FAILED);
+  if (ep) return holdRefused(isMissingRow(ep) ? NOT_FOUND : HOLD_READ_FAILED);
   const owner = String(pre?.reservation_id ?? "");
-  if (reservationId && owner && owner !== reservationId) throw new Error(NOT_FOUND);
-  await assertReservationOpen(supabase, owner || reservationId);
+  if (reservationId && owner && owner !== reservationId) return holdRefused(NOT_FOUND);
+  const readOnly = await guardRefusalAsync(() => assertReservationOpen(supabase, owner || reservationId));
+  if (readOnly) return holdRefused(readOnly);
   // Filtered by BOTH keys. updateHold refuses a hold that belongs to a different reservation than
   // the caller named by reading the row first; a DELETE has nothing left to look at afterwards, so
   // the check has to live in the filter — a mismatch simply matches no row, deletes nothing, and
@@ -605,14 +683,14 @@ export async function deleteHold(id: string, reservationId: string): Promise<Hol
   const { data, error } = await (reservationId ? del.eq("reservation_id", reservationId) : del)
     .select("id, reservation_id");
   if (error) {
-    // DECIDED — a real SQLSTATE, so nothing was deleted. Thrown, so it reads RED.
-    if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);
+    // DECIDED — a real SQLSTATE, so nothing was deleted. RETURNED as `refused`, so it reads RED.
+    if (wasRefusedByDatabase(error)) return holdRefused(HOLD_DELETE_FAILED);
     // LOST — the row MAY already be gone. RETURNED, so the caller renders it AMBER; same
     // reasoning as the update above, and the same placement before the recompute.
     return holdUnconfirmed(HOLD_DELETE_UNCONFIRMED);
   }
   const row = data?.[0];
-  if (!row) throw new Error(NOT_FOUND);
+  if (!row) return holdRefused(NOT_FOUND);
   // Recompute the reservation the deleted row actually belonged to, not the one we were told.
   const target = String(row.reservation_id ?? "") || reservationId;
   // No revalidate — see addHold.
