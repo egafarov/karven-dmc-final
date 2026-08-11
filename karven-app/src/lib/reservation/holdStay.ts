@@ -32,6 +32,33 @@ export interface HoldStayFields {
  *  a rendering fault, an em dash reads as "nobody has written this down yet". */
 export const STAY_UNKNOWN = "—";
 
+/**
+ * HHR-01 — WHICH check-in is the check-out being judged against?
+ *
+ * The existing-row inversion guard compared the date being blurred with the OTHER date as the
+ * SERVER last sent it (`h.check_in` / `h.check_out`). That is the wrong half of a pair the
+ * operator is editing in front of us. Both boxes are uncontrolled, both commit on blur, and a
+ * refresh takes a beat to land — so a stay retyped in one pass ("move it a week later": set
+ * check-in to the 20th, then check-out to the 22nd) is judged against dates that are no longer on
+ * the screen. The guard therefore passed pairs it exists to stop, the write went out, and the
+ * server refused it the only way it could: by throwing — which in production is a digest, not a
+ * red sentence. That is the alpha's "validation missing / not blocking, no authored red refusal,
+ * invalid dates silently accepted visually", in one mechanism.
+ *
+ * This is the rule for reading the sibling box, kept pure so it is EXECUTED in tests rather than
+ * trusted in a 2000-line client file. `onScreen` is what that input currently shows;
+ * `undefined` — and only `undefined` — means there is no such box (server render, a row whose
+ * stay cell is read-only), in which case the stored value is the best truth available. An empty
+ * string is NOT missing: it means the operator has cleared that half, and a half-written stay
+ * cannot be inverted.
+ */
+export function currentStayValue(
+  onScreen: string | null | undefined, stored: string | null | undefined,
+): string | null {
+  if (onScreen === undefined) return stored ?? null;
+  return onScreen === null || onScreen === "" ? null : onScreen;
+}
+
 /** Compact day-month, e.g. "10 Sep". Year is dropped because every hold on one reservation sits in
  *  the same trip; the full ISO value stays available on the inputs and in the cell's title. */
 function dayMonth(iso: string): string {

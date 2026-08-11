@@ -268,7 +268,10 @@ describe("success still succeeds, and an unconfirmed save keeps the operator's t
     expect(clear, "the clear is in the else arm, not on the unconfirmed path").toBeGreaterThan(guard);
     expect(u).toContain("} else {");
     // …and the amber really is rendered, centrally, from the returned outcome.
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer reports landing now (a `refused` outcome did not land), so
+    // its early exit returns true. The add form's reset rule, which this test is about, is
+    // unchanged: it branches on the outcome's KIND, never on the wrapper's boolean.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
   });
 
   it("'Hold added.' is armed ONLY by a confirmed write", () => {

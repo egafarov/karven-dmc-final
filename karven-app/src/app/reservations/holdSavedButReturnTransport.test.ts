@@ -22,6 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type HoldWriteOutcome, holdSaved, holdSavedBut, holdUnconfirmed, holdLanded, isHoldWriteOutcome,
+  holdRefused,
 } from "../../lib/reservation/holdOutcome";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -182,7 +183,9 @@ describe("PROOF 3/4 — the client reads it as a landed write, not as a refusal"
 
   it("wrap inspects the RESOLVED value, and its catch is untouched", () => {
     const u = U();
-    expect(u).toContain("try { renderHoldOutcome(await fn()); }");
+    // HHR-01 RESTATED — same call, same place, and `wrap` now takes its landed answer from it,
+    // because the renderer gained a `refused` kind that did NOT land.
+    expect(u).toContain("try { landed = renderHoldOutcome(await fn()); }");
     // The catch stays byte-for-byte: `wrap` is shared, and it remains the right reading of any
     // message that still carries the prefix. It is simply no longer how the hold warning arrives.
     expect(u).toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
@@ -192,7 +195,9 @@ describe("PROOF 3/4 — the client reads it as a landed write, not as a refusal"
 
   it("the renderer paints BOTH amber kinds amber, and stays silent on a clean save", () => {
     const u = U();
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer now REPORTS landing, so its early exit returns true. Both
+    // amber kinds are still painted amber by the line below, which is unchanged.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect(u).toContain("setMsg(out.message); setMsgErr(false); setMsgWarn(true);");
     // msgErr false + msgWarn true IS the amber channel — pinned against the render itself.
     expect(u).toContain('msgErr ? "border-red-300 bg-red-50 font-semibold text-red-800" : msgWarn ? "border-amber-300 bg-amber-50');
@@ -278,29 +283,44 @@ describe("PROOF 5 — a lost answer is not a saved-but", () => {
 /* ─────────── 6. a DECIDED refusal is still red, and still resets nothing ─────────── */
 
 describe("PROOF 6 — red stays red", () => {
-  it("every decided refusal still THROWS, so wrap paints it red", () => {
+  it("every decided refusal is still RED, and none of them turned amber", () => {
+    // HHR-01 RESTATED. The title was "still THROWS", and the throw was the mechanism, not the
+    // claim. The claim — red, nothing written, never amber — is unchanged. HHR-01 changed the
+    // mechanism on the two ROW actions for the same reason this whole file exists: a THROWN
+    // sentence does not survive a production build, so the red the operator was promised arrived
+    // as a Next digest and an HTTP 500 instead. `refused` is returned, and `renderHoldOutcome`
+    // paints it red with setMsgErr(true) — pinned in holdRowActionsHhr01.test.ts.
+    // addHold still throws its two (out of HHR-01's scope), and they are pinned here unchanged.
     const h = H();
     for (const t of [
       "if (isMissingReservationForHold(ei)) throw new Error(NOT_FOUND);",
       "if (wasRefusedByDatabase(ei)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
       // UPDATED: the delete branch split when its LOST answer became a return. The DECIDED half
-      // is what this test is about, and it still throws.
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_DELETE_FAILED);",
-      "if (wasRefusedByDatabase(error)) throw new Error(HOLD_WRITE_FAILED);",
-      "if (isMissingReservationForHold(error)) throw new Error(NOT_FOUND);",
+      // is what this test is about, and it is still red.
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_DELETE_FAILED);",
+      "if (wasRefusedByDatabase(error)) return holdRefused(HOLD_WRITE_FAILED);",
+      "if (isMissingReservationForHold(error)) return holdRefused(NOT_FOUND);",
     ]) expect(h, t).toContain(t);
     // None of them was converted into an outcome — that would have turned red into amber.
     expect(h).not.toMatch(/holdSavedBut\(\s*(NOT_FOUND|HOLD_WRITE_FAILED|HOLD_CHANGED|HOLD_DELETE_FAILED)/);
     expect(h).not.toMatch(/holdUnconfirmed\(\s*(NOT_FOUND|HOLD_WRITE_FAILED|HOLD_CHANGED|HOLD_DELETE_FAILED)/);
   });
 
-  it("the outcome type cannot express a refusal at all — red has no landed state to describe", () => {
+  it("the outcome type names a refusal, and keeps it apart from the two amber kinds", () => {
+    // HHR-01 RESTATED, and REVERSED on purpose. The old assertion said "no refused variant, on
+    // purpose" — the purpose being that a refusal travelled as a throw. The alpha proved that
+    // purpose unreachable in production, so `refused` is now the fourth kind. What this test
+    // really protects is that the four do not COLLAPSE, and that is asserted below: the two amber
+    // kinds keep their own spellings, and `holdLanded` is false for a refusal.
     const t = RAW("lib/reservation/holdOutcome.ts");
     expect(t).toContain('| { readonly kind: "saved" }');
     expect(t).toContain('| { readonly kind: "saved_but"; readonly message: string }');
-    expect(t).toContain('| { readonly kind: "unconfirmed"; readonly message: string };');
-    expect(t, "no refused variant, on purpose").not.toMatch(/kind: "refused"|kind: "failed"/);
+    expect(t).toContain('| { readonly kind: "unconfirmed"; readonly message: string }');
+    expect(t).toContain('| { readonly kind: "refused"; readonly message: string };');
+    expect(holdLanded(holdRefused("no.")), "a refusal wrote nothing, so it did not land").toBe(false);
+    expect(holdRefused("no.").kind).not.toBe("unconfirmed");
+    expect(t, "…and no fifth spelling of failure crept in").not.toMatch(/kind: "failed"|kind: "error"/);
   });
 
   it("a thrown refusal still reaches wrap's red branch and resets nothing", () => {

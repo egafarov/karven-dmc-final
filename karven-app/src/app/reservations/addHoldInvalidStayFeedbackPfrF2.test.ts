@@ -272,12 +272,18 @@ describe("PFR-F2 §5 — no silent grey button, no raw technical text", () => {
    6 · SCOPE — THIS SLICE IS UI FEEDBACK AND NOTHING ELSE
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-F2 §6 — scope", () => {
-  it("the row editor's own refusal is byte-for-byte what PR #123 shipped", () => {
+  it("the row editor's own refusal is what PR #123 shipped, judged against the live boxes", () => {
+    // HHR-01 RESTATED — "byte-for-byte" was the wording; the refusal ITSELF is byte-for-byte
+    // (same guard, same authored sentence, same restore of the stored value). What moved is which
+    // OTHER date it is judged against: the value the server last sent (`h.check_out` /
+    // `h.check_in`) has already gone stale by the time the second half of a stay is blurred, so a
+    // pair retyped in one pass slipped through and was refused only by the server — as a digest.
+    // It now reads the sibling BOX; see currentStayValue, executed in holdRowActionsHhr01.
     const src = code(UI());
     const ci = src.slice(src.indexOf('aria-label="Hold check-in"'), src.indexOf('aria-label="Hold check-out"'));
     const co = src.slice(src.indexOf('aria-label="Hold check-out"'));
-    expect(ci).toContain("if (stayDatesInverted(v, h.check_out)) {");
-    expect(co.slice(0, co.indexOf("/>"))).toContain("if (stayDatesInverted(h.check_in, v)) {");
+    expect(ci).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
+    expect(co.slice(0, co.indexOf("/>"))).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
     for (const tag of [ci, co.slice(0, co.indexOf("/>"))]) {
       expect(tag).toContain("return refuse(STAY_DATES_INVERTED_HINT);");
     }

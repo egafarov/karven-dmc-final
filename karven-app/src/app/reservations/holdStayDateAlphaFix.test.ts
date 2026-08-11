@@ -108,15 +108,22 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
     expect(u).toContain("const refuse = (m: string) => { setMsg(m); setMsgErr(true); setMsgWarn(false); };");
   });
 
-  it("UPDATE HOLD refuses the same pair, on BOTH fields, against the stored other side", () => {
+  it("UPDATE HOLD refuses the same pair, on BOTH fields, against the other side ON SCREEN", () => {
+    // HHR-01 RESTATED — and this is the half of the alpha this test could not have caught. The
+    // guard was judged against "the stored other side" (`h.check_out` / `h.check_in`), which is
+    // what the SERVER last sent. Both boxes are uncontrolled and commit on blur, so a stay
+    // retyped in one pass is judged against dates that are no longer on the screen: the pair goes
+    // through, the server refuses it, and in production that refusal is a digest. The guard now
+    // reads the sibling BOX, falling back to the stored value only when there is no box at all
+    // (currentStayValue, executed in holdRowActionsHhr01.test.ts).
     const ci = inputTag(U(), "Hold check-in");
     const co = inputTag(U(), "Hold check-out");
-    expect(ci).toContain("if (stayDatesInverted(v, h.check_out)) {");
-    expect(co).toContain("if (stayDatesInverted(h.check_in, v)) {");
+    expect(ci).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
+    expect(co).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
     // The argument ORDER is the whole meaning: check-in is the first date, check-out the second.
     expect(ci, "a swapped pair here would refuse every valid edit and accept the invalid one")
-      .not.toContain("stayDatesInverted(h.check_out, v)");
-    expect(co).not.toContain("stayDatesInverted(v, h.check_in)");
+      .not.toContain("stayDatesInverted(liveStayOut(h), v)");
+    expect(co).not.toContain("stayDatesInverted(v, liveStayIn(h))");
     for (const tag of [ci, co]) expect(tag).toContain("return refuse(STAY_DATES_INVERTED_HINT);");
   });
 });
@@ -272,19 +279,23 @@ describe("ALPHA — scope", () => {
     const u = U();
     expect(u).toContain('const SAVED_BUT = "The hold was saved, but";');
     expect(u).toContain('if (kind === "saved") setMsg("Hold added.");');
-    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer reports landing now, so its early exit returns true.
+    expect(u).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
   });
 
   it("confirm / release / cancel / reopen and the CAS are untouched", () => {
+    // HHR-01 RESTATED — the three guards are the SAME guards, called with the same arguments in
+    // the same order. What changed is only that their refusal is carried out of the action as a
+    // value (`guardRefusal`) instead of thrown, because a thrown one is a digest in production.
     const h = HOLD();
     for (const t of [
       'return await updateHold(id, reservationId, { status: "released" });',
       'return await updateHold(id, reservationId, { status: "cancelled" });',
-      "assertHoldNotClosed(role, row.status);",
-      "assertHoldNotUnheld(role, row, requested);",
-      "assertHoldRoomsBeforeConfirm(row, clean);",
+      "guardRefusal(() => assertHoldNotClosed(role, row.status))",
+      "guardRefusal(() => assertHoldNotUnheld(role, row, requested))",
+      "guardRefusal(() => assertHoldRoomsBeforeConfirm(row, clean))",
       'if (row.confirmed !== null && row.confirmed !== undefined) q = q.eq("confirmed", row.confirmed);',
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
     ]) expect(h, t).toContain(t);
     // The server's own cross-field rule still reads the side the patch does not carry.
     expect(h, "no change to how updateHold validates a one-sided patch")

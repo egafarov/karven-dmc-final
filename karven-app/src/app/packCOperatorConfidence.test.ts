@@ -112,7 +112,10 @@ describe("Pack C / C2 — the hold form finally says the hold landed (S3e-3 defe
     // `wrap` now inspects the RESOLVED value as well as the thrown one, because a hold write
     // reports its outcome instead of throwing it. The renderer is type-guarded, so every other
     // panel sharing this wrapper is untouched — which is what Pack C cared about.
-    expect(detail).toContain("try { renderHoldOutcome(await fn()); }");
+    // HHR-01 RESTATED — `wrap` now takes its LANDED answer from the renderer too, because the
+    // outcome gained a `refused` kind that did not land. Same call, same place, same try; the
+    // type guard that keeps every other panel out of it is untouched, which is Pack C's concern.
+    expect(detail).toContain("try { landed = renderHoldOutcome(await fn()); }");
     expect(detail).toContain("landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed);");
   });
 

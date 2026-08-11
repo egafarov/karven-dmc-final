@@ -37,7 +37,7 @@ import {
   isSaveKey, markCell, restoresServerValue, saveOutcomeState,
   type RowSaveMap, type RowSaveState,
 } from "@/lib/reservation/rowSaveState";
-import { stayLabel, stayNights, sortHoldsByStay } from "@/lib/reservation/holdStay";
+import { stayLabel, stayNights, sortHoldsByStay, currentStayValue, STAY_UNKNOWN } from "@/lib/reservation/holdStay";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
 import { addGuideCash, updateGuideCash, deleteGuideCash } from "../guideCashActions";
 import { addSegment, updateSegment, deleteSegment } from "../segmentActions";
@@ -110,6 +110,14 @@ export const COST_TABLE_VERIFY =
  *  thing they will actually see. */
 export const HOLD_ROW_VERIFY =
   "If the hold row above does not show it, reload the page rather than ticking the box again.";
+
+/** HHR-01 — what the release-date cell says instead of being a date box nobody can use.
+ *  Moving a release deadline is `extend` in the hold matrix (Supervisor and above); a role without
+ *  it got a disabled input, which is a control that accepts the click and then does nothing at all
+ *  — the one genuinely silent no-op on this row. Short, because it sits in a table column. */
+export const HOLD_RELEASE_READ_ONLY = "Supervisor or above can move this date.";
+/** …and the reason a CLOSED row (released or cancelled) shows the date as a fact, not a field. */
+export const HOLD_RELEASE_CLOSED = "This hold is closed — its date is kept as a record.";
 
 /** EDIT of a cost line (amount, description, office, variance reason). */
 export const UNCONFIRMED_COST_LINE =
@@ -662,6 +670,24 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    * neither wipe an edit in progress nor disturb a mark.
    */
   type CellBox = { value: string };
+  /* HHR-01 — THE STAY GUARD HAS TO LOOK AT THE SCREEN, NOT AT THE PROPS.
+   *
+   * The check-in and check-out boxes on an existing hold row are uncontrolled and commit on blur,
+   * and the guard between them compared the date being blurred with the OTHER date AS THE SERVER
+   * LAST SENT IT. Retype a stay in one pass and the second blur is judged against a value that is
+   * no longer on the screen — so the pair the guard exists to refuse went straight through it, and
+   * the only thing left to stop it was the server, which stopped it by throwing: a digest, not the
+   * red sentence the operator was supposed to read. That is the alpha's B2 in one mechanism.
+   *
+   * These refs are the two boxes themselves, per hold id, so the guard can ask what is on screen
+   * NOW. The rule for reading them is pure and lives in lib/reservation/holdStay (currentStayValue)
+   * — a ref that is not mounted reads `undefined` and the stored value is used instead, which is
+   * exactly the old behaviour and the right answer for a row whose stay cell is read-only. */
+  const stayBoxes = useRef<Record<string, { in: HTMLInputElement | null; out: HTMLInputElement | null }>>({});
+  const stayBox = (id: string) => (stayBoxes.current[id] ??= { in: null, out: null });
+  /** What the two boxes of THIS row show right now, falling back to the stored values. */
+  const liveStayIn = (h: Hold) => currentStayValue(stayBoxes.current[h.id]?.in?.value, h.check_in);
+  const liveStayOut = (h: Hold) => currentStayValue(stayBoxes.current[h.id]?.out?.value, h.check_out);
   const [cellStates, setCellStates] = useState<RowSaveMap>({});
   const cellSaving = (key: string) => setCellStates((m) => markCell(m, key, "saving"));
   const cellForget = (key: string) => setCellStates((m) => clearCell(m, key));
@@ -803,10 +829,21 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *                  The caller may reset its form exactly as for a success — the write landed.
    *    `unconfirmed` the database never answered the write itself. The caller must NOT reset.
    *  A clean `saved` says nothing here: the call sites own their own success wording.
-   *  A DECIDED refusal never reaches this — those still throw, and `wrap` still paints them red. */
-  const renderHoldOutcome = (out: unknown) => {
-    if (!isHoldWriteOutcome(out) || out.kind === "saved") return;
+   *
+   *  HHR-01 — and the fourth outcome, `refused`, is RED. The line this replaces said "a DECIDED
+   *  refusal never reaches this — those still throw, and `wrap` still paints them red", which was
+   *  true of the code and false of the screen: a thrown sentence never survives a production build,
+   *  so what the operator actually met on a refused hold row was a Next error page and a digest.
+   *  It arrives here as data now, and it is the one hold outcome that is NOT amber — the server
+   *  DECIDED, nothing was written, and `holdOutcomeState` maps it to the single cell state that is
+   *  allowed to put the stored value back in the box.
+   *
+   *  Returns whether the write LANDED, which is what `wrap` reports to its callers. */
+  const renderHoldOutcome = (out: unknown): boolean => {
+    if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;
+    if (out.kind === "refused") { setMsg(out.message); setMsgErr(true); setMsgWarn(false); return false; }
     setMsg(out.message); setMsgErr(false); setMsgWarn(true);
+    return true;
   };
 
   /** Returns true when the action did NOT throw — which is not the same as "the write landed".
@@ -847,7 +884,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     // and returns immediately for anything that is not a hold outcome, so every other panel that
     // shares this wrapper is untouched — widening the tone rules for all of them is exactly what
     // earlier slices refused to do, and this does not do it either.
-    try { renderHoldOutcome(await fn()); }
+    // HHR-01 — the returned value now decides `landed` as well as the tone: a hold that answers
+    // `refused` did NOT land, and a wrapper that reported it as true would tell every caller the
+    // opposite of what the server just said.
+    try { landed = renderHoldOutcome(await fn()); }
     // The catch is UNCHANGED, deliberately. It no longer receives the hold SAVED_BUT sentence —
     // that now arrives above, as data — but it stays as written because `wrap` is shared, and
     // because it remains the correct reading of any message that does still carry the prefix.
@@ -1297,9 +1337,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                               order to use. Inversion still cannot be written: this check, then
                               parseStayDates on the server, then 0078's own CHECK. */}
                           <div className="flex items-center gap-1">
-                            <input type="date" aria-label="Hold check-in" title="Check-in" defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_in"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, h.check_out)) { e.target.value = h.check_in ?? ""; cellSettle(hKey("check_in"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_in"), e.target, h.check_in ?? "", () => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-in" title="Check-in" ref={(el) => { stayBox(h.id).in = el; }} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_in"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, liveStayOut(h))) { e.target.value = h.check_in ?? ""; cellSettle(hKey("check_in"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_in"), e.target, h.check_in ?? "", () => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                             <span aria-hidden="true" className="text-slate-400">&rarr;</span>
-                            <input type="date" aria-label="Hold check-out" title="Check-out" defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_out"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(h.check_in, v)) { e.target.value = h.check_out ?? ""; cellSettle(hKey("check_out"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_out"), e.target, h.check_out ?? "", () => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-out" title="Check-out" ref={(el) => { stayBox(h.id).out = el; }} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_out"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(liveStayIn(h), v)) { e.target.value = h.check_out ?? ""; cellSettle(hKey("check_out"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_out"), e.target, h.check_out ?? "", () => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                           </div>
                           {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
                               line that makes a split stay readable at a glance without reading two date
@@ -1335,9 +1375,23 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             segments are filled, so typing the year 2026 would save four holds updates in a row —
                             0002, 0020, 0202, then 2026 — and roll each garbage deadline up to the reservation.
                             The two cells to the left already commit on blur; this one now matches them.
-                            No `title` here either: it would only ever be set while the input is disabled, and a
-                            disabled control fires no mouse events — the visible caption below the table says it. */}
-                        <td><input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} disabled={!mayExtendHold || !active} onFocus={() => cellForget(hKey("release_date"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; holdCell(hKey("release_date"), e.target, h.release_date ?? "", () => updateHold(h.id, r.id, { release_date: v })); }} className={inp + " disabled:bg-slate-50 disabled:text-slate-500"} />{cellMark(hKey("release_date"))}</td>
+                            No `title` here either: HHR-01 replaced the disabled box with words, so the
+                            reason is now READ, not hovered — and a tooltip on the live box would only
+                            repeat the column heading. */}
+                        {/* HHR-01 — A DEAD BOX IS NOT A REFUSAL.
+                            Moving a release date is `extend` (Supervisor+), so for everyone below it
+                            this was a DISABLED date input — a control that looks like a control,
+                            accepts a click, opens nothing, sends nothing and says nothing. That is
+                            the one place on this row where "the edit made no request at all" was
+                            real, and it is indistinguishable from a save that quietly failed.
+                            It now reads as what it is: the stored date as TEXT, with the reason
+                            beside it, exactly the way the room-type cell already drops its dropdown
+                            for a reader. The caption under the table keeps the fuller rule. */}
+                        <td>{mayExtendHold && active ? (
+                          <input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} onFocus={() => cellForget(hKey("release_date"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; holdCell(hKey("release_date"), e.target, h.release_date ?? "", () => updateHold(h.id, r.id, { release_date: v })); }} className={inp} />
+                        ) : (
+                          <span className="block text-xs font-semibold">{h.release_date ?? STAY_UNKNOWN}<span className="block font-normal text-[10px] leading-tight text-slate-500">{active ? HOLD_RELEASE_READ_ONLY : HOLD_RELEASE_CLOSED}</span></span>
+                        )}{cellMark(hKey("release_date"))}</td>
                         {/* Un-ticking a hold the hotel has ALREADY confirmed is a release wearing a
                             checkbox: holdGuards.unholdAction maps {confirmed:false} on a binding row to
                             the `release` right, so the server bounces it for a Regular. A live-looking

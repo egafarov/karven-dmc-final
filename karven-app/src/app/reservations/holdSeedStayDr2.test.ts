@@ -352,7 +352,11 @@ describe("PROOF 7 — scope", () => {
       "assertHoldCreateAllowed(role, input);",
       "assertHoldPatchAllowed(role, requested)",
       'assertHoldAction(role, "delete")',
-      "if (!data?.length) throw new Error(HOLD_CHANGED);",
+      // HHR-01 RESTATED — the compare-and-swap's zero-row answer is the same authored sentence
+      // on the same branch; it is RETURNED as `refused` now, because a thrown one never reached
+      // the operator in production. What this scope test protects — the CAS is still there and
+      // still says HOLD_CHANGED — is unchanged.
+      "if (!data?.length) return holdRefused(HOLD_CHANGED);",
     ]) expect(h, t).toContain(t);
     expect(h, "no service-role client").not.toMatch(/service_role|serviceRole|createAdminClient/);
   });

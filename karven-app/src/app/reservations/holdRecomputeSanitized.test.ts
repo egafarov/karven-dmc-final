@@ -270,8 +270,18 @@ describe("the raw-message debt in this file is MEASURED, and is now CLOSED", () 
     // vs "the reservation was not writable"). It is not a leak and cannot become one — anything
     // that is not our authored RECOMPUTE_FAILED sentence is REPLACED, not echoed, and the executed
     // test below proves it on real driver text.
+    //
+    // HHR-01 raised the count from two to FOUR, and the two new reads are the same shape as the
+    // second one: `guardRefusal` and `guardRefusalAsync` read a caught APP GUARD's message so the
+    // authored refusal can be RETURNED as data instead of thrown out of the action (a thrown
+    // sentence is a digest in production — the whole reason the alpha saw HTTP 500 on Confirmed).
+    // They cannot leak either: `isAuthoredRefusal` REPLACES anything that does not look like a
+    // sentence somebody wrote with HOLD_GUARD_FAILED, and holdRowActionsHhr01.test.ts executes
+    // that filter against real driver and stack text.
     const remaining = (code.match(/\.message\b/g) ?? []).length;
-    expect(remaining, "the 0078 mapper and savedButFrom, and nothing else").toBe(2);
+    expect(remaining, "the 0078 mapper, savedButFrom, and the two HHR-01 guard boundaries").toBe(4);
+    expect(code, "the two new reads are the guard boundaries, and both are filtered")
+      .toContain("return isAuthoredRefusal(m) ? m : HOLD_GUARD_FAILED; }");
     expect(code, "the second read is savedButFrom's, and it is guarded")
       .toContain("return holdSavedBut(m.startsWith(RECOMPUTE_FAILED) ? m : `${RECOMPUTE_FAILED}: ${RECOMPUTE_DB_CAUSE}`);");
     expect(code, "and it must be that mapper, not a throw")

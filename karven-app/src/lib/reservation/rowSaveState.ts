@@ -89,15 +89,23 @@ export function clearCell(map: RowSaveMap, key: string): RowSaveMap {
  *                 Calling this cell "unconfirmed" would tell the operator to go and check a write
  *                 the server has explicitly confirmed.
  *   unconfirmed → unconfirmed.
+ *   refused     → refused. HHR-01: the server DECIDED against the write, so nothing moved and the
+ *                 box must be put back to the stored value — that is the ONE state
+ *                 `restoresServerValue` says yes to, and until this slice a hold could never
+ *                 reach it, because a decided refusal was thrown instead of returned and the
+ *                 throw never survived a production build.
  *
  * Anything else — including a value that is not a hold outcome at all — is `unconfirmed`, never
- * `saved`. Guessing "saved" invents a confirmation; guessing "unconfirmed" costs one refresh.
+ * `saved` and never `refused`. Guessing "saved" invents a confirmation; guessing "refused" would
+ * overwrite the operator's typing on a write that may well have landed; guessing "unconfirmed"
+ * costs one refresh.
  */
 export function holdOutcomeState(outcome: unknown): RowSaveState {
   const kind = typeof outcome === "object" && outcome !== null
     ? (outcome as { kind?: unknown }).kind
     : undefined;
   if (kind === "saved" || kind === "saved_but") return "saved";
+  if (kind === "refused") return "refused";
   return "unconfirmed";
 }
 

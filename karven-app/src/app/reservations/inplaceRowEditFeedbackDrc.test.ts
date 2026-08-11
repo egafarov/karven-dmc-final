@@ -493,14 +493,20 @@ describe("DR-C · nothing else moved", () => {
     expect(ui).toContain("catch (e) { const m = e instanceof Error ? e.message : String(e); landed = m.startsWith(SAVED_BUT); setMsg(m); setMsgErr(!landed); setMsgWarn(landed); }");
     expect(ui).toContain("async function wrap(fn: () => Promise<unknown>): Promise<boolean> {");
     expect(ui).toContain("async function wrapMoney(fn: () => Promise<unknown>, unconfirmed = UNCONFIRMED_COST_LINE, staleOnRefusal = false): Promise<SaveOutcome> {");
-    expect(ui).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return;');
+    // HHR-01 RESTATED — the renderer reports landing now, and gained the RED `refused` kind that
+    // makes DR-C's own "⛔ Not saved" mark reachable for a hold at last: before it, a decided
+    // refusal was thrown and arrived as a digest, so the cell could only ever say "not confirmed".
+    expect(ui).toContain('if (!isHoldWriteOutcome(out) || out.kind === "saved") return true;');
     expect((ui.match(/finally \{ startRefresh\(\(\) => \{ router\.refresh\(\); \}\); setSaving\(false\); \}/g) ?? []).length,
       "still exactly two refreshers — the cell wrappers added none").toBe(2);
   });
 
   it("PR #120–#123 — the stay-date guard and the distinct release date survive", () => {
-    expect(ui).toContain("if (stayDatesInverted(v, h.check_out)) {");
-    expect(ui).toContain("if (stayDatesInverted(h.check_in, v)) {");
+    // HHR-01 RESTATED — the guard survives and now reads the sibling BOX rather than the value
+    // the server last sent, which is what let a stay retyped in one pass slip past it. Both
+    // restores below are unchanged: a refused date still goes back to what is actually stored.
+    expect(ui).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
+    expect(ui).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
     expect(ui).toContain('e.target.value = h.check_in ?? "";');
     expect(ui).toContain('e.target.value = h.check_out ?? "";');
     expect(ui).toContain('aria-label="Hold release date"');
