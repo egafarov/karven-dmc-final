@@ -63,7 +63,10 @@ describe("PFR-AH3 §1 — the handled conversion path throws nothing", () => {
   it("the Won-update failure answers, and reports the reservation it already created", () => {
     const b = convert();
     expect(b).not.toContain("throw new Error(eu.message)");
-    expect(b).toContain('return { kind: "converted_not_marked_won", code };');
+    // PFR-AH4 RESTATED — the reservation number is now read off the `prep` object, because every
+    // line that builds it moved inside the guard that turns a preparation failure into an answer
+    // instead of a digest. The claim is unchanged: this path names the booking it already created.
+    expect(b).toContain('return { kind: "converted_not_marked_won", code: prep.code };');
   });
 
   it("NO raw error message survives anywhere in the action", () => {
@@ -98,7 +101,7 @@ describe("PFR-AH3 §2 — no refusal or failure reaches the hold seeder", () => 
       '{ kind: "quotation_unreadable" }', '{ kind: "stop_sale" }',
       '{ kind: "already_converted"', '{ kind: "not_convertible"',
       '{ kind: "not_created" }', '{ kind: "creation_unconfirmed" }',
-      '{ kind: "converted_not_marked_won", code }',
+      '{ kind: "converted_not_marked_won", code: prep.code }',
     ]) {
       const at = b.indexOf(early);
       expect(at, `${early} must exist`).toBeGreaterThan(-1);
@@ -111,7 +114,7 @@ describe("PFR-AH3 §2 — no refusal or failure reaches the hold seeder", () => 
     const b = convert();
     const at = b.indexOf("if (eu) {");
     expect(at).toBeGreaterThan(-1);
-    const block = b.slice(at, b.indexOf('return { kind: "converted_not_marked_won", code };'));
+    const block = b.slice(at, b.indexOf('return { kind: "converted_not_marked_won", code: prep.code };'));
     expect(block).toContain('revalidatePath("/quotations");');
     expect(block).toContain('revalidatePath("/reservations");');
     expect(block).toContain("if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);");
@@ -121,7 +124,7 @@ describe("PFR-AH3 §2 — no refusal or failure reaches the hold seeder", () => 
     const b = convert();
     const at = b.indexOf("if (eu) {");
     expect(at).toBeGreaterThan(-1);
-    const block = b.slice(at, b.indexOf("}", b.indexOf('return { kind: "converted_not_marked_won", code };')));
+    const block = b.slice(at, b.indexOf("}", b.indexOf('return { kind: "converted_not_marked_won", code: prep.code };')));
     expect(block, "the Won-failure block seeds nothing").not.toContain("createDefaultHolds");
     // PFR-AC2 — the same must be true of the cost drafter, and for the sharper reason: this path
     // means the reservation EXISTS but the quotation did not move to Won. Writing money rows onto
@@ -207,7 +210,16 @@ describe("PFR-AH3 §4 — a new kind must fail to compile, not be swallowed", ()
 
   it("the module is still PURE — nothing can be mocked away from it", () => {
     const m = M();
-    expect(m, "no imports").not.toMatch(/^\s*import\s/m);
+    // PFR-AH4 RESTATED, and the claim is stronger than the old wording, not weaker. "No imports"
+    // was a proxy for what this pin actually guards: nothing in this module can be stubbed, mocked
+    // or made to reach a database, so the sentences an operator reads cannot be swapped at runtime.
+    // The single import added here is TYPE-ONLY (`import { type … }`) and is erased at compile
+    // time — it emits no require, no binding and no runtime edge. So the pin now asserts exactly
+    // that: no VALUE import may appear, in any form.
+    expect(m, "no value imports").not.toMatch(/^\s*import\s+(?!\{\s*type\s)/m);
+    expect(m, "…and the one type-only import is the shared tone vocabulary")
+      .toContain('import { type ScreenMessage, type ScreenTone } from "../ui/saveOutcome";');
+    expect([...m.matchAll(/^\s*import\s/gm)], "exactly one import line, and it is that one").toHaveLength(1);
     expect(m, "no React").not.toContain("react");
     expect(m, "no I/O").not.toMatch(/fetch\(|supabase|readFileSync/);
     expect(m).toContain("export function convertQuotationMessage(");

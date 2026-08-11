@@ -138,7 +138,16 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
   it("states the outcome instead of sniffing the word 'failed' out of its own message", () => {
     expect(quoteClient).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
     expect(quoteClient).not.toContain('savedMsg.includes("failed")');
-    expect(quoteClient).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";');
+    // PFR-AH4 RESTATED — the import gained two names, and the pin asserts the parts rather than
+    // the whole line so a later addition to the same import cannot break it again. What it owns is
+    // unchanged: the builder reads its outcome vocabulary from the ONE shared module.
+    // The two additions are the amber sentence for the partner-default-tiers save (the last place
+    // on this screen that printed `e.message` raw) and the shared tone type it now renders with.
+    for (const name of ["classifySaveError", "refusalMessage", "UNCONFIRMED_QUOTATION_SAVE",
+      "UNCONFIRMED_TEMPLATE_SAVE", "UNCONFIRMED_PARTNER_TIERS", "type ScreenTone"]) {
+      expect(quoteClient, `${name} comes from the shared module`)
+        .toMatch(new RegExp(`import \\{[^}]*\\b${name.replace(" ", "\\s")}\\b[^}]*\\} from "@/lib/ui/saveOutcome";`));
+    }
   });
 
   it("an unconfirmed save shows the amber sentence, a refusal shows the server's own", () => {

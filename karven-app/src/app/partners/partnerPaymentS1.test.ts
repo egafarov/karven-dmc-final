@@ -115,8 +115,17 @@ describe("actions — one-unit payment policy + conversion snapshot + return-hom
   });
   it("conversion snapshots the partner policy read-only and never sets return_home_date", () => {
     expect(quoteActions).toContain('select("payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")');
-    expect(quoteActions).toContain("...paymentSnapshot");
-    const conv = quoteActions.slice(quoteActions.indexOf("paymentSnapshot"), quoteActions.indexOf("reservation_one_per_quotation"));
+    // PFR-AH4 RESTATED — the payment snapshot is built inside the guard that turns a preparation
+    // failure into an answer instead of a digest, so it reaches the insert off the `prep` object.
+    // What this pin owns is unchanged: the whole policy is spread onto the reservation as ONE unit.
+    expect(quoteActions).toContain("...prep.paymentSnapshot");
+    // PFR-AH4 — the window is anchored on the DECLARATION rather than on the first appearance of
+    // the word. The preparation block is now typed (`paymentSnapshot: Record<string, unknown>` in
+    // the `prep` shape), so "first occurrence" started matching a type annotation above the
+    // explanatory comment and the window swallowed the very sentence that says return_home_date is
+    // never set here. The claim is unchanged: from where the snapshot is built to the insert, this
+    // action must not write that column.
+    const conv = quoteActions.slice(quoteActions.indexOf("let paymentSnapshot"), quoteActions.indexOf("reservation_one_per_quotation"));
     expect(conv.length).toBeGreaterThan(100);
     expect(conv).not.toContain("return_home_date");
   });
