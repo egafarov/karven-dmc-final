@@ -15,6 +15,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 // Relative, not "@/…": vitest.config.ts sets no path alias, and this file is a test, not app code.
 import { safeDatabaseMessage, isDatabaseInternalMessage, DB_REFUSAL_TEXT } from "../../lib/ui/saveOutcome";
+// PFR-RS1 — the reservations list's boundary for THIS module's sentences. Imported so the pin
+// below runs it, rather than asserting from a distance that the authored words still get through.
+import { invoiceOpenFailureText } from "../../lib/reservation/reservationWriteOutcome";
 
 const SRC = join(process.cwd(), "src");
 const actions = readFileSync(join(SRC, "app", "invoices", "actions.ts"), "utf8");
@@ -379,13 +382,39 @@ describe("invoice actions — the premise for having no marker: the callers prin
   const invoiceUi = readFileSync(join(SRC, "app", "invoices", "[id]", "InvoiceClient.tsx"), "utf8");
   const listUi = readFileSync(join(SRC, "app", "reservations", "ReservationsClient.tsx"), "utf8");
 
-  it("both callers show e.message verbatim, with no marker decoding", () => {
-    // This is WHY the sanitising happens server-side and why no marker is used. If a decoder ever
-    // appears here, this fails and the module may adopt the red/amber vocabulary on purpose.
-    for (const ui of [invoiceUi, listUi]) {
-      expect(ui).toContain("setMsg(e instanceof Error ? e.message : String(e))");
-      expect(ui, "a decoder here would change the rule this module follows").not.toContain("classifySaveError");
-      expect(ui).not.toContain("refusalMessage");
+  // PFR-RS1 — THE PREDICTION IN THIS PIN CAME TRUE, so it is restated rather than deleted. It read
+  // "if a decoder ever appears here, this fails and the module may adopt the red/amber vocabulary
+  // on purpose", and that is exactly what happened to ONE of the two callers.
+  //
+  // The invoice screen is unchanged: it still prints the sentence verbatim, which is still why
+  // this module sanitises server-side and carries no marker.
+  //
+  // The reservations LIST grew the tone vocabulary. It still has NO marker decoder — the invoice
+  // module's premise is intact — but it no longer prints the sentence blind: the text passes
+  // through `invoiceOpenFailureText`, which forwards it only when it looks authored and swaps in a
+  // neutral sentence for anything carrying a database or framework fingerprint. That is strictly
+  // more protection for this module's words, not less, and the authored ones still arrive.
+  it("the invoice screen still shows e.message verbatim, with no marker decoding", () => {
+    expect(invoiceUi).toContain("setMsg(e instanceof Error ? e.message : String(e))");
+    expect(invoiceUi, "a decoder here would change the rule this module follows").not.toContain("classifySaveError");
+    expect(invoiceUi).not.toContain("refusalMessage");
+  });
+
+  it("the reservations list decodes no marker either — it re-checks the TEXT instead", () => {
+    expect(listUi, "still no marker decoder, so the no-marker premise holds").not.toContain("classifySaveError");
+    expect(listUi).not.toContain("refusalMessage");
+    expect(listUi, "and it no longer prints the sentence blind")
+      .not.toContain("setMsg(e instanceof Error ? e.message : String(e))");
+    expect(listUi, "the boundary that re-checks it").toContain("invoiceOpenFailureMessage(e)");
+  });
+
+  it("an AUTHORED invoice sentence still survives the reservations-list boundary", () => {
+    // The four sentences an operator can act on must not be swallowed by the new guard — losing
+    // them would make this module's whole no-marker design pointless.
+    expect(invoiceOpenFailureText(new Error("Finalize the reservation before issuing an invoice.")))
+      .toBe("Finalize the reservation before issuing an invoice.");
+    for (const s of Object.values(LOST)) {
+      expect(invoiceOpenFailureText(new Error(s)), s.slice(0, 40)).toBe(s);
     }
   });
 

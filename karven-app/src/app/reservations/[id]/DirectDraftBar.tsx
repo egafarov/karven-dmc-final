@@ -17,6 +17,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { finalizeDirectReservation, discardDirectDraft } from "../directActions";
 import { setReservationStatus } from "../../quote/actions";
+import { isReservationWriteOutcome, RESERVATION_ACTION_UNCONFIRMED } from "@/lib/reservation/reservationWriteOutcome";
 
 export default function DirectDraftBar(props: {
   reservationId: string;
@@ -74,8 +75,16 @@ export default function DirectDraftBar(props: {
     if (busy) return; // double-submit guard
     if (!window.confirm(`Mark reservation ${props.code} as CANCELLED? Its data and history are kept, but a cancelled reservation cannot be reopened. Press OK to confirm.`)) return;
     setBusy(true); setMsg(null);
-    try { await setReservationStatus(props.reservationId, "cancelled"); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    // PFR-RS1 — `setReservationStatus` ANSWERS now instead of throwing, so this had to change or
+    // it would have become a SILENT FAILURE: a refusal would have resolved normally, the catch
+    // would never have fired, and the bar would have refreshed as though the cancel had landed.
+    // The refusal is read from the answer; the catch keeps its old job of covering a request that
+    // never reached — or never left — the server, and no longer prints the error it caught.
+    try {
+      const out = await setReservationStatus(props.reservationId, "cancelled");
+      if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); return; }
+      router.refresh();
+    } catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); }
     finally { setBusy(false); }
   }
 

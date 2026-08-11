@@ -74,6 +74,24 @@ const body = (src: string, signature: string): string => {
   throw new Error(`unbalanced braces after ${signature}`);
 };
 
+/** REVISOR MINOR-1 (PR #143). A `const foo = (…) => expr;` declaration, from its name to the
+ *  semicolon that ends it.
+ *
+ *  `body()` above CANNOT be used for these: `quotationWriteFailure` and its reservation sibling are
+ *  EXPRESSION-bodied arrows, so there is no block brace to match and `body()` would run past them
+ *  into the next function it found. That is not a hypothetical — it is why this pin was written
+ *  file-wide in the first place, and why PFR-RS1's new helper could then satisfy it on the
+ *  quotation helper's behalf. */
+const constDecl = (src: string, declaration: string): string => {
+  const at = src.indexOf(declaration);
+  expect(at, `declaration present: ${declaration}`).toBeGreaterThan(-1);
+  const arrow = src.indexOf("=>", at);
+  expect(arrow, `${declaration} is an arrow function`).toBeGreaterThan(at);
+  const end = src.indexOf(";", arrow);
+  expect(end, `${declaration} ends in a semicolon`).toBeGreaterThan(arrow);
+  return src.slice(at, end + 1);
+};
+
 const status = () => body(A(), "export async function setQuotationStatus(");
 const dates = () => body(A(), "export async function setQuotationDates(");
 const convert = () => body(A(), "export async function convertToReservation(");
@@ -108,14 +126,23 @@ const QUOTATION_ACTIONS = [
 ] as const;
 
 /** Same file, NOT the quotation screens, and NOT fixed by this slice. Recorded by name so the
- *  inventory above cannot be read as "app/quote/actions.ts is clean" — it is not, and the next
- *  slice is the Templates and Reservations screens that call these two. */
-const OUT_OF_SCOPE = ["deleteTemplate", "setReservationStatus"] as const;
+ *  inventory above cannot be read as "app/quote/actions.ts is clean" — it is not.
+ *
+ *  PFR-RS1 — this list is one shorter than it was. `setReservationStatus` was the other entry, and
+ *  the Reservations slice took it; `deleteTemplate` and its Templates screen are what remain. */
+const OUT_OF_SCOPE = ["deleteTemplate"] as const;
+
+/** PFR-RS1 — actions in this file that belong to ANOTHER screen but have since been fixed by that
+ *  screen's own slice. They are listed so §1's completeness check stays total, and so nobody reads
+ *  their absence from OUT_OF_SCOPE as "PFR-AH4 covered them". */
+const FIXED_ELSEWHERE = [
+  { fn: "setReservationStatus", screen: "/reservations", slice: "PFR-RS1", transport: "returns" },
+] as const;
 
 describe("§1 the inventory is complete, and it is honest about what it does not cover", () => {
   it("every exported action in the file is either in scope or listed as known debt", () => {
     const exported = [...A().matchAll(/export async function (\w+)\(/g)].map((m) => m[1]);
-    const covered = [...QUOTATION_ACTIONS.map((a) => a.fn), ...OUT_OF_SCOPE];
+    const covered = [...QUOTATION_ACTIONS.map((a) => a.fn), ...OUT_OF_SCOPE, ...FIXED_ELSEWHERE.map((a) => a.fn)];
     expect(exported.length, "the file still exports the nine actions this slice inventoried").toBe(9);
     for (const fn of exported) {
       expect(covered, `${fn} is not classified — classify it or fix it`).toContain(fn);
@@ -133,8 +160,12 @@ describe("§1 the inventory is complete, and it is honest about what it does not
   it("the three sentences that used to reach an operator are gone from the whole file", () => {
     const a = A();
     expect(a, "the developer transition sentence").not.toContain("Invalid quotation transition");
-    expect(a, "…and its reservation twin is untouched only because it is out of scope")
-      .toContain("Invalid reservation transition");
+    // PFR-RS1 INVERTED, with the reason named. This line used to assert the reservation twin was
+    // STILL THERE, because PFR-AH4 deliberately did not own that screen. PFR-RS1 owns it now, and
+    // the sentence is gone from the file entirely — which is a strictly better fact than the one
+    // this pin was recording, so it is inverted rather than deleted.
+    expect(a, "…and its reservation twin is gone too, since PFR-RS1")
+      .not.toContain("Invalid reservation transition");
     // `Not found or not permitted.` still exists — in setReservationStatus and deleteTemplate,
     // which this slice does not own. It must NOT exist in any quotation-screen action.
     for (const { fn } of QUOTATION_ACTIONS) {
@@ -149,12 +180,22 @@ describe("§1 the inventory is complete, and it is honest about what it does not
     expect(A()).toContain('} from "@/lib/quote/quotationWriteOutcome";');
   });
 
-  it("KNOWN DEBT, named rather than hidden: the two out-of-scope actions still throw raw", () => {
-    // If a later slice fixes them, this pin fails and must be updated — which is the point. It is
-    // here so nobody reads §1 as a claim that the whole file is clean.
+  it("KNOWN DEBT, named rather than hidden: the out-of-scope action still throws raw", () => {
+    // If a later slice fixes it, this pin fails and must be updated — which is the point, and it
+    // is exactly what PFR-RS1 did to the other entry. It is here so nobody reads §1 as a claim
+    // that the whole file is clean.
     for (const fn of OUT_OF_SCOPE) {
       const b = body(A(), `export async function ${fn}(`);
       expect(b, `${fn} is still unfixed debt on another screen`).toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+    }
+  });
+
+  it("…and the one another slice DID fix no longer throws at all", () => {
+    for (const { fn, transport } of FIXED_ELSEWHERE) {
+      const b = body(A(), `export async function ${fn}(`);
+      expect(transport, `${fn} is classified as returning`).toBe("returns");
+      expect(b, `${fn} must not throw any more`).not.toContain("throw ");
+      expect(b, `${fn} must not echo a driver message`).not.toMatch(/\w+\.message/);
     }
   });
 });
@@ -165,7 +206,11 @@ describe("§1 the inventory is complete, and it is honest about what it does not
 describe("§2 the status change answers instead of throwing", () => {
   it("an unusable session is a DECISION, and it writes nothing", () => {
     const s = status();
-    expect(s).toContain("const ctx = await quotationListContext();");
+    // PFR-RS1 RESTATED — the helper was renamed from `quotationListContext` to `safeActionContext`
+    // when the reservations list became its second caller. It was never quotation-specific, and a
+    // name that says "quotation" in front of a reservation action is a small lie that survives for
+    // years. The claim is unchanged: the session refusal is a DECISION and writes nothing.
+    expect(s).toContain("const ctx = await safeActionContext();");
     expect(s).toContain("if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);");
     // The helper swallows the throw WITHOUT reading it — the door the digest came through.
     expect(A()).toContain("try { return await actionContext(); } catch { return null; }");
@@ -192,7 +237,20 @@ describe("§2 the status change answers instead of throwing", () => {
     const s = status();
     expect(s).toContain("if (error) return quotationWriteFailure(error);");
     expect(s).toContain("if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);");
-    expect(A(), "the rule is the same code-or-no-code rule conversion uses").toContain("databaseAnswered(err?.code)");
+  });
+
+  it("REVISOR MINOR-1 — the classifier is pinned IN ITS OWN BODY, both branches", () => {
+    // This assertion used to be a file-wide `toContain("databaseAnswered(err?.code)")`. PFR-RS1
+    // then added a reservation helper containing the identical line, and the pin started passing
+    // on that helper's behalf: mutating THIS one survived. Scope is the fix, and both branches are
+    // named, because the classifier's whole value is which of the two it picks.
+    const qf = constDecl(A(), "const quotationWriteFailure =");
+    expect(qf, "a database CODE means it decided").toContain("databaseAnswered(err?.code)");
+    expect(qf, "…so nothing was written, and it is a refusal").toContain("? quotationRefused(QUOTATION_WRITE_REFUSED)");
+    expect(qf, "…and no code means we never heard back").toContain(": quotationUnconfirmed(QUOTATION_WRITE_UNCONFIRMED)");
+    // The sibling cannot satisfy this pin, and this pin cannot satisfy the sibling's.
+    expect(qf, "the quotation helper never answers in the reservation's words").not.toMatch(/reservation/i);
+    expect(qf.length, "the extract is the declaration, not half the file").toBeLessThan(400);
   });
 
   it("the sent_at stamp and the update itself are byte-for-byte what they were", () => {
@@ -266,7 +324,7 @@ describe("§4 the revalidate cannot turn a saved change into a failed one", () =
 describe("§5 conversion's last three throws became answers", () => {
   it("the session guard is the FIRST thing it does, and it answers", () => {
     const b = convert();
-    expect(b).toContain("const ctx = await quotationListContext();");
+    expect(b).toContain("const ctx = await safeActionContext();"); // PFR-RS1 rename — see §2
     expect(b).toContain('if (!ctx) return { kind: "not_permitted" };');
     expect(b, "the unwrapped call is gone").not.toContain("const { supabase, userId } = await actionContext();");
     expect(b.indexOf('return { kind: "not_permitted" };'), "before anything is read")

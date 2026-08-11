@@ -28,6 +28,15 @@ import {
   quotationTransitionRefusedText, QUOTATION_NOT_PERMITTED, QUOTATION_READ_FAILED,
   QUOTATION_NOT_FOUND, QUOTATION_WRITE_REFUSED, QUOTATION_WRITE_UNCONFIRMED,
 } from "@/lib/quote/quotationWriteOutcome";
+// PFR-RS1 — the reservations list learned the same three answers. A SIBLING module, not a reuse:
+// the shape is identical on purpose, the vocabulary is not — a reservation must never be told to
+// refresh a list of quotations, and a draft reservation refuses for a reason a quotation has no
+// equivalent of. A test asserts the two tone mappings agree kind for kind.
+import {
+  type ReservationWriteOutcome, reservationSaved, reservationRefused, reservationUnconfirmed,
+  reservationTransitionRefusedText, RESERVATION_NOT_PERMITTED, RESERVATION_READ_FAILED,
+  RESERVATION_NOT_FOUND, RESERVATION_WRITE_REFUSED, RESERVATION_WRITE_UNCONFIRMED,
+} from "@/lib/reservation/reservationWriteOutcome";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
@@ -125,8 +134,12 @@ async function quotationSaveContext(snapshot: unknown) {
  *  screen as a DECISION. It cannot be re-thrown here the way the save paths do it — a throw is
  *  what this slice is removing — so it becomes `null`, and every caller answers with the one
  *  authored sentence. Deliberately does NOT read `e.message`: that door is how the framework's
- *  generic text and its digest were arriving in the first place. */
-async function quotationListContext(): Promise<Awaited<ReturnType<typeof actionContext>> | null> {
+ *  generic text and its digest were arriving in the first place.
+ *
+ *  PFR-RS1 — renamed from `quotationListContext`. It was never quotation-specific, and PFR-RS1
+ *  gave it a second caller on the reservations list; a name that says "quotation" in front of a
+ *  reservation action is the kind of small lie that survives for years. */
+async function safeActionContext(): Promise<Awaited<ReturnType<typeof actionContext>> | null> {
   try { return await actionContext(); } catch { return null; }
 }
 
@@ -143,6 +156,14 @@ const quotationWriteFailure = (err: { code?: string | null } | null | undefined)
   databaseAnswered(err?.code)
     ? quotationRefused(QUOTATION_WRITE_REFUSED)
     : quotationUnconfirmed(QUOTATION_WRITE_UNCONFIRMED);
+
+/** PFR-RS1 — the same rule, the reservation's own words. `databaseAnswered` is shared deliberately:
+ *  "did the database decide, or did we never hear back" is one question with one answer, and two
+ *  copies of it would eventually disagree on the screen where that difference matters most. */
+const reservationWriteFailure = (err: { code?: string | null } | null | undefined): ReservationWriteOutcome =>
+  databaseAnswered(err?.code)
+    ? reservationRefused(RESERVATION_WRITE_REFUSED)
+    : reservationUnconfirmed(RESERVATION_WRITE_UNCONFIRMED);
 
 /** A revalidate runs AFTER the write has committed, and W3-002's production evidence is that these
  *  heavy `force-dynamic` list renders are exactly what fails inside an otherwise successful
@@ -270,7 +291,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
  *  page text plus a `digest`, which is what an operator actually read. Nothing about WHAT this
  *  action writes changes here; only the report does. */
 export async function setQuotationStatus(id: string, to: QuotationStatus): Promise<QuotationWriteOutcome> {
-  const ctx = await quotationListContext();
+  const ctx = await safeActionContext();
   if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);
   const { supabase } = ctx;
   const { data: cur, error: e1 } = await supabase.from("quotation").select("status").eq("id", id).single();
@@ -309,7 +330,7 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
  *  PFR-AH4 — same transport as the status action above, for the same reason: this one threw
  *  `error.message` raw into the same untoned message box. */
 export async function setQuotationDates(id: string, dates: { followUpDate?: string | null; validUntil?: string | null }): Promise<QuotationWriteOutcome> {
-  const ctx = await quotationListContext();
+  const ctx = await safeActionContext();
   if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);
   const { supabase } = ctx;
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -331,7 +352,7 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // this call was not one of them: an expired session or an account with no office left the action
   // by throwing, straight past the union, and the list printed Next's generic page text. Every
   // other answer this function gives is data; this one is now too.
-  const ctx = await quotationListContext();
+  const ctx = await safeActionContext();
   if (!ctx) return { kind: "not_permitted" };
   const { supabase, userId } = ctx;
   const { data: q, error: eq } = await supabase
@@ -600,16 +621,37 @@ export async function deleteTemplate(id: string): Promise<void> {
   revalidatePath("/templates");
 }
 
-export async function setReservationStatus(id: string, to: ReservationStatus): Promise<void> {
-  const { supabase } = await actionContext();
+/** PFR-RS1 — every answer is RETURNED, the same cure PFR-AH4 applied to the two quotation-list
+ *  mutations. PR #142 named this action as the debt it left behind, and the shape of that debt was
+ *  identical: four throws, two of them bare `error.message` and one the developer sentence
+ *  `Invalid reservation transition ${from} → ${to}` carrying the DATABASE spelling of two statuses
+ *  onto a screen that renders every other status through RESERVATION_LABEL. In a production build
+ *  Next replaced all four with its generic page text plus a `digest`.
+ *
+ *  NOTHING ABOUT WHAT THIS WRITES CHANGES. Same guard, same arguments, same order, same patch,
+ *  same single revalidate target. Only the report is different — and `safeRevalidate` keeps a
+ *  failed list refresh from reporting a committed status change as a failure. */
+export async function setReservationStatus(id: string, to: ReservationStatus): Promise<ReservationWriteOutcome> {
+  const ctx = await safeActionContext();
+  if (!ctx) return reservationRefused(RESERVATION_NOT_PERMITTED);
+  const { supabase } = ctx;
   const { data: cur, error: e1 } = await supabase.from("reservation").select("status").eq("id", id).single();
-  if (e1) throw new Error(e1.message);
+  // A READ cannot have written anything, so this may safely promise nothing changed — and it must
+  // not echo the driver's sentence, which is where the raw PostgREST text was coming from.
+  if (e1 || !cur) return reservationRefused(RESERVATION_READ_FAILED);
   const from = cur.status as ReservationStatus;
-  if (from === to) return;
-  if (!isValidReservationTransition(from, to)) throw new Error(`Invalid reservation transition ${from} → ${to}`);
+  // Unchanged: re-selecting the status a reservation already has is a no-op, not a failure.
+  if (from === to) return reservationSaved();
+  // The state machine's refusal, in the operator's own vocabulary. A DRAFT gets its own sentence:
+  // R_NEXT gives it only `cancelled`, because finalizing goes through finalizeDirectReservation
+  // and never a bare status button — so telling anyone to move it from this list would send them
+  // hunting for a control that does not exist.
+  if (!isValidReservationTransition(from, to)) return reservationRefused(reservationTransitionRefusedText(from, to));
   const { data, error } = await supabase.from("reservation")
     .update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  revalidatePath("/reservations");
+  if (error) return reservationWriteFailure(error);
+  // Zero rows from a SUCCESSFUL update means the row is gone or RLS hides it — a decision.
+  if (!data?.length) return reservationRefused(RESERVATION_NOT_FOUND);
+  safeRevalidate("/reservations");
+  return reservationSaved();
 }

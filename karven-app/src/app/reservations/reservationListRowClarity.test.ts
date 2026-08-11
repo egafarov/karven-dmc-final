@@ -98,7 +98,14 @@ describe("UX-RES-LIST-001 — the status cell says WHAT IT IS, then WHAT YOU CAN
     expect(list).toContain("hover:bg-sky-50 focus-within:bg-sky-50");
     expect(list).toContain('<table aria-label="Reservations" className="w-full text-sm">');
     // The transition result was announced to nobody.
-    expect(list).toContain('{msg && <div role="status" aria-live="polite"');
+    // PFR-RS1 RESTATED — it is still announced, and now it is announced CORRECTLY. The single
+    // `role="status" aria-live="polite"` box said every outcome politely, in the same neutral
+    // white: a refusal reached a screen-reader user as a status update and reached everyone else
+    // looking exactly like a success. The role and the live-region urgency now follow the tone, so
+    // a success is still polite and a refusal interrupts. The claim this pin owns — that the
+    // result is announced at all — is unchanged and asserted on both branches.
+    expect(list).toContain('role={msgTone === "ok" ? "status" : "alert"}');
+    expect(list).toContain('aria-live={msgTone === "ok" ? "polite" : "assertive"}');
   });
 
   it("the doc letters are spaced apart, not one word", () => {

@@ -10,6 +10,12 @@ import {
 } from "@/lib/quote/status";
 import { countdown, attentionFlags, needsAttention, balanceDue, departingSoon, type CockpitRes } from "@/lib/reservation/cockpit";
 import { setReservationStatus } from "../quote/actions";
+// PFR-RS1 — the whole of `run`'s decision, the invoice-error boundary and the tone vocabulary live
+// in pure modules, so they are EXECUTED in tests rather than read out of a "use client" file.
+import {
+  reservationActionScreenMessage, invoiceOpenFailureMessage, RESERVATION_ACTION_UNCONFIRMED,
+} from "@/lib/reservation/reservationWriteOutcome";
+import { type ScreenTone } from "@/lib/ui/saveOutcome";
 import { createInvoiceForReservation } from "../invoices/actions";
 import { formatDMY } from "@/lib/format/date";
 
@@ -72,6 +78,11 @@ export default function ReservationsClient({ rows, canSeeFinance, today }: { row
   // had not yet triggered the mismatch — not because it was safe.
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // PFR-RS1 — the box had no tone, and worse: it announced everything as `role="status"
+  // aria-live="polite"`. A refusal reached a screen-reader user as a polite status update, in the
+  // same neutral white as a success. The three tones are the ones every other write screen in
+  // KARVEN already uses (lib/ui/saveOutcome), not a fourth private spelling.
+  const [msgTone, setMsgTone] = useState<ScreenTone>("ok");
   const [fStatus, setFStatus] = useState("");
   const [fCountry, setFCountry] = useState("");
   const [fAtt, setFAtt] = useState(false);
@@ -83,16 +94,38 @@ export default function ReservationsClient({ rows, canSeeFinance, today }: { row
     invoiceTotal: r.invoiceTotal, paid: r.paid, hasInvoice: r.hasInvoice,
   });
 
+  // PFR-RS1 — the status change ANSWERS now, so this reads a decision instead of an exception.
+  // What it used to do was `catch (e) { setMsg(e.message) }`, raw: that was the one door through
+  // which PostgREST text from the status read, the developer sentence
+  // `Invalid reservation transition option → archived`, and — in a production build — Next's own
+  // generic page text plus a `digest` all reached an operator. The catch no longer touches the
+  // error at all, because there is nothing it can tell this screen that the server has not already
+  // said in an authored sentence, and everything it CAN tell it is unsafe to print.
   async function run(id: string, to: ReservationStatus) {
     setBusy(id); setMsg(null);
-    try { await setReservationStatus(id, to); setMsg(`Status → ${RESERVATION_LABEL[to]}`); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(null); }
+    try {
+      const shown = reservationActionScreenMessage(await setReservationStatus(id, to), `Status → ${RESERVATION_LABEL[to]}`);
+      setMsg(shown.text); setMsgTone(shown.tone);
+      router.refresh();
+    } catch {
+      setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("warn");
+    } finally { setBusy(null); }
   }
+  // The list's OTHER mutation. This one still READS the thrown sentence, and that is deliberate:
+  // the invoices module states in its own header that it carries no refusal marker because this
+  // screen had no decoder, so "the distinction is carried by the WORDS — which is the only channel
+  // it actually has". Discarding them would lose four authored refusals an operator can act on.
+  // So the sentence is read but never trusted: `invoiceOpenFailureMessage` prints it only if it
+  // looks authored, and substitutes a neutral one for anything carrying a database or framework
+  // fingerprint. Amber, always — the invoice may already exist on the lost-answer path, and no
+  // marker exists to tell that apart from a refusal.
   async function openInvoice(id: string) {
     setBusy(id); setMsg(null);
     try { const invId = await createInvoiceForReservation(id); router.push(`/invoices/${invId}`); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setBusy(null); }
+    catch (e) {
+      const shown = invoiceOpenFailureMessage(e);
+      setMsg(shown.text); setMsgTone(shown.tone); setBusy(null);
+    }
   }
 
   const kpis = useMemo(() => {
@@ -144,7 +177,25 @@ export default function ReservationsClient({ rows, canSeeFinance, today }: { row
 
         {/* The one place a status change reports back. It was a plain div, so a screen-reader user
             got no confirmation at all that the transition landed — the row simply re-rendered. */}
-        {msg && <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {/* PFR-RS1 — the same three-tone box the quotations list and the multi-quote builder use.
+            `role` follows the TONE: a success stays a polite status update, but a refusal or a
+            lost answer is an alert, because "polite" means a screen reader may say it after the
+            operator has already moved on to the next row. */}
+        {msg && (
+          <div
+            role={msgTone === "ok" ? "status" : "alert"}
+            aria-live={msgTone === "ok" ? "polite" : "assertive"}
+            className={`rounded-lg border px-3 py-2 text-sm ${
+              msgTone === "err"
+                ? "border-red-300 bg-red-50 text-red-800"
+                : msgTone === "warn"
+                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {msgTone === "err" ? "⛔ " : msgTone === "warn" ? "⚠️ " : ""}{msg}
+          </div>
+        )}
 
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
