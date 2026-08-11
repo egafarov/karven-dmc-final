@@ -37,14 +37,26 @@ const ALL: ConvertQuotationResult[] = [
   { kind: "not_created" },
   { kind: "creation_unconfirmed" },
   { kind: "converted_not_marked_won", code: "R-260810-CD34" },
+  // PFR-AH4 — the three pre-insert answers. Every sweep below therefore covers them too.
+  { kind: "not_permitted" },
+  { kind: "picks_invalid" },
+  { kind: "not_prepared" },
 ];
 
 describe("PFR-AH3 · the union grew to cover every handled outcome", () => {
-  it("names all eight kinds", () => {
-    expect(CONVERT_QUOTATION_KINDS).toHaveLength(8);
+  // PFR-AH4 RESTATED — the union grew again, from eight to eleven, when the three throw sources
+  // PFR-AH3 could not reach (`actionContext`, `applyPicksToSnapshot`, the preparation helpers)
+  // became answers too. AH3's own eight are still here, still first, and still worded.
+  it("names all eleven kinds, with AH3's eight still first and in reading order", () => {
+    expect(CONVERT_QUOTATION_KINDS).toHaveLength(11);
+    expect([...CONVERT_QUOTATION_KINDS].slice(0, 8)).toEqual([
+      "converted", "already_converted", "not_convertible", "quotation_unreadable",
+      "stop_sale", "not_created", "creation_unconfirmed", "converted_not_marked_won",
+    ]);
     expect([...CONVERT_QUOTATION_KINDS].sort()).toEqual([
       "already_converted", "converted", "converted_not_marked_won", "creation_unconfirmed",
-      "not_convertible", "not_created", "quotation_unreadable", "stop_sale",
+      "not_convertible", "not_created", "not_permitted", "not_prepared",
+      "picks_invalid", "quotation_unreadable", "stop_sale",
     ]);
   });
   it("is frozen, so a caller cannot append at runtime", () => {

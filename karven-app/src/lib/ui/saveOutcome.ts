@@ -35,6 +35,30 @@
 
 export type SaveOutcome = "saved" | "refused" | "unconfirmed";
 
+/** PFR-AH4 — THE THREE TONES, named once for the whole app.
+ *
+ *  Every write screen in KARVEN had already invented this same triple privately: QuoteClient's
+ *  `savedTone`, MultiQuoteClient's `msgErr` boolean, the reservation panel's wrapMoney colours.
+ *  The quotations LIST had invented none of them, and rendered a refusal and a success in the
+ *  same neutral white box — which is how "nothing was changed" came to look exactly like
+ *  "Status → Sent" on the screen where an operator moves a dozen quotations in a row.
+ *
+ *  Naming the vocabulary here, next to the three OUTCOMES it renders, is what stops the fourth
+ *  screen from inventing a fourth spelling of the same idea:
+ *    ok    the server answered and it is done.
+ *    warn  something needs a human's attention — including "we do not know", which is the one
+ *          state that must never be painted as either done or failed.
+ *    err   the server DECIDED against it, and nothing was written. */
+export type ScreenTone = "ok" | "warn" | "err";
+
+/** One thing to render: the sentence and its tone, together. They travel as ONE value on purpose —
+ *  a refusal painted like a success is the defect this vocabulary exists to close, and two
+ *  independent variables are exactly how a caller lets them drift apart. */
+export interface ScreenMessage {
+  readonly text: string;
+  readonly tone: ScreenTone;
+}
+
 /** Marker the server actions put in front of a refusal they DECIDED.
  *  Its presence proves two things at once: the request reached the server, and the server chose
  *  not to write. Anything without it — a 503 from a revalidate, a dropped socket, a masked
@@ -151,6 +175,21 @@ export const UNCONFIRMED_QUOTATION_SAVE =
  *  to look for the wrong object — and "go and check" is the whole value of amber. */
 export const UNCONFIRMED_TEMPLATE_SAVE =
   "The save may have completed — the template may already exist. Open Templates in another tab and check the list before you press Save again, because pressing twice can create two template versions.";
+
+/** PFR-AH4 — …and for SAVING THE PARTNER'S DEFAULT PAX TIERS from the quotation builder. That
+ *  button is on the quote screen but calls a PARTNER action, and its catch was the last place on
+ *  either quotation screen that still printed `e.message` raw. In production that text is Next's
+ *  generic page sentence plus a digest; before this it was whatever Postgres said.
+ *
+ *  A separate sentence, for the same reason the template one is separate: a partner default does
+ *  not live on this screen, so it names where to go and look. It also names the role rule, because
+ *  the single most common cause of a refusal here is that the operator is neither an Admin nor the
+ *  office-tree Master — and the partner action does not mark its refusals, so that sentence cannot
+ *  reach the browser on its own. */
+export const UNCONFIRMED_PARTNER_TIERS =
+  "KARVEN could not confirm whether the partner's default tiers were saved. Open the partner and "
+  + "check its default tiers before saving again — and note that only an Admin or the office-tree "
+  + "Master may change them.";
 
 /** The line that sits under a SUCCESS on the direct-services panel.
  *  W3-004's documented production repro is not a false failure at all — it is a false

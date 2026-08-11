@@ -1,0 +1,483 @@
+// PFR-AH4 — THE QUOTATION SCREENS' REMAINING RAW / DIGEST PATHS.
+//
+// PR #137–#141 fixed conversion and everything downstream of it. This slice went looking for what
+// was left on the two screens that own quotations, and the answer split cleanly in two.
+//
+// ALREADY SAFE, AND PINNED RATHER THAN TOUCHED (§6). The quote BUILDER's saves were fine.
+// `saveQuotation`, `saveQuotationVersion`, `saveTemplate` and `recalcTemplate` raise MARKED
+// refusals, and both callers run them through `classifySaveError` / `refusalMessage`. Neither ever
+// printed `e.message`: a decided refusal is red with its own sentence, anything else is the
+// authored amber "it may already be saved — go and look". Nothing here needed changing, so nothing
+// here changed.
+//
+// CONFIRMED UNSAFE, AND FIXED (§2–§5). Everything else on the LIST screen.
+//   · `QuotationsClient.run` ended `catch (e) { setMsg(e.message) }` — RAW — into a single neutral
+//     white box with NO TONE, so a refusal and a success were indistinguishable at a glance.
+//   · `setQuotationStatus` reported all four of its outcomes by throwing. Two were bare
+//     `error.message` (PostgREST text) and one was `Invalid quotation transition ${from} → ${to}`,
+//     developer prose carrying the DATABASE spelling of two statuses.
+//   · `setQuotationDates` did the same with two.
+//   · `convertToReservation` still had three throw sources PR #139 did not reach: `actionContext`,
+//     `applyPicksToSnapshot`, and the preparation helpers between the stop-sale guard and the
+//     insert.
+//   · and on the BUILDER, one catch printed `e.message` raw for the partner-default-tiers save.
+// In a production build none of that text arrives anyway: a sentence thrown from a server action
+// is replaced by Next with its own generic page text plus a `digest` (the A-008 lesson, re-learned
+// in production by PFR-AH2). Framework text is what an operator actually read.
+//
+// WHAT IS DELIBERATELY NOT IN SCOPE, stated so the inventory below does not lie: `deleteTemplate`
+// and `setReservationStatus` live in the same file and have the identical defect, but they belong
+// to the Templates and Reservations screens. §1 lists them BY NAME as known, unfixed debt.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { QUOTATION_STATUSES, isValidQuotationTransition } from "../../lib/quote/status";
+import { CONVERT_QUOTATION_KINDS } from "../../lib/quote/convertOutcome";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "..", "..");
+const RAW = (p: string) => readFileSync(join(SRC, p), "utf8");
+/** Comments are prose about the code, never the code. Every "the file does / does not say X"
+ *  assertion below reads THIS — a pin that matches its own explanatory comment proves nothing. */
+const code = (s: string) =>
+  s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+
+const A = () => code(RAW("app/quote/actions.ts"));
+const LIST = () => code(RAW("app/quotations/QuotationsClient.tsx"));
+const BUILDER = () => code(RAW("app/quote/QuoteClient.tsx"));
+const MULTI = () => code(RAW("app/quote/multi/MultiQuoteClient.tsx"));
+
+/** One exported action's body by brace matching, validated at every call site.
+ *
+ *  It walks to the end of the PARAMETER LIST before looking for the opening brace. Two actions in
+ *  this file — `setQuotationDates` and `recalcTemplate` — declare an inline object type in their
+ *  parameters, and a naive "first `{` after the name" would extract that type instead of the body
+ *  and then pass every "does not contain" assertion vacuously. */
+const body = (src: string, signature: string): string => {
+  const at = src.indexOf(signature);
+  expect(at, `signature present: ${signature}`).toBeGreaterThan(-1);
+  let i = src.indexOf("(", at);
+  let paren = 0;
+  for (; i < src.length; i++) {
+    if (src[i] === "(") paren++;
+    else if (src[i] === ")") { paren--; if (paren === 0) { i++; break; } }
+  }
+  const open = src.indexOf("{", i);
+  expect(open, `body brace found for ${signature}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let k = open; k < src.length; k++) {
+    if (src[k] === "{") depth++;
+    else if (src[k] === "}") { depth--; if (depth === 0) return src.slice(open, k + 1); }
+  }
+  throw new Error(`unbalanced braces after ${signature}`);
+};
+
+const status = () => body(A(), "export async function setQuotationStatus(");
+const dates = () => body(A(), "export async function setQuotationDates(");
+const convert = () => body(A(), "export async function convertToReservation(");
+
+describe("§0 the scans are not vacuous", () => {
+  it("every file loads, and each extracted region really is its function", () => {
+    expect(RAW("app/quote/actions.ts")).toMatch(/^\s*["']use server["']/);
+    expect(RAW("app/quotations/QuotationsClient.tsx")).toMatch(/^\s*["']use client["']/);
+    expect(RAW("app/quote/QuoteClient.tsx")).toMatch(/^\s*["']use client["']/);
+    expect(status()).toContain("isValidQuotationTransition");
+    expect(dates()).toContain("follow_up_date");
+    expect(convert().length).toBeGreaterThan(2000);
+    expect(code(convert()), "comment stripping really ran").not.toContain("PFR-AH4");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   1 · THE INVENTORY — every mutation the quotation screens can trigger, classified
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** The actions the QUOTATION screens call. Everything here must be safe, and the third column is
+ *  how: `returns` = answers over a union, `marked` = throws a refuse()-MARKED sentence that the
+ *  caller classifies with classifySaveError. Nothing else is allowed. */
+const QUOTATION_ACTIONS = [
+  { fn: "saveQuotation", screen: "/quote", transport: "marked" },
+  { fn: "saveQuotationVersion", screen: "/quote", transport: "marked" },
+  { fn: "saveTemplate", screen: "/quote", transport: "marked" },
+  { fn: "recalcTemplate", screen: "/quote", transport: "marked" },
+  { fn: "setQuotationStatus", screen: "/quotations", transport: "returns" },
+  { fn: "setQuotationDates", screen: "/quotations", transport: "returns" },
+  { fn: "convertToReservation", screen: "/quotations", transport: "returns" },
+] as const;
+
+/** Same file, NOT the quotation screens, and NOT fixed by this slice. Recorded by name so the
+ *  inventory above cannot be read as "app/quote/actions.ts is clean" — it is not, and the next
+ *  slice is the Templates and Reservations screens that call these two. */
+const OUT_OF_SCOPE = ["deleteTemplate", "setReservationStatus"] as const;
+
+describe("§1 the inventory is complete, and it is honest about what it does not cover", () => {
+  it("every exported action in the file is either in scope or listed as known debt", () => {
+    const exported = [...A().matchAll(/export async function (\w+)\(/g)].map((m) => m[1]);
+    const covered = [...QUOTATION_ACTIONS.map((a) => a.fn), ...OUT_OF_SCOPE];
+    expect(exported.length, "the file still exports the nine actions this slice inventoried").toBe(9);
+    for (const fn of exported) {
+      expect(covered, `${fn} is not classified — classify it or fix it`).toContain(fn);
+    }
+  });
+
+  it("NO quotation-screen action throws a raw driver message, in any spelling", () => {
+    for (const { fn } of QUOTATION_ACTIONS) {
+      const b = body(A(), `export async function ${fn}(`);
+      expect(b, `${fn} must not throw a bare .message`).not.toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+      expect(b, `${fn} must not throw a template string`).not.toMatch(/throw new Error\(`/);
+    }
+  });
+
+  it("the three sentences that used to reach an operator are gone from the whole file", () => {
+    const a = A();
+    expect(a, "the developer transition sentence").not.toContain("Invalid quotation transition");
+    expect(a, "…and its reservation twin is untouched only because it is out of scope")
+      .toContain("Invalid reservation transition");
+    // `Not found or not permitted.` still exists — in setReservationStatus and deleteTemplate,
+    // which this slice does not own. It must NOT exist in any quotation-screen action.
+    for (const { fn } of QUOTATION_ACTIONS) {
+      const b = body(a, `export async function ${fn}(`);
+      expect(b, `${fn} must not throw the bare not-found sentence`).not.toContain('throw new Error("Not found or not permitted.")');
+    }
+  });
+
+  it("the two returning list actions answer over the shared union, not with void", () => {
+    expect(A()).toContain("export async function setQuotationStatus(id: string, to: QuotationStatus): Promise<QuotationWriteOutcome> {");
+    expect(A()).toContain("export async function setQuotationDates(id: string, dates: { followUpDate?: string | null; validUntil?: string | null }): Promise<QuotationWriteOutcome> {");
+    expect(A()).toContain('} from "@/lib/quote/quotationWriteOutcome";');
+  });
+
+  it("KNOWN DEBT, named rather than hidden: the two out-of-scope actions still throw raw", () => {
+    // If a later slice fixes them, this pin fails and must be updated — which is the point. It is
+    // here so nobody reads §1 as a claim that the whole file is clean.
+    for (const fn of OUT_OF_SCOPE) {
+      const b = body(A(), `export async function ${fn}(`);
+      expect(b, `${fn} is still unfixed debt on another screen`).toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+    }
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   2 · setQuotationStatus — four throws became four answers
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§2 the status change answers instead of throwing", () => {
+  it("an unusable session is a DECISION, and it writes nothing", () => {
+    const s = status();
+    expect(s).toContain("const ctx = await quotationListContext();");
+    expect(s).toContain("if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);");
+    // The helper swallows the throw WITHOUT reading it — the door the digest came through.
+    expect(A()).toContain("try { return await actionContext(); } catch { return null; }");
+    expect(A(), "and it never inspects the error it caught").not.toMatch(/catch \(\w+\) \{ return null/);
+  });
+
+  it("the pre-check READ failure may promise nothing changed, because a read cannot write", () => {
+    expect(status()).toContain("if (e1 || !cur) return quotationRefused(QUOTATION_READ_FAILED);");
+    expect(status(), "and the driver's own sentence is never echoed").not.toContain("e1.message");
+  });
+
+  it("a no-op stays a success — re-selecting the current status is not a failure", () => {
+    expect(status()).toContain("if (from === to) return quotationSaved();");
+  });
+
+  it("THE STATE GUARD IS UNTOUCHED; only its refusal travels differently", () => {
+    const s = status();
+    expect(s).toContain("if (!isValidQuotationTransition(from, to)) return quotationRefused(quotationTransitionRefusedText(from, to));");
+    expect(s.indexOf("isValidQuotationTransition"), "still above the update")
+      .toBeLessThan(s.indexOf('.update(patch)'));
+  });
+
+  it("the write failure is CLASSIFIED, not guessed — and zero rows is its own answer", () => {
+    const s = status();
+    expect(s).toContain("if (error) return quotationWriteFailure(error);");
+    expect(s).toContain("if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);");
+    expect(A(), "the rule is the same code-or-no-code rule conversion uses").toContain("databaseAnswered(err?.code)");
+  });
+
+  it("the sent_at stamp and the update itself are byte-for-byte what they were", () => {
+    const s = status();
+    expect(s).toContain('if (to === "sent") patch.sent_at = operationalToday();');
+    expect(s).toContain('const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };');
+    expect(s).toContain('await supabase.from("quotation").update(patch).eq("id", id).select("id");');
+  });
+
+  it("nothing in it can throw any more", () => {
+    expect(status(), "no throw survives").not.toContain("throw ");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3 · setQuotationDates — the same cure, and the same guarantee
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§3 the pipeline date edits answer instead of throwing", () => {
+  it("every outcome is returned, and none of them is a driver sentence", () => {
+    const d = dates();
+    expect(d).toContain("if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);");
+    expect(d).toContain("if (error) return quotationWriteFailure(error);");
+    expect(d).toContain("if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);");
+    expect(d).toContain("return quotationSaved();");
+    expect(d, "no throw survives").not.toContain("throw ");
+    expect(d, "and no raw message").not.toContain("error.message");
+  });
+
+  it("WHAT it writes is unchanged — this slice reports, it does not edit", () => {
+    const d = dates();
+    expect(d).toContain('if ("followUpDate" in dates) patch.follow_up_date = dates.followUpDate || null;');
+    expect(d).toContain('if ("validUntil" in dates) patch.valid_until = dates.validUntil || null;');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   4 · A COMMITTED WRITE IS NEVER REPORTED AS A FAILURE
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§4 the revalidate cannot turn a saved change into a failed one", () => {
+  it("both list actions revalidate through the guard, after the write", () => {
+    for (const b of [status(), dates()]) {
+      expect(b).toContain('safeRevalidate("/quotations");');
+      expect(b, "the bare call is gone from these two").not.toContain('revalidatePath("/quotations");');
+      expect(b.indexOf('safeRevalidate("/quotations");'), "after the update")
+        .toBeGreaterThan(b.indexOf(".update(patch)"));
+      expect(b.indexOf('safeRevalidate("/quotations");'), "and before the success answer")
+        .toBeLessThan(b.lastIndexOf("return quotationSaved();"));
+    }
+  });
+
+  it("the guard swallows, and swallows only the refresh", () => {
+    const helper = body(A(), "function safeRevalidate(");
+    expect(helper).toContain("try { revalidatePath(p); } catch {");
+    expect(helper, "it revalidates every path it is given").toContain("for (const p of paths)");
+    expect(helper, "and it does nothing else").not.toContain("supabase");
+  });
+
+  it("W3-002's deliberate decision on the SAVE paths is preserved, not quietly reversed", () => {
+    // saveQuotation/saveQuotationVersion keep the bare revalidate on purpose — see the comment at
+    // the top of the action file. This slice did not reopen that question.
+    for (const fn of ["saveQuotation", "saveQuotationVersion"]) {
+      expect(body(A(), `export async function ${fn}(`), `${fn} keeps its bare revalidate`)
+        .toContain('revalidatePath("/quotations");');
+    }
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   5 · CONVERSION — the three throw sources PR #139 could not reach
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§5 conversion's last three throws became answers", () => {
+  it("the session guard is the FIRST thing it does, and it answers", () => {
+    const b = convert();
+    expect(b).toContain("const ctx = await quotationListContext();");
+    expect(b).toContain('if (!ctx) return { kind: "not_permitted" };');
+    expect(b, "the unwrapped call is gone").not.toContain("const { supabase, userId } = await actionContext();");
+    expect(b.indexOf('return { kind: "not_permitted" };'), "before anything is read")
+      .toBeLessThan(b.indexOf('from("quotation").select'));
+  });
+
+  it("an invalid hotel pick is its OWN answer, caught without sniffing a message", () => {
+    const b = convert();
+    expect(b).toContain('} catch { return { kind: "picks_invalid" }; }');
+    expect(b, "the pick call is still the shared validator").toContain("applyPicksToSnapshot(q.snapshot, picks)");
+    expect(b, "and it is never classified by its text").not.toContain("Invalid hotel pick");
+    expect(b, "…nor by any message read").not.toMatch(/catch\s*\(\s*\w+\s*\)\s*\{[^}]*message/);
+  });
+
+  it("every other preparation failure answers too, and all of them precede the insert", () => {
+    const b = convert();
+    expect(b).toContain('} catch { return { kind: "not_prepared" }; }');
+    for (const k of ["not_permitted", "picks_invalid", "not_prepared"]) {
+      const at = b.indexOf(`{ kind: "${k}" }`);
+      expect(at, `${k} must exist`).toBeGreaterThan(-1);
+      expect(at, `${k} must answer before the reservation insert`).toBeLessThan(b.indexOf('from("reservation").insert'));
+    }
+  });
+
+  it("…which is what makes 'nothing was created' provable for all three", () => {
+    // The sentences are asserted in lib/quote/convertOutcomeAh4.test.ts; what this pin owns is the
+    // POSITION that makes them true.
+    const b = convert();
+    const insert = b.indexOf('from("reservation").insert');
+    for (const k of ["not_permitted", "picks_invalid", "not_prepared"]) {
+      expect(b.indexOf(`{ kind: "${k}" }`)).toBeLessThan(insert);
+    }
+  });
+
+  it("NO refusal or failure path reaches either seeder — including the three new ones", () => {
+    const b = convert();
+    const holds = b.indexOf("await createDefaultHolds(res.id as string)");
+    const cost = b.indexOf('await createDefaultCostLines(res.id as string, "hotel")');
+    expect(holds).toBeGreaterThan(-1);
+    expect(cost).toBeGreaterThan(-1);
+    for (const early of [
+      '{ kind: "not_permitted" }', '{ kind: "picks_invalid" }', '{ kind: "not_prepared" }',
+      '{ kind: "quotation_unreadable" }', '{ kind: "stop_sale" }',
+      '{ kind: "already_converted"', '{ kind: "not_convertible"',
+    ]) {
+      expect(b.indexOf(early), `${early} must return before both seeders`).toBeLessThan(Math.min(holds, cost));
+    }
+  });
+
+  it("PR #137–#141 are still standing, unchanged", () => {
+    const b = convert();
+    // #137 — holds still auto-seed, once, first.
+    expect(b).toContain("try { await createDefaultHolds(res.id as string); } catch {");
+    expect([...b.matchAll(/createDefaultHolds\(/g)]).toHaveLength(1);
+    expect(b.indexOf("await createDefaultHolds(res.id as string)")).toBeLessThan(b.indexOf('await createDefaultCostLines(res.id as string, "hotel")'));
+    // #138 — the duplicate refusal, both routes.
+    expect(b).toContain('return { kind: "already_converted", code: (existing?.code as string | null) ?? null };');
+    expect(b).toContain('if (er.code === "23505") {');
+    // #139 — the classification rule and the Won-failure answer.
+    expect(b).toContain('return databaseAnswered(er.code) ? { kind: "not_created" } : { kind: "creation_unconfirmed" };');
+    expect(b).toContain('return { kind: "converted_not_marked_won", code: prep.code };');
+    // #141 — hotel-only cost lines, and the flag that keeps the success sentence honest.
+    expect(b).toContain('costLinesDrafted = (await createDefaultCostLines(res.id as string, "hotel")).kind === "seeded";');
+    expect(b).toContain('return { kind: "converted", reservationId: res.id as string, costLinesDrafted };');
+    // …and conversion still writes no hold, cost or money row of its own.
+    for (const t of ["reservation_hold", "reservation_cost", "invoice", "guide_cash"]) {
+      expect(b, `conversion must not write ${t}`).not.toContain(`from("${t}")`);
+    }
+  });
+
+  it("the money and identity rules the preparation carries are unchanged", () => {
+    const b = convert();
+    expect(b).toContain("const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);");
+    expect(b).toContain("paymentSnapshot = normalizePaymentSnapshot(pp);");
+    expect(b).toContain("start_date: q.start_date, end_date: q.end_date");
+    expect(b, "office and tenant still inherit from the quotation").toContain("tenant_id: q.tenant_id, office_id: q.office_id");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   6 · THE SCREENS — the door the raw text came through is closed, on both of them
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§6 no quotation screen reads a message off an error", () => {
+  it("the list's catch prints an AUTHORED sentence and never touches the error", () => {
+    const u = LIST();
+    expect(u).toContain("const shown = quotationActionScreenMessage(await fn(), okMsg);");
+    expect(u).toContain('setMsg(QUOTATION_ACTION_UNCONFIRMED); setMsgTone("warn");');
+    expect(u, "no error is bound at all").not.toMatch(/catch\s*\(/);
+  });
+
+  it("NOTHING on either screen prints e.message any more", () => {
+    for (const [name, src] of [["quotations list", LIST()], ["quote builder", BUILDER()], ["multi-quote", MULTI()]] as const) {
+      expect(src, `${name} must not print a raw error message`)
+        .not.toMatch(/e instanceof Error \? e\.message/);
+      expect(src, `${name} must not print String(e) either`).not.toMatch(/:\s*String\(e\)/);
+    }
+  });
+
+  it("no screen authors technical text of its own", () => {
+    for (const [name, src] of [["quotations list", LIST()], ["quote builder", BUILDER()], ["multi-quote", MULTI()]] as const) {
+      const low = src.toLowerCase();
+      for (const bad of ["digest", "application error", "pgrst", "42501", "row-level security", "permission denied", "invalid quotation transition"])
+        expect(low, `${name} must not author "${bad}"`).not.toContain(bad);
+    }
+  });
+
+  it("the list box has a TONE, and it is the same three the rest of the app uses", () => {
+    const u = LIST();
+    expect(u).toContain('const [msgTone, setMsgTone] = useState<ScreenTone>("ok");');
+    expect(u).toContain('import { type ScreenTone } from "@/lib/ui/saveOutcome";');
+    expect(u).toContain("setMsg(shown.text); setMsgTone(shown.tone);");
+    expect(u, "red for a refusal").toContain('msgTone === "err"');
+    expect(u, "amber for a lost answer").toContain('msgTone === "warn"');
+    expect(u, "and it is announced, not only coloured").toContain('role="alert"');
+    expect(u, "the untoned white box is gone")
+      .not.toContain('className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"');
+  });
+
+  it("the builder's partner-tiers save is classified like its neighbours, and toned by STATE", () => {
+    const b = BUILDER();
+    expect(b).toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
+    expect(b).toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+    expect(b).toContain('const [partnerTiersTone, setPartnerTiersTone] = useState<ScreenTone>("ok");');
+    expect(b, "the tone is no longer guessed from the text")
+      .not.toContain('partnerTiersMsg.startsWith("Failed")');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   7 · ALREADY SAFE — PINNED, NOT TOUCHED
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§7 the quote builder's saves were already safe, and this slice left them alone", () => {
+  it("all four save paths still raise MARKED refusals", () => {
+    const a = A();
+    for (const fn of ["saveQuotation", "saveQuotationVersion", "saveTemplate", "recalcTemplate"]) {
+      const b = body(a, `export async function ${fn}(`);
+      expect(b, `${fn} still marks its refusals`).toContain("refuse(");
+      expect(b, `${fn} still sanitises database text`).toContain("safeDatabaseMessage(");
+    }
+    // …and the shared guards (actionContext, the Finance gate, the sale-range approval) are still
+    // re-thrown MARKED at the save call site rather than at their definitions, which is what keeps
+    // the marker off every other screen in the app.
+    expect(a, "the shared-guard wrapper survives").toContain("throw asRefusal(e);");
+  });
+
+  it("and both callers still classify rather than print", () => {
+    for (const [name, src] of [["quote builder", BUILDER()], ["multi-quote", MULTI()]] as const) {
+      expect(src, `${name} classifies`).toContain('classifySaveError(e) === "refused"');
+      expect(src, `${name} shows the authored refusal`).toContain("refusalMessage(e)");
+      expect(src, `${name} has an authored amber`).toContain("UNCONFIRMED_QUOTATION_SAVE");
+    }
+    expect(BUILDER(), "and templates get their own amber, pointing at Templates")
+      .toContain("UNCONFIRMED_TEMPLATE_SAVE");
+  });
+
+  it("the builder's three tones are unchanged", () => {
+    expect(BUILDER()).toContain('const [savedTone, setSavedTone] = useState<"ok" | "warn" | "err">("ok");');
+    expect(BUILDER()).toContain('setSavedTone(refused ? "err" : "warn");');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   8 · THE IMPOSSIBLE INSTRUCTION, REFUSED EVERYWHERE
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§8 nothing on a quotation screen tells anyone to set Won by hand", () => {
+  it("the state machine still forbids it, from every source status", () => {
+    for (const from of QUOTATION_STATUSES) {
+      expect(isValidQuotationTransition(from, "won"), `${from} → won must stay impossible`).toBe(false);
+    }
+    expect(code(RAW("lib/quote/status.ts"))).toContain("won: [],   // terminal");
+  });
+
+  it("and no screen or action authors the instruction, in any wording", () => {
+    for (const [name, src] of [
+      ["actions", A()], ["quotations list", LIST()], ["quote builder", BUILDER()],
+      ["convert outcomes", code(RAW("lib/quote/convertOutcome.ts"))],
+      ["write outcomes", code(RAW("lib/quote/quotationWriteOutcome.ts"))],
+    ] as const) {
+      const low = src.toLowerCase();
+      for (const impossible of [
+        "set it to won", "set the status to won", "change the status to won",
+        "mark it as won yourself", "mark the quotation won", "by hand",
+      ]) {
+        expect(low, `${name} must not say "${impossible}"`).not.toContain(impossible);
+      }
+    }
+  });
+
+  it("the union still covers every conversion answer, so none can fall through untold", () => {
+    const m = code(RAW("lib/quote/convertOutcome.ts"));
+    for (const k of CONVERT_QUOTATION_KINDS) {
+      expect(m, `${k} needs a sentence`).toContain(`case "${k}": return`);
+    }
+    const tone = m.slice(m.indexOf("export function convertQuotationTone("));
+    for (const k of CONVERT_QUOTATION_KINDS) expect(tone, `${k} needs a tone`).toContain(`case "${k}":`);
+    expect(tone.slice(0, tone.indexOf("\n}")), "no default branch may swallow a future kind")
+      .not.toMatch(/\bdefault\s*:/);
+  });
+
+  it("nothing invisible was smuggled into the files this slice added", () => {
+    for (const f of ["lib/quote/quotationWriteOutcome.ts", "lib/quote/quotationWriteOutcome.test.ts",
+      "lib/quote/convertOutcomeAh4.test.ts", "app/quote/quoteScreenRawDigestPathsPfrAh4.test.ts"]) {
+      const offenders = [...RAW(f)].filter((ch) =>
+        /[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/u.test(ch) && ch !== "\n" && ch !== "\r" && ch !== "\t");
+      expect(offenders.map((c) => c.codePointAt(0)?.toString(16)).join(","), f).toBe("");
+    }
+  });
+
+  it("no migration and no DDL rode along", () => {
+    for (const f of ["app/quote/actions.ts", "lib/quote/quotationWriteOutcome.ts", "lib/quote/convertOutcome.ts"]) {
+      expect(code(RAW(f)), `${f} must carry no DDL`).not.toMatch(/alter table|create table|create policy|drop column/i);
+    }
+  });
+});

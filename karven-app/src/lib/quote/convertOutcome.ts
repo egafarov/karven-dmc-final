@@ -28,7 +28,14 @@
 // through a fixed label table with a generic fallback, so no database value can reach an operator's
 // screen through this path even if a new status appears.
 //
-// PURE. No React, no imports, no I/O. The server builds these values; the client reads them.
+// PURE. No React, no I/O, and no VALUE import — the one import below is type-only and therefore
+// erased at compile time, so nothing here can be stubbed, mocked or made to reach a database.
+// The server builds these values; the client reads them.
+
+// PFR-AH4 — the tone vocabulary, shared with every other write screen (lib/ui/saveOutcome). It is
+// imported rather than redeclared so the quotations list cannot end up with two spellings of
+// "amber" — one for a conversion answer and one for a status change, in the same message box.
+import { type ScreenMessage, type ScreenTone } from "../ui/saveOutcome";
 
 // PFR-AH3 — the four remaining throw/digest paths joined the union.
 //
@@ -74,7 +81,18 @@ export type ConvertQuotationResult =
    *  does not: this is the branch that turns into a duplicate booking if worded as a refusal. */
   | { kind: "creation_unconfirmed" }
   /** The reservation WAS created, but the quotation could not be marked Won. */
-  | { kind: "converted_not_marked_won"; code: string };
+  | { kind: "converted_not_marked_won"; code: string }
+  /* ── PFR-AH4 — the three throw sources PR #139 did not reach. All THREE happen strictly before
+   *    `from("reservation").insert`, which is why every one of them may say "nothing was created"
+   *    as a fact rather than a hope. ── */
+  /** `actionContext` refused: not signed in, or no office assigned. No write was attempted. */
+  | { kind: "not_permitted" }
+  /** The hotel picks did not match the quotation's own stays. `applyPicksToSnapshot` validates
+   *  every index server-side and threw; the client's names are never trusted. */
+  | { kind: "picks_invalid" }
+  /** Something in the preparation — the reservation number, the truth block, the partner payment
+   *  snapshot — could not be built. Nothing was written. */
+  | { kind: "not_prepared" };
 
 export type ConvertQuotationKind = ConvertQuotationResult["kind"];
 
@@ -83,6 +101,7 @@ export const CONVERT_QUOTATION_KINDS: readonly ConvertQuotationKind[] =
   Object.freeze([
     "converted", "already_converted", "not_convertible", "quotation_unreadable",
     "stop_sale", "not_created", "creation_unconfirmed", "converted_not_marked_won",
+    "not_permitted", "picks_invalid", "not_prepared",
   ] as const);
 
 /** Did the database DECIDE, or did we simply never hear back?
@@ -159,6 +178,31 @@ export function convertedNotMarkedWonText(code: string): string {
     + "ask your Admin to review its status. Do not convert it again.";
 }
 
+/* ---- PFR-AH4 sentences. Three paths that used to leave this action as a THROW, and therefore
+ *      as Next's generic page text plus a digest in the quotations list's message box. Each one
+ *      runs before the reservation insert, so each may state plainly that nothing was created. ---- */
+
+/** `actionContext` refused. It does not say WHICH of its two reasons fired — "not signed in" and
+ *  "your account has no office assigned" have the same two next moves, and naming the wrong one
+ *  is worse than naming neither. */
+export const CONVERT_NOT_PERMITTED =
+  "KARVEN could not confirm your account, so nothing was created. Sign in again — if it keeps "
+  + "happening, ask your administrator.";
+
+/** The confirm-hotels modal sent an option index this quotation does not have — the usual cause
+ *  is a stale tab against a quotation that has since been revised. The server validates every
+ *  index against the quotation's OWN snapshot and never trusts the client's hotel names, so this
+ *  is a decision, not a fault, and re-picking is the whole fix. */
+export const CONVERT_PICKS_INVALID =
+  "The hotels chosen here no longer match this quotation, so nothing was created. Refresh the "
+  + "page and choose the confirmed hotels again.";
+
+/** The reservation number, the expected-pax truth block or the partner payment snapshot could not
+ *  be built. An operator cannot act on which one, so the sentence names the two moves that work. */
+export const CONVERT_NOT_PREPARED =
+  "KARVEN could not prepare this conversion, so nothing was created. Refresh the page and try "
+  + "again — if it keeps happening, ask your administrator.";
+
 /** THE SCREEN'S TWO SUCCESS SENTENCES. Both still belong to the quotations list and are passed in
  *  rather than copied here — the same shape PFR-E1-D used for the cost table's verify sentence.
  *
@@ -189,7 +233,43 @@ export function convertQuotationMessage(result: ConvertQuotationResult, success:
     case "not_created": return CONVERT_NOT_CREATED;
     case "creation_unconfirmed": return CONVERT_CREATION_UNCONFIRMED;
     case "converted_not_marked_won": return convertedNotMarkedWonText(result.code);
+    case "not_permitted": return CONVERT_NOT_PERMITTED;
+    case "picks_invalid": return CONVERT_PICKS_INVALID;
+    case "not_prepared": return CONVERT_NOT_PREPARED;
   }
+}
+
+/** PFR-AH4 — THE TONE, total over the same union. The quotations list used to render every answer
+ *  in one neutral box, so "nothing was created" and "reservation created" looked identical at a
+ *  glance on the screen where an operator converts several quotations in a row.
+ *
+ *  `err` is for the answers that end the attempt and blame nothing the operator did wrong; `warn`
+ *  is for the three that need attention rather than correction — a booking that already exists, a
+ *  booking that may exist, and a booking that exists whose quotation status did not move. None of
+ *  those is a failure, and painting them red would tell an operator to undo something real.
+ *  A `default` branch is deliberately absent. */
+export function convertQuotationTone(result: ConvertQuotationResult): ScreenTone {
+  switch (result.kind) {
+    case "converted": return "ok";
+    case "already_converted": return "warn";
+    case "creation_unconfirmed": return "warn";
+    case "converted_not_marked_won": return "warn";
+    case "not_convertible": return "err";
+    case "quotation_unreadable": return "err";
+    case "stop_sale": return "err";
+    case "not_created": return "err";
+    case "not_permitted": return "err";
+    case "picks_invalid": return "err";
+    case "not_prepared": return "err";
+  }
+}
+
+/** The finished thing the quotations list renders for a conversion: the sentence and the tone
+ *  together, so the two can never drift apart in a caller. */
+export function convertQuotationScreenMessage(
+  result: ConvertQuotationResult, success: ConvertSuccessText,
+): ScreenMessage {
+  return { text: convertQuotationMessage(result, success), tone: convertQuotationTone(result) };
 }
 
 /** Kinds after which a reservation is known or suspected to exist. The screen must never invite a

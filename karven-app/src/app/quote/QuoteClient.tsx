@@ -30,7 +30,7 @@ import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { savePartnerPaxTiers } from "../partners/actions";
-import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE, UNCONFIRMED_PARTNER_TIERS, type ScreenTone } from "@/lib/ui/saveOutcome";
 import { PARTNER_FREE_TEXT_LABEL, PARTNER_FREE_TEXT_NOTE } from "@/lib/partner/catalogueAccess";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { hasStartDate, templateAutoName, START_DATE_REQUIRED } from "@/lib/quote/startDate";
@@ -536,13 +536,25 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   const [confirmSaveAsDefault, setConfirmSaveAsDefault] = useState(false);
   const [savingPartnerTiers, setSavingPartnerTiers] = useState(false);
   const [partnerTiersMsg, setPartnerTiersMsg] = useState<string | null>(null);
+  // PFR-AH4 — the tone was inferred from the TEXT (`startsWith("Failed")`), which meant any
+  // sentence that did not begin with that word rendered green. It is state now, like `savedTone`
+  // twenty lines above, so a message and its colour cannot disagree.
+  const [partnerTiersTone, setPartnerTiersTone] = useState<ScreenTone>("ok");
   async function saveTiersAsPartnerDefault() {
     setSavingPartnerTiers(true); setPartnerTiersMsg(null);
     try {
       await savePartnerPaxTiers(partnerId, structuredClone(tiers));
       setPartnerTiersMsg("Partner default replaced ✓ (future/new quotations inherit it; this quotation and saved versions are unchanged)");
+      setPartnerTiersTone("ok");
     } catch (e) {
-      setPartnerTiersMsg(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+      // PFR-AH4 — this was the LAST place on either quotation screen that printed `e.message` raw.
+      // The action it calls lives with the PARTNER screens and does not mark its refusals, so in
+      // production what arrived here was Next's generic page text and a digest, prefixed "Failed:".
+      // Same classification the two save handlers below already use: an authored refusal if the
+      // server marked one, otherwise the honest amber that names where to look and who may do it.
+      const refused = classifySaveError(e) === "refused";
+      setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);
+      setPartnerTiersTone(refused ? "err" : "warn");
     } finally {
       setSavingPartnerTiers(false); setConfirmSaveAsDefault(false);
     }
@@ -953,7 +965,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                   <button type="button" onClick={() => setConfirmSaveAsDefault(false)} disabled={savingPartnerTiers} className="rounded border border-sky-300 bg-white px-2 py-0.5 font-semibold text-sky-900">Cancel</button>
                 </span>
               )}
-              {partnerTiersMsg && <span className={`text-xs ${partnerTiersMsg.startsWith("Failed") ? "text-red-600" : "text-emerald-700"}`}>{partnerTiersMsg}</span>}
+              {partnerTiersMsg && <span role="alert" className={`text-xs ${partnerTiersTone === "err" ? "text-red-600" : partnerTiersTone === "warn" ? "text-amber-700" : "text-emerald-700"}`}>{partnerTiersMsg}</span>}
             </div>
           )}
           <p className="mt-1 text-xs text-slate-500">Add multiple options for the same pax range (e.g. <b>10+1 FOC Sprinter</b> vs <b>10+1 FOC coach</b>) or a custom group like <b>23+1 FOC</b>. The +1 FOC / tour leader is set in the leaders section, not the pax count.</p>

@@ -13,7 +13,11 @@ import {
 } from "@/lib/quote/pipeline";
 import { setQuotationStatus, convertToReservation, setQuotationDates } from "../quote/actions";
 // PFR-AH2 — the total mapping from conversion's answer to the one sentence for it.
-import { convertQuotationMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";
+import { convertQuotationScreenMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";
+// PFR-AH4 — the whole of `run`'s decision, and the tone vocabulary, live in pure modules so they
+// are EXECUTED in tests rather than read out of a "use client" file no test can import.
+import { quotationActionScreenMessage, QUOTATION_ACTION_UNCONFIRMED } from "@/lib/quote/quotationWriteOutcome";
+import { type ScreenTone } from "@/lib/ui/saveOutcome";
 import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
@@ -66,6 +70,11 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // PFR-AH4 — the message box had no tone. A refusal and a success rendered in the same neutral
+  // white box, on the screen where an operator moves a dozen quotations in a row, so "nothing was
+  // changed" and "Status → Sent" looked identical at a glance. The three tones are the ones every
+  // other write screen in KARVEN already uses (lib/ui/saveOutcome), not a fourth private spelling.
+  const [msgTone, setMsgTone] = useState<ScreenTone>("ok");
   const [fStatus, setFStatus] = useState<QuotationStatus | "">("");
   const [fPartner, setFPartner] = useState("");
   const [q, setQ] = useState("");
@@ -75,11 +84,23 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
   // nothing for, and throwing it meant Next replaced it in production with a generic page and a
   // `digest`. A resolved value is not touched by that machinery. Actions that resolve to anything
   // else keep the caller's `okMsg` exactly as before, so no other button on this screen moves.
+  //
+  // PFR-AH4 — and the two OTHER mutations on this screen now do the same. What they used to do was
+  // throw, and the line below used to end `catch (e) { setMsg(e.message) }` — RAW. That is the door
+  // every unsafe string on this screen came through: PostgREST sentences from a status read, the
+  // developer text `Invalid quotation transition draft → won` carrying database spellings, and, in
+  // a production build, Next's own generic page text plus a `digest`. The catch no longer reads the
+  // error at all. It cannot: there is nothing an Error object can tell this screen that the server
+  // has not already said in an authored sentence, and everything it CAN tell it is unsafe.
   async function run(id: string, fn: () => Promise<unknown>, okMsg: string) {
     setBusy(id); setMsg(null);
-    try { const out = await fn(); setMsg(typeof out === "string" && out.trim() ? out : okMsg); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(null); }
+    try {
+      const shown = quotationActionScreenMessage(await fn(), okMsg);
+      setMsg(shown.text); setMsgTone(shown.tone);
+      router.refresh();
+    } catch {
+      setMsg(QUOTATION_ACTION_UNCONFIRMED); setMsgTone("warn");
+    } finally { setBusy(null); }
   }
 
   // P0-1 — "Confirm hotels" + P2-CORE-1 "optional pax tier" convert modal. Every convert
@@ -108,7 +129,10 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     // The `okMsg` fallback is the WITHOUT-cost-lines sentence deliberately. It is only reachable
     // if the action ever stops resolving to a string, and in that state nothing is known about the
     // drafted rows — so the weaker of the two claims is the only honest default.
-    run(r.id, async () => convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS), CONVERT_SUCCESS.withoutCostLines);
+    // PFR-AH4 — the answer now carries its TONE as well as its sentence. `already_converted` and
+    // "we could not tell" are amber, a stop-sale or an invalid pick is red, and only a real
+    // conversion is green — where before all eleven answers rendered identically.
+    run(r.id, async () => convertQuotationScreenMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS), CONVERT_SUCCESS.withoutCostLines);
   };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });
@@ -161,7 +185,23 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
           </div>
         </div>
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {/* PFR-AH4 — the same three-tone box MultiQuoteClient already uses, and `role="alert"` so a
+            refusal is announced rather than only coloured. The neutral white box this replaces
+            rendered "nothing was changed" exactly like "Status → Sent". */}
+        {msg && (
+          <div
+            role="alert"
+            className={`rounded-lg border px-3 py-2 text-sm ${
+              msgTone === "err"
+                ? "border-red-300 bg-red-50 text-red-800"
+                : msgTone === "warn"
+                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {msgTone === "err" ? "⛔ " : msgTone === "warn" ? "⚠️ " : ""}{msg}
+          </div>
+        )}
 
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">

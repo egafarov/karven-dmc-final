@@ -232,7 +232,15 @@ describe("quote and template save semantics are neither loosened nor tightened",
 
   it("no status, transition, duration or money rule was touched", () => {
     const a = ACTIONS();
-    expect(a).toContain("if (!isValidQuotationTransition(from, to)) throw new Error(");
+    // PFR-AH4 RESTATED. The GUARD is untouched — same function, same arguments, same position
+    // above the update — and that is all this pin was ever about. What changed is how its refusal
+    // travels: it used to be `throw new Error(\`Invalid quotation transition ${from} → ${to}\`)`,
+    // developer prose carrying the DATABASE spelling of two statuses, which Next then replaced in
+    // production with its own generic page text plus a digest. It is RETURNED now, in the
+    // operator's own vocabulary. Both halves are pinned, so neither the guard nor its transport
+    // can be dropped quietly.
+    expect(a).toContain("if (!isValidQuotationTransition(from, to)) return quotationRefused(quotationTransitionRefusedText(from, to));");
+    expect(a, "and the developer sentence is gone for good").not.toContain("Invalid quotation transition");
     expect(a).toContain('from "@/lib/quote/status"');
     expect(a, "duration is still the delegated decision").toContain("normalizeSnapshotDuration(input.snapshot, duration.tourDuration)");
     expect(a, "start/end dates still come from that decision").toContain("start_date: duration.startDate,");

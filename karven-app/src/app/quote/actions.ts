@@ -19,6 +19,15 @@ import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
 // PFR-AH3 also imports the VALUE `databaseAnswered` — the rule that separates a database decision
 // from a lost answer, kept pure so it is executed in tests instead of trusted in a server file.
 import { type ConvertQuotationResult, databaseAnswered } from "@/lib/quote/convertOutcome";
+// PFR-AH4 — the two OTHER mutations on the quotations list answer instead of throwing, over their
+// own small union. Same cure as PFR-AH2/AH3 applied to the paths that slice did not reach: a
+// sentence thrown from a server action is replaced by Next in a production build with generic page
+// text plus a `digest`, so the only transport that survives is a RETURNED value.
+import {
+  type QuotationWriteOutcome, quotationSaved, quotationRefused, quotationUnconfirmed,
+  quotationTransitionRefusedText, QUOTATION_NOT_PERMITTED, QUOTATION_READ_FAILED,
+  QUOTATION_NOT_FOUND, QUOTATION_WRITE_REFUSED, QUOTATION_WRITE_UNCONFIRMED,
+} from "@/lib/quote/quotationWriteOutcome";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
@@ -106,6 +115,44 @@ async function quotationSaveContext(snapshot: unknown) {
     throw asRefusal(e);
   }
   return ctx;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   PFR-AH4 — the three helpers the quotations LIST actions share.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** `actionContext` refuses deterministically and writes nothing, so its refusal must reach the
+ *  screen as a DECISION. It cannot be re-thrown here the way the save paths do it — a throw is
+ *  what this slice is removing — so it becomes `null`, and every caller answers with the one
+ *  authored sentence. Deliberately does NOT read `e.message`: that door is how the framework's
+ *  generic text and its digest were arriving in the first place. */
+async function quotationListContext(): Promise<Awaited<ReturnType<typeof actionContext>> | null> {
+  try { return await actionContext(); } catch { return null; }
+}
+
+/** Turn a driver error into the right OUTCOME — the same rule costActions.dbFailure applies to a
+ *  money row, and for the same reason. supabase-js returns a dropped socket and a constraint
+ *  violation in the SAME `error` field, so "we got an error object" says nothing about whether the
+ *  write landed. Only the CODE separates a decision from a lost answer:
+ *    code present → the database answered no → "nothing was changed" is true.
+ *    code absent  → we never heard back → say so, and send the operator to look.
+ *  A status change cannot duplicate anything, so the cost of guessing here is smaller than it is on
+ *  a cost sheet — but guessing "nothing was changed" and being wrong is still how a screen loses an
+ *  operator's trust for good. */
+const quotationWriteFailure = (err: { code?: string | null } | null | undefined): QuotationWriteOutcome =>
+  databaseAnswered(err?.code)
+    ? quotationRefused(QUOTATION_WRITE_REFUSED)
+    : quotationUnconfirmed(QUOTATION_WRITE_UNCONFIRMED);
+
+/** A revalidate runs AFTER the write has committed, and W3-002's production evidence is that these
+ *  heavy `force-dynamic` list renders are exactly what fails inside an otherwise successful
+ *  response. Letting that failure escape would report a committed change as a failure — the precise
+ *  disease this project has been treating since W3-002. The write is on the record; a list that has
+ *  not caught up is not a failed write, and the client calls `router.refresh()` regardless. */
+function safeRevalidate(...paths: readonly string[]): void {
+  for (const p of paths) {
+    try { revalidatePath(p); } catch { /* the write is committed — a stale list is not a failure */ }
+  }
 }
 
 export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
@@ -214,13 +261,30 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
   return data.id as string;
 }
 
-export async function setQuotationStatus(id: string, to: QuotationStatus): Promise<void> {
-  const { supabase } = await actionContext();
+/** PFR-AH4 — every answer is RETURNED. This action used to report all four of its outcomes by
+ *  throwing, and the quotations list ended its `run` helper with `catch (e) { setMsg(e.message) }`,
+ *  raw. Two of those four were bare `error.message` — PostgREST text — and one was
+ *  `Invalid quotation transition ${from} → ${to}`, developer prose carrying the DATABASE spelling
+ *  of a status on a screen that renders every other status through QUOTATION_LABEL. In a
+ *  production build none of them arrived anyway: Next replaces a thrown sentence with its generic
+ *  page text plus a `digest`, which is what an operator actually read. Nothing about WHAT this
+ *  action writes changes here; only the report does. */
+export async function setQuotationStatus(id: string, to: QuotationStatus): Promise<QuotationWriteOutcome> {
+  const ctx = await quotationListContext();
+  if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);
+  const { supabase } = ctx;
   const { data: cur, error: e1 } = await supabase.from("quotation").select("status").eq("id", id).single();
-  if (e1) throw new Error(e1.message);
+  // A READ cannot have written anything, so this may safely promise nothing changed — and it must
+  // not echo the driver's sentence, which is where the raw PostgREST text was coming from.
+  if (e1 || !cur) return quotationRefused(QUOTATION_READ_FAILED);
   const from = cur.status as QuotationStatus;
-  if (from === to) return;
-  if (!isValidQuotationTransition(from, to)) throw new Error(`Invalid quotation transition ${from} → ${to}`);
+  // Unchanged: re-selecting the status a quotation already has is a no-op, not a failure. It stays
+  // `saved` so the screen keeps printing the same confirmation it always has.
+  if (from === to) return quotationSaved();
+  // The state machine's refusal, in the operator's own vocabulary. `won` gets its own sentence:
+  // Q_NEXT lists it as no one's target, so telling anybody to set it by hand would send them
+  // hunting for a control the app does not have.
+  if (!isValidQuotationTransition(from, to)) return quotationRefused(quotationTransitionRefusedText(from, to));
   const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };
   // Stamps the Baku day the quotation was LAST moved into `sent`, not the first. `from === to`
   // returns above, so re-saving an already-sent quote changes nothing - but a round trip back
@@ -234,21 +298,28 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   // with the owner in PR #105 and still open.
   if (to === "sent") patch.sent_at = operationalToday();
   const { data, error } = await supabase.from("quotation").update(patch).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  revalidatePath("/quotations");
+  if (error) return quotationWriteFailure(error);
+  // Zero rows from a SUCCESSFUL update means the row is gone or RLS hides it — a decision.
+  if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);
+  safeRevalidate("/quotations");
+  return quotationSaved();
 }
 
-/** Pipeline inline edits: next follow-up date and/or offer validity. Pass null to clear. */
-export async function setQuotationDates(id: string, dates: { followUpDate?: string | null; validUntil?: string | null }): Promise<void> {
-  const { supabase } = await actionContext();
+/** Pipeline inline edits: next follow-up date and/or offer validity. Pass null to clear.
+ *  PFR-AH4 — same transport as the status action above, for the same reason: this one threw
+ *  `error.message` raw into the same untoned message box. */
+export async function setQuotationDates(id: string, dates: { followUpDate?: string | null; validUntil?: string | null }): Promise<QuotationWriteOutcome> {
+  const ctx = await quotationListContext();
+  if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);
+  const { supabase } = ctx;
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if ("followUpDate" in dates) patch.follow_up_date = dates.followUpDate || null;
   if ("validUntil" in dates) patch.valid_until = dates.validUntil || null;
   const { data, error } = await supabase.from("quotation").update(patch).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  revalidatePath("/quotations");
+  if (error) return quotationWriteFailure(error);
+  if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);
+  safeRevalidate("/quotations");
+  return quotationSaved();
 }
 
 /** P0-1: `picks` (optional) = confirmed-hotel choice per stay index — 0 = lead (default),
@@ -256,7 +327,13 @@ export async function setQuotationDates(id: string, dates: { followUpDate?: stri
  *  snapshot (client hotel names are never trusted). The quotation snapshot itself is
  *  never modified; the picked identity is applied only to the new reservation's copy. */
 export async function convertToReservation(quotationId: string, picks?: Record<number, number>, tierIndex?: number | null): Promise<ConvertQuotationResult> {
-  const { supabase, userId } = await actionContext();
+  // PFR-AH4 — the LAST unguarded entry point. PR #139 converted the four throws it could see, but
+  // this call was not one of them: an expired session or an account with no office left the action
+  // by throwing, straight past the union, and the list printed Next's generic page text. Every
+  // other answer this function gives is data; this one is now too.
+  const ctx = await quotationListContext();
+  if (!ctx) return { kind: "not_permitted" };
+  const { supabase, userId } = ctx;
   const { data: q, error: eq } = await supabase
     .from("quotation").select("*").eq("id", quotationId).single();
   // PFR-AH3 — was `throw new Error(eq.message)`, which put raw PostgREST text (or, in a production
@@ -285,57 +362,77 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // Returned now. The guard itself, and the fact that it runs before any write, are unchanged.
   if (snapshotHasStopSale(q.snapshot)) return { kind: "stop_sale" };
 
-  const { reservationStatus } = convertQuotation(q.status as QuotationStatus);
-  // P1-A3 — reservation code from the configured pattern; empty/invalid config renders
-  // the built-in default = byte-format-identical to the legacy makeReservationCode.
-  const code = renderNumber((await tenantNumbering(supabase)).reservation);
-
-  // Confirmed-hotel picks: applied to the reservation copy only. applyPicksToSnapshot
-  // is pure, validates every index (throws on invalid) and retains the full option
-  // set (former lead included) in the reservation snapshot for audit/history.
-  const snapStays = ((q.snapshot ?? {}) as { stays?: StayOptionsLite[] }).stays;
-  const resSnapshot = (picks && Object.keys(picks).length) || staysHaveAlts(snapStays)
-    ? applyPicksToSnapshot(q.snapshot, picks)
-    : q.snapshot;
-
-  // P2-CORE-1 (soft-A): tier selection is OPTIONAL and validated against the quotation's
-  // OWN snapshot; skipping selects NOTHING — the card shows "not selected", never the
-  // first/default tier. Expected pax/FOC default from a selected tier but stay editable.
-  const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);
-
-  // S1 / LEG-002..004 (0070): snapshot the partner's CURRENT payment policy onto the
-  // reservation at conversion time — financial deadlines must never depend on mutable
-  // partner defaults. normalizePaymentSnapshot enforces the canonical Reservation rule:
-  // the policy is copied as ONE unit only when the partner term is canonical; a
-  // grandfathered/unset partner (term NULL, possibly with stale legacy credit_days)
-  // contributes NOTHING — all four fields stay NULL, no term is ever manufactured, and
-  // unrelated legacy conversions never fail on payment data. return_home_date is NEVER
-  // set here — it is entered manually later (LEG-004; not derived from any tour date).
+  // PFR-AH4 — EVERYTHING BETWEEN HERE AND THE INSERT IS PREPARATION, and every line of it used to
+  // be able to leave this action as a THROW: `applyPicksToSnapshot` does so BY DESIGN on an index
+  // the quotation does not have, and the numbering renderer, the truth builder and the payment
+  // normaliser can all be reached with a snapshot nobody anticipated. None of them writes anything
+  // — the reservation insert is still below — so every failure here can honestly say that nothing
+  // was created, which is the one claim that stops an operator converting a second time.
   //
-  // PCL-01 — this read is now a FAST PATH, not the guarantee. `.maybeSingle()` returns null
-  // WITHOUT an error when the row is not visible, and normalizePaymentSnapshot(null) returns {},
-  // so after the catalogue lockdown a Supervisor converting an Admin's partner-linked quotation
-  // would have written a reservation with all four payment fields NULL — indistinguishable from
-  // a legitimately grandfathered one, and wrong in a way nothing would have reported. The
-  // reservation_partner_payment_snapshot trigger (0079) fills exactly the same four fields, by
-  // exactly the same canonical rule, inside the database. When this read succeeds the trigger
-  // sees the values already set and returns the row untouched, so an Admin/Master conversion is
-  // byte-identical to before; when it comes back empty the trigger is what makes the snapshot
-  // true instead of silently absent.
-  let paymentSnapshot: Record<string, unknown> = {};
-  if (q.partner_id) {
-    const { data: pp } = await supabase.from("partner")
-      .select("payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
-      .eq("id", q.partner_id).maybeSingle();
-    paymentSnapshot = normalizePaymentSnapshot(pp);
-  }
+  // The picks failure is caught SEPARATELY, and not by sniffing its message: it is the only one an
+  // operator can actually fix (refresh, choose again), so it must not be flattened into the
+  // generic "could not prepare" that leaves them nothing to do.
+  let prep: {
+    reservationStatus: ReservationStatus; code: string; resSnapshot: unknown;
+    truth: ReturnType<typeof buildTruthOnConvert>; paymentSnapshot: Record<string, unknown>;
+  };
+  try {
+    const { reservationStatus } = convertQuotation(q.status as QuotationStatus);
+    // P1-A3 — reservation code from the configured pattern; empty/invalid config renders
+    // the built-in default = byte-format-identical to the legacy makeReservationCode.
+    const code = renderNumber((await tenantNumbering(supabase)).reservation);
+
+    // Confirmed-hotel picks: applied to the reservation copy only. applyPicksToSnapshot
+    // is pure, validates every index (throws on invalid) and retains the full option
+    // set (former lead included) in the reservation snapshot for audit/history.
+    const snapStays = ((q.snapshot ?? {}) as { stays?: StayOptionsLite[] }).stays;
+    let resSnapshot: unknown;
+    try {
+      resSnapshot = (picks && Object.keys(picks).length) || staysHaveAlts(snapStays)
+        ? applyPicksToSnapshot(q.snapshot, picks)
+        : q.snapshot;
+    } catch { return { kind: "picks_invalid" }; }
+
+    // P2-CORE-1 (soft-A): tier selection is OPTIONAL and validated against the quotation's
+    // OWN snapshot; skipping selects NOTHING — the card shows "not selected", never the
+    // first/default tier. Expected pax/FOC default from a selected tier but stay editable.
+    const truth = buildTruthOnConvert(q.snapshot, tierIndex ?? null);
+
+    // S1 / LEG-002..004 (0070): snapshot the partner's CURRENT payment policy onto the
+    // reservation at conversion time — financial deadlines must never depend on mutable
+    // partner defaults. normalizePaymentSnapshot enforces the canonical Reservation rule:
+    // the policy is copied as ONE unit only when the partner term is canonical; a
+    // grandfathered/unset partner (term NULL, possibly with stale legacy credit_days)
+    // contributes NOTHING — all four fields stay NULL, no term is ever manufactured, and
+    // unrelated legacy conversions never fail on payment data. return_home_date is NEVER
+    // set here — it is entered manually later (LEG-004; not derived from any tour date).
+    //
+    // PCL-01 — this read is now a FAST PATH, not the guarantee. `.maybeSingle()` returns null
+    // WITHOUT an error when the row is not visible, and normalizePaymentSnapshot(null) returns {},
+    // so after the catalogue lockdown a Supervisor converting an Admin's partner-linked quotation
+    // would have written a reservation with all four payment fields NULL — indistinguishable from
+    // a legitimately grandfathered one, and wrong in a way nothing would have reported. The
+    // reservation_partner_payment_snapshot trigger (0079) fills exactly the same four fields, by
+    // exactly the same canonical rule, inside the database. When this read succeeds the trigger
+    // sees the values already set and returns the row untouched, so an Admin/Master conversion is
+    // byte-identical to before; when it comes back empty the trigger is what makes the snapshot
+    // true instead of silently absent.
+    let paymentSnapshot: Record<string, unknown> = {};
+    if (q.partner_id) {
+      const { data: pp } = await supabase.from("partner")
+        .select("payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
+        .eq("id", q.partner_id).maybeSingle();
+      paymentSnapshot = normalizePaymentSnapshot(pp);
+    }
+    prep = { reservationStatus, code, resSnapshot, truth, paymentSnapshot };
+  } catch { return { kind: "not_prepared" }; }
 
   // office_id & tenant_id INHERITED from the source quotation (not the converting user).
   const { data: res, error: er } = await supabase.from("reservation").insert({
-    tenant_id: q.tenant_id, office_id: q.office_id, code,
+    tenant_id: q.tenant_id, office_id: q.office_id, code: prep.code,
     quotation_id: q.id, partner_id: q.partner_id, partner_name: q.partner_name, title: q.title, market: q.market,
-    start_date: q.start_date, end_date: q.end_date, status: reservationStatus,
-    snapshot: resSnapshot, created_by: userId, ...truth, ...paymentSnapshot,
+    start_date: q.start_date, end_date: q.end_date, status: prep.reservationStatus,
+    snapshot: prep.resSnapshot, created_by: userId, ...prep.truth, ...prep.paymentSnapshot,
   }).select("id").single();
   if (er) {
     // unique index reservation_one_per_quotation guards the double-convert race. PFR-AH2: this is
@@ -371,7 +468,7 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
     revalidatePath("/quotations");
     revalidatePath("/reservations");
     if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);
-    return { kind: "converted_not_marked_won", code };
+    return { kind: "converted_not_marked_won", code: prep.code };
   }
 
   // PFR-AH — OWNER DECISION (2026-08-10). The quotation already names the hotels, so the

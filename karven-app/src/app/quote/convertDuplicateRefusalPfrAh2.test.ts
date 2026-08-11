@@ -163,12 +163,27 @@ describe("PFR-AH2 §3 — normal conversion still does everything it did", () =>
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-AH2 §4 — the quotations list shows the refusal in its message area", () => {
   it("the convert button maps the answer through the total mapping", () => {
-    expect(UI()).toContain("convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS)");
-    expect(UI()).toContain("import { convertQuotationMessage,");
+    // PFR-AH4 RESTATED — the mapping is still total and still the only thing between the action's
+    // answer and the operator, but it now hands back the TONE with the sentence. Before this, all
+    // eleven answers rendered in one neutral box: "already converted, nothing new was created"
+    // looked exactly like a successful conversion.
+    expect(UI()).toContain("convertQuotationScreenMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS)");
+    expect(UI()).toContain("import { convertQuotationScreenMessage,");
   });
-  it("`run` prints a sentence the action resolved to, and still falls back to okMsg", () => {
+  it("`run` prints what the action decided, and never reads the error object", () => {
     const u = UI();
-    expect(u).toContain('setMsg(typeof out === "string" && out.trim() ? out : okMsg);');
+    // PFR-AH4 RESTATED, and this is the pin that changed the most, because the line it guarded was
+    // the defect. `run` used to end `catch (e) { setMsg(e.message) }` — the one door through which
+    // PostgREST text, the developer transition sentence and Next's production digest all reached
+    // this screen. The catch no longer touches the error at all, and the success/refusal split is
+    // decided by a pure function that tests execute rather than by a truthiness check on a string.
+    expect(u).toContain("const shown = quotationActionScreenMessage(await fn(), okMsg);");
+    expect(u).toContain("setMsg(shown.text); setMsgTone(shown.tone);");
+    expect(u, "the catch prints an AUTHORED sentence, not the error")
+      .toContain("setMsg(QUOTATION_ACTION_UNCONFIRMED); setMsgTone(\"warn\");");
+    expect(u, "and nothing on this screen reads a message off an error again")
+      .not.toMatch(/e instanceof Error \? e\.message/);
+    expect(u, "…in any spelling").not.toMatch(/catch\s*\(\s*e\s*\)/);
     expect(u, "the message area is the same one every other button uses").toContain("const [msg, setMsg] = useState<string | null>(null);");
   });
   it("the success wording is still owned by this screen, in one place", () => {
@@ -182,7 +197,7 @@ describe("PFR-AH2 §4 — the quotations list shows the refusal in its message a
     expect(u).toContain('withCostLines: "Converted → reservation created (Won). Its hotel cost lines were drafted from the quotation — open the reservation to check them, and its hotel holds.",');
     expect(u).toContain('withoutCostLines: "Converted → reservation created (Won). Its cost lines were not drafted — open the reservation, check its hotel holds, then use the Draft from quotation button on the cost table. If it will not draft them, ask Finance, Master or Admin.",');
     expect(u, "the type comes from the shared module — lib still owns the shape, the screen the words")
-      .toContain('import { convertQuotationMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";');
+      .toContain('import { convertQuotationScreenMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";');
   });
   it("no forbidden technical text is authored anywhere on this screen", () => {
     const u = UI().toLowerCase();
