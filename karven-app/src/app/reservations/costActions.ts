@@ -39,6 +39,16 @@ import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
 import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
+// PFR-AC2 — the pure rules a drafted cost line is built from. They live outside this "use server"
+// module so the arithmetic on a money screen is EXECUTED in tests instead of matched as a string.
+// PFR-AC2 ADDENDUM (Revisor MINOR-1) — the LOOP followed the arithmetic out. What is left here is
+// only what a server action can do: read the reservation, probe for existing lines, insert, and
+// classify the driver's answer. Which rows exist for a given snapshot and scope is now a pure
+// function that tests CALL.
+import {
+  type DraftCostScope, type DraftSnapshot, buildCostCandidates,
+  withoutFilledCategories, draftDecisionKind, skippedCandidateCount,
+} from "@/lib/reservation/draftCostRows";
 import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
 
 /** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
@@ -113,13 +123,6 @@ const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
 const COMM_SOURCES = ["restaurant", "shop", "guide", "transport", "partner_penalty", "other"] as const;
 const COMM_STATUS = ["expected", "received", "cancelled"] as const;
 
-type Night = { stayIndex: number; cur: string; single: number; suppl: number };
-type Stay = { hotelId: string; hotelName: string; nights: number };
-type SLine = { name: string; cat: string; scope: string; units: number; price: number; cur: string };
-
-const CAT: Record<string, string> = { meal: "restaurant", museum: "entrance", entrance: "entrance", guide: "guide", transport: "transport", water: "other", exp: "other", other: "other" };
-const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
-
 /** Decision: cost / selling-price lines are editable by ANY staff BEFORE the tour starts,
  *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
 async function assertCanEditMoney(
@@ -168,52 +171,50 @@ function assertAdjustmentReason(status: string, reason: string | null | undefine
  *  "Cost lines already exist" at an operator whose cost sheet was empty. Only this function knows
  *  which branch ran, so only this function can say. The three answers, their wording and the proof
  *  that the mapping is total live in lib/reservation/draftCostLinesResult.ts. */
-export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {
+export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {
   const { supabase, userId } = await saveContext();
   const { data: r, error } = await supabase
     .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
   if (error) throw preCheckFailure(error);
 
-  // FAIL CLOSED on the idempotency probe. `count` is null when this read fails, and `(null ?? 0) > 0`
-  // is false — so a transient error here used to mean "no cost lines yet" and seeded the WHOLE
-  // default sheet a second time, doubling every drafted amount. holdActions.createDefaultHolds
-  // already fails closed for this exact reason; this is the cost-sheet twin of that rule.
-  const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
+  // FAIL CLOSED on the idempotency probe. A null/undefined read result must NEVER be read as "no
+  // cost lines yet" — a transient error there used to seed the WHOLE default sheet a second time,
+  // doubling every drafted amount. holdActions.createDefaultHolds fails closed for this exact
+  // reason; this is the cost-sheet twin of that rule, and it is unchanged by PFR-AC2.
+  //
+  // PFR-AC2 changed WHAT the probe reads, not how it fails. It used to be a bare count, because
+  // "any line at all" meant "refuse". Conversion now pre-fills the HOTEL rows, so a bare count
+  // would refuse the very button that drafts the rest and leave the operator typing every meal by
+  // hand. The probe therefore reads the CATEGORIES already present, and the pure top-up rule in
+  // lib/reservation/draftCostRows drops the candidates those categories already cover.
+  const { data: have, error: ec } = await supabase.from("reservation_cost").select("category").eq("reservation_id", reservationId);
   if (ec) throw preCheckFailure(ec);
-  if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };
+  const filled = (have ?? []).map((x) => String((x as { category?: unknown }).category ?? ""));
 
-  const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[] };
-  const stays = s.stays ?? [];
-  const nights = s.nights ?? [];
-  const lines = s.lines ?? [];
-  const rows: Record<string, unknown>[] = [];
+  // WHICH ROWS EXIST FOR THIS SNAPSHOT AND THIS SCOPE is a pure question, so it is answered by a
+  // pure function that tests can CALL — hotel rows always, service rows only for the manual
+  // button's full scope. The ids come from the RESERVATION row read above, never from the
+  // signed-in user, so a drafted line cannot land on another office's books.
+  const candidates = buildCostCandidates(
+    (r.snapshot ?? {}) as DraftSnapshot,
+    { tenantId: r.tenant_id, officeId: r.office_id, reservationId, userId },
+    scope,
+  );
 
-  stays.forEach((st, i) => {
-    const ns = nights.filter((n) => n.stayIndex === i);
-    const dblRoom = ns.reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0);
-    const cur = ns[0]?.cur || "USD";
-    rows.push({
-      tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-      supplier_id: isUuid(st.hotelId) ? st.hotelId : null, category: "hotel",
-      description: `Accommodation — ${st.hotelName} (${st.nights} nts, 1 DBL room — set rooms)`,
-      amount: Math.round(dblRoom * 100) / 100, expected_amount: Math.round(dblRoom * 100) / 100, currency: cur, created_by: userId,
-    });
-  });
-  for (const l of lines) {
-    const amt = (Number(l.units) || 0) * (Number(l.price) || 0);
-    rows.push({
-      tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-      supplier_id: null, category: CAT[l.cat] ?? "other",
-      description: l.scope === "pp" ? `${l.name} (per pax — set total)` : l.name,
-      amount: Math.round(amt * 100) / 100, expected_amount: Math.round(amt * 100) / 100, currency: l.cur || "USD", created_by: userId,
-    });
-  }
-  // The empty-snapshot exit sits BEFORE the insert, which is what makes `seeded` incapable of
-  // carrying a zero: every path that reaches the return below has inserted at least one row.
-  if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };
+  const rows = withoutFilledCategories(candidates, filled);
+  // The two no-write exits sit BEFORE the insert, which is what keeps `seeded` incapable of
+  // carrying a zero: every path that reaches the return below has inserted at least one row. The
+  // two of them are still genuinely different answers — nothing to build, versus already built.
+  const decided = draftDecisionKind(candidates.length, rows.length);
+  if (decided === "no_cost_lines_to_draft") return { kind: "no_cost_lines_to_draft" };
+  if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };
   const { error: ei } = await supabase.from("reservation_cost").insert(rows);
   if (ei) throw dbFailure(ei);
-  return { kind: "seeded", count: rows.length };
+  // Revisor MINOR-3 — the answer carries what was DROPPED as well as what was written. A top-up
+  // run that silently skipped four restaurant lines used to be indistinguishable from one that had
+  // four fewer to draft, and on a cost sheet the operator's next move differs completely between
+  // the two: check the rows you already have, or go and add the missing service by hand.
+  return { kind: "seeded", count: rows.length, skipped: skippedCandidateCount(candidates.length, rows.length) };
 }
 
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }

@@ -123,13 +123,22 @@ describe("PFR-AH3 §2 — no refusal or failure reaches the hold seeder", () => 
     expect(at).toBeGreaterThan(-1);
     const block = b.slice(at, b.indexOf("}", b.indexOf('return { kind: "converted_not_marked_won", code };')));
     expect(block, "the Won-failure block seeds nothing").not.toContain("createDefaultHolds");
+    // PFR-AC2 — the same must be true of the cost drafter, and for the sharper reason: this path
+    // means the reservation EXISTS but the quotation did not move to Won. Writing money rows onto
+    // a booking whose own status is in doubt is exactly the ambiguity this branch reports.
+    expect(block, "…and no cost lines either").not.toContain("createDefaultCostLines");
   });
 
-  it("still exactly ONE reservation insert, and no cost lines anywhere", () => {
+  it("still exactly ONE reservation insert, and the cost drafter is called exactly once", () => {
+    // PFR-AC2 INVERTED the cost half, with the owner's decision named, and kept everything this
+    // test is actually for: one insert, one seeding call per seeder, and no refusal path reaching
+    // either of them (proved by the position pins in the sibling tests above).
     const b = convert();
     expect([...b.matchAll(/from\("reservation"\)\.insert/g)]).toHaveLength(1);
-    expect(`seeds cost lines: ${Q().includes("createDefaultCostLines")}`).toBe("seeds cost lines: false");
-    expect(Q()).not.toContain('from("reservation_cost")');
+    expect(`seeds cost lines: ${Q().includes("createDefaultCostLines")}`).toBe("seeds cost lines: true");
+    expect([...b.matchAll(/createDefaultCostLines\(/g)], "exactly one cost seeding call").toHaveLength(1);
+    expect(b).toContain('await createDefaultCostLines(res.id as string, "hotel")');
+    expect(Q(), "conversion still writes no cost row itself").not.toContain('from("reservation_cost")');
   });
 });
 
@@ -147,7 +156,9 @@ describe("PFR-AH3 §3 — nothing earlier was traded away", () => {
   });
 
   it("PR #137: success still reports the created reservation", () => {
-    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string };');
+    // REVISOR MINOR-2 RESTATED — `costLinesDrafted` joined the same answer. The reservation id is
+    // still reported from the insert, which is what this pin owns.
+    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string, costLinesDrafted };');
   });
 
   it("PR #138: the stale-tab duplicate still answers already_converted, before the insert", () => {

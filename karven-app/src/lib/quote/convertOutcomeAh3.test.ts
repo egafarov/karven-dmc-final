@@ -7,11 +7,17 @@ import {
   CONVERT_QUOTATION_KINDS, CONVERT_QUOTATION_UNREADABLE, CONVERT_STOP_SALE,
   CONVERT_NOT_CREATED, CONVERT_CREATION_UNCONFIRMED, convertedNotMarkedWonText,
   convertQuotationMessage, mayHaveCreatedReservation, databaseAnswered,
-  type ConvertQuotationResult,
+  convertedCostLinesDrafted,
+  type ConvertQuotationResult, type ConvertSuccessText,
 } from "./convertOutcome";
 import { isDatabaseInternalMessage } from "../ui/saveOutcome";
 
-const OK = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";
+/** REVISOR MINOR-2 (PR #141) — the screen owns TWO success sentences now; see convertOutcome.ts.
+ *  The sweeps below are unchanged in intent and simply run over both branches. */
+const OK: ConvertSuccessText = {
+  withCostLines: "Converted → reservation created (Won). Its hotel cost lines were drafted.",
+  withoutCostLines: "Converted → reservation created (Won). Open the reservation to check its hotel holds.",
+};
 
 /** Everything an operator must never be shown. */
 const FORBIDDEN = [
@@ -21,7 +27,8 @@ const FORBIDDEN = [
 
 /** Every kind, with a representative payload — the single source for the sweeps below. */
 const ALL: ConvertQuotationResult[] = [
-  { kind: "converted", reservationId: "r-1" },
+  { kind: "converted", reservationId: "r-1", costLinesDrafted: true },
+  { kind: "converted", reservationId: "r-2", costLinesDrafted: false },
   { kind: "already_converted", code: "R-260810-AB12" },
   { kind: "already_converted", code: null },
   { kind: "not_convertible", status: "lost" },
@@ -172,7 +179,41 @@ describe("PFR-AH3 · which outcomes may have put a reservation on the record", (
   });
   it("no refusal is ever the success sentence", () => {
     for (const r of ALL) {
-      if (r.kind !== "converted") expect(convertQuotationMessage(r, OK)).not.toBe(OK);
+      if (r.kind !== "converted") {
+        expect(convertQuotationMessage(r, OK)).not.toBe(OK.withCostLines);
+        expect(convertQuotationMessage(r, OK)).not.toBe(OK.withoutCostLines);
+      }
+    }
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   REVISOR MINOR-2 (PR #141) — A SUCCESSFUL CONVERSION MAY ONLY CLAIM WHAT IT WATCHED HAPPEN.
+   ────────────────────────────────────────────────────────────────────────── */
+describe("MINOR-2 · the success sentence follows the cost-line outcome, not the hope", () => {
+  it("only a `converted` answer that drafted them may say so", () => {
+    expect(convertedCostLinesDrafted({ kind: "converted", reservationId: "r-1", costLinesDrafted: true })).toBe(true);
+    expect(convertedCostLinesDrafted({ kind: "converted", reservationId: "r-1", costLinesDrafted: false })).toBe(false);
+    // Every other kind returns before either seeder, so there are no drafted rows on any of them —
+    // including the one that DID create a reservation.
+    for (const r of ALL.filter((x) => x.kind !== "converted"))
+      expect(convertedCostLinesDrafted(r), `${r.kind}`).toBe(false);
+    expect(convertedCostLinesDrafted({ kind: "converted_not_marked_won", code: "R-1" })).toBe(false);
+  });
+
+  it("the two branches print different sentences — the distinction is not decorative", () => {
+    const drafted = convertQuotationMessage({ kind: "converted", reservationId: "r", costLinesDrafted: true }, OK);
+    const not = convertQuotationMessage({ kind: "converted", reservationId: "r", costLinesDrafted: false }, OK);
+    expect(drafted).toBe(OK.withCostLines);
+    expect(not).toBe(OK.withoutCostLines);
+    expect(drafted).not.toBe(not);
+  });
+
+  it("neither branch may be blank — a missing sentence is not a safe default", () => {
+    for (const drafted of [true, false]) {
+      const t = convertQuotationMessage({ kind: "converted", reservationId: "r", costLinesDrafted: drafted }, OK);
+      expect(t.trim().length, `costLinesDrafted=${drafted}`).toBeGreaterThan(30);
+      for (const bad of FORBIDDEN) expect(t.toLowerCase(), `leaked "${bad}"`).not.toContain(bad);
     }
   });
 });

@@ -5,9 +5,16 @@ import { describe, it, expect } from "vitest";
 import {
   CONVERT_QUOTATION_KINDS, alreadyConvertedText, notConvertibleText,
   convertQuotationMessage, convertedReservationId, type ConvertQuotationResult,
+  type ConvertSuccessText,
 } from "./convertOutcome";
 
-const OK = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";
+/** REVISOR MINOR-2 (PR #141) — the screen now owns TWO success sentences, and which one is printed
+ *  depends on whether the server watched the hotel cost lines land. `OK` became this pair; every
+ *  assertion that used to compare against the single string now names the branch it means. */
+const OK: ConvertSuccessText = {
+  withCostLines: "Converted → reservation created (Won). Its hotel cost lines were drafted.",
+  withoutCostLines: "Converted → reservation created (Won). Open the reservation to check its hotel holds.",
+};
 
 /** Everything an operator must never be shown. Item 6 of the required tests. */
 const FORBIDDEN = [
@@ -29,7 +36,8 @@ describe("PFR-AH2 · the three answers this slice introduced", () => {
   });
   it("each of AH2's three kinds produces a usable sentence", () => {
     const all: ConvertQuotationResult[] = [
-      { kind: "converted", reservationId: "r1" },
+      { kind: "converted", reservationId: "r1", costLinesDrafted: true },
+      { kind: "converted", reservationId: "r2", costLinesDrafted: false },
       { kind: "already_converted", code: "R-260810-AB12" },
       { kind: "not_convertible", status: "lost" },
     ];
@@ -84,15 +92,36 @@ describe("PFR-AH2 · a non-convertible quotation never echoes a raw status", () 
 });
 
 describe("PFR-AH2 · success is untouched, and only success reports a reservation", () => {
-  it("the converted answer prints the SCREEN's own sentence, unchanged", () => {
-    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1" }, OK)).toBe(OK);
+  // REVISOR MINOR-2 RESTATED, not deleted. This pin used to read "the converted answer prints the
+  // SCREEN's own sentence, unchanged" and compared against ONE string. What it exists to guard —
+  // that lib never invents the success wording — is unchanged and is asserted twice as hard below,
+  // once per branch. What changed is that a successful conversion has two truths to tell, because
+  // the cost-line step is fail-safe and can be refused by money RLS without failing the booking.
+  it("the converted answer prints the SCREEN's own sentence, for each branch", () => {
+    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1", costLinesDrafted: true }, OK))
+      .toBe(OK.withCostLines);
+    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1", costLinesDrafted: false }, OK))
+      .toBe(OK.withoutCostLines);
   });
   it("the success wording is the caller's — the module never invents its own copy", () => {
-    const other = "A COMPLETELY DIFFERENT SUCCESS SENTENCE.";
-    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1" }, other)).toBe(other);
+    const other: ConvertSuccessText = {
+      withCostLines: "A COMPLETELY DIFFERENT SUCCESS SENTENCE.",
+      withoutCostLines: "AND A COMPLETELY DIFFERENT SECOND ONE.",
+    };
+    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1", costLinesDrafted: true }, other))
+      .toBe(other.withCostLines);
+    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1", costLinesDrafted: false }, other))
+      .toBe(other.withoutCostLines);
+  });
+  it("a conversion that did NOT draft cost lines never gets the sentence that says it did", () => {
+    // The whole of MINOR-2 in one assertion: money RLS refuses a Supervisor's cost lines on a tour
+    // that has started, the fail-safe wrapper swallows it, the booking is real — and the operator
+    // must not be sent looking for rows nobody wrote.
+    expect(convertQuotationMessage({ kind: "converted", reservationId: "r1", costLinesDrafted: false }, OK))
+      .not.toBe(OK.withCostLines);
   });
   it("only `converted` yields a reservation id — a refusal can never be read as one", () => {
-    expect(convertedReservationId({ kind: "converted", reservationId: "r-9" })).toBe("r-9");
+    expect(convertedReservationId({ kind: "converted", reservationId: "r-9", costLinesDrafted: true })).toBe("r-9");
     expect(convertedReservationId({ kind: "already_converted", code: "R-1" })).toBeNull();
     expect(convertedReservationId({ kind: "not_convertible", status: "lost" })).toBeNull();
   });
@@ -101,14 +130,18 @@ describe("PFR-AH2 · success is untouched, and only success reports a reservatio
       { kind: "already_converted", code: "R-1" } as const,
       { kind: "already_converted", code: null } as const,
       { kind: "not_convertible", status: "lost" } as const,
-    ]) expect(convertQuotationMessage(r, OK)).not.toBe(OK);
+    ]) {
+      expect(convertQuotationMessage(r, OK)).not.toBe(OK.withCostLines);
+      expect(convertQuotationMessage(r, OK)).not.toBe(OK.withoutCostLines);
+    }
   });
 });
 
 describe("PFR-AH2 · no answer may carry technical text", () => {
   it("every kind, checked against the forbidden list", () => {
     const all: ConvertQuotationResult[] = [
-      { kind: "converted", reservationId: "r1" },
+      { kind: "converted", reservationId: "r1", costLinesDrafted: true },
+      { kind: "converted", reservationId: "r1", costLinesDrafted: false },
       { kind: "already_converted", code: "R-260810-AB12" },
       { kind: "already_converted", code: null },
       { kind: "not_convertible", status: "lost" },

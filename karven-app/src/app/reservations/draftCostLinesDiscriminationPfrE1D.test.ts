@@ -44,22 +44,37 @@ const drafter = () => {
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-E1-D §1 — three return sites, one per decision", () => {
   it("the signature carries the discriminated result, not a bare count", () => {
-    expect(A()).toContain("export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {");
+    // PFR-AC2 RESTATED — a SCOPE parameter joined the signature so conversion can draft the hotel
+    // lines only. The claim this test owns is unchanged: the return type is still the shared
+    // discriminated result, not a bare count.
+    expect(A()).toContain('export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {');
+    expect(A(), "the default keeps the manual button drafting everything").toContain('scope: DraftCostScope = "all"');
     expect(A(), "and the type comes from the shared module")
       .toContain('import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";');
   });
 
   it("already-has-cost-lines is its own answer, returned by the idempotency guard", () => {
-    expect(drafter()).toContain('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };');
+    // PFR-AC2 RESTATED — the guard became a category-aware TOP-UP, so the condition moved into the
+    // pure `draftDecisionKind` rule (executed in autoHotelCostLinesOnConversionPfrAc2.test.ts).
+    // The answer, and the fact that it is returned WITHOUT writing, are unchanged.
+    expect(drafter()).toContain('if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };');
   });
 
   it("no-cost-lines-to-draft is its own answer, returned only when the snapshot built no rows", () => {
-    expect(drafter()).toContain('if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };');
+    // PFR-AC2 RESTATED — same move, same meaning: this answer is still reserved for "the snapshot
+    // built nothing", never for "everything it built is already there". Keeping those two apart is
+    // the entire reason PFR-E1-D existed, and `draftDecisionKind` is now what keeps them apart.
+    expect(drafter()).toContain('if (decided === "no_cost_lines_to_draft") return { kind: "no_cost_lines_to_draft" };');
+    expect(drafter(), "the two answers are decided from CANDIDATES vs REMAINING, never from one number")
+      .toContain("draftDecisionKind(candidates.length, rows.length)");
   });
 
   it("seeded carries the real count, and is the only answer reached after the insert", () => {
+    // REVISOR MINOR-3 RESTATED — the answer also carries how many candidates the top-up rule
+    // dropped, because a silent skip and a smaller quotation used to read identically. The count
+    // this pin owns is unchanged: it is still `rows.length`, still the rows actually inserted.
     const s = drafter();
-    expect(s).toContain('return { kind: "seeded", count: rows.length };');
+    expect(s).toContain('return { kind: "seeded", count: rows.length, skipped: skippedCandidateCount(candidates.length, rows.length) };');
     expect(s.indexOf('.from("reservation_cost").insert(rows)'), "the insert comes first")
       .toBeLessThan(s.indexOf('return { kind: "seeded"'));
   });
@@ -73,8 +88,13 @@ describe("PFR-E1-D §1 — three return sites, one per decision", () => {
 
   it("a seeded answer can never carry zero — the empty case left before the insert", () => {
     const s = drafter();
-    expect(s.indexOf('if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };'), "the zero exit is first")
+    // PFR-AC2 RESTATED — both no-write exits still stand between the row build and the insert, so
+    // `seeded` is still incapable of reporting zero. There are two of them now because a top-up
+    // run can find nothing left to add, which is a different fact from an empty snapshot.
+    expect(s.indexOf('if (decided === "no_cost_lines_to_draft") return { kind: "no_cost_lines_to_draft" };'), "the zero exit is first")
       .toBeLessThan(s.indexOf('return { kind: "seeded"'));
+    expect(s.indexOf('if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };'), "…and so is the nothing-left exit")
+      .toBeLessThan(s.indexOf('.from("reservation_cost").insert(rows)'));
   });
 });
 
@@ -84,34 +104,66 @@ describe("PFR-E1-D §1 — three return sites, one per decision", () => {
 describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
   it("the idempotency probe still runs, and is still judged before the seed decision", () => {
     const s = drafter();
-    expect(s).toContain('const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true })');
+    // PFR-AC2 RESTATED — the probe reads CATEGORIES rather than a count (top-up), and still fails
+    // closed in the same place, which is the only thing this assertion was ever about.
+    expect(s).toContain('const { data: have, error: ec } = await supabase.from("reservation_cost").select("category")');
     expect(s).toContain("if (ec) throw preCheckFailure(ec);");
     expect(s.indexOf("if (ec) throw preCheckFailure(ec);"))
-      .toBeLessThan(s.indexOf('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };'));
+      .toBeLessThan(s.indexOf("const filled ="));
   });
 
   it("the guard still returns BEFORE the insert — a second press cannot duplicate the sheet", () => {
     const s = drafter();
     expect(s.indexOf('return { kind: "already_has_cost_lines" };'), "the guard exits first")
       .toBeLessThan(s.indexOf('.from("reservation_cost").insert(rows)'));
+    // PFR-AC2 — and the top-up rule itself is what stops a duplicate now: a candidate whose
+    // category is already on the reservation is dropped before the insert ever sees it.
+    // REVISOR MINOR-1 RESTATED — the casts are gone because the candidates are now built by a
+    // typed pure function instead of assembled as `Record<string, unknown>` inline. The rule, and
+    // the fact that it runs before the insert, are what this pin owns and both are unchanged.
+    expect(s).toContain("withoutFilledCategories(candidates, filled)");
   });
 
   it("exactly ONE insert, and the inserted row shape is untouched", () => {
     const s = drafter();
     expect([...s.matchAll(/\.insert\(/g)]).toHaveLength(1);
-    for (const field of ["tenant_id: r.tenant_id", "office_id: r.office_id", "reservation_id: reservationId",
-      "expected_amount: Math.round(dblRoom * 100) / 100", "expected_amount: Math.round(amt * 100) / 100",
-      "created_by: userId", 'category: "hotel"', "category: CAT[l.cat] ?? \"other\""]) {
-      expect(s, `${field} must still be written`).toContain(field);
+    // PFR-AC2 RESTATED — the hotel row's arithmetic and wording MOVED into the pure
+    // lib/reservation/draftCostRows so a money screen's numbers are executed in tests rather than
+    // matched as strings.
+    //
+    // REVISOR MINOR-1 RESTATED — and the ROW CONSTRUCTION followed it, for a sharper reason: four
+    // realistic edits to the loop that used to live here (skip it under the hotel scope, wrap it in
+    // the all-scope branch, read the wrong snapshot key, never push the row) produced a converted
+    // booking with no cost lines and no error, and every one of them survived a source pin. They
+    // are behavioural failures and are now caught behaviourally, in
+    // app/quote/autoHotelCostLinesOnConversionPfrAc2.test.ts §1b.
+    //
+    // What this pin still owns is that the ids come from the RESERVATION the action read — not from
+    // the signed-in user, which is how a drafted line lands on another office's books. That is
+    // asserted here, where the action passes them, and the field names are asserted on the builder.
+    expect(s, "the owner ids come from the reservation row, and the user only as author")
+      .toContain("{ tenantId: r.tenant_id, officeId: r.office_id, reservationId, userId }");
+    const rows = code(RAW("lib/reservation/draftCostRows.ts"));
+    for (const field of ["tenant_id: owner.tenantId", "office_id: owner.officeId",
+      "reservation_id: owner.reservationId", "amount, expected_amount: amount",
+      "created_by: owner.userId", 'category: "hotel"', "category: serviceCostCategory(l?.cat)"]) {
+      expect(rows, `${field} must still be written`).toContain(field);
     }
   });
 
-  it("the money arithmetic is byte-for-byte what it was — this slice reports, it does not compute", () => {
-    const s = drafter();
-    expect(s).toContain("const dblRoom = ns.reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0);");
-    expect(s).toContain("const amt = (Number(l.units) || 0) * (Number(l.price) || 0);");
-    expect(s).toContain("amount: Math.round(dblRoom * 100) / 100");
-    expect(s).toContain("amount: Math.round(amt * 100) / 100");
+  it("the money arithmetic is unchanged — this slice reports, it does not compute", () => {
+    // PFR-AC2 RESTATED. "Byte-for-byte" described where the arithmetic lived, not what it does.
+    // It now lives in draftCostRows, unchanged in behaviour and EXECUTED against real inputs in
+    // autoHotelCostLinesOnConversionPfrAc2.test.ts — a stronger guarantee than a string match,
+    // which is the whole reason it moved.
+    // REVISOR MINOR-1 RESTATED — the service-line half made the same move, and is executed there
+    // too. Both expressions are still the ones this project has always used.
+    const rows = code(RAW("lib/reservation/draftCostRows.ts"));
+    expect(rows).toContain("reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0)");
+    expect(rows).toContain("return Math.round(((Number(units) || 0) * (Number(price) || 0)) * 100) / 100;");
+    expect(rows).toContain("const amount = hotelCostAmount(nights, i);");
+    expect(drafter(), "and the action computes nothing of its own")
+      .not.toMatch(/Math\.round|Number\(/);
   });
 
   it("no revalidate was smuggled in — the client still owns the refresh", () => {

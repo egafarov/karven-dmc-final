@@ -273,10 +273,14 @@ describe("PFR-E1-C §5 — scope", () => {
     // as consistency, so E1-C registered it as its own ticket instead. That ticket is PFR-E1-D and
     // it has now shipped, so the pin is inverted rather than deleted — what still needs guarding is
     // that the sibling was fixed by the same pattern and did not drift into a private one.
+    // PFR-AC2 RESTATED — the drafter gained a SCOPE parameter (conversion drafts hotel lines only)
+    // and its idempotency guard became a category-aware TOP-UP so the manual button can still add
+    // what conversion did not. The claim this pin exists for is untouched: the sibling was fixed by
+    // the same discriminated-result pattern and has not drifted into a private one.
     const c = code(RAW("app/reservations/costActions.ts"));
-    expect(c).toContain("export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {");
+    expect(c).toContain('export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {');
     expect(c, "no bare count survives the widening").not.toContain("if ((count ?? 0) > 0) return 0;");
-    expect(c).toContain('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };');
+    expect(c, "the answer is still the shared discriminated one").toContain('return { kind: "already_has_cost_lines" };');
   });
 
   it("no migration, and no other hold action changed its contract", () => {

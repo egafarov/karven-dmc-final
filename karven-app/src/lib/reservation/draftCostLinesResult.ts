@@ -42,7 +42,10 @@
 
 /** The three decisions `createDefaultCostLines` can reach without throwing. */
 export type DraftCostLinesResult =
-  | { kind: "seeded"; count: number }
+  /** `count` rows were written. `skipped` is how many candidates the top-up rule dropped because
+   *  their category was already on the reservation — a DECIDED outcome, not a failure, and one the
+   *  count alone hid completely (Revisor MINOR-3, PR #141). */
+  | { kind: "seeded"; count: number; skipped: number }
   | { kind: "already_has_cost_lines" }
   | { kind: "no_cost_lines_to_draft" };
 
@@ -54,8 +57,25 @@ export const DRAFT_COST_LINES_KINDS: readonly DraftCostLinesKind[] =
 
 /** UNCHANGED WORDING (the success path this screen has printed since the drafter existed). The
  *  count is the point: it is what the operator counts against the Supplier cost lines table. */
-export function draftCostLinesSeededText(count: number): string {
-  return `Drafted ${count} cost line(s) from the quotation.`;
+export function draftCostLinesSeededText(count: number, skipped: number): string {
+  const drafted = `Drafted ${count} cost line(s) from the quotation.`;
+  return skipped > 0 ? `${drafted} ${draftCostLinesSkippedText(skipped)}` : drafted;
+}
+
+/** REVISOR MINOR-3 (PR #141). The top-up rule drops a candidate whose CATEGORY already has rows on
+ *  this reservation, and until now it did so silently: the operator read "Drafted 3 cost line(s)"
+ *  and had no way to tell that four restaurant lines from the same quotation were never written.
+ *  Those two situations need different next moves — go and add the missing service by hand, versus
+ *  nothing to do — so the answer has to name the difference.
+ *
+ *  DELIBERATELY NEUTRAL, and appended to the success sentence rather than given a tone of its own.
+ *  On this screen amber means "the save may or may not have completed, go and look" (`wrapMoney`),
+ *  and skipped-by-rule is the opposite of that: the server knows exactly what it did and knows the
+ *  rows it skipped are already there. Painting it as a warning would send an operator to verify a
+ *  certainty on the one screen where a false maybe produces duplicate cost lines. It names the
+ *  RULE, not a fault, because nothing went wrong. */
+export function draftCostLinesSkippedText(skipped: number): string {
+  return `${skipped} line(s) were skipped because their category already has rows.`;
 }
 
 /** NEW. Neutral, not a refusal: nothing failed and nothing was written, which is the right outcome
@@ -77,7 +97,7 @@ export const DRAFT_COST_LINES_NONE_TO_DRAFT =
  *  does not get it. */
 export function draftCostLinesMessage(result: DraftCostLinesResult, tableVerify: string): string {
   switch (result.kind) {
-    case "seeded": return `${draftCostLinesSeededText(result.count)} ${tableVerify}`;
+    case "seeded": return `${draftCostLinesSeededText(result.count, result.skipped)} ${tableVerify}`;
     case "already_has_cost_lines": return `${DRAFT_COST_LINES_ALREADY} ${tableVerify}`;
     case "no_cost_lines_to_draft": return DRAFT_COST_LINES_NONE_TO_DRAFT;
   }
@@ -86,4 +106,11 @@ export function draftCostLinesMessage(result: DraftCostLinesResult, tableVerify:
 /** How many rows this answer put on the record. Only `seeded` ever did. */
 export function draftCostLinesSeededCount(result: DraftCostLinesResult): number {
   return result.kind === "seeded" ? result.count : 0;
+}
+
+/** How many candidates this answer dropped by the top-up rule. `already_has_cost_lines` reports 0
+ *  deliberately: it dropped everything, and it says so in its own sentence — reporting a number
+ *  there would put two different counts of the same event in front of one operator. */
+export function draftCostLinesSkippedCount(result: DraftCostLinesResult): number {
+  return result.kind === "seeded" ? result.skipped : 0;
 }
