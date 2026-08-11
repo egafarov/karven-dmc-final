@@ -53,7 +53,15 @@
 
 /** Every decision `convertToReservation` can reach without throwing. */
 export type ConvertQuotationResult =
-  | { kind: "converted"; reservationId: string }
+  /** REVISOR MINOR-2 (PR #141). `costLinesDrafted` is true ONLY when the drafter answered `seeded`
+   *  — that is, when rows are provably on the reservation. It is false for every other outcome of
+   *  that fail-safe step, including the one that matters: money RLS (0055/0074) allows a cost-line
+   *  insert only for admin/master/finance or while the tour has not started, so a Supervisor
+   *  converting a tour that starts today is REFUSED, the wrapper swallows it exactly as designed,
+   *  and the conversion still succeeds. What must not survive that is a success sentence promising
+   *  cost lines the operator will not find. The permission rule itself is untouched — this field
+   *  reports it, it does not relax it. */
+  | { kind: "converted"; reservationId: string; costLinesDrafted: boolean }
   | { kind: "already_converted"; code: string | null }
   | { kind: "not_convertible"; status: string }
   /** The quotation itself could not be read. No write was attempted. */
@@ -151,15 +159,29 @@ export function convertedNotMarkedWonText(code: string): string {
     + "ask your Admin to review its status. Do not convert it again.";
 }
 
-/** THE mapping, total over the union. A `default` branch is deliberately absent: a new kind must
- *  fail to compile here rather than fall through to a wrong sentence.
+/** THE SCREEN'S TWO SUCCESS SENTENCES. Both still belong to the quotations list and are passed in
+ *  rather than copied here — the same shape PFR-E1-D used for the cost table's verify sentence.
  *
- *  `successText` is the SCREEN's own success sentence, passed in rather than copied, so the
- *  quotations list keeps sole ownership of its wording — the same shape PFR-E1-D used for the
- *  cost table's verify sentence. */
-export function convertQuotationMessage(result: ConvertQuotationResult, successText: string): string {
+ *  WHY TWO (Revisor MINOR-2, PR #141). Conversion drafts the hotel cost lines as a FAIL-SAFE step:
+ *  it is wrapped, its failure is swallowed, and the booking is committed either way. A single
+ *  success sentence therefore had to be either a claim that is sometimes false, or so vague it
+ *  told the operator nothing. Two sentences let it be neither — the drafted one may name the rows
+ *  because the server watched them land, and the other names the recovery instead of pretending.
+ *
+ *  It is an OBJECT and not an optional second string on purpose: a caller who forgets the second
+ *  sentence must fail to compile, rather than quietly reinstate the one-claim-fits-all defect. */
+export interface ConvertSuccessText {
+  /** Printed only when the server CONFIRMED the cost lines were written. */
+  readonly withCostLines: string;
+  /** Printed whenever it did not, or could not tell. Must never claim cost lines exist. */
+  readonly withoutCostLines: string;
+}
+
+/** THE mapping, total over the union. A `default` branch is deliberately absent: a new kind must
+ *  fail to compile here rather than fall through to a wrong sentence. */
+export function convertQuotationMessage(result: ConvertQuotationResult, success: ConvertSuccessText): string {
   switch (result.kind) {
-    case "converted": return successText;
+    case "converted": return result.costLinesDrafted ? success.withCostLines : success.withoutCostLines;
     case "already_converted": return alreadyConvertedText(result.code);
     case "not_convertible": return notConvertibleText(result.status);
     case "quotation_unreadable": return CONVERT_QUOTATION_UNREADABLE;
@@ -181,4 +203,11 @@ export function mayHaveCreatedReservation(result: ConvertQuotationResult): boole
 /** Did this answer put a reservation on the record? Only `converted` ever did. */
 export function convertedReservationId(result: ConvertQuotationResult): string | null {
   return result.kind === "converted" ? result.reservationId : null;
+}
+
+/** May this answer say the hotel cost lines exist? Only a `converted` answer that watched them
+ *  land. `converted_not_marked_won` returns false and must: that path returns before either
+ *  seeder, so there are no drafted rows on it at all. */
+export function convertedCostLinesDrafted(result: ConvertQuotationResult): boolean {
+  return result.kind === "converted" && result.costLinesDrafted;
 }

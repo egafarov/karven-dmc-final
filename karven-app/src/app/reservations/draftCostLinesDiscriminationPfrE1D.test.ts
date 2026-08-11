@@ -70,8 +70,11 @@ describe("PFR-E1-D §1 — three return sites, one per decision", () => {
   });
 
   it("seeded carries the real count, and is the only answer reached after the insert", () => {
+    // REVISOR MINOR-3 RESTATED — the answer also carries how many candidates the top-up rule
+    // dropped, because a silent skip and a smaller quotation used to read identically. The count
+    // this pin owns is unchanged: it is still `rows.length`, still the rows actually inserted.
     const s = drafter();
-    expect(s).toContain('return { kind: "seeded", count: rows.length };');
+    expect(s).toContain('return { kind: "seeded", count: rows.length, skipped: skippedCandidateCount(candidates.length, rows.length) };');
     expect(s.indexOf('.from("reservation_cost").insert(rows)'), "the insert comes first")
       .toBeLessThan(s.indexOf('return { kind: "seeded"'));
   });
@@ -115,7 +118,10 @@ describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
       .toBeLessThan(s.indexOf('.from("reservation_cost").insert(rows)'));
     // PFR-AC2 — and the top-up rule itself is what stops a duplicate now: a candidate whose
     // category is already on the reservation is dropped before the insert ever sees it.
-    expect(s).toContain("withoutFilledCategories(candidates as { category: string }[], filled)");
+    // REVISOR MINOR-1 RESTATED — the casts are gone because the candidates are now built by a
+    // typed pure function instead of assembled as `Record<string, unknown>` inline. The rule, and
+    // the fact that it runs before the insert, are what this pin owns and both are unchanged.
+    expect(s).toContain("withoutFilledCategories(candidates, filled)");
   });
 
   it("exactly ONE insert, and the inserted row shape is untouched", () => {
@@ -123,12 +129,25 @@ describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
     expect([...s.matchAll(/\.insert\(/g)]).toHaveLength(1);
     // PFR-AC2 RESTATED — the hotel row's arithmetic and wording MOVED into the pure
     // lib/reservation/draftCostRows so a money screen's numbers are executed in tests rather than
-    // matched as strings. The row still carries every field this pin protects; the two that used
-    // to be spelled inline are now the pure helpers, and `expected_amount` still equals `amount`.
-    for (const field of ["tenant_id: r.tenant_id", "office_id: r.office_id", "reservation_id: reservationId",
-      "amount, expected_amount: amount", "expected_amount: amt",
-      "created_by: userId", 'category: "hotel"', "category: CAT[l.cat] ?? \"other\""]) {
-      expect(s, `${field} must still be written`).toContain(field);
+    // matched as strings.
+    //
+    // REVISOR MINOR-1 RESTATED — and the ROW CONSTRUCTION followed it, for a sharper reason: four
+    // realistic edits to the loop that used to live here (skip it under the hotel scope, wrap it in
+    // the all-scope branch, read the wrong snapshot key, never push the row) produced a converted
+    // booking with no cost lines and no error, and every one of them survived a source pin. They
+    // are behavioural failures and are now caught behaviourally, in
+    // app/quote/autoHotelCostLinesOnConversionPfrAc2.test.ts §1b.
+    //
+    // What this pin still owns is that the ids come from the RESERVATION the action read — not from
+    // the signed-in user, which is how a drafted line lands on another office's books. That is
+    // asserted here, where the action passes them, and the field names are asserted on the builder.
+    expect(s, "the owner ids come from the reservation row, and the user only as author")
+      .toContain("{ tenantId: r.tenant_id, officeId: r.office_id, reservationId, userId }");
+    const rows = code(RAW("lib/reservation/draftCostRows.ts"));
+    for (const field of ["tenant_id: owner.tenantId", "office_id: owner.officeId",
+      "reservation_id: owner.reservationId", "amount, expected_amount: amount",
+      "created_by: owner.userId", 'category: "hotel"', "category: serviceCostCategory(l?.cat)"]) {
+      expect(rows, `${field} must still be written`).toContain(field);
     }
   });
 
@@ -136,12 +155,15 @@ describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
     // PFR-AC2 RESTATED. "Byte-for-byte" described where the arithmetic lived, not what it does.
     // It now lives in draftCostRows, unchanged in behaviour and EXECUTED against real inputs in
     // autoHotelCostLinesOnConversionPfrAc2.test.ts — a stronger guarantee than a string match,
-    // which is the whole reason it moved. The service-line half is still inline and still pinned.
-    const s = drafter();
+    // which is the whole reason it moved.
+    // REVISOR MINOR-1 RESTATED — the service-line half made the same move, and is executed there
+    // too. Both expressions are still the ones this project has always used.
     const rows = code(RAW("lib/reservation/draftCostRows.ts"));
     expect(rows).toContain("reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0)");
-    expect(s).toContain("const amt = Math.round(((Number(l.units) || 0) * (Number(l.price) || 0)) * 100) / 100;");
-    expect(s).toContain("const amount = hotelCostAmount(nights, i);");
+    expect(rows).toContain("return Math.round(((Number(units) || 0) * (Number(price) || 0)) * 100) / 100;");
+    expect(rows).toContain("const amount = hotelCostAmount(nights, i);");
+    expect(drafter(), "and the action computes nothing of its own")
+      .not.toMatch(/Math\.round|Number\(/);
   });
 
   it("no revalidate was smuggled in — the client still owns the refresh", () => {

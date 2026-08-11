@@ -41,9 +41,13 @@ import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
 import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
 // PFR-AC2 — the pure rules a drafted cost line is built from. They live outside this "use server"
 // module so the arithmetic on a money screen is EXECUTED in tests instead of matched as a string.
+// PFR-AC2 ADDENDUM (Revisor MINOR-1) — the LOOP followed the arithmetic out. What is left here is
+// only what a server action can do: read the reservation, probe for existing lines, insert, and
+// classify the driver's answer. Which rows exist for a given snapshot and scope is now a pure
+// function that tests CALL.
 import {
-  type DraftCostScope, hotelCostAmount, hotelCostCurrency, hotelCostDescription, hotelCostDate,
-  HOTEL_DRAFT_NOTE, withoutFilledCategories, draftDecisionKind,
+  type DraftCostScope, type DraftSnapshot, buildCostCandidates,
+  withoutFilledCategories, draftDecisionKind, skippedCandidateCount,
 } from "@/lib/reservation/draftCostRows";
 import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
 
@@ -119,13 +123,6 @@ const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
 const COMM_SOURCES = ["restaurant", "shop", "guide", "transport", "partner_penalty", "other"] as const;
 const COMM_STATUS = ["expected", "received", "cancelled"] as const;
 
-type Night = { stayIndex: number; cur: string; single: number; suppl: number };
-type Stay = { hotelId: string; hotelName: string; nights: number };
-type SLine = { name: string; cat: string; scope: string; units: number; price: number; cur: string };
-
-const CAT: Record<string, string> = { meal: "restaurant", museum: "entrance", entrance: "entrance", guide: "guide", transport: "transport", water: "other", exp: "other", other: "other" };
-const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
-
 /** Decision: cost / selling-price lines are editable by ANY staff BEFORE the tour starts,
  *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
 async function assertCanEditMoney(
@@ -194,42 +191,17 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
   if (ec) throw preCheckFailure(ec);
   const filled = (have ?? []).map((x) => String((x as { category?: unknown }).category ?? ""));
 
-  const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[]; checkIns?: unknown };
-  const stays = s.stays ?? [];
-  const nights = s.nights ?? [];
-  const lines = s.lines ?? [];
-  const candidates: Record<string, unknown>[] = [];
+  // WHICH ROWS EXIST FOR THIS SNAPSHOT AND THIS SCOPE is a pure question, so it is answered by a
+  // pure function that tests can CALL — hotel rows always, service rows only for the manual
+  // button's full scope. The ids come from the RESERVATION row read above, never from the
+  // signed-in user, so a drafted line cannot land on another office's books.
+  const candidates = buildCostCandidates(
+    (r.snapshot ?? {}) as DraftSnapshot,
+    { tenantId: r.tenant_id, officeId: r.office_id, reservationId, userId },
+    scope,
+  );
 
-  // HOTEL LINES. The amount, the currency, the wording and the service date are the pure rules in
-  // draftCostRows — executed in tests rather than pinned as strings, because this is money.
-  stays.forEach((st, i) => {
-    const amount = hotelCostAmount(nights, i);
-    candidates.push({
-      tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-      supplier_id: isUuid(st.hotelId) ? st.hotelId : null, category: "hotel",
-      description: hotelCostDescription(st.hotelName, st.nights),
-      amount, expected_amount: amount,
-      currency: hotelCostCurrency(nights, i),
-      cost_date: hotelCostDate(s.checkIns, i),
-      status: "pending", note: HOTEL_DRAFT_NOTE, created_by: userId,
-    });
-  });
-  // SERVICE LINES. Built only for the manual button (scope "all"). PFR-AC2 deliberately does NOT
-  // auto-create these on conversion: per-person amounts land in a total column, museum combos
-  // double-count their member lines, and transport is not in the snapshot at all — see PFR-AC1.
-  if (scope === "all") {
-    for (const l of lines) {
-      const amt = Math.round(((Number(l.units) || 0) * (Number(l.price) || 0)) * 100) / 100;
-      candidates.push({
-        tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-        supplier_id: null, category: CAT[l.cat] ?? "other",
-        description: l.scope === "pp" ? `${l.name} (per pax — set total)` : l.name,
-        amount: amt, expected_amount: amt, currency: l.cur || "USD", created_by: userId,
-      });
-    }
-  }
-
-  const rows = withoutFilledCategories(candidates as { category: string }[], filled) as Record<string, unknown>[];
+  const rows = withoutFilledCategories(candidates, filled);
   // The two no-write exits sit BEFORE the insert, which is what keeps `seeded` incapable of
   // carrying a zero: every path that reaches the return below has inserted at least one row. The
   // two of them are still genuinely different answers — nothing to build, versus already built.
@@ -238,7 +210,11 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
   if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };
   const { error: ei } = await supabase.from("reservation_cost").insert(rows);
   if (ei) throw dbFailure(ei);
-  return { kind: "seeded", count: rows.length };
+  // Revisor MINOR-3 — the answer carries what was DROPPED as well as what was written. A top-up
+  // run that silently skipped four restaurant lines used to be indistinguishable from one that had
+  // four fewer to draft, and on a cost sheet the operator's next move differs completely between
+  // the two: check the rows you already have, or go and add the missing service by hand.
+  return { kind: "seeded", count: rows.length, skipped: skippedCandidateCount(candidates.length, rows.length) };
 }
 
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }

@@ -27,6 +27,10 @@ import { fileURLToPath } from "node:url";
 import {
   hotelCostAmount, hotelCostCurrency, hotelCostDescription, hotelCostDate,
   HOTEL_DRAFT_NOTE, withoutFilledCategories, draftDecisionKind, nightsOfStay,
+  // REVISOR MINOR-1 — the row construction itself, now executable.
+  buildCostCandidates, buildHotelCostCandidates, buildServiceCostCandidates,
+  draftSupplierId, serviceCostAmount, serviceCostCategory, serviceCostDescription,
+  skippedCandidateCount, type DraftCostOwner,
 } from "../../lib/reservation/draftCostRows";
 import { DRAFT_COST_LINES_KINDS } from "../../lib/reservation/draftCostLinesResult";
 
@@ -154,6 +158,125 @@ describe("§1 the hotel line is built from the frozen quotation, and the arithme
 });
 
 /* ─────────────────────────────────────────────────────────────────────────────
+   1b · THE ROWS THEMSELVES — REVISOR MINOR-1
+   ────────────────────────────────────────────────────────────────────────────
+   Four realistic edits to the drafter used to survive every test in this file: skipping the hotel
+   loop when the scope is "hotel", wrapping the hotel loop inside the `scope === "all"` branch,
+   reading the stays from the wrong snapshot key, and running the loop without pushing a row. All
+   four ship a converted booking with NO cost lines and no error, and all four were guarded only by
+   source pins. The construction moved into `buildCostCandidates`, so each of them now changes an
+   answer this section CALLS FOR.
+   ────────────────────────────────────────────────────────────────────────── */
+describe("§1b the candidate rows are built by a function tests can call", () => {
+  const OWNER: DraftCostOwner = { tenantId: "T-1", officeId: "O-1", reservationId: "R-1", userId: "U-1" };
+  const HOTEL_ID = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+  /** A real-shaped frozen quotation: two stays, three nights, two service lines. */
+  const SNAP = {
+    stays: [
+      { hotelId: HOTEL_ID, hotelName: "Fairmont Baku", nights: 2 },
+      { hotelId: "or similar", hotelName: "Qafqaz Tufandag", nights: 1 },
+    ],
+    nights: [
+      { stayIndex: 0, cur: "AZN", single: 100, suppl: 40 },
+      { stayIndex: 0, cur: "AZN", single: 100, suppl: 40 },
+      { stayIndex: 1, cur: "USD", single: 80, suppl: 30 },
+    ],
+    lines: [
+      { name: "Lunch at Sehrli Tendir", cat: "meal", scope: "pp", units: 12, price: 15, cur: "AZN" },
+      { name: "Gobustan entrance", cat: "museum", scope: "grp", units: 1, price: 40, cur: "" },
+    ],
+    checkIns: ["2026-09-10", "2026-09-12"],
+  };
+
+  it("HOTEL SCOPE STILL PRODUCES HOTEL ROWS — one per quoted stay", () => {
+    const rows = buildCostCandidates(SNAP, OWNER, "hotel");
+    expect(rows, "a converted booking must get a row for every stay").toHaveLength(2);
+    expect(rows.every((r) => r.category === "hotel")).toBe(true);
+    expect(rows.map((r) => r.amount), "2×(100+40) and 1×(80+30)").toEqual([280, 110]);
+    expect(rows.map((r) => r.currency)).toEqual(["AZN", "USD"]);
+    expect(rows.map((r) => r.cost_date)).toEqual(["2026-09-10", "2026-09-12"]);
+  });
+
+  it("hotel scope adds NO service rows — that is the whole owner decision", () => {
+    const rows = buildCostCandidates(SNAP, OWNER, "hotel");
+    for (const cat of ["restaurant", "entrance", "transport", "guide", "other"])
+      expect(rows.map((r) => r.category), `no ${cat} row on conversion`).not.toContain(cat);
+  });
+
+  it("the FULL scope is hotel rows PLUS the service rows, in that order", () => {
+    const all = buildCostCandidates(SNAP, OWNER, "all");
+    expect(all).toHaveLength(4);
+    expect(all.map((r) => r.category)).toEqual(["hotel", "hotel", "restaurant", "entrance"]);
+    // …and the hotel half is byte-identical to what the hotel scope produced: one builder, one
+    // answer, so the manual button and conversion can never drift apart.
+    expect(all.slice(0, 2)).toEqual(buildCostCandidates(SNAP, OWNER, "hotel"));
+  });
+
+  it("a missing, renamed or junk snapshot yields NOTHING — honestly, not a fabricated row", () => {
+    for (const junk of [null, undefined, {}, { stays: null }, { stays: "two" }, { stay: SNAP.stays }]) {
+      expect(buildCostCandidates(junk as never, OWNER, "hotel"), JSON.stringify(junk)).toHaveLength(0);
+    }
+    // A stay with no nights still gets its row — the hotel is real, the amount is simply 0 and the
+    // operator fills it. Dropping it would hide a hotel the booking has to pay for.
+    const noNights = buildHotelCostCandidates({ stays: [{ hotelName: "X", nights: 1 }] }, OWNER);
+    expect(noNights).toHaveLength(1);
+    expect(noNights[0]?.amount).toBe(0);
+    expect(noNights[0]?.currency).toBe("USD");
+    expect(noNights[0]?.cost_date, "no checkIns → no invented service date").toBeNull();
+  });
+
+  it("every drafted hotel row carries the reservation's ids, the draft marks and pending status", () => {
+    const [first] = buildCostCandidates(SNAP, OWNER, "hotel");
+    expect(first).toMatchObject({
+      tenant_id: "T-1", office_id: "O-1", reservation_id: "R-1", created_by: "U-1",
+      category: "hotel", status: "pending", supplier_id: HOTEL_ID,
+      amount: 280, expected_amount: 280, note: HOTEL_DRAFT_NOTE,
+    });
+    expect(first?.description).toContain("DRAFT, not confirmed");
+    expect(first?.amount, "a fresh draft has zero variance by construction").toBe(first?.expected_amount);
+  });
+
+  it("only a real catalogue uuid becomes a payable identity", () => {
+    const rows = buildCostCandidates(SNAP, OWNER, "hotel");
+    expect(rows[0]?.supplier_id, "a catalogue hotel keeps its id").toBe(HOTEL_ID);
+    expect(rows[1]?.supplier_id, '"or similar" is not a supplier').toBeNull();
+    for (const junk of [undefined, null, "", "Fairmont", 42, {}])
+      expect(draftSupplierId(junk), String(junk)).toBeNull();
+    expect(draftSupplierId(HOTEL_ID.toUpperCase())).toBe(HOTEL_ID.toUpperCase());
+  });
+
+  it("a service row is priced units × price, never given a supplier, and says when it is per pax", () => {
+    const [meal, entrance] = buildServiceCostCandidates(SNAP, OWNER);
+    expect(meal).toMatchObject({ category: "restaurant", amount: 180, expected_amount: 180, currency: "AZN", supplier_id: null });
+    expect(meal?.description, "a per-pax price in a total column must say so").toContain("(per pax — set total)");
+    expect(entrance).toMatchObject({ category: "entrance", amount: 40, currency: "USD", supplier_id: null });
+    expect(entrance?.description, "a group line is named plainly").toBe("Gobustan entrance");
+    expect(serviceCostAmount(1, 33.333), "rounded to cents — numeric(14,2) refuses a third").toBe(33.33);
+    expect(serviceCostAmount(undefined, 10), "a missing quantity is 0, never a guess").toBe(0);
+    expect(serviceCostCategory("no-such-kind"), "an unknown kind is filed, never dropped").toBe("other");
+    expect(serviceCostDescription("Ferry", "grp")).toBe("Ferry");
+  });
+
+  it("a service row carries no cost_date, status or note — the column defaults still own those", () => {
+    // Unchanged from before the move, and asserted because a silently added `status` here would
+    // change what the manual button writes on every quotation in the system.
+    for (const r of buildServiceCostCandidates(SNAP, OWNER)) {
+      expect(Object.keys(r).sort()).toEqual([
+        "amount", "category", "created_by", "currency", "description",
+        "expected_amount", "office_id", "reservation_id", "supplier_id", "tenant_id",
+      ]);
+    }
+  });
+
+  it("the skipped count is the difference, and never negative", () => {
+    expect(skippedCandidateCount(7, 3)).toBe(4);
+    expect(skippedCandidateCount(3, 3)).toBe(0);
+    for (const [c, r] of [[3, 9], [0, 0], [NaN, 2], [2, NaN]] as const)
+      expect(skippedCandidateCount(c, r), `${c}/${r}`).toBeGreaterThanOrEqual(0);
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
    2 · THE TOP-UP RULE — executed, because it is what stops a duplicate cost row
    ────────────────────────────────────────────────────────────────────────── */
 describe("§2 a candidate whose category is already on the reservation is dropped", () => {
@@ -214,7 +337,23 @@ describe("§3 conversion seeds the hotel cost lines exactly once, and only on su
   });
 
   it("it is FAIL-SAFE — a seeding failure can never fail a committed conversion", () => {
-    expect(convert()).toContain('try { await createDefaultCostLines(res.id as string, "hotel"); } catch {');
+    // REVISOR MINOR-2 RESTATED. The wrapper is unchanged in what it PREVENTS: nothing thrown by the
+    // drafter can turn a committed conversion into a reported failure. What changed is that the
+    // outcome is no longer discarded — the answer is read so the screen can stop promising rows
+    // that a refused or failed step never wrote.
+    const b = convert();
+    expect(b).toContain('costLinesDrafted = (await createDefaultCostLines(res.id as string, "hotel")).kind === "seeded";');
+    // The catch body is EMPTY once comments are stripped — it swallows and does nothing, exactly
+    // as the hold seeder's does. Anything else there would be a failure path on a committed row.
+    expect(b, "the failure is still swallowed whole")
+      .toMatch(/createDefaultCostLines\(res\.id as string, "hotel"\)\)\.kind === "seeded";\s*\} catch \{\s*\}/);
+    expect(b, "the flag starts false, so an unreached or thrown step can never read as drafted")
+      .toContain("let costLinesDrafted = false;");
+    // The one shape that would reintroduce the defect: reporting drafted BEFORE the drafter answers.
+    expect(b.indexOf("let costLinesDrafted = false;"), "declared before the attempt")
+      .toBeLessThan(b.indexOf('createDefaultCostLines(res.id as string, "hotel")'));
+    expect(b, "and only `seeded` may set it — the other two answers wrote nothing")
+      .not.toMatch(/costLinesDrafted\s*=\s*true/);
   });
 
   it("PR #137's hold seeding still runs, once, and still comes first", () => {
@@ -261,25 +400,35 @@ describe("§3 conversion seeds the hotel cost lines exactly once, and only on su
 describe("§4 the drafted hotel row", () => {
   it("carries the scope, and the default still drafts everything for the manual button", () => {
     expect(A()).toContain('export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {');
-    expect(drafter(), "service lines are built only for the full scope").toContain('if (scope === "all") {');
+    // REVISOR MINOR-1 RESTATED — the scope branch moved into the pure builder, where the claim it
+    // used to stand for ("service lines only for the full scope") is EXECUTED in §1b instead of
+    // matched here. The action's job is to pass the scope through, unaltered, and that is pinned.
+    expect(drafter(), "the action decides nothing about scope — it hands it to the builder")
+      .toContain("scope,\n  );");
+    expect(drafter(), "and it no longer contains a scope branch of its own").not.toContain('if (scope === "all")');
   });
 
   it("is pending, expected equals amount, and the supplier id is validated", () => {
-    const s = drafter();
+    // REVISOR MINOR-1 RESTATED — the row shape moved to the pure builder with it, so these are
+    // pinned where they now live AND executed in §1b. The claims are word-for-word the same.
+    const s = code(RAW("lib/reservation/draftCostRows.ts"));
     expect(s, "status is explicit, not left to the column default").toContain('status: "pending"');
     expect(s, "a fresh draft has zero variance by construction").toContain("amount, expected_amount: amount");
     expect(s, "only a real catalogue uuid may become a payable identity")
-      .toContain("supplier_id: isUuid(st.hotelId) ? st.hotelId : null");
+      .toContain("supplier_id: draftSupplierId(st?.hotelId)");
+    expect(s).toContain("return /^[0-9a-f-]{36}$/i.test(s) ? s : null;");
     expect(s).toContain('category: "hotel"');
     expect(s).toContain("note: HOTEL_DRAFT_NOTE");
-    expect(s).toContain("cost_date: hotelCostDate(s.checkIns, i)");
+    expect(s).toContain("cost_date: hotelCostDate(snapshot?.checkIns, i)");
     expect(s).toContain("currency: hotelCostCurrency(nights, i)");
   });
 
   it("never reads the SALE side — that would invert the P&L", () => {
-    const s = drafter();
-    for (const forbidden of ["results", "sellLocal", "quotedRevenue", "saleRanges"])
-      expect(s, `the cost drafter must not read ${forbidden}`).not.toContain(forbidden);
+    // Checked on BOTH halves now: the action, and the pure module the row construction moved to.
+    for (const [where, src] of [["the action", drafter()], ["the builder", code(RAW("lib/reservation/draftCostRows.ts"))]] as const) {
+      for (const forbidden of ["results", "sellLocal", "quotedRevenue", "saleRanges"])
+        expect(src, `${where} must not read ${forbidden}`).not.toContain(forbidden);
+    }
   });
 
   it("still fails closed on the probe, and still inserts exactly once", () => {
@@ -332,17 +481,39 @@ describe("§5 Draft from quotation survives the auto-seed", () => {
    6 · WHAT THE OPERATOR IS TOLD
    ────────────────────────────────────────────────────────────────────────── */
 describe("§6 the conversion sentence promises nothing it cannot keep", () => {
-  const msg = () => {
-    const m = LIST().match(/"(Converted → reservation created \(Won\)\.[^"]*)"/);
-    expect(m, "the convert success sentence must still be here").toBeTruthy();
-    return m![1];
+  // REVISOR MINOR-2 — REWRITTEN, AND THE REASON IS WORTH KEEPING. The first version of this slice
+  // argued that one sentence could always be safe if it only ever said "go and look". It could
+  // not. Money RLS (0055/0074) lets a Supervisor create the HOLDS on a tour that has already
+  // started and refuses the COST LINES on the same conversion; the fail-safe wrapper swallows that
+  // refusal by design; the operator was then sent to check draft cost lines that do not exist. An
+  // instruction to look for something absent is a claim that it is there.
+  //
+  // So there are two sentences and the server chooses. The claim is now earned in one branch and
+  // withheld in the other, which is a stronger property than the vagueness it replaces.
+  const msgs = () => {
+    const all = [...LIST().matchAll(/"(Converted → reservation created \(Won\)\.[^"]*)"/g)].map((m) => m[1]);
+    expect(all.length, "both convert success sentences must be here").toBe(2);
+    return all;
   };
 
-  it("it points at both sets of rows, as an instruction rather than a claim", () => {
-    expect(msg()).toContain("hotel holds");
-    expect(msg()).toContain("draft cost lines");
-    expect(msg(), "never a count — seeding is fail-safe and conditional")
-      .not.toMatch(/prepared|seeded|created \d|\d+ cost line/i);
+  it("only the earned sentence names the cost lines; the other names the recovery", () => {
+    const [withCost, withoutCost] = msgs();
+    expect(withCost, "printed only when the drafter answered `seeded`").toContain("cost lines were drafted");
+    expect(withoutCost, "and this one must say the opposite, plainly").toContain("were not drafted");
+    expect(withoutCost, "it names the control that fixes it").toContain("Draft from quotation");
+    expect(withoutCost, "…and the roles who can, when the refusal was a permission one")
+      .toContain("ask Finance, Master or Admin");
+    expect(withoutCost.toLowerCase(), "it must never suggest the rows are there")
+      .not.toMatch(/check (them|its (draft )?cost lines)/);
+  });
+
+  it("both still point at the holds as an instruction — that seeder did not gain an answer", () => {
+    for (const m of msgs()) {
+      expect(m).toContain("hotel holds");
+      expect(m, "never a count of anything").not.toMatch(/\d+\s*(cost lines?|holds?)|cost line\(s\)/i);
+      expect(m.toLowerCase(), "and no claim about the holds")
+        .not.toMatch(/holds (were|are) (drafted|created|prepared|seeded)/);
+    }
   });
 
   it("no raw technical text is authored on either screen", () => {

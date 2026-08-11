@@ -128,7 +128,10 @@ describe("PFR-AH2 §2 — nothing about what is WRITTEN changed", () => {
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-AH2 §3 — normal conversion still does everything it did", () => {
   it("it still creates the reservation and still returns it", () => {
-    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string };');
+    // REVISOR MINOR-2 RESTATED — the answer gained `costLinesDrafted` so the screen can stop
+    // promising rows a fail-safe, RLS-gated step may not have written. The reservation id this
+    // pin is actually about is unchanged, and still comes from the insert.
+    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string, costLinesDrafted };');
   });
   it("PR #137 auto-hold seeding still runs, still through the shared seeder", () => {
     const b = convert();
@@ -161,18 +164,25 @@ describe("PFR-AH2 §3 — normal conversion still does everything it did", () =>
 describe("PFR-AH2 §4 — the quotations list shows the refusal in its message area", () => {
   it("the convert button maps the answer through the total mapping", () => {
     expect(UI()).toContain("convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS)");
-    expect(UI()).toContain('import { convertQuotationMessage } from "@/lib/quote/convertOutcome";');
+    expect(UI()).toContain("import { convertQuotationMessage,");
   });
   it("`run` prints a sentence the action resolved to, and still falls back to okMsg", () => {
     const u = UI();
     expect(u).toContain('setMsg(typeof out === "string" && out.trim() ? out : okMsg);');
     expect(u, "the message area is the same one every other button uses").toContain("const [msg, setMsg] = useState<string | null>(null);");
   });
-  it("the success wording is unchanged and still owned by this screen", () => {
-    // PFR-AC2 RESTATED — the sentence gained the cost lines the same conversion now drafts. What
-    // this test owns is unchanged: the wording lives on THIS screen, in one place, and is passed
-    // into the outcome mapping rather than copied into lib.
-    expect(UI()).toContain('const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds and its draft cost lines.";');
+  it("the success wording is still owned by this screen, in one place", () => {
+    // PFR-AC2 RESTATED — the sentence gained the cost lines the same conversion now drafts.
+    // REVISOR MINOR-2 RESTATED — and became a PAIR, because one sentence could not be true in both
+    // branches: money RLS can refuse the cost lines on a booking whose holds were created fine.
+    // What this test owns is unchanged: the wording lives on THIS screen, in one place, and is
+    // passed into the outcome mapping rather than copied into lib.
+    const u = UI();
+    expect(u).toContain("const CONVERT_SUCCESS: ConvertSuccessText = {");
+    expect(u).toContain('withCostLines: "Converted → reservation created (Won). Its hotel cost lines were drafted from the quotation — open the reservation to check them, and its hotel holds.",');
+    expect(u).toContain('withoutCostLines: "Converted → reservation created (Won). Its cost lines were not drafted — open the reservation, check its hotel holds, then use the Draft from quotation button on the cost table. If it will not draft them, ask Finance, Master or Admin.",');
+    expect(u, "the type comes from the shared module — lib still owns the shape, the screen the words")
+      .toContain('import { convertQuotationMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";');
   });
   it("no forbidden technical text is authored anywhere on this screen", () => {
     const u = UI().toLowerCase();

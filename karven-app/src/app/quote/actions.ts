@@ -421,12 +421,27 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // WON status are already committed, so a failure here must never turn a committed conversion
   // into a reported failure. The manual "Draft from quotation" button can redo it at any time, and
   // after PFR-AC2 that button also TOPS UP whatever this did not create.
-  try { await createDefaultCostLines(res.id as string, "hotel"); } catch { /* convenience only — see above */ }
+  // REVISOR MINOR-2 (PR #141) — FAIL-SAFE, BUT NO LONGER SILENT. Swallowing the failure is right;
+  // letting the success sentence promise cost lines afterwards is not. The one case that makes
+  // this concrete rather than theoretical: a converted reservation is created with status
+  // `option`, and money RLS (0055, amended by 0074) permits a `reservation_cost` insert only for
+  // admin/master/finance OR while the tour has not started. A Supervisor converting a tour that
+  // starts today is therefore REFUSED by the database, the wrapper swallows it exactly as
+  // designed, and the operator was then told to go and check draft cost lines that do not exist.
+  //
+  // The permission rule is untouched — this reports it. `seeded` is the only answer that proves
+  // rows landed; `already_has_cost_lines` and `no_cost_lines_to_draft` wrote nothing, and a throw
+  // tells us nothing at all, so all three leave the flag false and the screen prints the sentence
+  // that names the recovery instead of a promise.
+  let costLinesDrafted = false;
+  try {
+    costLinesDrafted = (await createDefaultCostLines(res.id as string, "hotel")).kind === "seeded";
+  } catch { /* convenience only — see above */ }
 
   revalidatePath("/quotations");
   revalidatePath("/reservations");
   if (q.partner_id) revalidatePath(`/partners/${q.partner_id}`);
-  return { kind: "converted", reservationId: res.id as string };
+  return { kind: "converted", reservationId: res.id as string, costLinesDrafted };
 }
 
 export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown; countries?: string[]; halalFriendly?: boolean }

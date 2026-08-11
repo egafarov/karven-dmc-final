@@ -83,9 +83,12 @@ describe("PFR-AH §2 — fail-safe, because the reservation is already committed
     // PFR-AH2 changed the RETURN SHAPE (bare id → discriminated answer) so an expected refusal is
     // no longer thrown into Next's production error page. The ordering this test owns is unchanged:
     // the seed attempt happens first and the conversion still reports success after it.
+    // REVISOR MINOR-2 RESTATED — the success answer gained `costLinesDrafted`, so that the screen
+    // can stop promising cost lines a fail-safe step may not have written. The ordering this test
+    // owns is untouched: the hold seed attempt still happens before the conversion reports success.
     const q = Q();
     expect(q.indexOf("await createDefaultHolds(res.id as string)"))
-      .toBeLessThan(q.indexOf('return { kind: "converted", reservationId: res.id as string };'));
+      .toBeLessThan(q.indexOf('return { kind: "converted", reservationId: res.id as string, costLinesDrafted };'));
   });
 
   it("the seeder keeps its OWN role gate — conversion escalates no privilege", () => {
@@ -257,26 +260,38 @@ describe("PFR-AH §6 — the cost drafter was a later slice, and that slice has 
    7 · WHAT THE OPERATOR IS TOLD
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-AH §7 — the list sentence stays true in every branch", () => {
-  const msg = () => {
-    const m = UI().match(/"(Converted → reservation created \(Won\)\.[^"]*)"/);
-    expect(m, "the convert success sentence must still be here").toBeTruthy();
-    return m![1];
+  // REVISOR MINOR-2 RESTATED — there are TWO success sentences now, so this reads both instead of
+  // one. What the section owns is unchanged and is now enforceable rather than aspirational: the
+  // wording must stay true in every branch. It could not be, with one sentence, because money RLS
+  // can refuse the cost lines on a booking whose holds were created perfectly well.
+  const msgs = () => {
+    const all = [...UI().matchAll(/"(Converted → reservation created \(Won\)\.[^"]*)"/g)].map((m) => m[1]);
+    expect(all.length, "both convert success sentences must still be here").toBe(2);
+    return all;
   };
   it("it still confirms the conversion itself", () => {
-    expect(msg()).toContain("reservation created (Won)");
+    for (const m of msgs()) expect(m).toContain("reservation created (Won)");
   });
-  it("it points at the reservation, where the rows actually are", () => {
-    // PFR-AC2 RESTATED — conversion now prepares hotel COST LINES as well as holds, so the
-    // sentence names both. The property this test protects is unchanged and is the reason the
-    // wording is an instruction rather than a claim: it sends the operator to the rows.
-    expect(msg()).toContain("Open the reservation to check its hotel holds");
-    expect(msg(), "…and to the cost lines the same conversion drafted").toContain("draft cost lines");
+  it("both sentences point at the reservation, where the rows actually are", () => {
+    for (const m of msgs()) expect(m).toContain("open the reservation");
+    for (const m of msgs()) expect(m, "the holds are named in both").toContain("hotel holds");
   });
-  it("it never CLAIMS rows were written — seeding is fail-safe and role-gated", () => {
-    const m = msg();
-    expect(m).not.toMatch(/prepared|created \d|seeded|hold\(s\) from/i);
+  it("the HOLDS are never claimed — that seeder is still fail-safe and role-gated", () => {
+    // Unchanged rule, narrowed target. PR #141 taught the screen whether the COST LINES landed; it
+    // taught it nothing about the holds, so no sentence may claim those.
+    for (const m of msgs()) {
+      expect(m, "no count of holds").not.toMatch(/\d+\s*holds?|hold\(s\) from/i);
+      expect(m.toLowerCase(), "and no claim that they were written")
+        .not.toMatch(/holds (were|are) (drafted|created|prepared|seeded)/);
+    }
+  });
+  it("only the sentence the server earned may claim the cost lines", () => {
+    const [withCost, withoutCost] = msgs();
+    expect(withCost, "printed only when the drafter answered seeded").toContain("cost lines were drafted");
+    expect(withoutCost.toLowerCase(), "the other must never say they exist").not.toContain("were drafted from");
+    expect(withoutCost).toContain("were not drafted");
   });
   it("no raw database or framework text reaches this screen", () => {
-    expect(msg()).not.toMatch(/PGRST|postgres|supabase|undefined|null/i);
+    for (const m of msgs()) expect(m).not.toMatch(/PGRST|postgres|supabase|undefined|null/i);
   });
 });

@@ -13,7 +13,7 @@ import {
 } from "@/lib/quote/pipeline";
 import { setQuotationStatus, convertToReservation, setQuotationDates } from "../quote/actions";
 // PFR-AH2 — the total mapping from conversion's answer to the one sentence for it.
-import { convertQuotationMessage } from "@/lib/quote/convertOutcome";
+import { convertQuotationMessage, type ConvertSuccessText } from "@/lib/quote/convertOutcome";
 import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
@@ -42,15 +42,25 @@ const KPI_ORDER: QuotationStatus[] = ["draft", "sent", "follow_up", "revised", "
 /** PFR-AH — the success sentence stays owned by this screen (PFR-AH2 passes it into the outcome
  *  mapping rather than copying it into lib, so there is still exactly one place it is written). */
 /*  PFR-AC2 — conversion now also drafts the HOTEL COST LINES, so the sentence names them too.
- *  It stays an INSTRUCTION TO LOOK, never a claim about what was written, and that is deliberate:
- *  both seeders are fail-safe and conditional, so "3 holds and 3 cost lines prepared" would be
- *  false for a quotation with no hotel stays, for a role the seeder refuses, and for the transient
- *  failure a committed conversion is built to survive. The result is not threaded into this
- *  message either — PR #139 made the conversion answer a total mapping over the CONVERSION's own
- *  outcome, and letting a discarded convenience step change what a successful conversion says
- *  would put a second, weaker source of truth on the one sentence the operator acts on.
- *  "Go and check" is true in every branch; the rows themselves are the report. */
-const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds and its draft cost lines.";
+ *
+ *  REVISOR MINOR-2 (PR #141) — AND THERE ARE TWO OF THEM, because one sentence could not be true
+ *  in every branch. The first version said "open the reservation to check its hotel holds and its
+ *  draft cost lines" for every successful conversion, reasoning that an instruction to look is
+ *  weaker than a claim and therefore always safe. It is not: money RLS lets a Supervisor create
+ *  the holds but refuses the cost lines on a tour that has already started, the fail-safe wrapper
+ *  swallows that refusal by design, and the operator was sent to check rows nobody wrote.
+ *
+ *  So the server now says whether the rows landed and the screen keeps both sentences — still in
+ *  one place, still passed into the outcome mapping rather than copied into lib. The first may
+ *  name the cost lines because the server watched them land. The second names the RECOVERY: the
+ *  same manual button, and the roles who can use it when the refusal was a permission one.
+ *
+ *  The holds are still spoken of as an instruction in both, never as a claim: that seeder is
+ *  fail-safe and role-gated too, and PR #141 did not widen its answer. */
+const CONVERT_SUCCESS: ConvertSuccessText = {
+  withCostLines: "Converted → reservation created (Won). Its hotel cost lines were drafted from the quotation — open the reservation to check them, and its hotel holds.",
+  withoutCostLines: "Converted → reservation created (Won). Its cost lines were not drafted — open the reservation, check its hotel holds, then use the Draft from quotation button on the cost table. If it will not draft them, ask Finance, Master or Admin.",
+};
 
 export default function QuotationsClient({ rows, today }: { rows: Row[]; today: string }) {
   const router = useRouter();
@@ -95,7 +105,10 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
     // PFR-AH2 — the action answers with WHICH decision it reached, and the mapping over that union
     // is total, so an already-converted stale tab gets an authored sentence naming the reservation
     // that already exists instead of a framework error page. The success wording stays owned here.
-    run(r.id, async () => convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS), CONVERT_SUCCESS);
+    // The `okMsg` fallback is the WITHOUT-cost-lines sentence deliberately. It is only reachable
+    // if the action ever stops resolving to a string, and in that state nothing is known about the
+    // drafted rows — so the weaker of the two claims is the only honest default.
+    run(r.id, async () => convertQuotationMessage(await convertToReservation(r.id, asRecord, tierIndex), CONVERT_SUCCESS), CONVERT_SUCCESS.withoutCostLines);
   };
 
   const pq = (r: Row): PipelineQuote => ({ status: r.status, validUntil: r.valid_until, followUpDate: r.follow_up_date });

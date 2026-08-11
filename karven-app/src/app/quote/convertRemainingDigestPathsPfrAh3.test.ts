@@ -156,7 +156,9 @@ describe("PFR-AH3 §3 — nothing earlier was traded away", () => {
   });
 
   it("PR #137: success still reports the created reservation", () => {
-    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string };');
+    // REVISOR MINOR-2 RESTATED — `costLinesDrafted` joined the same answer. The reservation id is
+    // still reported from the insert, which is what this pin owns.
+    expect(convert()).toContain('return { kind: "converted", reservationId: res.id as string, costLinesDrafted };');
   });
 
   it("PR #138: the stale-tab duplicate still answers already_converted, before the insert", () => {

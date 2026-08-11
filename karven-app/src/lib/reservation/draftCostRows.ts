@@ -124,3 +124,177 @@ export function draftDecisionKind(candidates: number, remaining: number): "seede
   if (!(Number(remaining) > 0)) return "already_has_cost_lines";
   return "seeded";
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PFR-AC2 ADDENDUM (Revisor MINOR-1) — THE CANDIDATE ROWS THEMSELVES, ALSO EXECUTABLE.
+//
+// The first version of this module moved the ARITHMETIC out of the server action and left the
+// LOOP behind. That was half a fix. Four realistic edits to the action survived every test:
+// skipping the hotel loop when the scope is "hotel", wrapping the hotel loop inside the
+// `scope === "all"` branch, reading the stays from the wrong snapshot key, and running the loop
+// without pushing the row. All four produce a converted booking with NO cost lines and no error —
+// the exact failure this slice exists to prevent — and all four were caught only by source pins,
+// which is a string match dressed up as a guarantee.
+//
+// So the loop follows the arithmetic out. `buildCostCandidates` is a pure total function from
+// (snapshot, owner, scope) to rows, which means the promise "hotel scope produces hotel rows" is
+// RUN against a real-shaped snapshot instead of asserted about the text of a file. The action
+// keeps everything only it can do: reading the reservation, probing for existing lines, inserting,
+// and classifying the driver's answer.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The identifiers every drafted row inherits from the RESERVATION it is written on — never from
+ *  the signed-in user's own tenant/office, which is how a drafted line lands on the wrong books.
+ *  Typed `unknown` because they arrive as untyped JSON from the driver and are only ever passed
+ *  straight back to it. */
+export interface DraftCostOwner {
+  readonly tenantId: unknown;
+  readonly officeId: unknown;
+  readonly reservationId: string;
+  readonly userId: unknown;
+}
+
+/** One quoted stay, as the frozen snapshot stores it. */
+export interface DraftStay { hotelId?: unknown; hotelName?: unknown; nights?: unknown }
+
+/** One quoted service line. */
+export interface DraftServiceLine {
+  name?: unknown; cat?: unknown; scope?: unknown; units?: unknown; price?: unknown; cur?: unknown;
+}
+
+/** The parts of the frozen quotation snapshot a COST line may be built from. `results` is
+ *  deliberately absent from this type as well as from the code: it is the SALE side, and writing
+ *  it as cost would invert the P&L. */
+export interface DraftSnapshot { stays?: unknown; nights?: unknown; lines?: unknown; checkIns?: unknown }
+
+/** A candidate row, exactly as `reservation_cost` stores it. The last three are optional because
+ *  the service half deliberately does not set them — it leaves `cost_date`, `status` and `note` to
+ *  the column defaults, exactly as it did before this move. */
+export interface DraftCostCandidate {
+  tenant_id: unknown; office_id: unknown; reservation_id: string;
+  supplier_id: string | null; category: string; description: string;
+  amount: number; expected_amount: number; currency: string; created_by: unknown;
+  cost_date?: string | null; status?: string; note?: string;
+}
+
+/** Snapshots come out of the database as free-form JSON, so every list is read defensively: a
+ *  missing, renamed or non-array key yields NOTHING rather than a crash or a fabricated row. */
+const readArray = <T,>(v: unknown): readonly T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+export function snapshotStays(snapshot: DraftSnapshot | null | undefined): readonly DraftStay[] {
+  return readArray<DraftStay>(snapshot?.stays);
+}
+
+export function snapshotNights(snapshot: DraftSnapshot | null | undefined): readonly DraftNight[] {
+  return readArray<DraftNight>(snapshot?.nights);
+}
+
+export function snapshotServiceLines(snapshot: DraftSnapshot | null | undefined): readonly DraftServiceLine[] {
+  return readArray<DraftServiceLine>(snapshot?.lines);
+}
+
+/** ONLY A REAL CATALOGUE UUID MAY BECOME A PAYABLE IDENTITY. A quoted stay may carry a placeholder
+ *  or a free-typed hotel name instead of a catalogue id; attaching that to a cost line would put an
+ *  invented supplier on the AP ledger. Anything that is not a uuid becomes null, and the row is
+ *  still written — the operator picks the supplier. */
+export function draftSupplierId(hotelId: unknown): string | null {
+  const s = String(hotelId ?? "");
+  return /^[0-9a-f-]{36}$/i.test(s) ? s : null;
+}
+
+/** The quotation's own service categories mapped onto the seven `reservation_cost.category` values
+ *  the CHECK constraint allows (0015/0024). Unknown kinds fall to `other` rather than being dropped
+ *  — a line the operator cannot see is worse than one filed under a generic heading. */
+const SERVICE_CATEGORY: Readonly<Record<string, string>> = Object.freeze({
+  meal: "restaurant", museum: "entrance", entrance: "entrance", guide: "guide",
+  transport: "transport", water: "other", exp: "other", other: "other",
+});
+
+export function serviceCostCategory(cat: unknown): string {
+  return SERVICE_CATEGORY[String(cat ?? "")] ?? "other";
+}
+
+/** units × price, rounded to cents. DELIBERATELY NOT the `cents()` helper above: that one also
+ *  clamps at zero, and this half must keep the arithmetic it has always had, byte for byte. A
+ *  negative here is only reachable from a negative quoted price and the numeric CHECK refuses it
+ *  out loud — changing that is a behaviour question for its own slice, not a silent edit in a
+ *  refactor. */
+export function serviceCostAmount(units: unknown, price: unknown): number {
+  return Math.round(((Number(units) || 0) * (Number(price) || 0)) * 100) / 100;
+}
+
+/** A per-person line is priced per pax and the cost column is a TOTAL, so the description carries
+ *  the instruction rather than the code inventing a pax count. Unchanged wording. */
+export function serviceCostDescription(name: unknown, scope: unknown): string {
+  const n = String(name ?? "");
+  return String(scope ?? "") === "pp" ? `${n} (per pax — set total)` : n;
+}
+
+/** Never empty: a blank currency would be stored as the column default and re-price the line. */
+export function serviceCostCurrency(cur: unknown): string {
+  return String(cur ?? "") || "USD";
+}
+
+/** THE HOTEL CANDIDATES — one per quoted stay, in snapshot order, always built regardless of
+ *  scope. This is the promise PFR-AC2 makes to a converted booking, so it is a function that can
+ *  be CALLED with a real-shaped snapshot rather than a loop that can only be read. */
+export function buildHotelCostCandidates(
+  snapshot: DraftSnapshot | null | undefined, owner: DraftCostOwner,
+): DraftCostCandidate[] {
+  const nights = snapshotNights(snapshot);
+  const out: DraftCostCandidate[] = [];
+  snapshotStays(snapshot).forEach((st, i) => {
+    const amount = hotelCostAmount(nights, i);
+    out.push({
+      tenant_id: owner.tenantId, office_id: owner.officeId, reservation_id: owner.reservationId,
+      supplier_id: draftSupplierId(st?.hotelId), category: "hotel",
+      description: hotelCostDescription(st?.hotelName, st?.nights),
+      amount, expected_amount: amount,
+      currency: hotelCostCurrency(nights, i),
+      cost_date: hotelCostDate(snapshot?.checkIns, i),
+      status: "pending", note: HOTEL_DRAFT_NOTE, created_by: owner.userId,
+    });
+  });
+  return out;
+}
+
+/** THE SERVICE CANDIDATES — meals, entrances, guides and the rest of the quoted lines. Built ONLY
+ *  for the manual button. PFR-AC2 does not auto-create these on conversion: a per-person price
+ *  would land in a total column, a museum combo double-counts its member lines, and transport is
+ *  not in the snapshot at all (PFR-AC1 discovery). No supplier id: the quotation does not name one
+ *  for a service line, and inventing one would put a fabricated payee on the AP ledger. */
+export function buildServiceCostCandidates(
+  snapshot: DraftSnapshot | null | undefined, owner: DraftCostOwner,
+): DraftCostCandidate[] {
+  return snapshotServiceLines(snapshot).map((l) => {
+    const amount = serviceCostAmount(l?.units, l?.price);
+    return {
+      tenant_id: owner.tenantId, office_id: owner.officeId, reservation_id: owner.reservationId,
+      supplier_id: null, category: serviceCostCategory(l?.cat),
+      description: serviceCostDescription(l?.name, l?.scope),
+      amount, expected_amount: amount, currency: serviceCostCurrency(l?.cur),
+      created_by: owner.userId,
+    };
+  });
+}
+
+/** EVERY candidate row this project will build, for either caller.
+ *
+ *  The hotel rows are NOT inside a scope branch, and that is the point of the addendum: the only
+ *  thing `scope` decides is whether the SERVICE rows are added on top. Written this way, "hotel
+ *  scope still drafts the hotels" is a fact a test can execute, and the four mutants that survived
+ *  the first version of this slice each change an observable answer. */
+export function buildCostCandidates(
+  snapshot: DraftSnapshot | null | undefined, owner: DraftCostOwner, scope: DraftCostScope,
+): DraftCostCandidate[] {
+  const hotel = buildHotelCostCandidates(snapshot, owner);
+  return scope === "all" ? [...hotel, ...buildServiceCostCandidates(snapshot, owner)] : hotel;
+}
+
+/** How many candidates the top-up rule dropped. Reported to the operator (Revisor MINOR-3): the
+ *  count of rows WRITTEN on its own reads as the whole answer, so a run that quietly skipped four
+ *  restaurant lines looked identical to one that had four fewer to draft. */
+export function skippedCandidateCount(candidates: number, remaining: number): number {
+  const dropped = (Number(candidates) || 0) - (Number(remaining) || 0);
+  return dropped > 0 ? Math.floor(dropped) : 0;
+}
