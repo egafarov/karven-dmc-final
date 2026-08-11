@@ -41,7 +41,16 @@ const KPI_ORDER: QuotationStatus[] = ["draft", "sent", "follow_up", "revised", "
 
 /** PFR-AH — the success sentence stays owned by this screen (PFR-AH2 passes it into the outcome
  *  mapping rather than copying it into lib, so there is still exactly one place it is written). */
-const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";
+/*  PFR-AC2 — conversion now also drafts the HOTEL COST LINES, so the sentence names them too.
+ *  It stays an INSTRUCTION TO LOOK, never a claim about what was written, and that is deliberate:
+ *  both seeders are fail-safe and conditional, so "3 holds and 3 cost lines prepared" would be
+ *  false for a quotation with no hotel stays, for a role the seeder refuses, and for the transient
+ *  failure a committed conversion is built to survive. The result is not threaded into this
+ *  message either — PR #139 made the conversion answer a total mapping over the CONVERSION's own
+ *  outcome, and letting a discarded convenience step change what a successful conversion says
+ *  would put a second, weaker source of truth on the one sentence the operator acts on.
+ *  "Go and check" is true in every branch; the rows themselves are the report. */
+const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds and its draft cost lines.";
 
 export default function QuotationsClient({ rows, today }: { rows: Row[]; today: string }) {
   const router = useRouter();

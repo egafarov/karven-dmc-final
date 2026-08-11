@@ -144,10 +144,14 @@ describe("PFR-AH2 §3 — normal conversion still does everything it did", () =>
     expect(q, "no second copy of the stay-date derivation").not.toContain("seedStayDates");
     expect(q, "no second copy of the release-date anchor").not.toContain("resolveCreateReleaseDate");
   });
-  it("still no cost lines — that remains a later slice", () => {
+  it("cost lines are drafted now — hotel only, through the shared drafter", () => {
+    // INVERTED BY PFR-AC2 (owner decision, 2026-08-11). "That remains a later slice" was a scope
+    // fence for PFR-AH2, not a permanent rule, and the later slice has shipped. What this test
+    // still guards is unchanged: conversion delegates and never grows money logic of its own.
     const q = Q();
-    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: false");
-    expect(q).not.toContain('from("reservation_cost")');
+    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: true");
+    expect(q).toContain('await createDefaultCostLines(res.id as string, "hotel")');
+    expect(q, "conversion still writes no cost row itself").not.toContain('from("reservation_cost")');
   });
 });
 
@@ -165,7 +169,10 @@ describe("PFR-AH2 §4 — the quotations list shows the refusal in its message a
     expect(u, "the message area is the same one every other button uses").toContain("const [msg, setMsg] = useState<string | null>(null);");
   });
   it("the success wording is unchanged and still owned by this screen", () => {
-    expect(UI()).toContain('const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds.";');
+    // PFR-AC2 RESTATED — the sentence gained the cost lines the same conversion now drafts. What
+    // this test owns is unchanged: the wording lives on THIS screen, in one place, and is passed
+    // into the outcome mapping rather than copied into lib.
+    expect(UI()).toContain('const CONVERT_SUCCESS = "Converted → reservation created (Won). Open the reservation to check its hotel holds and its draft cost lines.";');
   });
   it("no forbidden technical text is authored anywhere on this screen", () => {
     const u = UI().toLowerCase();

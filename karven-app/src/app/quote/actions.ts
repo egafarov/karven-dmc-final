@@ -27,6 +27,9 @@ import { buildTruthOnConvert } from "@/lib/reservation/truth";
 // fail-closed idempotency probe exist in exactly one place, and a second copy here is the one thing
 // that would let conversion and the button drift into disagreeing about a hotel's dates.
 import { createDefaultHolds } from "../reservations/holdActions";
+// PFR-AC2 — hotel-only draft cost lines on conversion. Same seeder the manual button uses; the
+// second argument is the SCOPE, and "hotel" is what keeps the money side of this narrow.
+import { createDefaultCostLines } from "../reservations/costActions";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
 import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
@@ -394,6 +397,31 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // authority model as before, and the reservation still opens with its "Draft from booking"
   // button for somebody who may use it.
   try { await createDefaultHolds(res.id as string); } catch { /* convenience only — see above */ }
+
+  // PFR-AC2 — OWNER DECISION (2026-08-11). The same quoted stays that just became draft hold rows
+  // also become draft HOTEL cost lines, for the same reason: the booking already knows the hotel,
+  // the nights and the frozen per-night rate, so making the operator copy them by hand is work the
+  // system can do. This supersedes the PFR-AH scope fence ("No auto cost lines in this PR") and
+  // the three guards that pinned it — restated with this decision named, not deleted.
+  //
+  // HOTEL ONLY, and the limit is the whole safety argument. Every hotel line carries a REAL
+  // supplier id from the catalogue, an amount and a currency frozen at quotation time, and a
+  // service date the snapshot already holds. The service lines are left to the manual button: a
+  // per-person price would land in a total column, a museum combo double-counts its member lines,
+  // and transport is not in the snapshot at all (PFR-AC1 discovery). Nothing from `results[]` is
+  // ever read here — that is the SALE side, and writing it as cost would invert the P&L.
+  //
+  // THESE ROWS ARE VISIBLE MONEY, and the owner accepted that knowingly: a `pending` cost line
+  // counts in the reservation P&L and in AP from the moment it is written (reports filter only
+  // `status != 'cancelled'`). That is expected OPERATIONAL COST VISIBILITY. It is not supplier
+  // confirmation, not payment approval and not an invoice — the row says so in its description and
+  // in its note, and nothing here touches invoice, payment, guide-cash, document or readiness data.
+  //
+  // FAIL-SAFE, exactly as the hold seeder above and for the same reason: the reservation and the
+  // WON status are already committed, so a failure here must never turn a committed conversion
+  // into a reported failure. The manual "Draft from quotation" button can redo it at any time, and
+  // after PFR-AC2 that button also TOPS UP whatever this did not create.
+  try { await createDefaultCostLines(res.id as string, "hotel"); } catch { /* convenience only — see above */ }
 
   revalidatePath("/quotations");
   revalidatePath("/reservations");

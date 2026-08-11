@@ -39,6 +39,12 @@ import { isDirectReservation } from "@/lib/reservation/direct";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
 import { assertHoldAction, parseHoldDate } from "@/lib/reservation/holdGuards";
 import { type DraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
+// PFR-AC2 — the pure rules a drafted cost line is built from. They live outside this "use server"
+// module so the arithmetic on a money screen is EXECUTED in tests instead of matched as a string.
+import {
+  type DraftCostScope, hotelCostAmount, hotelCostCurrency, hotelCostDescription, hotelCostDate,
+  HOTEL_DRAFT_NOTE, withoutFilledCategories, draftDecisionKind,
+} from "@/lib/reservation/draftCostRows";
 import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
 
 /** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
@@ -168,49 +174,68 @@ function assertAdjustmentReason(status: string, reason: string | null | undefine
  *  "Cost lines already exist" at an operator whose cost sheet was empty. Only this function knows
  *  which branch ran, so only this function can say. The three answers, their wording and the proof
  *  that the mapping is total live in lib/reservation/draftCostLinesResult.ts. */
-export async function createDefaultCostLines(reservationId: string): Promise<DraftCostLinesResult> {
+export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {
   const { supabase, userId } = await saveContext();
   const { data: r, error } = await supabase
     .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
   if (error) throw preCheckFailure(error);
 
-  // FAIL CLOSED on the idempotency probe. `count` is null when this read fails, and `(null ?? 0) > 0`
-  // is false — so a transient error here used to mean "no cost lines yet" and seeded the WHOLE
-  // default sheet a second time, doubling every drafted amount. holdActions.createDefaultHolds
-  // already fails closed for this exact reason; this is the cost-sheet twin of that rule.
-  const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true }).eq("reservation_id", reservationId);
+  // FAIL CLOSED on the idempotency probe. A null/undefined read result must NEVER be read as "no
+  // cost lines yet" — a transient error there used to seed the WHOLE default sheet a second time,
+  // doubling every drafted amount. holdActions.createDefaultHolds fails closed for this exact
+  // reason; this is the cost-sheet twin of that rule, and it is unchanged by PFR-AC2.
+  //
+  // PFR-AC2 changed WHAT the probe reads, not how it fails. It used to be a bare count, because
+  // "any line at all" meant "refuse". Conversion now pre-fills the HOTEL rows, so a bare count
+  // would refuse the very button that drafts the rest and leave the operator typing every meal by
+  // hand. The probe therefore reads the CATEGORIES already present, and the pure top-up rule in
+  // lib/reservation/draftCostRows drops the candidates those categories already cover.
+  const { data: have, error: ec } = await supabase.from("reservation_cost").select("category").eq("reservation_id", reservationId);
   if (ec) throw preCheckFailure(ec);
-  if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };
+  const filled = (have ?? []).map((x) => String((x as { category?: unknown }).category ?? ""));
 
-  const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[] };
+  const s = (r.snapshot ?? {}) as { stays?: Stay[]; nights?: Night[]; lines?: SLine[]; checkIns?: unknown };
   const stays = s.stays ?? [];
   const nights = s.nights ?? [];
   const lines = s.lines ?? [];
-  const rows: Record<string, unknown>[] = [];
+  const candidates: Record<string, unknown>[] = [];
 
+  // HOTEL LINES. The amount, the currency, the wording and the service date are the pure rules in
+  // draftCostRows — executed in tests rather than pinned as strings, because this is money.
   stays.forEach((st, i) => {
-    const ns = nights.filter((n) => n.stayIndex === i);
-    const dblRoom = ns.reduce((sum, n) => sum + ((Number(n.single) || 0) + (Number(n.suppl) || 0)), 0);
-    const cur = ns[0]?.cur || "USD";
-    rows.push({
+    const amount = hotelCostAmount(nights, i);
+    candidates.push({
       tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
       supplier_id: isUuid(st.hotelId) ? st.hotelId : null, category: "hotel",
-      description: `Accommodation — ${st.hotelName} (${st.nights} nts, 1 DBL room — set rooms)`,
-      amount: Math.round(dblRoom * 100) / 100, expected_amount: Math.round(dblRoom * 100) / 100, currency: cur, created_by: userId,
+      description: hotelCostDescription(st.hotelName, st.nights),
+      amount, expected_amount: amount,
+      currency: hotelCostCurrency(nights, i),
+      cost_date: hotelCostDate(s.checkIns, i),
+      status: "pending", note: HOTEL_DRAFT_NOTE, created_by: userId,
     });
   });
-  for (const l of lines) {
-    const amt = (Number(l.units) || 0) * (Number(l.price) || 0);
-    rows.push({
-      tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
-      supplier_id: null, category: CAT[l.cat] ?? "other",
-      description: l.scope === "pp" ? `${l.name} (per pax — set total)` : l.name,
-      amount: Math.round(amt * 100) / 100, expected_amount: Math.round(amt * 100) / 100, currency: l.cur || "USD", created_by: userId,
-    });
+  // SERVICE LINES. Built only for the manual button (scope "all"). PFR-AC2 deliberately does NOT
+  // auto-create these on conversion: per-person amounts land in a total column, museum combos
+  // double-count their member lines, and transport is not in the snapshot at all — see PFR-AC1.
+  if (scope === "all") {
+    for (const l of lines) {
+      const amt = Math.round(((Number(l.units) || 0) * (Number(l.price) || 0)) * 100) / 100;
+      candidates.push({
+        tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
+        supplier_id: null, category: CAT[l.cat] ?? "other",
+        description: l.scope === "pp" ? `${l.name} (per pax — set total)` : l.name,
+        amount: amt, expected_amount: amt, currency: l.cur || "USD", created_by: userId,
+      });
+    }
   }
-  // The empty-snapshot exit sits BEFORE the insert, which is what makes `seeded` incapable of
-  // carrying a zero: every path that reaches the return below has inserted at least one row.
-  if (rows.length === 0) return { kind: "no_cost_lines_to_draft" };
+
+  const rows = withoutFilledCategories(candidates as { category: string }[], filled) as Record<string, unknown>[];
+  // The two no-write exits sit BEFORE the insert, which is what keeps `seeded` incapable of
+  // carrying a zero: every path that reaches the return below has inserted at least one row. The
+  // two of them are still genuinely different answers — nothing to build, versus already built.
+  const decided = draftDecisionKind(candidates.length, rows.length);
+  if (decided === "no_cost_lines_to_draft") return { kind: "no_cost_lines_to_draft" };
+  if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };
   const { error: ei } = await supabase.from("reservation_cost").insert(rows);
   if (ei) throw dbFailure(ei);
   return { kind: "seeded", count: rows.length };

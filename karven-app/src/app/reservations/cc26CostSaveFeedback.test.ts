@@ -175,13 +175,17 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // `count` is null when the probe errors, and (null ?? 0) > 0 is false — so a transient failure
     // used to read as "no cost lines yet" and seeded the whole default sheet twice.
     const b = body(actions, "createDefaultCostLines");
-    expect(b).toContain('const { count, error: ec } = await supabase.from("reservation_cost").select("id", { count: "exact", head: true })');
+    // PFR-AC2 RESTATED. The probe now reads the CATEGORIES already on the reservation instead of a
+    // bare count, because conversion pre-fills the hotel rows and a bare count would refuse the
+    // very button that drafts the rest. FAILING CLOSED is unchanged and is what this test owns: the
+    // error is judged and THROWN before any decision is taken from the read, so a transient failure
+    // can never be read as "no cost lines yet" and re-seed the sheet.
+    expect(b).toContain('const { data: have, error: ec } = await supabase.from("reservation_cost").select("category")');
     expect(b).toContain("if (ec) throw preCheckFailure(ec);");
-    // PFR-E1-D widened the guard's RETURN from a bare 0 to a discriminated answer. The ordering
-    // this test exists to protect is unchanged and is still the whole point: the probe's error must
-    // be judged before the seed decision reads its count, or a transient failure re-seeds the sheet.
-    expect(b.indexOf("if (ec) throw preCheckFailure(ec);"), "the probe must be judged BEFORE the seed decision")
-      .toBeLessThan(b.indexOf('if ((count ?? 0) > 0) return { kind: "already_has_cost_lines" };'));
+    expect(b.indexOf("if (ec) throw preCheckFailure(ec);"), "the probe must be judged BEFORE anything reads it")
+      .toBeLessThan(b.indexOf("const filled ="));
+    expect(b, "and the decision is taken from the pure rule, not from a truthiness test")
+      .toContain("const decided = draftDecisionKind(candidates.length, rows.length);");
   });
 
   it("revalidatePath is gone from the money mutations — the client already refreshes", () => {

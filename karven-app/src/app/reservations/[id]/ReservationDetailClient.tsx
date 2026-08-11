@@ -1574,7 +1574,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Supplier cost lines</h2>
             {/* direct reservations have no quotation to draft from — the panel above feeds this sheet */}
-            {lines.length === 0 && !props.directServices && <button onClick={generate} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from quotation</button>}
+            {/* PFR-AC2 — the `lines.length === 0` gate is GONE, and removing it is the whole reason
+                this button still has a job. Conversion now writes the HOTEL cost lines by itself,
+                so an empty table stopped meaning "nothing has been drafted from the quotation" —
+                after a conversion it is never empty. Left as it was, the one control that drafts
+                the meals, entrances and guide fees would have vanished the instant the booking was
+                converted, and the operator would have typed every one of them by hand: more manual
+                work than before the automation, on the screen the automation was built for.
+                It is NOT replaced by a cleverer client-side test. Deciding what is still draftable
+                means reading the snapshot and applying the top-up rule, which is the server's job;
+                a second copy of that rule here is exactly the drift this project refuses. The
+                button asks and `createDefaultCostLines` answers — and one of its three authored
+                answers is "already has cost lines, so nothing was drafted". A press when nothing
+                is missing is therefore safe, self-explaining, and never a duplicate. */}
+            {!props.directServices && <button onClick={generate} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from quotation</button>}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

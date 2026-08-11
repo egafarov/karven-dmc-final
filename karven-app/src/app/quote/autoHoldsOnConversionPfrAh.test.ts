@@ -231,11 +231,19 @@ describe("PFR-AH §5 — old reservations keep the manual path, unchanged", () =
 /* ─────────────────────────────────────────────────────────────────────────────
    6 · SCOPE — COST LINES ARE A LATER SLICE
    ────────────────────────────────────────────────────────────────────────── */
-describe("PFR-AH §6 — no cost lines were seeded on the way past", () => {
-  it("conversion does not touch the cost drafter", () => {
+describe("PFR-AH §6 — the cost drafter was a later slice, and that slice has now shipped", () => {
+  it("conversion drafts HOTEL cost lines, through the shared drafter, never its own SQL", () => {
+    // INVERTED BY PFR-AC2, on the owner's decision of 2026-08-11, and inverted rather than deleted
+    // because the thing worth guarding never was "no cost lines" — it was "conversion must not grow
+    // its own money logic". That still holds and is asserted harder here than before: the action
+    // calls the SAME drafter the manual button calls, with an explicit hotel-only scope, and it
+    // still never touches the reservation_cost table itself.
     const q = Q();
-    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: false");
-    expect(q).not.toContain('from("reservation_cost")');
+    expect(`quote seeds cost lines: ${q.includes("createDefaultCostLines")}`).toBe("quote seeds cost lines: true");
+    expect(q, "hotel scope only — service lines stay with the manual button")
+      .toContain('await createDefaultCostLines(res.id as string, "hotel")');
+    expect(q, "conversion still writes no cost row itself").not.toContain('from("reservation_cost")');
+    expect(q, "and it must never read the SALE side as cost").not.toContain("results[");
   });
   it("and no money behaviour rode along", () => {
     const q = Q();
@@ -258,7 +266,11 @@ describe("PFR-AH §7 — the list sentence stays true in every branch", () => {
     expect(msg()).toContain("reservation created (Won)");
   });
   it("it points at the reservation, where the rows actually are", () => {
-    expect(msg()).toContain("Open the reservation to check its hotel holds.");
+    // PFR-AC2 RESTATED — conversion now prepares hotel COST LINES as well as holds, so the
+    // sentence names both. The property this test protects is unchanged and is the reason the
+    // wording is an instruction rather than a claim: it sends the operator to the rows.
+    expect(msg()).toContain("Open the reservation to check its hotel holds");
+    expect(msg(), "…and to the cost lines the same conversion drafted").toContain("draft cost lines");
   });
   it("it never CLAIMS rows were written — seeding is fail-safe and role-gated", () => {
     const m = msg();
