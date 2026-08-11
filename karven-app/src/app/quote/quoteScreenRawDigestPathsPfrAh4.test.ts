@@ -74,6 +74,24 @@ const body = (src: string, signature: string): string => {
   throw new Error(`unbalanced braces after ${signature}`);
 };
 
+/** REVISOR MINOR-1 (PR #143). A `const foo = (…) => expr;` declaration, from its name to the
+ *  semicolon that ends it.
+ *
+ *  `body()` above CANNOT be used for these: `quotationWriteFailure` and its reservation sibling are
+ *  EXPRESSION-bodied arrows, so there is no block brace to match and `body()` would run past them
+ *  into the next function it found. That is not a hypothetical — it is why this pin was written
+ *  file-wide in the first place, and why PFR-RS1's new helper could then satisfy it on the
+ *  quotation helper's behalf. */
+const constDecl = (src: string, declaration: string): string => {
+  const at = src.indexOf(declaration);
+  expect(at, `declaration present: ${declaration}`).toBeGreaterThan(-1);
+  const arrow = src.indexOf("=>", at);
+  expect(arrow, `${declaration} is an arrow function`).toBeGreaterThan(at);
+  const end = src.indexOf(";", arrow);
+  expect(end, `${declaration} ends in a semicolon`).toBeGreaterThan(arrow);
+  return src.slice(at, end + 1);
+};
+
 const status = () => body(A(), "export async function setQuotationStatus(");
 const dates = () => body(A(), "export async function setQuotationDates(");
 const convert = () => body(A(), "export async function convertToReservation(");
@@ -219,7 +237,20 @@ describe("§2 the status change answers instead of throwing", () => {
     const s = status();
     expect(s).toContain("if (error) return quotationWriteFailure(error);");
     expect(s).toContain("if (!data?.length) return quotationRefused(QUOTATION_NOT_FOUND);");
-    expect(A(), "the rule is the same code-or-no-code rule conversion uses").toContain("databaseAnswered(err?.code)");
+  });
+
+  it("REVISOR MINOR-1 — the classifier is pinned IN ITS OWN BODY, both branches", () => {
+    // This assertion used to be a file-wide `toContain("databaseAnswered(err?.code)")`. PFR-RS1
+    // then added a reservation helper containing the identical line, and the pin started passing
+    // on that helper's behalf: mutating THIS one survived. Scope is the fix, and both branches are
+    // named, because the classifier's whole value is which of the two it picks.
+    const qf = constDecl(A(), "const quotationWriteFailure =");
+    expect(qf, "a database CODE means it decided").toContain("databaseAnswered(err?.code)");
+    expect(qf, "…so nothing was written, and it is a refusal").toContain("? quotationRefused(QUOTATION_WRITE_REFUSED)");
+    expect(qf, "…and no code means we never heard back").toContain(": quotationUnconfirmed(QUOTATION_WRITE_UNCONFIRMED)");
+    // The sibling cannot satisfy this pin, and this pin cannot satisfy the sibling's.
+    expect(qf, "the quotation helper never answers in the reservation's words").not.toMatch(/reservation/i);
+    expect(qf.length, "the extract is the declaration, not half the file").toBeLessThan(400);
   });
 
   it("the sent_at stamp and the update itself are byte-for-byte what they were", () => {

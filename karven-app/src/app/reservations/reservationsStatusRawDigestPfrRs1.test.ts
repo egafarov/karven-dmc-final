@@ -63,6 +63,20 @@ const body = (src: string, signature: string): string => {
   throw new Error(`unbalanced braces after ${signature}`);
 };
 
+/** REVISOR MINOR-1. A `const foo = (…) => expr;` declaration, from its name to the semicolon that
+ *  ends it. `body()` above cannot be used: `reservationWriteFailure` and its quotation sibling are
+ *  EXPRESSION-bodied arrows with no block brace, so `body()` would run past them into the next
+ *  function and the assertion would be about the wrong code entirely. */
+const constDecl = (src: string, declaration: string): string => {
+  const at = src.indexOf(declaration);
+  expect(at, `declaration present: ${declaration}`).toBeGreaterThan(-1);
+  const arrow = src.indexOf("=>", at);
+  expect(arrow, `${declaration} is an arrow function`).toBeGreaterThan(at);
+  const end = src.indexOf(";", arrow);
+  expect(end, `${declaration} ends in a semicolon`).toBeGreaterThan(arrow);
+  return src.slice(at, end + 1);
+};
+
 const status = () => body(A(), "export async function setReservationStatus(");
 
 describe("§0 the scans are not vacuous", () => {
@@ -170,8 +184,45 @@ describe("§2 setReservationStatus answers instead of throwing", () => {
     const s = status();
     expect(s).toContain("if (error) return reservationWriteFailure(error);");
     expect(s).toContain("if (!data?.length) return reservationRefused(RESERVATION_NOT_FOUND);");
-    expect(A(), "the same code-or-no-code rule the quotation list uses").toContain("databaseAnswered(err?.code)");
-    expect(A()).toContain("const reservationWriteFailure = (err: { code?: string | null } | null | undefined): ReservationWriteOutcome =>");
+  });
+
+  it("REVISOR MINOR-1 — the classifier is pinned IN ITS OWN BODY, both branches", () => {
+    // The first version of this pin asserted the helper's SIGNATURE and then checked the rule
+    // file-wide. Both halves were too loose: the signature says nothing about which answer each
+    // branch gives, and the file-wide check was already being satisfied by the quotation sibling.
+    // Three mutants lived in that gap — every failure becomes `refused`, every failure becomes
+    // `unconfirmed`, and the classification inverted. All three change which branch is taken, so
+    // both branches are now named inside this declaration alone.
+    const rf = constDecl(A(), "const reservationWriteFailure =");
+    expect(rf, "a database CODE means it decided").toContain("databaseAnswered(err?.code)");
+    expect(rf, "…so nothing was changed, and it is a refusal").toContain("? reservationRefused(RESERVATION_WRITE_REFUSED)");
+    expect(rf, "…and no code means we never heard back").toContain(": reservationUnconfirmed(RESERVATION_WRITE_UNCONFIRMED)");
+    // Order matters as much as presence: an inverted classifier contains both names.
+    expect(rf.indexOf("? reservationRefused"), "refused is the CODE-PRESENT branch")
+      .toBeLessThan(rf.indexOf(": reservationUnconfirmed"));
+    // The sibling cannot satisfy this pin, and this pin cannot satisfy the sibling's.
+    expect(rf, "the reservation helper never answers in the quotation's words").not.toMatch(/quotation/i);
+    expect(rf.length, "the extract is the declaration, not half the file").toBeLessThan(400);
+  });
+
+  it("…and the two sister helpers are pinned SEPARATELY — neither covers for the other", () => {
+    // The MINOR in one sentence: two declarations, same shared rule, same shape, different words.
+    // A single file-wide assertion cannot tell them apart, so each gets its own extract and the
+    // extracts are proved disjoint.
+    const rf = constDecl(A(), "const reservationWriteFailure =");
+    const qf = constDecl(A(), "const quotationWriteFailure =");
+    expect(rf).not.toBe(qf);
+    expect(qf, "the quotation helper is pinned in its own file too, and is checked here as well")
+      .toContain("? quotationRefused(QUOTATION_WRITE_REFUSED)");
+    expect(qf).toContain(": quotationUnconfirmed(QUOTATION_WRITE_UNCONFIRMED)");
+    expect(rf.includes(qf), "neither extract contains the other").toBe(false);
+    expect(qf.includes(rf), "neither extract contains the other").toBe(false);
+    // Both defer to ONE shared rule — that is the thing worth keeping shared.
+    for (const [name, decl] of [["reservation", rf], ["quotation", qf]] as const) {
+      expect(decl, `${name} defers to the shared databaseAnswered`).toContain("databaseAnswered(err?.code)");
+    }
+    expect(code(RAW("lib/quote/convertOutcome.ts")), "and that rule is still the pure exported one")
+      .toContain("export function databaseAnswered(code: unknown): boolean {");
   });
 
   it("WHAT IT WRITES IS UNCHANGED — this slice reports, it does not edit", () => {
