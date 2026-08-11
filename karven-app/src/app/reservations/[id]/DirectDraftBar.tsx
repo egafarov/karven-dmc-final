@@ -18,6 +18,8 @@ import { useRouter } from "next/navigation";
 import { finalizeDirectReservation, discardDirectDraft } from "../directActions";
 import { setReservationStatus } from "../../quote/actions";
 import { isReservationWriteOutcome, RESERVATION_ACTION_UNCONFIRMED } from "@/lib/reservation/reservationWriteOutcome";
+import { discardDraftReaction, DISCARD_ACTION_UNCONFIRMED } from "@/lib/reservation/discardDraftOutcome";
+import { type ScreenTone } from "@/lib/ui/saveOutcome";
 
 export default function DirectDraftBar(props: {
   reservationId: string;
@@ -32,6 +34,11 @@ export default function DirectDraftBar(props: {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // PFR-DD1 — the box had exactly one colour, red, which is a CLAIM: "the server decided against
+  // you". For a discard whose answer never came back that claim is false, and amber is the only
+  // honest one. It defaults to "err" and the two out-of-scope handlers below set it explicitly to
+  // "err", so nothing but the discard path renders any differently than it did before this slice.
+  const [msgTone, setMsgTone] = useState<ScreenTone>("err");
   const [serverSaysData, setServerSaysData] = useState(false);
   const showCancel = props.hasData || serverSaysData;
   const roTitle = props.readOnly ? "Finance is read-only for reservation authoring." : undefined;
@@ -53,21 +60,34 @@ export default function DirectDraftBar(props: {
     if (!window.confirm(q)) return;
     setBusy(true); setMsg(null);
     try { await finalizeDirectReservation(props.reservationId); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setMsgTone("err"); }
     finally { setBusy(false); }
   }
 
+  // PFR-DD1 — THE STALE SECOND DISCARD. `discardDirectDraft` ANSWERS now instead of throwing, so
+  // this handler reads the answer. The native confirmation above is untouched: the change is what
+  // happens AFTER the operator has already said yes.
+  //
+  // The Cancel-exit hint no longer sniffs the sentence for "Cancel it instead". That coupling was
+  // to prose the server no longer sends, and leaving it would have turned the guard's refusal into
+  // a dead end — the operator told they cannot discard, with no discard alternative on screen. It
+  // travels on the outcome as `offerCancel` now.
+  //
+  // The catch survives for a request that never reached — or never left — the server, and no
+  // longer reads the error it caught: `e.message` is precisely where the production `digest` text
+  // was arriving from.
   async function discard() {
     if (busy) return; // double-submit guard
     if (!window.confirm(`Are you sure you want to permanently delete reservation ${props.code}? This cannot be undone.`)) return;
     setBusy(true); setMsg(null);
-    try { await discardDirectDraft(props.reservationId); router.push("/reservations"); }
-    catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      setMsg(m);
-      // Server guard found child rows this office cannot see → offer the Cancel exit instead.
-      if (m.includes("Cancel it instead")) setServerSaysData(true);
+    try {
+      const r = discardDraftReaction(await discardDirectDraft(props.reservationId));
+      if (r.done) { router.push("/reservations"); return; } // busy stays true — this page is leaving
+      setMsg(r.message); setMsgTone(r.tone);
+      if (r.offerCancel) setServerSaysData(true);
       setBusy(false);
+    } catch {
+      setMsg(DISCARD_ACTION_UNCONFIRMED); setMsgTone("warn"); setBusy(false);
     }
   }
 
@@ -82,9 +102,9 @@ export default function DirectDraftBar(props: {
     // never reached — or never left — the server, and no longer prints the error it caught.
     try {
       const out = await setReservationStatus(props.reservationId, "cancelled");
-      if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); return; }
+      if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }
       router.refresh();
-    } catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); }
+    } catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("err"); }
     finally { setBusy(false); }
   }
 
@@ -113,7 +133,15 @@ export default function DirectDraftBar(props: {
           </button>
         )}
       </div>
-      {msg && <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{msg}</div>}
+      {/* PFR-DD1 — red still means "the server decided against this". Amber means "no answer came
+          back, go and look" — the one case where red would be a claim nobody can stand behind.
+          Both interrupt: role="alert" is unchanged, so neither is announced as a polite update.
+          Amber-100 on the bar's amber-50 body, with a full-strength border, so the box is still
+          obviously a box. There is no green branch: a successful discard leaves this page. */}
+      {msg && <div role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+        msgTone === "warn"
+          ? "border-amber-500 bg-amber-100 text-amber-900"
+          : "border-red-200 bg-red-50 text-red-700"}`}>{msg}</div>}
     </section>
   );
 }

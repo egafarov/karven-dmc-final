@@ -268,17 +268,21 @@ describe("§3 no reservations screen reads a message off an error any more", () 
     expect([...LIST().matchAll(/catch\s*\(/g)], "exactly one catch binds its error").toHaveLength(1);
   });
 
-  it("HONEST LIMIT: the draft bar's OTHER two handlers still print raw, and are not this slice's", () => {
-    // Written as a positive assertion rather than left unsaid. `finalize` and `discard` call
-    // finalizeDirectReservation and discardDirectDraft — different actions, on the direct-draft
-    // slice, and `discard` additionally READS its sentence to decide whether to offer the Cancel
-    // exit. Touching either would be changing behaviour this ticket protects. Only `cancelDraft`
-    // is here, and only because the action's contract changed under it.
+  it("HONEST LIMIT: ONE draft-bar handler still prints raw, and it is not this slice's", () => {
+    // RESTATED BY PFR-DD1, not deleted. When this pin was written it named TWO handlers —
+    // `finalize` and `discard` — as still printing raw, and it was right about both. Production
+    // smoke then hit `discard` for real: a stale second "Discard draft" produced Next's own
+    // `digest` page text in the bar, and the PFR-DD1 slice fixed that path. The prediction this
+    // pin made about `discard` — "it READS its sentence to decide whether to offer the Cancel
+    // exit" — is exactly what made the fix non-optional: the sentence stopped being sent, so the
+    // substring sniff had to become a typed `offerCancel` field or the refusal would have become
+    // a dead end. `finalize` is untouched and is now the LAST raw path on this bar.
     const b = BAR();
     expect(b, "finalize still prints its sentence raw — known, unfixed, out of scope")
       .toMatch(/finalizeDirectReservation[\s\S]{0,160}setMsg\(e instanceof Error \? e\.message/);
-    expect(b, "discard reads its sentence on purpose — the Cancel-exit hint depends on it")
-      .toContain('if (m.includes("Cancel it instead")) setServerSaysData(true);');
+    expect(b, "…and discard no longer does — PFR-DD1 took it")
+      .not.toContain('if (m.includes("Cancel it instead")) setServerSaysData(true);');
+    expect(b, "the hint travels on the outcome now").toContain("if (r.offerCancel) setServerSaysData(true);");
     // …and the cancel path, which IS this slice's, prints nothing raw.
     const cancel = b.slice(b.indexOf("async function cancelDraft()"));
     expect(cancel.slice(0, cancel.indexOf("return (")), "the cancel handler is clean")
@@ -324,17 +328,26 @@ describe("§3 no reservations screen reads a message off an error any more", () 
   it("the draft bar's cancel reads the ANSWER — otherwise it would fail silently", () => {
     const b = BAR();
     expect(b).toContain('const out = await setReservationStatus(props.reservationId, "cancelled");');
-    expect(b).toContain('if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); return; }');
+    // The trailing `setMsgTone("err")` is PFR-DD1's, and it pins this handler to the colour it
+    // already rendered in: the bar's box was unconditionally red before that slice gave it a tone,
+    // so writing "err" here changes nothing and stops a later edit from changing it by accident.
+    expect(b).toContain('if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }');
     expect(b, "and it only refreshes when the answer was `saved`")
-      .toMatch(/out\.kind !== "saved"[\s\S]{0,80}router\.refresh\(\);/);
-    expect(b).toContain("catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); }");
+      .toMatch(/out\.kind !== "saved"[\s\S]{0,120}router\.refresh\(\);/);
+    expect(b).toContain('catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("err"); }');
   });
 
-  it("the draft bar's OTHER two handlers are untouched — they call different actions", () => {
+  it("the draft bar's OTHER two handlers still call their own actions", () => {
+    // RESTATED BY PFR-DD1. This pin said "untouched" of both neighbours; that is now true of
+    // `finalize` only. `discard` was fixed by PFR-DD1 after production smoke found the digest
+    // text in its box — so what survives here is the part that still matters to THIS slice: both
+    // still call their own actions, and neither was folded into `setReservationStatus`.
     const b = BAR();
     expect(b).toContain("await finalizeDirectReservation(props.reservationId);");
-    expect(b).toContain("await discardDirectDraft(props.reservationId);");
-    expect(b, "the discard hint still works off its own sentence").toContain('if (m.includes("Cancel it instead")) setServerSaysData(true);');
+    expect(b).toContain("await discardDirectDraft(props.reservationId)");
+    expect(b, "discard reads its OWN outcome module, not this slice's")
+      .toContain("discardDraftReaction(await discardDirectDraft(props.reservationId))");
+    expect((b.match(/setReservationStatus\(/g) ?? []).length, "only cancelDraft uses the status action").toBe(1);
   });
 });
 

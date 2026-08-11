@@ -36,6 +36,8 @@ const newForm = read("./new/NewDirectReservationForm.tsx");
 const invoiceActions = read("../invoices/actions.ts");
 const statusLib = read("../../lib/quote/status.ts");
 const phaseLib = read("../../lib/reservation/phase.ts");
+/** PFR-DD1 — where the discard's Cancel-exit coupling moved to. */
+const discardOutcome = read("../../lib/reservation/discardDraftOutcome.ts");
 const cockpitLib = read("../../lib/reservation/cockpit.ts");
 const voucherDoc = read("./[id]/voucher/page.tsx");
 const finalItinDoc = read("./[id]/final-itinerary/page.tsx");
@@ -114,9 +116,22 @@ describe("discard — RPC-only, guarded, strongly confirmed", () => {
     expect(draftBar).toContain('setReservationStatus(props.reservationId, "cancelled")');
     expect(draftBar).toContain("showCancel ? (");           // button swap
     // NO dead end: when the server refuses a discard (hidden cross-office data), the bar
-    // learns it and swaps in the Cancel button. The recognition is a STRING COUPLING with the
-    // RPC's refusal text — if either side rewords it, this pin fails instead of the operators.
-    expect(draftBar).toContain('if (m.includes("Cancel it instead")) setServerSaysData(true);');
+    // learns it and swaps in the Cancel button.
+    //
+    // RESTATED BY PFR-DD1. This used to read "the recognition is a STRING COUPLING with the RPC's
+    // refusal text — if either side rewords it, this pin fails instead of the operators", and the
+    // coupling really was in the component: `m.includes("Cancel it instead")` on the text of a
+    // THROWN error. Production smoke then proved the throw itself was the defect (a stale second
+    // discard printed Next's `digest` page text), so the action answers now and that sentence
+    // never reaches the browser at all. The dead-end guarantee is unchanged and the coupling is
+    // unchanged in KIND — it is still an exact match against 0074's own sentence — but it now
+    // lives in lib/reservation/discardDraftOutcome, where it is executed rather than sniffed, and
+    // arrives at the bar as a typed `offerCancel` field.
+    expect(draftBar).toContain("if (r.offerCancel) setServerSaysData(true);");
+    expect(draftBar, "the substring sniff is gone from the component")
+      .not.toContain('m.includes("Cancel it instead")');
+    expect(discardOutcome, "…and the coupling it replaced is asserted where it can be executed")
+      .toContain('raised: "This reservation already has operational or financial data. Cancel it instead."');
     expect(migration).toContain("data. Cancel it instead.'");
     expect(draftBar).toContain("props.hasData || serverSaysData");
     // finance is read-only — buttons disabled up front, server still re-checks
