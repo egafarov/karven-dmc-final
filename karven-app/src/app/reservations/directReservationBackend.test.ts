@@ -8,8 +8,8 @@
 //   * service-line MUTATIONS go only through the atomic RPCs (no raw table writes);
 //   * the 0073 migration keeps the safety rails (invoker RPCs, no delete policy, restrict FK).
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -113,7 +113,18 @@ describe("createDirectReservation — contract", () => {
   });
   it("never uses the service-role/admin client and ships no UI", () => {
     expect(directActions).not.toMatch(/supabase\/admin|service_role/);
-    expect(directActions).not.toMatch(/redirect\(|<[A-Z]/);
+    // RESTATED BY PFR-DD1, with the same guarantee and a sharper instrument. The old second half
+    // was `/redirect\(|<[A-Z]/`, where the `<[A-Z]` arm was standing in for "no JSX". It survived
+    // only because every generic in this file happened to take a lowercase argument
+    // (`Promise<string>`, `Promise<void>`, `Record<string, unknown>`); the moment `discardDirectDraft`
+    // gained its honest return type, `Promise<DiscardDraftOutcome>` tripped it — a type annotation
+    // reported as a React element. JSX cannot occur in this file AT ALL: it is `.ts`, not `.tsx`,
+    // and TypeScript will not parse an element here. That is the real guarantee, so it is asserted
+    // directly, and the redirect ban — which was always the meaningful half — is kept as it was.
+    expect(directActions).not.toMatch(/redirect\(/);
+    expect(existsSync(join(HERE, "directActions.tsx")), "there is no .tsx twin").toBe(false);
+    expect(directActions, "and no element is returned or rendered")
+      .not.toMatch(/return\s*\(?\s*</);
   });
 });
 

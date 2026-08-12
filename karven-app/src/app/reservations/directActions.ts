@@ -16,6 +16,11 @@
 
 import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
+import { safeActionContext, safeRevalidate } from "@/lib/server/actionSafety";
+import {
+  type DiscardDraftOutcome, discardDiscarded, discardRefused, discardDraftFailure,
+  DISCARD_NOT_PERMITTED, DISCARD_FINANCE_READ_ONLY,
+} from "@/lib/reservation/discardDraftOutcome";
 import { cap, saleCcy } from "@/lib/validate";
 import { parseTenantConfig, fxForNewQuote } from "@/lib/settings/config";
 import { renderNumber } from "@/lib/settings/numbering";
@@ -189,14 +194,30 @@ export async function finalizeDirectReservation(reservationId: string): Promise<
  *  is revoked (0074), so everything funnels through the RPC, which re-checks atomically
  *  (caller scope + direct + still draft + ZERO rows in every child table, checked as owner)
  *  under an advisory lock. Nothing with operational/financial data can ever be deleted;
- *  finalized reservations get the friendly "cancel it instead" refusal from the RPC. */
-export async function discardDirectDraft(reservationId: string): Promise<void> {
-  const { supabase, role } = await actionContext();
-  if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");
-  // read partner_id BEFORE the delete so the partner's cached pages can be revalidated after
+ *  finalized reservations get the friendly "cancel it instead" refusal from the RPC.
+ *
+ *  PFR-DD1 — IT ANSWERS NOW; IT DOES NOT THROW. Production smoke, two tabs on the same draft:
+ *  tab B discards it, tab A presses Discard again, the RPC correctly raises
+ *  `Not found or not permitted.` — and a PRODUCTION Next build replaced that thrown sentence with
+ *  its own page text plus a `digest`, which the bar printed in red. Every exit below is a RETURNED
+ *  outcome, because a returned value survives that boundary and a thrown one does not. The
+ *  database's own text is never forwarded: `discardDraftFailure` matches it against the six
+ *  sentences 0074 raises and returns one of the module's authored sentences instead. */
+export async function discardDirectDraft(reservationId: string): Promise<DiscardDraftOutcome> {
+  const ctx = await safeActionContext();
+  if (!ctx) return discardRefused(DISCARD_NOT_PERMITTED, false);
+  const { supabase, role } = ctx;
+  if (role === "finance") return discardRefused(DISCARD_FINANCE_READ_ONLY, false);
+  // read partner_id BEFORE the delete so the partner's cached pages can be revalidated after.
+  // Its error is deliberately not read: this read decides nothing — the RPC is the authority on
+  // whether the draft exists and may go — and a missing row here simply means no partner page to
+  // refresh afterwards.
   const { data: pre } = await supabase.from("reservation").select("partner_id").eq("id", reservationId).single();
   const { error } = await supabase.rpc("discard_direct_draft_reservation", { p_reservation_id: reservationId });
-  if (error) throw new Error(error.message);
-  revalidatePath("/reservations");
-  if (pre?.partner_id) { revalidatePath("/partners"); revalidatePath(`/partners/${pre.partner_id}`); }
+  if (error) return discardDraftFailure(error);
+  // The delete is committed. A revalidate that throws past this point would turn a completed
+  // deletion into an error message, so it cannot be allowed to escape.
+  safeRevalidate("/reservations");
+  if (pre?.partner_id) safeRevalidate("/partners", `/partners/${pre.partner_id}`);
+  return discardDiscarded();
 }
