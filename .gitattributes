@@ -1,0 +1,47 @@
+# REC-1 — LINE ENDINGS ARE DECIDED HERE, NOT BY EACH DEVELOPER'S GIT CONFIG.
+#
+# WHY THIS FILE EXISTS. The repository had no .gitattributes, so every checkout obeyed whatever
+# `core.autocrlf` the machine happened to have. On a Windows machine with `core.autocrlf=true` a
+# fresh checkout materialises CRLF; on Linux CI it materialises LF. Several tests in this project
+# read PRODUCT SOURCE and MIGRATION files as raw text and search them for multi-line needles —
+# `from("reservation")\n    .update({` and the like — so the same commit passed on CI and failed on
+# a Windows working tree. That is the worst shape a test failure can take: invisible to the gate
+# that guards main, and visible only to the person trying to work.
+#
+# `text=auto` lets git detect text and store it with LF in the object database, which is what it
+# already did. `eol=lf` is the new half: it also CHECKS OUT LF, on every platform, regardless of
+# `core.autocrlf`. From here on, a fresh clone or checkout gives the same bytes to CI and to a
+# laptop.
+#
+# NO CHURN. Adding this file changes no blob: the objects were already stored with LF, so nothing
+# is rewritten and `git status` stays clean. Existing working trees keep whatever they have on disk
+# until their next checkout — which is exactly why REC-1 also normalises the reads inside the test
+# that was failing. This file fixes tomorrow; that change fixes today.
+
+* text=auto eol=lf
+
+# Binaries: never touched, never converted. None of these are line-ending-bearing files, and
+# `text=auto` would already leave them alone by NUL-byte detection — this block says so explicitly
+# so the guarantee does not depend on a heuristic. The list covers every binary extension tracked
+# today (png/PNG, jpg, jpeg, ico, pdf, docx, xlsx) plus the obvious neighbours a future asset would
+# arrive as.
+*.png  -text
+*.PNG  -text
+*.jpg  -text
+*.jpeg -text
+*.gif  -text
+*.ico  -text
+*.webp -text
+*.avif -text
+*.pdf  -text
+*.docx -text
+*.xlsx -text
+*.pptx -text
+*.zip  -text
+*.woff  -text
+*.woff2 -text
+*.ttf  -text
+*.otf  -text
+*.eot  -text
+*.mp4  -text
+*.mp3  -text

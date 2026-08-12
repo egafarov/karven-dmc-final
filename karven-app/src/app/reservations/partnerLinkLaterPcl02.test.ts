@@ -40,8 +40,33 @@ import {
 import { PARTNER_CATALOGUE_ROLES, canUsePartnerCatalogue } from "../../lib/partner/catalogueAccess";
 import { normalizePaymentSnapshot } from "../../lib/partner/payment";
 
-const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
-const readMig = (f: string) => readFileSync(join(process.cwd(), "supabase", "migrations", f), "utf8");
+/* REC-1 — LINE ENDINGS ARE NOT PART OF WHAT THIS FILE IS TESTING.
+ *
+ * Every source pin below reads a PRODUCT file as raw text and searches it, and several of those
+ * needles span more than one line — `from("reservation")\n    .update({`, `supabase\n    .from(
+ * "partner")`. A needle written with LF cannot be found in text that arrives with CRLF, so on a
+ * Windows working tree checked out with `core.autocrlf=true` this file reported seven failures
+ * while CI, which checks out LF, was green. The product was never wrong; the reader was.
+ *
+ * The normalisation lives INSIDE the two readers rather than at each call site. There are thirteen
+ * reads in this file, four of them inside individual tests, and "remember to wrap every one" is
+ * the kind of rule that holds until the next person adds the fourteenth. Nothing downstream can
+ * now see a `\r` at all.
+ *
+ * It changes no assertion. `\r\n` → `\n` is the only substitution; a pin that passed before this
+ * change passes after it, and a pin that would catch a real product change still catches it —
+ * §0 below proves both halves rather than asserting them.
+ *
+ * The repository-level half of this fix is the new root `.gitattributes` (`* text=auto eol=lf`),
+ * which makes future checkouts agree with CI. This function is what makes TODAY's already-CRLF
+ * working trees agree too, without rewriting a single tracked file. */
+export const normalizeSource = (s: string): string => s.split(/\r?\n/).join("\n");
+
+const read = (...p: string[]) => normalizeSource(readFileSync(join(process.cwd(), "src", ...p), "utf8"));
+const readMig = (f: string) => normalizeSource(readFileSync(join(process.cwd(), "supabase", "migrations", f), "utf8"));
+/** The same bytes WITHOUT the normalisation — used only by §0, to prove the normalisation is
+ *  doing work rather than decorating a file that never had a `\r` in it. */
+const readRaw = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 
 const action = read("app", "reservations", "linkPartnerActions.ts");
 const headerUi = read("app", "reservations", "[id]", "ReservationHeader.tsx");
@@ -76,6 +101,96 @@ const stripSql = (src: string): string =>
   src.replace(/^[ \t]*--.*$/gm, "").replace(/[ \t]--[^\n']*$/gm, "");
 
 const ok = { role: "admin", partnerId: "p1", currentPartnerId: null, liveInvoice: null } as const;
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   0 · REC-1 — THE READER IS LINE-ENDING BLIND, AND THAT FACT IS NOT VACUOUS
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** The multi-line needles that made this file platform-dependent. Every one of them is asserted
+ *  for real further down; they are listed here so §0 can prove that the normalisation is what
+ *  makes them findable, rather than proving it against a needle nobody uses. */
+const CRLF_SENSITIVE_NEEDLES: ReadonlyArray<readonly [string, () => string]> = [
+  ['supabase\n    .from("partner")', () => action],
+  ['from("reservation")\n    .update({', () => action],
+];
+
+describe("§0 REC-1 — source reads are normalised, and the normalisation earns its place", () => {
+  it("normalizeSource removes every carriage return and changes nothing else", () => {
+    expect(normalizeSource("a\r\nb\r\nc")).toBe("a\nb\nc");
+    expect(normalizeSource("a\nb\nc"), "already-LF text is returned untouched").toBe("a\nb\nc");
+    expect(normalizeSource(""), "and it is total").toBe("");
+    expect(normalizeSource("no newlines at all")).toBe("no newlines at all");
+    // Only the line ENDING moves. A lone \r inside a line would be a different problem and this
+    // helper deliberately does not invent an opinion about it beyond dropping it as a separator.
+    expect(normalizeSource("a\r\n\r\nb")).toBe("a\n\nb");
+  });
+
+  it("every file this suite reads arrives without a single carriage return", () => {
+    const all: ReadonlyArray<readonly [string, string]> = [
+      ["linkPartnerActions.ts", action], ["ReservationHeader.tsx", headerUi],
+      ["[id]/page.tsx", detailPage], ["lib/partner/linkPartner.ts", mod],
+      ["0080", mig0080], ["0060", mig0060], ["0038", mig0038],
+      ["invoices/actions.ts", invoiceActions],
+    ];
+    for (const [name, src] of all) {
+      expect(src.length, `${name} really was read`).toBeGreaterThan(200);
+      expect(src.includes("\r"), `${name} carries no \\r`).toBe(false);
+    }
+  });
+
+  it("NON-VACUOUS: the needles this file searches for really are CRLF-sensitive", () => {
+    // The point of the whole change. Take a needle that is asserted for real below, put the source
+    // back into CRLF, and show that the search FAILS on the un-normalised text and SUCCEEDS once
+    // normalised. If the normalisation is ever removed, the first of these two expectations is
+    // what the suite starts reporting — with this sentence attached to it.
+    const toCrlf = (s: string): string => s.split("\n").join("\r\n");
+    expect(CRLF_SENSITIVE_NEEDLES.length, "at least two, both used in real assertions below")
+      .toBeGreaterThanOrEqual(2);
+    for (const [needle, get] of CRLF_SENSITIVE_NEEDLES) {
+      const lf = get();
+      expect(lf.includes(needle), `the needle is genuinely present: ${needle}`).toBe(true);
+      expect(needle.includes("\n"), "…and it genuinely spans lines").toBe(true);
+      const crlf = toCrlf(lf);
+      expect(crlf.includes(needle),
+        `WITHOUT normalisation this needle is unfindable in CRLF text: ${needle}`).toBe(false);
+      expect(normalizeSource(crlf).includes(needle),
+        `WITH normalisation it is found again: ${needle}`).toBe(true);
+      expect(normalizeSource(crlf), "and normalising CRLF returns exactly the LF text").toBe(lf);
+    }
+  });
+
+  it("BOTH readers apply it — and this pin holds even on an all-LF checkout", () => {
+    // Why a source pin and not only a behavioural check: the behavioural one above ("no \r
+    // anywhere") is silent on a working tree that is already LF, which is exactly what CI has. So
+    // on CI, deleting the normalisation would go unnoticed by everything except this. Reading this
+    // file's own text is the only way to assert the reader's SHAPE rather than one machine's luck.
+    //
+    // It also closes the half-fix: normalising the module-scope reads but not `readMig`, or the
+    // other way round, leaves four in-test reads un-normalised and would pass every other check
+    // here. Both definitions are named explicitly.
+    const self = normalizeSource(readRaw("app", "reservations", "partnerLinkLaterPcl02.test.ts"));
+    expect(self).toContain(
+      'const read = (...p: string[]) => normalizeSource(readFileSync(join(process.cwd(), "src", ...p), "utf8"));');
+    expect(self).toContain(
+      'const readMig = (f: string) => normalizeSource(readFileSync(join(process.cwd(), "supabase", "migrations", f), "utf8"));');
+    expect(self).toContain('export const normalizeSource = (s: string): string => s.split(/\\r?\\n/).join("\\n");');
+    // Every read in this file goes through one of those two, so nothing can be missed by adding a
+    // fourteenth. `readRaw` is the single deliberate exception and it is used only inside §0.
+    const rawUses = [...self.matchAll(/readRaw\(/g)].length;
+    expect(rawUses, "readRaw is used only by §0, and only twice").toBe(2);
+    const bypasses = [...self.matchAll(/=>\s*readFileSync\(join\(process\.cwd\(\)/g)].length;
+    expect(bypasses, "exactly one reader goes straight to the bytes, and it is readRaw").toBe(1);
+  });
+
+  it("the raw bytes on THIS machine are whatever they are — and it no longer matters", () => {
+    // Deliberately not an assertion about the working tree's line endings: that is precisely the
+    // thing REC-1 stops this file from caring about. What is asserted is the equivalence — the
+    // reader's output is the normalised form of the raw bytes, whichever form those bytes take.
+    const raw = readRaw("app", "reservations", "linkPartnerActions.ts");
+    expect(normalizeSource(raw)).toBe(action);
+    expect(action.includes("\r")).toBe(false);
+  });
+});
 
 /* ─────────────────────────────────────────────────────────────────────────────
    1 · THE DECISION, EXECUTED
