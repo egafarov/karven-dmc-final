@@ -131,6 +131,20 @@ export const emptyDirectCreateDraft = (): DirectCreateDraft => ({
  *  the server action say the SAME thing; a mirror that drifts is worse than no mirror. */
 export const DIRECT_COMPANY_NAME_REQUIRED = "Company name is required for a direct reservation.";
 
+/* PFR-CD1 — the four sentences below were inline literals inside `validateDirectCreate`, and the
+ * server action carried its own hand-typed copies of the same rules. Two places spelling one rule
+ * agree by convention, which is another way of saying they will eventually disagree. They are
+ * named here so BOTH sides read the same constant: the mirror returns them, and
+ * lib/reservation/createDirectOutcome BUILDS its refusals from them. The strings are byte-for-byte
+ * what `validateDirectCreate` has always returned — every existing test of its return values is
+ * unaffected, deliberately. */
+
+export const PARTNER_REQUIRED_FOR_DIRECT = "Partner is required for a direct reservation.";
+export const DATES_REQUIRED_FOR_DIRECT = "Start and end dates are required.";
+export const DATE_ORDER_FOR_DIRECT = "End date must not be before the start date.";
+export const PAX_REQUIRED_FOR_DIRECT = "Pax must be at least 1.";
+export const SALE_CURRENCY_FOR_DIRECT = "Sale currency must be USD or EUR.";
+
 /**
  * Friendly mirror of createDirectReservation's own checks.
  *
@@ -145,13 +159,13 @@ export const DIRECT_COMPANY_NAME_REQUIRED = "Company name is required for a dire
  */
 export function validateDirectCreate(d: DirectCreateDraft, canPickPartner = true): string | null {
   if (canPickPartner) {
-    if (!d.partnerId) return "Partner is required for a direct reservation.";
+    if (!d.partnerId) return PARTNER_REQUIRED_FOR_DIRECT;
   } else if (!String(d.partnerName ?? "").trim()) {
     return DIRECT_COMPANY_NAME_REQUIRED;
   }
-  if (!d.startDate || !d.endDate) return "Start and end dates are required.";
-  if (d.endDate < d.startDate) return "End date must not be before the start date.";
-  if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return "Pax must be at least 1.";
-  if (d.saleCurrency !== "USD" && d.saleCurrency !== "EUR") return "Sale currency must be USD or EUR.";
+  if (!d.startDate || !d.endDate) return DATES_REQUIRED_FOR_DIRECT;
+  if (d.endDate < d.startDate) return DATE_ORDER_FOR_DIRECT;
+  if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return PAX_REQUIRED_FOR_DIRECT;
+  if (d.saleCurrency !== "USD" && d.saleCurrency !== "EUR") return SALE_CURRENCY_FOR_DIRECT;
   return null;
 }

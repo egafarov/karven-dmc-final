@@ -12,6 +12,8 @@ import PageHeader from "@/components/nav/PageHeader";
 import { inp } from "@/components/ui";
 import { createDirectReservation } from "../directActions";
 import { emptyDirectCreateDraft, validateDirectCreate, type DirectCreateDraft } from "@/lib/reservation/directUi";
+import { createDirectReaction, CREATE_ACTION_UNCONFIRMED } from "@/lib/reservation/createDirectOutcome";
+import { type ScreenTone } from "@/lib/ui/saveOutcome";
 import { PARTNER_FREE_TEXT_LABEL, PARTNER_FREE_TEXT_NOTE } from "@/lib/partner/catalogueAccess";
 
 export default function NewDirectReservationForm(props: { partners: { id: string; name: string }[];
@@ -29,12 +31,17 @@ export default function NewDirectReservationForm(props: { partners: { id: string
   const [d, setD] = useState<DirectCreateDraft>(emptyDirectCreateDraft());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // PFR-CD1 — the box had exactly one colour, red, which is a CLAIM: "this was decided against
+  // you, and nothing was created". For a create whose answer never came back that claim is not
+  // just wrong, it is dangerous: a creation is NOT idempotent, so an operator who reads "nothing
+  // was created" and presses the button again gets a SECOND booking. Amber says go and look.
+  const [errTone, setErrTone] = useState<ScreenTone>("err");
   const set = <K extends keyof DirectCreateDraft>(k: K, v: DirectCreateDraft[K]) => setD((p) => ({ ...p, [k]: v }));
 
   async function submit() {
     if (busy) return; // double-submit guard
     const problem = validateDirectCreate(d, canPickPartner);
-    if (problem) { setErr(problem); return; }
+    if (problem) { setErr(problem); setErrTone("err"); return; }
     // Past dates stay LEGAL (historical / backfilled bookings) but are almost always a typo —
     // confirm once instead of hard-blocking. end >= start is enforced by validateDirectCreate.
     // The Baku operational day from the server, NOT `new Date().toISOString()`. That was the UTC
@@ -45,8 +52,15 @@ export default function NewDirectReservationForm(props: { partners: { id: string
     const today = props.today;
     if (d.startDate < today && !window.confirm("These dates are in the past. Create anyway?")) return;
     setBusy(true); setErr(null);
+    // PFR-CD1 — `createDirectReservation` ANSWERS now instead of throwing, so this reads the
+    // answer. It had to change or it would have become a SILENT SUCCESS: every refusal would have
+    // resolved normally, the catch would never have fired, and the form would have navigated to
+    // `/reservations/undefined` as though a booking had been made.
+    //
+    // The catch survives for a request that never reached — or never left — the server, and no
+    // longer reads the error it caught: `e.message` is where the production `digest` text arrived.
     try {
-      const id = await createDirectReservation({
+      const r = createDirectReaction(await createDirectReservation({
         // Exactly one identity field is sent, chosen by the same flag the screen rendered from —
         // never both. The action re-decides from the SERVER role and refuses a partnerId it did
         // not expect, so a tampered payload cannot link a partner this reader may not read.
@@ -55,11 +69,11 @@ export default function NewDirectReservationForm(props: { partners: { id: string
         startDate: d.startDate, endDate: d.endDate,
         pax: Math.round(d.pax), foc: Math.round(d.foc) || 0,
         saleCurrency: d.saleCurrency, paxNote: d.paxNote || undefined,
-      });
-      router.push(`/reservations/${id}`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setBusy(false);
+      }));
+      if (r.done) { router.push(`/reservations/${r.reservationId}`); return; } // busy stays true — this page is leaving
+      setErr(r.message); setErrTone(r.tone); setBusy(false);
+    } catch {
+      setErr(CREATE_ACTION_UNCONFIRMED); setErrTone("warn"); setBusy(false);
     }
   }
 
@@ -146,7 +160,15 @@ export default function NewDirectReservationForm(props: { partners: { id: string
             </label>
           </div>
 
-          {err && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+          {/* PFR-CD1 — red still means "the server decided against this, and nothing was created".
+              Amber means "no answer came back, go and look before you press this again" — the one
+              case where red would send an operator straight into a duplicate booking. Both
+              interrupt: role="alert" is unchanged. There is no green branch, because a successful
+              creation leaves this page for the new reservation. */}
+          {err && <div role="alert" className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
+            errTone === "warn"
+              ? "border-amber-400 bg-amber-50 text-amber-900"
+              : "border-red-200 bg-red-50 text-red-700"}`}>{err}</div>}
 
           <div className="mt-5 flex items-center gap-2">
             <button onClick={submit} disabled={busy}

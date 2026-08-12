@@ -40,6 +40,8 @@ const phaseLib = read("../../lib/reservation/phase.ts");
 const discardOutcome = read("../../lib/reservation/discardDraftOutcome.ts");
 /** PFR-FD1 — where finalize's eleven authored refusals moved to. */
 const finalizeOutcome = read("../../lib/reservation/finalizeDraftOutcome.ts");
+/** PFR-CD1 — the ONE place the create rules are spelled, for the form and the server alike. */
+const mirrorUi = read("../../lib/reservation/directUi.ts");
 const cockpitLib = read("../../lib/reservation/cockpit.ts");
 const voucherDoc = read("./[id]/voucher/page.tsx");
 const finalItinDoc = read("./[id]/final-itinerary/page.tsx");
@@ -106,8 +108,16 @@ describe("create + finalize — draft first, validated finalize second", () => {
     expect(finalizeOutcome).toContain("A partner or company name is required before this draft can be finalized.");
     expect(finalizeOutcome).toContain("must be USD or EUR");
     expect(finalizeOutcome).toContain("This reservation is already cancelled, so it cannot be finalized.");
-    // The identical create-form sentences are NOT finalize's and stay where they are.
-    expect(directActions, "createDirectReservation still throws its own copies").toContain("Pax must be at least 1.");
+    // RESTATED BY PFR-CD1. This line read "createDirectReservation still throws its own copies",
+    // and it was true: create carried hand-typed duplicates of the same sentences. PFR-CD1 removed
+    // the duplication itself — the rules are spelled ONCE in lib/reservation/directUi, the mirror
+    // returns those constants and the create action's refusals are built from them. So the
+    // sentence is no longer IN directActions at all, by design, and the pin follows it home.
+    expect(directActions, "create no longer carries its own copy").not.toContain("Pax must be at least 1.");
+    expect(mirrorUi, "the one place that rule is spelled")
+      .toContain('export const PAX_REQUIRED_FOR_DIRECT = "Pax must be at least 1.";');
+    expect(directActions, "and create quotes it through the shared constant")
+      .toContain("return createDirectRefused(CREATE_PAX_REQUIRED);");
   });
 });
 

@@ -323,12 +323,17 @@ describe("§5 everything this slice was told to preserve", () => {
       .not.toMatch(/setMsgTone\("warn"\)/);
   });
 
-  it("createDirectReservation is untouched — it still throws, and that is its own slice", () => {
+  it("createDirectReservation has since had its OWN slice, and did not borrow this one's", () => {
+    // RESTATED BY PFR-CD1. This pin said "untouched — it still throws, and that is its own slice",
+    // and it was right on both counts: create was out of PFR-FD1's scope, and it did get its own
+    // slice. What this test is FOR is unchanged — the finalize vocabulary must not have leaked
+    // into a neighbour — so that half is kept and the stale half is inverted.
     const c = createAction();
-    expect(c, "still reports by throwing").toContain("throw new Error");
-    expect(c, "still revalidates the bare way").toContain("revalidatePath(");
-    expect(c, "and grew no outcome").not.toContain("reservationRefused");
-    expect(ACT(), "its contract is unchanged").toContain("Promise<string>");
+    expect(c, "it answers now, in its own vocabulary").toContain("return createDirectRefused(");
+    expect(c, "and it must NOT have borrowed finalize's").not.toContain("reservationRefused");
+    expect(c).not.toContain("FINALIZE_");
+    expect(ACT(), "its contract carries the new id, not a bare string")
+      .toContain("createDirectReservation(input: CreateDirectReservationInput): Promise<CreateDirectOutcome>");
   });
 
   it("no invoice, payment, document, email, partner, security, cost or hold semantics rode along", () => {

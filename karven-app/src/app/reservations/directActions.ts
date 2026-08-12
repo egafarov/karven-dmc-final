@@ -14,8 +14,10 @@
 // Finance parity with quotation authoring (S3/LEG-010): finance is read-only for
 // reservation AUTHORING; it can still edit money lines afterwards (owner rule).
 
-import { revalidatePath } from "next/cache";
-import { actionContext } from "@/lib/supabase/actionContext";
+// PFR-CD1 — `revalidatePath` and `actionContext` are no longer imported here. Every one of this
+// file's three actions now goes through the wrappers in lib/server/actionSafety: a signed-out
+// session refuses deterministically instead of throwing, and a cache hint that fails cannot undo
+// a committed write. `createDirectReservation` was the last one still calling them bare.
 import { safeActionContext, safeRevalidate } from "@/lib/server/actionSafety";
 import {
   type DiscardDraftOutcome, discardDiscarded, discardRefused, discardDraftFailure,
@@ -29,13 +31,20 @@ import {
   FINALIZE_DATES_REQUIRED, FINALIZE_DATES_ORDER, FINALIZE_PAX_REQUIRED, FINALIZE_SALE_CURRENCY,
   FINALIZE_NOT_FOUND,
 } from "@/lib/reservation/finalizeDraftOutcome";
+import {
+  type CreateDirectOutcome, createDirectCreated, createDirectRefused, createDirectUnconfirmed,
+  createDirectFailure,
+  CREATE_NOT_PERMITTED, CREATE_FINANCE_READ_ONLY, CREATE_PARTNER_LINK_DENIED,
+  CREATE_PARTNER_REQUIRED, CREATE_PARTNER_NOT_VISIBLE, CREATE_PARTNER_OTHER_OFFICE,
+  CREATE_COMPANY_REQUIRED, CREATE_DATES_REQUIRED, CREATE_DATES_ORDER, CREATE_PAX_REQUIRED,
+  CREATE_NO_ID,
+} from "@/lib/reservation/createDirectOutcome";
 import { cap, saleCcy } from "@/lib/validate";
 import { parseTenantConfig, fxForNewQuote } from "@/lib/settings/config";
 import { renderNumber } from "@/lib/settings/numbering";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
 import { isDirectReservation } from "@/lib/reservation/direct";
-import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
-import { DIRECT_COMPANY_NAME_REQUIRED } from "@/lib/reservation/directUi";
+import { canLinkPartner } from "@/lib/partner/catalogueAccess";
 import { DEMO_INPUT } from "../pricing/demoInput";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,9 +65,11 @@ export interface CreateDirectReservationInput {
   paxNote?: string;
 }
 
-export async function createDirectReservation(input: CreateDirectReservationInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId, role } = await actionContext();
-  if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");
+export async function createDirectReservation(input: CreateDirectReservationInput): Promise<CreateDirectOutcome> {
+  const ctx = await safeActionContext();
+  if (!ctx) return createDirectRefused(CREATE_NOT_PERMITTED);
+  const { supabase, userId, tenantId, officeId, role } = ctx;
+  if (role === "finance") return createDirectRefused(CREATE_FINANCE_READ_ONLY);
 
   // PCL-01 — WHO the booking is for, in one of two shapes. A role with catalogue access LINKS a
   // real partner (unchanged: still required, still office-scoped, still the source of the name
@@ -68,7 +79,7 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
   // been guessed, and a name typed by someone who could have linked the record throws away the
   // invoice prefix for nothing.
   const mayLink = canLinkPartner(role);
-  if (input.partnerId && !mayLink) throw new Error(PARTNER_LINK_DENIED);
+  if (input.partnerId && !mayLink) return createDirectRefused(CREATE_PARTNER_LINK_DENIED);
 
   let partnerId: string | null = null;
   let partnerName: string | null = null;
@@ -76,13 +87,13 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
 
   if (mayLink) {
     // partner: REQUIRED, must exist and belong to the actor's office (mirror saveQuotation)
-    if (!input.partnerId) throw new Error("Partner is required for a direct reservation.");
+    if (!input.partnerId) return createDirectRefused(CREATE_PARTNER_REQUIRED);
     const { data: partner } = await supabase
       .from("partner")
       .select("id, office_id, name, payment_term_code, payment_method, prepayment_days_before_arrival, credit_days")
       .eq("id", input.partnerId).single();
-    if (!partner) throw new Error("Partner not found or not visible.");
-    if (partner.office_id !== officeId) throw new Error("That partner belongs to another office.");
+    if (!partner) return createDirectRefused(CREATE_PARTNER_NOT_VISIBLE);
+    if (partner.office_id !== officeId) return createDirectRefused(CREATE_PARTNER_OTHER_OFFICE);
     partnerId = partner.id as string;
     partnerName = (partner.name as string) ?? null;
     // partner payment-policy snapshot: SAME rule as convertToReservation (canonical term copied
@@ -97,7 +108,7 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
     });
   } else {
     const typed = String(input.partnerName ?? "").trim();
-    if (!typed) throw new Error(DIRECT_COMPANY_NAME_REQUIRED);
+    if (!typed) return createDirectRefused(CREATE_COMPANY_REQUIRED);
     partnerName = cap(typed, 200);
     // partner_id stays NULL, so no payment policy is snapshotted — there is no partner record to
     // take one from. That is the honest state: the schedule shows "unresolved" rather than
@@ -106,12 +117,12 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
 
   // dates: REQUIRED and ordered
   if (!ISO_DATE.test(input.startDate ?? "") || !ISO_DATE.test(input.endDate ?? ""))
-    throw new Error("Start and end dates are required (YYYY-MM-DD).");
-  if (input.endDate < input.startDate) throw new Error("End date must not be before the start date.");
+    return createDirectRefused(CREATE_DATES_REQUIRED);
+  if (input.endDate < input.startDate) return createDirectRefused(CREATE_DATES_ORDER);
 
   // pax: REQUIRED → existing truth fields
   const pax = Math.round(Number(input.pax));
-  if (!Number.isFinite(pax) || pax < 1) throw new Error("Pax must be at least 1.");
+  if (!Number.isFinite(pax) || pax < 1) return createDirectRefused(CREATE_PAX_REQUIRED);
   const foc = Math.max(0, Math.round(Number(input.foc) || 0));
 
   const market = input.market === "individual" ? "individual" : "group";
@@ -140,12 +151,23 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
     created_by: userId,
     ...paymentSnapshot,
   }).select("id").single();
-  if (error) throw new Error(error.message);
+  // The driver's sentence is classified, never forwarded. A coded answer proves the insert was
+  // processed and rejected; no code proves nothing, and a creation is NOT idempotent — a second
+  // press makes a second booking — so "go and look first" is the only safe instruction.
+  if (error) return createDirectFailure(error);
+  // `return res.id as string` used to be the last line, and `as string` is a lie the compiler
+  // cannot catch: an insert that reported success with no row back was a TypeError inside a
+  // server action, which reaches the operator as the same digest text this slice exists to
+  // remove. The booking may well exist, so this is a lost answer rather than a refusal.
+  const newId = typeof res?.id === "string" ? res.id : "";
+  if (!newId) return createDirectUnconfirmed(CREATE_NO_ID);
 
-  revalidatePath("/reservations");
+  // The row is committed. A revalidate that throws past this point would turn a created
+  // reservation into an error message, so it cannot be allowed to escape.
+  safeRevalidate("/reservations");
   // only a LINKED partner has a profile page whose booking history just changed
-  if (partnerId) revalidatePath(`/partners/${partnerId}`);
-  return res.id as string;
+  if (partnerId) safeRevalidate(`/partners/${partnerId}`);
+  return createDirectCreated(newId);
 }
 
 /** Finalize a DIRECT draft: draft → option. Server-side re-validation of the same basics the
