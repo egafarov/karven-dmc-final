@@ -338,9 +338,14 @@ describe("§5 everything this slice was told to preserve", () => {
       expect(f, `${sig} must not reach the discard RPC`).not.toContain("discard_direct_draft_reservation");
       expect(f, `${sig} must not delete anything`).not.toMatch(/\.delete\(/);
     }
+    // RESTATED AGAIN BY PFR-CD1. This line read "create is untouched by BOTH slices — it still
+    // throws"; PFR-CD1 is the third slice and it took create. What this pin is FOR survives above:
+    // neither neighbour may start speaking the discard vocabulary. The create-specific half now
+    // records the truth instead of a stale claim.
     expect(body(a, "export async function createDirectReservation("),
-      "create is untouched by BOTH slices — it still throws").toContain("throw new Error");
-    expect(a, "createDirectReservation still returns the new id").toContain("Promise<string>");
+      "create answers now — PFR-CD1, deliberately").not.toContain("throw new Error");
+    expect(a, "createDirectReservation returns a typed outcome carrying the new id")
+      .toContain("createDirectReservation(input: CreateDirectReservationInput): Promise<CreateDirectOutcome>");
     expect(a, "and finalize now answers — PFR-FD1, deliberately")
       .toContain("finalizeDirectReservation(reservationId: string): Promise<FinalizeDraftOutcome>");
   });

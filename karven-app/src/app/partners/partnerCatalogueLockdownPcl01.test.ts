@@ -571,11 +571,22 @@ describe("PCL-01 §8 — free-text company authoring", () => {
       at(directActions, "export async function createDirectReservation"),
       at(directActions, "export async function finalizeDirectReservation"),
     );
-    expect(at(create, "if (input.partnerId && !mayLink) throw new Error(PARTNER_LINK_DENIED);"))
+    // RESTATED BY PFR-CD1. This pin quoted the two `throw new Error(...)` lines that carried
+    // PCL-01's refusals. The rules and their ORDER are untouched — the guard still runs before the
+    // catalogue is ever read, which is the whole point of this test — but the action ANSWERS now
+    // instead of throwing: a sentence thrown from a server action is replaced in production by
+    // Next's page text plus a `digest`, so PCL-01's carefully-worded refusals were being destroyed
+    // on the way out. They are re-homed in lib/reservation/createDirectOutcome, which BUILDS them
+    // from PARTNER_LINK_DENIED and DIRECT_COMPANY_NAME_REQUIRED rather than restating them.
+    expect(at(create, "if (input.partnerId && !mayLink) return createDirectRefused(CREATE_PARTNER_LINK_DENIED);"))
       .toBeLessThan(at(create, 'from("partner")'));
     expect(create).toContain("const mayLink = canLinkPartner(role);");
-    expect(create).toContain("if (!typed) throw new Error(DIRECT_COMPANY_NAME_REQUIRED);");
+    expect(create).toContain("if (!typed) return createDirectRefused(CREATE_COMPANY_REQUIRED);");
     expect(create).toContain("partner_id: partnerId, partner_name: partnerName,");
+    // …and the sentences still QUOTE this slice's own constants, so the lockdown wording survives.
+    const outcomeMod = read("lib", "reservation", "createDirectOutcome.ts");
+    expect(outcomeMod).toContain("PARTNER_LINK_DENIED + NOTHING_CREATED");
+    expect(outcomeMod).toContain("DIRECT_COMPANY_NAME_REQUIRED + NOTHING_CREATED");
   });
 
   it("the direct action never reads the catalogue on the free-text branch", () => {

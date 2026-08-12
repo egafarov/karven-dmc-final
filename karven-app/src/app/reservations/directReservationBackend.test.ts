@@ -16,6 +16,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(HERE, rel), "utf8");
 
 const directActions = read("./directActions.ts");
+/** PFR-CD1 — where create's refusals live, and the ONE place their rules are spelled. */
+const createOutcome = read("../../lib/reservation/createDirectOutcome.ts");
+const mirrorUi = read("../../lib/reservation/directUi.ts");
 const serviceActions = read("./serviceLineActions.ts");
 const costActions = read("./costActions.ts");
 const detailPage = read("./[id]/page.tsx");
@@ -85,8 +88,20 @@ describe("createDirectReservation — contract", () => {
     expect(directActions).toMatch(/export async function createDirectReservation\b/);
   });
   it("partner is REQUIRED and office-scoped (mirror of saveQuotation)", () => {
-    expect(directActions).toContain("Partner is required for a direct reservation.");
-    expect(directActions).toContain("That partner belongs to another office.");
+    // RESTATED BY PFR-CD1. These three tests quoted the SENTENCES this action threw. It answers
+    // now — a thrown sentence is replaced in production by Next's page text plus a `digest`, so
+    // none of them ever reached an operator — and the sentences live in
+    // lib/reservation/createDirectOutcome, built from the ONE place each rule is spelled
+    // (lib/reservation/directUi) so the browser mirror and the server cannot drift apart.
+    //
+    // The RULE is what this test was always about, and the rule is unchanged: each check is still
+    // here, in the same order, refusing before any write. What follows pins the check and its
+    // sentence together, so neither can be dropped without the other being noticed.
+    expect(directActions).toContain("if (!input.partnerId) return createDirectRefused(CREATE_PARTNER_REQUIRED);");
+    expect(directActions).toContain("if (partner.office_id !== officeId) return createDirectRefused(CREATE_PARTNER_OTHER_OFFICE);");
+    expect(createOutcome).toContain("PARTNER_REQUIRED_FOR_DIRECT + NOTHING_CREATED");
+    expect(createOutcome, "and the other-office refusal still says which office")
+      .toContain("That partner belongs to another office, so nothing was created.");
   });
   it("writes quotation_id: null explicitly and pax into the truth fields", () => {
     expect(directActions).toContain("quotation_id: null");
@@ -104,12 +119,24 @@ describe("createDirectReservation — contract", () => {
   });
   it("uses the tenant numbering pattern for the R-code and blocks finance authoring", () => {
     expect(directActions).toContain("renderNumber(cfg.numbering.reservation)");
-    expect(directActions).toContain("Finance is read-only for reservation authoring.");
+    // RESTATED BY PFR-CD1 — see the note on the partner test above. The block itself is unchanged
+    // and still runs before anything is read or written.
+    expect(directActions).toContain('if (role === "finance") return createDirectRefused(CREATE_FINANCE_READ_ONLY);');
+    expect(createOutcome).toContain("Finance cannot create a reservation, so nothing was created.");
   });
   it("dates and pax are validated (required, ordered, pax >= 1)", () => {
-    expect(directActions).toContain("Start and end dates are required");
-    expect(directActions).toContain("End date must not be before the start date.");
-    expect(directActions).toContain("Pax must be at least 1.");
+    // RESTATED BY PFR-CD1 — see the note on the partner test above. Three checks, three refusals,
+    // same order, and each sentence still QUOTES the constant the browser mirror returns for the
+    // same rule, so an operator who trips one twice reads the same words both times.
+    expect(directActions).toContain("return createDirectRefused(CREATE_DATES_REQUIRED);");
+    expect(directActions).toContain("if (input.endDate < input.startDate) return createDirectRefused(CREATE_DATES_ORDER);");
+    expect(directActions).toContain("if (!Number.isFinite(pax) || pax < 1) return createDirectRefused(CREATE_PAX_REQUIRED);");
+    for (const quoted of ["DATES_REQUIRED_FOR_DIRECT + NOTHING_CREATED",
+      "DATE_ORDER_FOR_DIRECT + NOTHING_CREATED", "PAX_REQUIRED_FOR_DIRECT + NOTHING_CREATED"])
+      expect(createOutcome, `built from the mirror: ${quoted}`).toContain(quoted);
+    expect(mirrorUi).toContain('export const DATES_REQUIRED_FOR_DIRECT = "Start and end dates are required.";');
+    expect(mirrorUi).toContain('export const DATE_ORDER_FOR_DIRECT = "End date must not be before the start date.";');
+    expect(mirrorUi).toContain('export const PAX_REQUIRED_FOR_DIRECT = "Pax must be at least 1.";');
   });
   it("never uses the service-role/admin client and ships no UI", () => {
     expect(directActions).not.toMatch(/supabase\/admin|service_role/);
