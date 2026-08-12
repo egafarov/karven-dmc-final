@@ -100,12 +100,19 @@ describe("§0 the scans are not vacuous", () => {
 
 /** `answers` = returns an outcome over a discriminated union that survives a production build.
  *  `throws` = still reports by throwing, and therefore still degrades to the framework digest in
- *  production. Exactly one row may say `throws`, and it is named, dated and out of scope. */
-const BAR_MUTATIONS = [
-  { handler: "discard", action: "discardDirectDraft", transport: "answers", slice: "PFR-DD1 — this one" },
+ *  production.
+ *
+ *  When PFR-DD1 wrote this table, the `finalize` row said `throws` and the comment here said
+ *  "exactly one row may say `throws`, and it is named, dated and out of scope". PFR-FD1 took that
+ *  row. The column stays — it is what makes a future raw path visible the moment somebody adds
+ *  one — but no row uses `throws` any more, and the pin below asserts that rather than implying
+ *  it. */
+type BarMutation = { handler: string; action: string; transport: "answers" | "throws"; slice: string };
+const BAR_MUTATIONS: readonly BarMutation[] = [
+  { handler: "discard", action: "discardDirectDraft", transport: "answers", slice: "PFR-DD1 / PR #144" },
   { handler: "cancelDraft", action: "setReservationStatus", transport: "answers", slice: "PFR-RS1 / PR #143" },
-  { handler: "finalize", action: "finalizeDirectReservation", transport: "throws", slice: "NOT FIXED — named debt" },
-] as const;
+  { handler: "finalize", action: "finalizeDirectReservation", transport: "answers", slice: "PFR-FD1" },
+];
 
 describe("§1 the inventory is complete and honest", () => {
   it("the bar triggers exactly these three writes, and nothing else", () => {
@@ -117,17 +124,22 @@ describe("§1 the inventory is complete and honest", () => {
     expect(imported.sort()).toEqual(["discardDirectDraft", "finalizeDirectReservation", "setReservationStatus"]);
   });
 
-  it("ONE path is still unfixed, and this file says which — the class is not finished", () => {
-    const unfixed = BAR_MUTATIONS.filter((m) => m.transport === "throws");
-    expect(unfixed.map((m) => m.handler)).toEqual(["finalize"]);
-    // Stated as a POSITIVE assertion so that fixing it later breaks this pin rather than leaving a
-    // stale claim behind. `finalizeDirectReservation` throws seven authored sentences and two raw
-    // `error.message`s, and every one of them becomes the digest text in production. It is a
-    // different action with a different guard set, and the ticket for THIS slice preserves it.
-    expect(finalizeHandler(), "finalize still prints whatever it caught — known, unfixed, out of scope")
-      .toMatch(/setMsg\(e instanceof Error \? e\.message/);
-    expect(body(ACT(), "export async function finalizeDirectReservation("), "…because the action still throws")
-      .toContain("throw new Error");
+  it("the path this file named as unfixed HAS since been fixed — and the pin says so", () => {
+    // RESTATED BY PFR-FD1, not deleted. This pin was written to say "finalize still prints whatever
+    // it caught — known, unfixed, out of scope", and it was right and useful: it was written as a
+    // POSITIVE assertion precisely so that fixing finalize later would break it rather than leave a
+    // stale claim standing. It broke, exactly as intended, and this is the inversion.
+    //
+    // `finalizeDirectReservation` now returns over the same saved/refused/unconfirmed union, and
+    // `BAR_MUTATIONS` above records it. Nothing on this bar throws any more.
+    expect(BAR_MUTATIONS.filter((m) => m.transport === "throws"), "the row this pin used to name")
+      .toHaveLength(0);
+    expect(finalizeHandler(), "finalize no longer prints what it caught")
+      .not.toMatch(/setMsg\(e instanceof Error \? e\.message/);
+    expect(body(ACT(), "export async function finalizeDirectReservation("), "…because the action answers")
+      .not.toContain("throw new Error");
+    expect(finalizeHandler(), "it reads a typed answer instead")
+      .toContain("finalizeDraftReaction(await finalizeDirectReservation(props.reservationId))");
   });
 
   it("and the OTHER same-class debts named by earlier slices are still named", () => {
@@ -281,16 +293,21 @@ describe("§4 nothing raw survives on the discard path", () => {
    5 · NOTHING ELSE MOVED
    ────────────────────────────────────────────────────────────────────────── */
 describe("§5 everything this slice was told to preserve", () => {
-  it("finalize is byte-for-byte the behaviour it had, minus nothing", () => {
+  it("finalize keeps the parts PFR-DD1 protected, and lost only its transport", () => {
+    // RESTATED BY PFR-FD1. This pin read "finalize is byte-for-byte the behaviour it had, minus
+    // nothing", and it was true of PFR-DD1: that slice touched finalize only to write the tone it
+    // already rendered in. PFR-FD1 changed the TRANSPORT — the action answers, so the handler reads
+    // the answer — and nothing else. What this pin protected is therefore split in two: the parts
+    // that must not have moved (still asserted, unchanged), and the one part that had to
+    // (asserted in its new form, so the change is visible rather than merely absent).
     const f = finalizeHandler();
-    expect(f).toContain("await finalizeDirectReservation(props.reservationId); router.refresh();");
-    expect(f).toContain("catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setMsgTone(\"err\"); }");
-    expect(f, "the past-dated money-lock warning still fires").toContain("prices and costs will lock for editing right after finalizing");
+    expect(f, "the past-dated money-lock warning still fires")
+      .toContain("prices and costs will lock for editing right after finalizing");
     expect(f, "and the empty-draft confirmation is unchanged").toContain("This draft has no services yet.");
-    // The ONLY edit inside finalize is the explicit tone, which pins it to the colour it already
-    // rendered in. A reader should be able to see that this handler did not otherwise change.
-    expect(f.replace(' setMsgTone("err");', ""), "…and removing that one addition leaves the original")
-      .toContain("catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }");
+    expect(f, "the operational day still comes from the server prop").toContain("const today = props.today;");
+    expect(f, "it still refreshes on success…").toContain("router.refresh();");
+    expect(f, "…but only when the answer says so").toContain("if (r.done) { router.refresh(); return; }");
+    expect(f, "and busy is still cleared on every path").toContain("finally { setBusy(false); }");
   });
 
   it("PR #143's cancel path is exactly as PR #143 left it", () => {
@@ -306,17 +323,26 @@ describe("§5 everything this slice was told to preserve", () => {
       .not.toMatch(/setMsgTone\("warn"\)/);
   });
 
-  it("the OTHER two actions in directActions.ts are untouched", () => {
+  it("the OTHER actions in directActions.ts never grew a DISCARD outcome", () => {
+    // RESTATED BY PFR-FD1. This pin looped over create AND finalize asserting that both still threw
+    // and still revalidated the bare way. That was the right claim for PFR-DD1 — the point was that
+    // the discard slice had not leaked into its neighbours — but half of it has since been overtaken
+    // by PFR-FD1, which converted finalize on purpose. What was ALWAYS the load-bearing half is
+    // kept and still applies to both: neither of them may quietly start speaking the DISCARD
+    // vocabulary, because that would mean this slice's module had spread beyond its one button.
     const a = ACT();
     for (const sig of ["export async function createDirectReservation(",
       "export async function finalizeDirectReservation("]) {
       const f = body(a, sig);
-      expect(f, `${sig} still reports by throwing`).toContain("throw new Error");
-      expect(f, `${sig} still revalidates the bare way`).toContain("revalidatePath(");
-      expect(f, `${sig} must not have grown an outcome`).not.toContain("discardRefused");
+      expect(f, `${sig} must not have grown a discard outcome`).not.toContain("discardRefused");
+      expect(f, `${sig} must not reach the discard RPC`).not.toContain("discard_direct_draft_reservation");
+      expect(f, `${sig} must not delete anything`).not.toMatch(/\.delete\(/);
     }
+    expect(body(a, "export async function createDirectReservation("),
+      "create is untouched by BOTH slices — it still throws").toContain("throw new Error");
     expect(a, "createDirectReservation still returns the new id").toContain("Promise<string>");
-    expect(a, "finalize still returns nothing").toContain("finalizeDirectReservation(reservationId: string): Promise<void>");
+    expect(a, "and finalize now answers — PFR-FD1, deliberately")
+      .toContain("finalizeDirectReservation(reservationId: string): Promise<FinalizeDraftOutcome>");
   });
 
   it("no invoice, payment, document, hold or cost-line semantics rode along", () => {

@@ -268,25 +268,26 @@ describe("§3 no reservations screen reads a message off an error any more", () 
     expect([...LIST().matchAll(/catch\s*\(/g)], "exactly one catch binds its error").toHaveLength(1);
   });
 
-  it("HONEST LIMIT: ONE draft-bar handler still prints raw, and it is not this slice's", () => {
-    // RESTATED BY PFR-DD1, not deleted. When this pin was written it named TWO handlers —
-    // `finalize` and `discard` — as still printing raw, and it was right about both. Production
-    // smoke then hit `discard` for real: a stale second "Discard draft" produced Next's own
-    // `digest` page text in the bar, and the PFR-DD1 slice fixed that path. The prediction this
-    // pin made about `discard` — "it READS its sentence to decide whether to offer the Cancel
-    // exit" — is exactly what made the fix non-optional: the sentence stopped being sent, so the
-    // substring sniff had to become a typed `offerCancel` field or the refusal would have become
-    // a dead end. `finalize` is untouched and is now the LAST raw path on this bar.
+  it("THE LIMIT IS GONE: no draft-bar handler prints raw any more", () => {
+    // RESTATED TWICE, never deleted — and the history is the point.
+    //
+    // PFR-RS1 wrote this pin naming TWO handlers, `finalize` and `discard`, as still printing raw
+    // and out of its scope. It was right about both. PFR-DD1 then took `discard` after production
+    // smoke found Next's `digest` text in its box, and rewrote this pin to name `finalize` as the
+    // LAST raw path. PFR-FD1 has now taken `finalize` too, so the honest limit this pin recorded no
+    // longer exists and the assertion inverts one final time.
+    //
+    // What survives is the shape that made the pin worth writing: a POSITIVE, checkable claim
+    // about every handler on this bar, which fails the moment somebody adds a raw path back.
     const b = BAR();
-    expect(b, "finalize still prints its sentence raw — known, unfixed, out of scope")
-      .toMatch(/finalizeDirectReservation[\s\S]{0,160}setMsg\(e instanceof Error \? e\.message/);
-    expect(b, "…and discard no longer does — PFR-DD1 took it")
+    expect(b, "no handler reads what it caught").not.toMatch(/e instanceof Error \? e\.message/);
+    expect([...b.matchAll(/catch\s*\(/g)], "no catch on this bar binds its error").toHaveLength(0);
+    expect((b.match(/catch \{/g) ?? []).length, "…and all three still HAVE a catch").toBe(3);
+    expect(b, "the discard sniff PFR-DD1 removed has not come back")
       .not.toContain('if (m.includes("Cancel it instead")) setServerSaysData(true);');
-    expect(b, "the hint travels on the outcome now").toContain("if (r.offerCancel) setServerSaysData(true);");
-    // …and the cancel path, which IS this slice's, prints nothing raw.
-    const cancel = b.slice(b.indexOf("async function cancelDraft()"));
-    expect(cancel.slice(0, cancel.indexOf("return (")), "the cancel handler is clean")
-      .not.toMatch(/e instanceof Error \? e\.message/);
+    expect(b, "the hint travels on the outcome").toContain("if (r.offerCancel) setServerSaysData(true);");
+    expect(b, "and finalize reads a typed answer")
+      .toContain("finalizeDraftReaction(await finalizeDirectReservation(props.reservationId))");
   });
 
   it("neither SCREEN authors technical text of its own", () => {
@@ -338,16 +339,21 @@ describe("§3 no reservations screen reads a message off an error any more", () 
   });
 
   it("the draft bar's OTHER two handlers still call their own actions", () => {
-    // RESTATED BY PFR-DD1. This pin said "untouched" of both neighbours; that is now true of
-    // `finalize` only. `discard` was fixed by PFR-DD1 after production smoke found the digest
-    // text in its box — so what survives here is the part that still matters to THIS slice: both
-    // still call their own actions, and neither was folded into `setReservationStatus`.
+    // RESTATED BY PFR-DD1 and again by PFR-FD1. The original said "untouched" of both neighbours;
+    // both have since been converted by their own slices. The part that has always mattered to
+    // THIS slice is what remains: each neighbour still calls its OWN action and reads its OWN
+    // outcome module, and neither was folded into `setReservationStatus`. That is the claim which
+    // would catch a slice quietly widening this one's blast radius.
     const b = BAR();
-    expect(b).toContain("await finalizeDirectReservation(props.reservationId);");
+    expect(b).toContain("await finalizeDirectReservation(props.reservationId)");
     expect(b).toContain("await discardDirectDraft(props.reservationId)");
     expect(b, "discard reads its OWN outcome module, not this slice's")
       .toContain("discardDraftReaction(await discardDirectDraft(props.reservationId))");
+    expect(b, "and finalize reads ITS own, not this slice's either")
+      .toContain("finalizeDraftReaction(await finalizeDirectReservation(props.reservationId))");
     expect((b.match(/setReservationStatus\(/g) ?? []).length, "only cancelDraft uses the status action").toBe(1);
+    expect((b.match(/isReservationWriteOutcome\(/g) ?? []).length,
+      "…and only cancelDraft unwraps the status action's outcome by hand").toBe(1);
   });
 });
 

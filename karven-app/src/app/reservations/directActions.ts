@@ -21,6 +21,14 @@ import {
   type DiscardDraftOutcome, discardDiscarded, discardRefused, discardDraftFailure,
   DISCARD_NOT_PERMITTED, DISCARD_FINANCE_READ_ONLY,
 } from "@/lib/reservation/discardDraftOutcome";
+import { reservationSaved, reservationRefused } from "@/lib/reservation/reservationWriteOutcome";
+import {
+  type FinalizeDraftOutcome, finalizeWriteFailure,
+  FINALIZE_NOT_PERMITTED, FINALIZE_FINANCE_READ_ONLY, FINALIZE_READ_FAILED, FINALIZE_NOT_DIRECT,
+  FINALIZE_ALREADY_CANCELLED, FINALIZE_PARTNER_REQUIRED, FINALIZE_PARTNER_NOT_VISIBLE,
+  FINALIZE_DATES_REQUIRED, FINALIZE_DATES_ORDER, FINALIZE_PAX_REQUIRED, FINALIZE_SALE_CURRENCY,
+  FINALIZE_NOT_FOUND,
+} from "@/lib/reservation/finalizeDraftOutcome";
 import { cap, saleCcy } from "@/lib/validate";
 import { parseTenantConfig, fxForNewQuote } from "@/lib/settings/config";
 import { renderNumber } from "@/lib/settings/numbering";
@@ -144,24 +152,40 @@ export async function createDirectReservation(input: CreateDirectReservationInpu
  *  create form promised (partner present+visible, ISO dates ordered, pax >= 1, USD/EUR sale
  *  currency in the frozen snapshot). Idempotent for already-finalized reservations; the update
  *  is optimistically guarded with .eq(status,'draft') so a concurrent discard can never race
- *  a finalize into resurrecting anything. */
-export async function finalizeDirectReservation(reservationId: string): Promise<void> {
-  const { supabase, role } = await actionContext();
-  if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");
+ *  a finalize into resurrecting anything.
+ *
+ *  PFR-FD1 — IT ANSWERS NOW; IT DOES NOT THROW. This was the LAST raw path on the draft bar, and
+ *  the one PR #143 and PR #144 each named as the debt they were leaving. Every validation above
+ *  had a carefully authored sentence and threw it, which in a production build means the operator
+ *  never saw it: Next substitutes its own page text plus a `digest`. Eleven authored refusals were
+ *  being destroyed on the way out, and two `error.message`s were leaking raw on top.
+ *
+ *  Every exit is a RETURNED outcome now, over the SAME saved/refused/unconfirmed union the
+ *  reservations list uses. The sentences live in lib/reservation/finalizeDraftOutcome, where they
+ *  are executed by tests rather than read out of a "use server" file no test can import. The
+ *  VALIDATION ITSELF is untouched — same conditions, same order, same guard on the update. */
+export async function finalizeDirectReservation(reservationId: string): Promise<FinalizeDraftOutcome> {
+  const ctx = await safeActionContext();
+  if (!ctx) return reservationRefused(FINALIZE_NOT_PERMITTED);
+  const { supabase, role } = ctx;
+  if (role === "finance") return reservationRefused(FINALIZE_FINANCE_READ_ONLY);
 
   const { data: r, error } = await supabase.from("reservation")
     .select("id, quotation_id, status, partner_id, partner_name, start_date, end_date, expected_pax, snapshot")
     .eq("id", reservationId).single();
-  if (error) throw new Error(error.message);
-  if (!isDirectReservation(r)) throw new Error("Only direct reservations use draft finalization.");
+  // A READ cannot have written anything, so this is provably a refusal — and the driver's own
+  // sentence is classified, never forwarded.
+  if (error || !r) return reservationRefused(FINALIZE_READ_FAILED);
+  if (!isDirectReservation(r)) return reservationRefused(FINALIZE_NOT_DIRECT);
   // stale-tab parity with the discard RPC: a cancelled draft says so instead of no-opping
-  if (r.status === "cancelled") throw new Error("This reservation is already cancelled.");
-  if (r.status !== "draft") return; // already finalized — idempotent
+  if (r.status === "cancelled") return reservationRefused(FINALIZE_ALREADY_CANCELLED);
+  if (r.status !== "draft") return reservationSaved(); // already finalized — idempotent, and the
+  // bar's reaction to `saved` is the same refresh it always did on this path
 
   // PCL-01 — the booking must still name WHO it is for, in whichever shape its author was
   // allowed to use. A draft with neither a linked partner nor a typed company is not finalizable.
   if (!r.partner_id && !String(r.partner_name ?? "").trim())
-    throw new Error("A partner or company name is required — set it before finalizing.");
+    return reservationRefused(FINALIZE_PARTNER_REQUIRED);
   // The visibility re-read runs only for a role that can still SELECT the catalogue. It never
   // proved EXISTENCE — partner_id is a foreign key, so a non-null value on a row this actor is
   // already holding cannot dangle — it proved office scope, and reservation_select has applied
@@ -169,25 +193,29 @@ export async function finalizeDirectReservation(reservationId: string): Promise<
   // longer finalize a draft an Admin created, which is a break this slice must not introduce.
   if (r.partner_id && canLinkPartner(role)) {
     const { data: partner } = await supabase.from("partner").select("id").eq("id", r.partner_id).single();
-    if (!partner) throw new Error("Partner not found or not visible.");
+    if (!partner) return reservationRefused(FINALIZE_PARTNER_NOT_VISIBLE);
   }
   const s = String(r.start_date ?? ""), e = String(r.end_date ?? "");
-  if (!ISO_DATE.test(s) || !ISO_DATE.test(e)) throw new Error("Start and end dates are required (YYYY-MM-DD).");
-  if (e < s) throw new Error("End date must not be before the start date.");
+  if (!ISO_DATE.test(s) || !ISO_DATE.test(e)) return reservationRefused(FINALIZE_DATES_REQUIRED);
+  if (e < s) return reservationRefused(FINALIZE_DATES_ORDER);
   const pax = Number(r.expected_pax);
-  if (!Number.isFinite(pax) || pax < 1) throw new Error("Pax must be at least 1.");
+  if (!Number.isFinite(pax) || pax < 1) return reservationRefused(FINALIZE_PAX_REQUIRED);
   const sc = (r.snapshot as { saleCurrency?: string } | null)?.saleCurrency;
-  if (sc !== "USD" && sc !== "EUR") throw new Error("Sale currency must be USD or EUR.");
+  if (sc !== "USD" && sc !== "EUR") return reservationRefused(FINALIZE_SALE_CURRENCY);
 
   const { data: upd, error: e2 } = await supabase.from("reservation")
     .update({ status: "option", updated_at: new Date().toISOString() })
     .eq("id", reservationId).eq("status", "draft")
     .select("id");
-  if (e2) throw new Error(e2.message);
-  if (!upd?.length) throw new Error("Not found or not permitted.");
+  // The ONE place here that cannot prove what happened: a driver error with no code may mean the
+  // update landed and the answer was lost. `finalizeWriteFailure` is the pure, executed rule.
+  if (e2) return finalizeWriteFailure(e2);
+  if (!upd?.length) return reservationRefused(FINALIZE_NOT_FOUND);
 
-  revalidatePath("/reservations");
-  revalidatePath(`/reservations/${reservationId}`);
+  // The status change is committed. A revalidate that throws past this point would turn a
+  // completed finalize into an error message, so it cannot be allowed to escape.
+  safeRevalidate("/reservations", `/reservations/${reservationId}`);
+  return reservationSaved();
 }
 
 /** Permanently discard a DIRECT draft. The ONLY delete path in the app — table-level DELETE

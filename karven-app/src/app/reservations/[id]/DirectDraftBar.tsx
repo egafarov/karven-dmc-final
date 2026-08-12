@@ -19,6 +19,7 @@ import { finalizeDirectReservation, discardDirectDraft } from "../directActions"
 import { setReservationStatus } from "../../quote/actions";
 import { isReservationWriteOutcome, RESERVATION_ACTION_UNCONFIRMED } from "@/lib/reservation/reservationWriteOutcome";
 import { discardDraftReaction, DISCARD_ACTION_UNCONFIRMED } from "@/lib/reservation/discardDraftOutcome";
+import { finalizeDraftReaction, FINALIZE_ACTION_UNCONFIRMED } from "@/lib/reservation/finalizeDraftOutcome";
 import { type ScreenTone } from "@/lib/ui/saveOutcome";
 
 export default function DirectDraftBar(props: {
@@ -35,9 +36,10 @@ export default function DirectDraftBar(props: {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // PFR-DD1 — the box had exactly one colour, red, which is a CLAIM: "the server decided against
-  // you". For a discard whose answer never came back that claim is false, and amber is the only
-  // honest one. It defaults to "err" and the two out-of-scope handlers below set it explicitly to
-  // "err", so nothing but the discard path renders any differently than it did before this slice.
+  // you". For an answer that never came back that claim is false, and amber is the only honest
+  // one. PFR-FD1 brought `finalize` under the same rule; `cancelDraft` still writes "err" on every
+  // path, which is exactly the colour it rendered in before either slice — named debt, not an
+  // oversight, and pinned as such.
   const [msgTone, setMsgTone] = useState<ScreenTone>("err");
   const [serverSaysData, setServerSaysData] = useState(false);
   const showCancel = props.hasData || serverSaysData;
@@ -59,8 +61,18 @@ export default function DirectDraftBar(props: {
       : `This draft has no services yet. Finalize reservation ${props.code} anyway? It can no longer be discarded afterwards.${pastLock}`;
     if (!window.confirm(q)) return;
     setBusy(true); setMsg(null);
-    try { await finalizeDirectReservation(props.reservationId); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); setMsgTone("err"); }
+    // PFR-FD1 — `finalizeDirectReservation` ANSWERS now instead of throwing. This handler had to
+    // change or it would have become a SILENT SUCCESS: every refusal would have resolved normally,
+    // the catch would never have fired, and the bar would have refreshed as though a draft with no
+    // partner, no dates or no pax had just been finalized.
+    //
+    // The catch survives for a request that never reached — or never left — the server, and no
+    // longer reads the error it caught: `e.message` is where the production `digest` text arrived.
+    try {
+      const r = finalizeDraftReaction(await finalizeDirectReservation(props.reservationId));
+      if (r.done) { router.refresh(); return; }
+      setMsg(r.message); setMsgTone(r.tone);
+    } catch { setMsg(FINALIZE_ACTION_UNCONFIRMED); setMsgTone("warn"); }
     finally { setBusy(false); }
   }
 

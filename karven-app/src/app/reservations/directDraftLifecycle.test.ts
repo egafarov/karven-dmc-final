@@ -38,6 +38,8 @@ const statusLib = read("../../lib/quote/status.ts");
 const phaseLib = read("../../lib/reservation/phase.ts");
 /** PFR-DD1 — where the discard's Cancel-exit coupling moved to. */
 const discardOutcome = read("../../lib/reservation/discardDraftOutcome.ts");
+/** PFR-FD1 — where finalize's eleven authored refusals moved to. */
+const finalizeOutcome = read("../../lib/reservation/finalizeDraftOutcome.ts");
 const cockpitLib = read("../../lib/reservation/cockpit.ts");
 const voucherDoc = read("./[id]/voucher/page.tsx");
 const finalItinDoc = read("./[id]/final-itinerary/page.tsx");
@@ -79,16 +81,33 @@ describe("create + finalize — draft first, validated finalize second", () => {
     // Supervisor/Regular type the company. The sentence was widened to say both, and the check
     // below is the same check it always was — one of the two must be present.
     expect(directActions).toContain('if (!r.partner_id && !String(r.partner_name ?? "").trim())');
-    expect(directActions).toContain("A partner or company name is required — set it before finalizing.");
-    expect(directActions).toContain("Pax must be at least 1.");
-    expect(directActions).toContain("Sale currency must be USD or EUR.");
     expect(directActions).toContain('.update({ status: "option", updated_at: new Date().toISOString() })');
     expect(directActions).toContain('.eq("id", reservationId).eq("status", "draft")');
-    expect(directActions).toContain('if (!upd?.length) throw new Error("Not found or not permitted.");'); // zero-rows race → loud
     expect(directActions).toContain("if (!isDirectReservation(r))"); // single-source discriminator
-    expect(directActions).toContain('if (role === "finance") throw new Error("Finance is read-only for reservation authoring.");');
+    // RESTATED BY PFR-FD1. Five of this pin's assertions quoted the finalize SENTENCES and the
+    // `throw new Error(...)` that carried them — "A partner or company name is required…",
+    // "Sale currency must be USD or EUR.", the zero-rows "Not found or not permitted.", the
+    // finance block and the cancelled-draft block. Those sentences never reached an operator in
+    // production: a THROWN sentence is replaced by Next with its page text plus a `digest`, so
+    // eleven carefully written refusals were being destroyed on the way out. They are re-homed in
+    // lib/reservation/finalizeDraftOutcome, where they are RETURNED — and where a test can execute
+    // them instead of matching them as strings.
+    //
+    // The CONDITIONS above are untouched and still pinned here; what follows pins that each one
+    // now answers, and that the answer carries the sentence this pin used to quote.
+    expect(directActions).toContain("if (!upd?.length) return reservationRefused(FINALIZE_NOT_FOUND);"); // zero-rows race → answered
+    expect(directActions).toContain('if (role === "finance") return reservationRefused(FINALIZE_FINANCE_READ_ONLY);');
     // stale-tab parity with the discard RPC: cancelled says so instead of silently no-opping
-    expect(directActions).toContain('if (r.status === "cancelled") throw new Error("This reservation is already cancelled.");');
+    expect(directActions).toContain('if (r.status === "cancelled") return reservationRefused(FINALIZE_ALREADY_CANCELLED);');
+    expect(directActions).toContain("return reservationRefused(FINALIZE_PARTNER_REQUIRED);");
+    expect(directActions).toContain('if (sc !== "USD" && sc !== "EUR") return reservationRefused(FINALIZE_SALE_CURRENCY);');
+    expect(directActions).toContain("if (!Number.isFinite(pax) || pax < 1) return reservationRefused(FINALIZE_PAX_REQUIRED);");
+    // …and the sentences themselves still say what they always said, in their new home.
+    expect(finalizeOutcome).toContain("A partner or company name is required before this draft can be finalized.");
+    expect(finalizeOutcome).toContain("must be USD or EUR");
+    expect(finalizeOutcome).toContain("This reservation is already cancelled, so it cannot be finalized.");
+    // The identical create-form sentences are NOT finalize's and stay where they are.
+    expect(directActions, "createDirectReservation still throws its own copies").toContain("Pax must be at least 1.");
   });
 });
 
