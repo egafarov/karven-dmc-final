@@ -129,14 +129,20 @@ const QUOTATION_ACTIONS = [
  *  inventory above cannot be read as "app/quote/actions.ts is clean" — it is not.
  *
  *  PFR-RS1 — this list is one shorter than it was. `setReservationStatus` was the other entry, and
- *  the Reservations slice took it; `deleteTemplate` and its Templates screen are what remain. */
-const OUT_OF_SCOPE = ["deleteTemplate"] as const;
+ *  the Reservations slice took it; `deleteTemplate` and its Templates screen are what remain.
+ *
+ *  PFR-TPL1 — and now it is EMPTY. The Templates slice took `deleteTemplate`, so both of the debts
+ *  PR #142 recorded here have been paid. The list stays, rather than being deleted along with its
+ *  last row, because an empty debt list and no debt list are different claims: this one says the
+ *  question was asked. */
+const OUT_OF_SCOPE = [] as const;
 
 /** PFR-RS1 — actions in this file that belong to ANOTHER screen but have since been fixed by that
  *  screen's own slice. They are listed so §1's completeness check stays total, and so nobody reads
  *  their absence from OUT_OF_SCOPE as "PFR-AH4 covered them". */
 const FIXED_ELSEWHERE = [
   { fn: "setReservationStatus", screen: "/reservations", slice: "PFR-RS1", transport: "returns" },
+  { fn: "deleteTemplate", screen: "/templates", slice: "PFR-TPL1", transport: "returns" },
 ] as const;
 
 describe("§1 the inventory is complete, and it is honest about what it does not cover", () => {
@@ -166,8 +172,10 @@ describe("§1 the inventory is complete, and it is honest about what it does not
     // this pin was recording, so it is inverted rather than deleted.
     expect(a, "…and its reservation twin is gone too, since PFR-RS1")
       .not.toContain("Invalid reservation transition");
-    // `Not found or not permitted.` still exists — in setReservationStatus and deleteTemplate,
-    // which this slice does not own. It must NOT exist in any quotation-screen action.
+    // `Not found or not permitted.` used to survive in setReservationStatus and deleteTemplate,
+    // neither of which this slice owns. PFR-RS1 and PFR-TPL1 removed both, so the bare sentence is
+    // now gone from the file entirely — but the loop below is kept as written, because what it
+    // guards is that no QUOTATION-screen action reintroduces it.
     for (const { fn } of QUOTATION_ACTIONS) {
       const b = body(a, `export async function ${fn}(`);
       expect(b, `${fn} must not throw the bare not-found sentence`).not.toContain('throw new Error("Not found or not permitted.")');
@@ -180,10 +188,19 @@ describe("§1 the inventory is complete, and it is honest about what it does not
     expect(A()).toContain('} from "@/lib/quote/quotationWriteOutcome";');
   });
 
-  it("KNOWN DEBT, named rather than hidden: the out-of-scope action still throws raw", () => {
-    // If a later slice fixes it, this pin fails and must be updated — which is the point, and it
-    // is exactly what PFR-RS1 did to the other entry. It is here so nobody reads §1 as a claim
-    // that the whole file is clean.
+  it("the out-of-scope debt list is EMPTY, and still guarded if it ever refills", () => {
+    // PFR-TPL1 ADDENDUM / MINOR-2. This test used to be titled "the out-of-scope action still
+    // throws raw" and consisted of nothing but the loop below. Once PFR-TPL1 emptied
+    // OUT_OF_SCOPE the loop ran ZERO times, so the test asserted nothing at all while still
+    // reading, in the run output, like a guarantee that the debt was being checked. A vacuous
+    // test is worse than no test: it occupies the place where a real one would go, and it goes
+    // green for the rest of the project's life.
+    //
+    // The empty list is asserted DIRECTLY now — that is the fact worth recording, and it fails
+    // the moment somebody adds an entry without also fixing it. The loop is KEPT beneath it,
+    // unchanged, so a future entry is really checked rather than merely counted.
+    expect(OUT_OF_SCOPE, "both debts PR #142 named are paid — PFR-RS1 and PFR-TPL1")
+      .toHaveLength(0);
     for (const fn of OUT_OF_SCOPE) {
       const b = body(A(), `export async function ${fn}(`);
       expect(b, `${fn} is still unfixed debt on another screen`).toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
