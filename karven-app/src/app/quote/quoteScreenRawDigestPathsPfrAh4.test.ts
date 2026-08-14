@@ -188,10 +188,19 @@ describe("§1 the inventory is complete, and it is honest about what it does not
     expect(A()).toContain('} from "@/lib/quote/quotationWriteOutcome";');
   });
 
-  it("KNOWN DEBT, named rather than hidden: the out-of-scope action still throws raw", () => {
-    // If a later slice fixes it, this pin fails and must be updated — which is the point, and it
-    // is exactly what PFR-RS1 did to the other entry. It is here so nobody reads §1 as a claim
-    // that the whole file is clean.
+  it("the out-of-scope debt list is EMPTY, and still guarded if it ever refills", () => {
+    // PFR-TPL1 ADDENDUM / MINOR-2. This test used to be titled "the out-of-scope action still
+    // throws raw" and consisted of nothing but the loop below. Once PFR-TPL1 emptied
+    // OUT_OF_SCOPE the loop ran ZERO times, so the test asserted nothing at all while still
+    // reading, in the run output, like a guarantee that the debt was being checked. A vacuous
+    // test is worse than no test: it occupies the place where a real one would go, and it goes
+    // green for the rest of the project's life.
+    //
+    // The empty list is asserted DIRECTLY now — that is the fact worth recording, and it fails
+    // the moment somebody adds an entry without also fixing it. The loop is KEPT beneath it,
+    // unchanged, so a future entry is really checked rather than merely counted.
+    expect(OUT_OF_SCOPE, "both debts PR #142 named are paid — PFR-RS1 and PFR-TPL1")
+      .toHaveLength(0);
     for (const fn of OUT_OF_SCOPE) {
       const b = body(A(), `export async function ${fn}(`);
       expect(b, `${fn} is still unfixed debt on another screen`).toMatch(/throw new Error\(\s*\w+\.message\s*\)/);

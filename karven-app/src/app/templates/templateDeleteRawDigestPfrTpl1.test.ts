@@ -116,6 +116,23 @@ describe("§1 the action ANSWERS — no throw, no echoed driver text", () => {
       .toBeLessThan(b.indexOf("return templateDeleted()"));
   });
 
+  it("ONE sentence answers both zero-row causes — the action cannot become a probe", () => {
+    // ADDENDUM / MINOR-1, the server half. The sentence itself is guarded in the module's test;
+    // what is guarded here is that the ACTION never learns to tell the two causes apart. A
+    // zero-row delete means either the row is gone or RLS hides another office's row, and there
+    // is exactly ONE branch and ONE sentence for both. A separate existence probe — a `select`
+    // before the delete, a `count`, a `maybeSingle` — would let the screen answer "it exists but
+    // is not yours", which is the leak this sentence exists to prevent.
+    const b = del();
+    expect((b.match(/TEMPLATE_ALREADY_GONE/g) ?? []).length, "one zero-row sentence only").toBe(1);
+    expect(b, "and the not-permitted sentence is NOT reused for a hidden row")
+      .not.toMatch(/!data\?\.length\)[^\n]*TEMPLATE_NOT_PERMITTED/);
+    expect(b, "no existence probe before the delete").not.toMatch(/\.(maybeSingle|single|count)\(/);
+    // The one read it does perform is the delete's own RETURNING clause, not a lookup.
+    expect((b.match(/\.select\(/g) ?? []).length, "one select, and it is the delete's own").toBe(1);
+    expect(b).toMatch(/\.delete\(\)[^\n]*\.select\("id"\)/);
+  });
+
   it("WHAT IT DELETES IS UNCHANGED — same table, same single filter, no new scope", () => {
     // This slice owns the REPORT. If it also changed the reach of the statement it would be a
     // security change wearing a bug fix's clothes, so the statement is pinned verbatim.

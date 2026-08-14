@@ -110,6 +110,25 @@ describe("§2 no sentence this module can print carries database or framework te
     }
   });
 
+  it("THE ANTI-PROBE SENTENCE KEEPS BOTH CAUSES — it must never collapse to one", () => {
+    // ADDENDUM / MINOR-1. `TEMPLATE_ALREADY_GONE` is the answer to a zero-row delete, and a
+    // zero-row delete has TWO indistinguishable causes: the row is gone, or RLS hides it because
+    // it belongs to another office. Saying only "already deleted" would confirm that no such
+    // template exists; saying only "not yours" would confirm that it DOES exist and belongs to
+    // someone else. Either half alone turns this screen's delete button into a probe for the
+    // existence of other offices' templates — and the sentence would still have passed every
+    // other test in this file, because it would still be long, punctuated, and name a next move.
+    // So both halves are pinned by name, and so is the disjunction that keeps them undecided.
+    expect(TEMPLATE_ALREADY_GONE, "the gone half").toContain("was already deleted");
+    expect(TEMPLATE_ALREADY_GONE, "the not-yours half").toContain("not yours to delete");
+    expect(TEMPLATE_ALREADY_GONE, "…and neither is asserted over the other")
+      .toContain("already deleted, or it is not yours to delete");
+    // It must not resolve the ambiguity from the other direction either, by claiming the record
+    // does or does not exist.
+    for (const tell of ["does not exist", "no such template", "was never", "belongs to"])
+      expect(TEMPLATE_ALREADY_GONE.toLowerCase(), `"${tell}" would answer the probe`).not.toContain(tell);
+  });
+
   it("the in-use sentence explains itself and promises no control that does not exist", () => {
     // The whole value of this one is the REASON. Without it, the template an operator uses most is
     // also the one that silently refuses to go away.
@@ -129,6 +148,21 @@ describe("§3 the classifier reads the CODE, and only the code", () => {
   it("a foreign-key violation is the IN-USE refusal, not the generic one", () => {
     expect(FK_VIOLATION_CODE).toBe("23503");
     expect(deleteTemplateFailure({ code: "23503" })).toEqual({ kind: "refused", message: TEMPLATE_IN_USE });
+  });
+
+  it("the code is TRIMMED, so a padded one still finds its authored sentence", () => {
+    // ADDENDUM / NIT-1. `.trim()` in the classifier is deliberate, not decoration: supabase-js has
+    // no contract that forbids whitespace around a code, and an untrimmed " 23503 " would fall
+    // through to the generic refusal — the operator would lose the one sentence that explains why
+    // their most-used template will not go away. Pinned so nobody removes the trim as noise.
+    for (const padded of [" 23503", "23503 ", " 23503 ", "\t23503\n"])
+      expect(deleteTemplateFailure({ code: padded }), JSON.stringify(padded))
+        .toEqual({ kind: "refused", message: TEMPLATE_IN_USE });
+    // …and the trim does not invent an answer out of blank space: whitespace alone is still no
+    // answer at all, which must stay amber.
+    for (const blank of [" ", "\t", "\n"])
+      expect(deleteTemplateFailure({ code: blank }), JSON.stringify(blank))
+        .toEqual({ kind: "unconfirmed", message: TEMPLATE_DELETE_UNCONFIRMED });
   });
 
   it("any OTHER coded answer is a decision, so nothing was deleted", () => {
