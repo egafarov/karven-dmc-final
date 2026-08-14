@@ -315,17 +315,20 @@ describe("§5 everything this slice was told to preserve", () => {
     expect(f, "and busy is still cleared on every path").toContain("finally { setBusy(false); }");
   });
 
-  it("PR #143's cancel path is exactly as PR #143 left it", () => {
+  it("the cancel path is no longer the untoned one — PFR-DD2 paid the debt this pin named", () => {
     const c = cancelHandler();
-    expect(c).toContain('const out = await setReservationStatus(props.reservationId, "cancelled");');
-    expect(c).toContain('if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }');
-    expect(c, "it still only refreshes when the answer was `saved`").toMatch(/out\.kind !== "saved"[\s\S]{0,120}router\.refresh\(\);/);
-    expect(c).toContain("catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone(\"err\"); }");
-    // HONEST LIMIT, restated rather than dropped: PR #143's own ticket forbade touching this bar's
-    // tone, so `cancelDraft` renders its `unconfirmed` in red — a colour that claims a decision the
-    // server never made. This slice fixes the tone only on the path it owns and names the rest.
-    expect(c, "the cancel path's lost answer is still red — named debt, not an oversight")
-      .not.toMatch(/setMsgTone\("warn"\)/);
+    // PFR-DD2 INVERTED. The honest limit recorded here was: "`cancelDraft` renders its
+    // `unconfirmed` in red — a colour that claims a decision the server never made. This slice
+    // fixes the tone only on the path it owns and names the rest." It was written as
+    // `not.toMatch(/setMsgTone\("warn"\)/)` precisely so that paying the debt would break it, and
+    // the PFR-DD2 slice did. The pin is inverted rather than deleted: what it protected — that
+    // PFR-DD1 did not quietly widen into a neighbour's handler — is still asserted below.
+    expect(c, "the lost answer is amber now").toMatch(/setMsgTone\("warn"\)/);
+    expect(c, "and it still refreshes only on a real success").toContain("if (r.done) { router.refresh(); return; }");
+    expect(c, "cancel still calls the status action, not this slice's RPC")
+      .toContain('setReservationStatus(props.reservationId, "cancelled")');
+    expect(c, "and it never borrowed the DISCARD vocabulary this file owns").not.toContain("DISCARD_");
+    expect(c).not.toContain("discardDraftReaction");
   });
 
   it("the OTHER actions in directActions.ts never grew a DISCARD outcome", () => {

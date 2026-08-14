@@ -235,6 +235,28 @@ describe("§5 no sentence this module can print carries database or framework te
     }
   });
 
+  it("THE ANTI-PROBE SENTENCE KEEPS BOTH CAUSES — it must never collapse to one", () => {
+    // PFR-DD2. A mutation run on this slice found the hole: `DISCARD_ALREADY_GONE` could be cut
+    // down to "This draft was already deleted." and every test in this file still passed — it
+    // would still be long, punctuated, free of database text and still say "nothing was deleted".
+    //
+    // That collapse matters. 0074's RPC deliberately raises ONE sentence for two different facts:
+    // the row is gone, or it exists and this operator may not see it. Saying only "already
+    // deleted" confirms that no such reservation exists; saying only "not yours" confirms that it
+    // DOES exist and belongs to someone else. Either half alone turns Discard draft into a probe
+    // for other offices' bookings. Both halves and the disjunction that keeps them undecided are
+    // pinned here, and PR #148 pinned the identical property on the Templates screen's twin.
+    expect(DISCARD_ALREADY_GONE, "the gone half").toContain("was already deleted");
+    expect(DISCARD_ALREADY_GONE, "the not-yours half").toContain("not yours to delete");
+    expect(DISCARD_ALREADY_GONE, "…and neither is asserted over the other")
+      .toContain("already deleted, or it is not yours to delete");
+    for (const tell of ["does not exist", "no such", "was never", "belongs to"])
+      expect(DISCARD_ALREADY_GONE.toLowerCase(), `"${tell}" would answer the probe`).not.toContain(tell);
+    // The RPC really does answer both with one raised sentence — the property this pin protects
+    // is worthless if the server ever starts distinguishing them.
+    expect(DISCARD_RPC_SENTENCES).toContain("Not found or not permitted.");
+  });
+
   it("every refusal says nothing was deleted; the two unconfirmed ones deliberately do not", () => {
     for (const s of [DISCARD_NOT_PERMITTED, DISCARD_FINANCE_READ_ONLY, DISCARD_ALREADY_GONE,
       DISCARD_FINALIZED, DISCARD_QUOTE_BASED, DISCARD_HAS_DATA, DISCARD_REFUSED])
