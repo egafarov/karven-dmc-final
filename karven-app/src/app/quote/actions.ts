@@ -37,6 +37,14 @@ import {
   reservationTransitionRefusedText, RESERVATION_NOT_PERMITTED, RESERVATION_READ_FAILED,
   RESERVATION_NOT_FOUND, RESERVATION_WRITE_REFUSED, RESERVATION_WRITE_UNCONFIRMED,
 } from "@/lib/reservation/reservationWriteOutcome";
+// PFR-TPL1 — the Templates screen learned the same three answers, and with them the LAST raw path
+// PR #142 named. A fifth sibling module rather than a reuse: its header says why, and why the
+// generalisation those headers keep promising is now overdue debt rather than a drive-by edit
+// inside a slice whose scope is one broken button.
+import {
+  type DeleteTemplateOutcome, templateDeleted, templateDeleteRefused, deleteTemplateFailure,
+  TEMPLATE_NOT_PERMITTED, TEMPLATE_ALREADY_GONE,
+} from "@/lib/template/deleteTemplateOutcome";
 import { assertCanApproveSaleRanges, stampSaleRangesApproval } from "@/lib/quote/saleRanges";
 import { applyPicksToSnapshot, staysHaveAlts, type StayOptionsLite } from "@/lib/quote/hotelOptions";
 import { buildTruthOnConvert } from "@/lib/reservation/truth";
@@ -613,12 +621,32 @@ export async function recalcTemplate(templateId: string, input: { snapshot: unkn
   revalidatePath(`/templates/${templateId}`);
   return nextVer;
 }
-export async function deleteTemplate(id: string): Promise<void> {
-  const { supabase } = await actionContext();
+/** PFR-TPL1 — the last of the two same-class debts PR #142 named, and the same cure the four
+ *  slices before it applied: every answer is RETURNED, because a sentence THROWN from a server
+ *  action is replaced in a production build by Next's generic page text plus a `digest`.
+ *
+ *  NOTHING ABOUT WHAT THIS DELETES CHANGES. Same table, same single `eq("id", id)`, same
+ *  `select("id")` so the row count is still the proof, same one revalidate target. RLS is still
+ *  the only thing deciding whose template this is — the action adds no filter of its own and takes
+ *  none away. Only the REPORT is different, plus two wrappers the file already owns:
+ *  `safeActionContext` turns a signed-out session into a decision instead of a throw, and
+ *  `safeRevalidate` stops a failed list refresh from reporting a completed deletion as a failure.
+ *
+ *  The DELETE can be refused by the database for a reason no sentence in this app had ever
+ *  authored: 0049's `quotation.template_id` reference has no `on delete cascade`, so a template
+ *  that has been used raises SQLSTATE 23503. `deleteTemplateFailure` reads that CODE — never the
+ *  message, which names the constraint and the table. */
+export async function deleteTemplate(id: string): Promise<DeleteTemplateOutcome> {
+  const ctx = await safeActionContext();
+  if (!ctx) return templateDeleteRefused(TEMPLATE_NOT_PERMITTED);
+  const { supabase } = ctx;
   const { data, error } = await supabase.from("program_template").delete().eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
-  revalidatePath("/templates");
+  if (error) return deleteTemplateFailure(error);
+  // Zero rows from a SUCCESSFUL delete means the row is already gone or RLS hides it — a decision,
+  // and the one case that must never be reported as a deletion.
+  if (!data?.length) return templateDeleteRefused(TEMPLATE_ALREADY_GONE);
+  safeRevalidate("/templates");
+  return templateDeleted();
 }
 
 /** PFR-RS1 — every answer is RETURNED, the same cure PFR-AH4 applied to the two quotation-list

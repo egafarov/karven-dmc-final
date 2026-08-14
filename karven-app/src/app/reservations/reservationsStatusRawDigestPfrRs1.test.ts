@@ -102,11 +102,18 @@ const LIST_MUTATIONS = [
   { call: "createInvoiceForReservation(id)", transport: "sanitised-text" },
 ] as const;
 
-/** Named, unfixed, and NOT this slice's: PR #142 left two same-class debts behind and this slice
- *  takes one of them. If a later slice fixes the Templates screen, the pin below fails and this
- *  entry must go — which is exactly what happened to `setReservationStatus` here. */
-const STILL_OWED = [
-  { fn: "deleteTemplate", screen: "/templates", slice: "not yet" },
+/** PR #142 left two same-class debts behind; this slice took one of them. The other one, named
+ *  here rather than hidden, was `deleteTemplate` on the Templates screen.
+ *
+ *  PFR-TPL1 — it is no longer owed. The comment that stood here said "if a later slice fixes the
+ *  Templates screen, the pin below fails and this entry must go", and that is exactly what
+ *  happened, so the entry moved rather than vanished: the list is empty and the row it used to
+ *  hold is recorded below with the slice that paid it. Keeping both lists means the inventory
+ *  still cannot be read as "app/quote/actions.ts was always clean" — it was not. */
+const STILL_OWED = [] as const;
+
+const FIXED_ELSEWHERE = [
+  { fn: "deleteTemplate", screen: "/templates", slice: "PFR-TPL1", transport: "returns" },
 ] as const;
 
 describe("§1 the inventory covers the reservations list, and says what it does not", () => {
@@ -137,12 +144,20 @@ describe("§1 the inventory covers the reservations list, and says what it does 
     expect(status()).not.toContain("error.message");
   });
 
-  it("KNOWN DEBT, named rather than hidden: the Templates action still throws raw", () => {
-    for (const { fn } of STILL_OWED) {
+  it("the debt this slice named is now PAID, and still named rather than erased", () => {
+    // PFR-TPL1 INVERTED. This used to walk STILL_OWED and assert each entry still threw a bare
+    // `.message`, so that fixing one would break the pin rather than let a stale claim stand. It
+    // broke, as designed. What replaces it is the stronger fact plus the SAME protection: nothing
+    // in this file is owed any more, and every action that was on the list must now answer.
+    expect(STILL_OWED, "PR #142's debt list is empty").toHaveLength(0);
+    for (const { fn, transport } of FIXED_ELSEWHERE) {
       const b = body(A(), `export async function ${fn}(`);
-      expect(b, `${fn} is still unfixed debt on the Templates screen`).toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+      expect(transport, `${fn} is recorded as answering`).toBe("returns");
+      expect(b, `${fn} no longer throws a bare .message`).not.toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+      expect(b, `${fn} answers instead`).toContain("return template");
     }
-    expect(STILL_OWED.map((s) => s.fn), "and this slice did not touch it").toEqual(["deleteTemplate"]);
+    expect(FIXED_ELSEWHERE.map((s) => s.fn), "and this slice still did not touch it")
+      .toEqual(["deleteTemplate"]);
   });
 });
 

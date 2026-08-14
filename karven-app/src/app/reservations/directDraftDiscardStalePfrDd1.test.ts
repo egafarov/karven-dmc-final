@@ -143,12 +143,17 @@ describe("§1 the inventory is complete and honest", () => {
   });
 
   it("and the OTHER same-class debts named by earlier slices are still named", () => {
-    // PR #142 named two; PR #143 took one of them. `deleteTemplate` on the Templates screen is
-    // still the other, and this slice does not touch it either.
+    // PFR-TPL1 INVERTED, with the reason named. PR #142 named two debts; PR #143 took one, and
+    // this pin recorded that the other — `deleteTemplate` on the Templates screen — was still
+    // throwing. It was written to fail the moment somebody fixed it, and the PFR-TPL1 slice did.
+    // Inverted rather than deleted, because "PFR-DD1 did not touch it" is still the claim this
+    // file is entitled to make; what changed is who eventually did.
     const del = body(code(RAW("app/quote/actions.ts")), "export async function deleteTemplate(");
-    expect(del, "deleteTemplate still reports by throwing — out of scope here too")
-      .toContain("throw new Error");
-    expect(del, "…and it still has no outcome union of its own").not.toMatch(/return (quotation|discard)/);
+    expect(del, "deleteTemplate answers now, since PFR-TPL1")
+      .not.toContain("throw new Error");
+    expect(del, "…over its OWN union, not the discard one this slice owns")
+      .toContain("templateDeleteRefused(");
+    expect(del, "…and it never returns a discard outcome").not.toMatch(/return (quotation|discard)/);
   });
 });
 

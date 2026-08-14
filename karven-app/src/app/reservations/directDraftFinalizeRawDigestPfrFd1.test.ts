@@ -116,12 +116,15 @@ describe("§1 the inventory is complete and honest", () => {
   });
 
   it("NO raw-message debt is claimed fixed outside this slice", () => {
-    // `deleteTemplate` on the Templates screen is the last of the two same-class debts PR #142
-    // named, and it is untouched here. Asserted POSITIVELY so that fixing it later breaks this pin
-    // instead of leaving a stale claim behind.
+    // PFR-TPL1 INVERTED, with the reason named. This pin asserted POSITIVELY that `deleteTemplate`
+    // was still throwing, precisely so that fixing it later would break the pin instead of leaving
+    // a stale claim behind. That is what happened — the PFR-TPL1 slice converted it — so the pin
+    // is inverted rather than deleted, and it still says what this file is entitled to say: the
+    // Templates screen was not fixed HERE.
     const del = body(code(RAW("app/quote/actions.ts")), "export async function deleteTemplate(");
-    expect(del, "deleteTemplate still reports by throwing — out of scope").toContain("throw new Error");
-    expect(del, "…and still has no outcome union of its own").not.toMatch(/return (quotation|discard|reservation)/);
+    expect(del, "deleteTemplate answers now, since PFR-TPL1").not.toContain("throw new Error");
+    expect(del, "…over its OWN union").toContain("templateDeleteRefused(");
+    expect(del, "…and never over one of the reservation unions").not.toMatch(/return (quotation|discard|reservation)/);
   });
 });
 

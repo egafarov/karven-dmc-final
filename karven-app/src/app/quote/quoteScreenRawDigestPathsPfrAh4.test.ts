@@ -129,14 +129,20 @@ const QUOTATION_ACTIONS = [
  *  inventory above cannot be read as "app/quote/actions.ts is clean" — it is not.
  *
  *  PFR-RS1 — this list is one shorter than it was. `setReservationStatus` was the other entry, and
- *  the Reservations slice took it; `deleteTemplate` and its Templates screen are what remain. */
-const OUT_OF_SCOPE = ["deleteTemplate"] as const;
+ *  the Reservations slice took it; `deleteTemplate` and its Templates screen are what remain.
+ *
+ *  PFR-TPL1 — and now it is EMPTY. The Templates slice took `deleteTemplate`, so both of the debts
+ *  PR #142 recorded here have been paid. The list stays, rather than being deleted along with its
+ *  last row, because an empty debt list and no debt list are different claims: this one says the
+ *  question was asked. */
+const OUT_OF_SCOPE = [] as const;
 
 /** PFR-RS1 — actions in this file that belong to ANOTHER screen but have since been fixed by that
  *  screen's own slice. They are listed so §1's completeness check stays total, and so nobody reads
  *  their absence from OUT_OF_SCOPE as "PFR-AH4 covered them". */
 const FIXED_ELSEWHERE = [
   { fn: "setReservationStatus", screen: "/reservations", slice: "PFR-RS1", transport: "returns" },
+  { fn: "deleteTemplate", screen: "/templates", slice: "PFR-TPL1", transport: "returns" },
 ] as const;
 
 describe("§1 the inventory is complete, and it is honest about what it does not cover", () => {
@@ -166,8 +172,10 @@ describe("§1 the inventory is complete, and it is honest about what it does not
     // this pin was recording, so it is inverted rather than deleted.
     expect(a, "…and its reservation twin is gone too, since PFR-RS1")
       .not.toContain("Invalid reservation transition");
-    // `Not found or not permitted.` still exists — in setReservationStatus and deleteTemplate,
-    // which this slice does not own. It must NOT exist in any quotation-screen action.
+    // `Not found or not permitted.` used to survive in setReservationStatus and deleteTemplate,
+    // neither of which this slice owns. PFR-RS1 and PFR-TPL1 removed both, so the bare sentence is
+    // now gone from the file entirely — but the loop below is kept as written, because what it
+    // guards is that no QUOTATION-screen action reintroduces it.
     for (const { fn } of QUOTATION_ACTIONS) {
       const b = body(a, `export async function ${fn}(`);
       expect(b, `${fn} must not throw the bare not-found sentence`).not.toContain('throw new Error("Not found or not permitted.")');

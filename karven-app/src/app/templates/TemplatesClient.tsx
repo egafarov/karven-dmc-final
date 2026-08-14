@@ -6,6 +6,11 @@ import ItinerariesNav from "@/components/nav/ItinerariesNav";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { deleteTemplate } from "../quote/actions";
+// PFR-TPL1 — the delete ANSWERS now, and this screen renders the answer. The tone vocabulary is
+// the one every other write screen in KARVEN uses (lib/ui/saveOutcome), not a fourth private
+// spelling of "amber".
+import { type ScreenTone } from "@/lib/ui/saveOutcome";
+import { deleteTemplateReaction, TEMPLATE_DELETE_ACTION_UNCONFIRMED } from "@/lib/template/deleteTemplateOutcome";
 
 type Row = { id: string; name: string; market: string; notes: string | null; countries: string[] | null; halal_friendly: boolean | null; version: number | null; created_at: string; from_pp: number | null; stays: number };
 
@@ -13,12 +18,31 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // Never green by default. A tone is always set beside the sentence it belongs to, and if that
+  // ever stopped being true the box must fail SAFE — an unset tone painting a refusal green is
+  // the exact defect the three-tone vocabulary exists to prevent.
+  const [msgTone, setMsgTone] = useState<ScreenTone>("err");
 
+  // PFR-TPL1 — the native confirm is UNCHANGED, deliberately: this slice owns what the screen says
+  // AFTER the delete, not how it asks. What changed is everything after `await`. It used to be
+  // `catch (e) { setMsg(e.message) }`, raw — the single door through which PostgREST's
+  // `violates foreign key constraint "quotation_template_id_fkey"`, the thrown sentence
+  // `Not found or not permitted.`, and (in a production build) Next's own generic page text plus a
+  // `digest` all reached an operator. The catch no longer touches the error at all: there is
+  // nothing it can tell this screen that the server has not already said in an authored sentence,
+  // and everything it CAN tell it is unsafe to print.
   async function del(id: string) {
     if (typeof window !== "undefined" && !window.confirm("Delete this template? This cannot be undone.")) return;
     setBusy(id); setMsg(null);
-    try { await deleteTemplate(id); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+    try {
+      const r = deleteTemplateReaction(await deleteTemplate(id));
+      // A real deletion says so by the row disappearing — the same confirmation this screen has
+      // always given. Everything else keeps the row and puts a sentence above the table.
+      if (r.done) { router.refresh(); return; }
+      setMsg(r.message); setMsgTone(r.tone);
+    } catch {
+      setMsg(TEMPLATE_DELETE_ACTION_UNCONFIRMED); setMsgTone("warn");
+    } finally { setBusy(null); }
   }
 
   return (
@@ -37,7 +61,29 @@ export default function TemplatesClient({ rows }: { rows: Row[] }) {
           sectionNav={<ItinerariesNav />}
         />
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {/* PFR-TPL1 — the same three-tone box the quotations and reservations lists use. Before
+            this, a refusal and a lost answer shared one neutral white box with no `role` at all,
+            so a screen-reader user was told nothing whatsoever when a delete was refused. `role`
+            follows the TONE, and the box is announced assertively because "polite" means a screen
+            reader may say it after the operator has already clicked the next row's delete.
+            The `ok` branch is currently unreachable — a successful delete says so by the row
+            disappearing, not by a green box — and it is kept anyway so this screen spells the
+            three tones the same way as every other one. */}
+        {msg && (
+          <div
+            role={msgTone === "ok" ? "status" : "alert"}
+            aria-live={msgTone === "ok" ? "polite" : "assertive"}
+            className={`rounded-lg border px-3 py-2 text-sm ${
+              msgTone === "err"
+                ? "border-red-300 bg-red-50 text-red-800"
+                : msgTone === "warn"
+                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {msgTone === "err" ? "⛔ " : msgTone === "warn" ? "⚠️ " : ""}{msg}
+          </div>
+        )}
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="overflow-x-auto">
