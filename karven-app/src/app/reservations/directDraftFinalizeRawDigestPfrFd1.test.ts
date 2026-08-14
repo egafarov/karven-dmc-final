@@ -311,19 +311,19 @@ describe("§5 everything this slice was told to preserve", () => {
     expect(d, "still no raw delete").not.toMatch(/\.delete\(/);
   });
 
-  it("PR #143's cancel is exactly as PR #143 left it", () => {
+  it("the cancel path's named debt is PAID, and finalize still did not pay it", () => {
     const c = cancelHandler();
-    expect(c).toContain('const out = await setReservationStatus(props.reservationId, "cancelled");');
-    expect(c).toContain('if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }');
-    expect(c).toContain('catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("err"); }');
+    // PFR-DD2 INVERTED. The honest limit carried here was: "`cancelDraft` still paints its
+    // `unconfirmed` red… it stays named debt rather than a drive-by edit inside a slice that is
+    // about a different button." That was the right call for PFR-FD1, and the pin was written to
+    // fail the moment somebody paid it properly — which PFR-DD2 did, in its own slice, with its
+    // own module. Inverted rather than deleted, because the claim this file is entitled to make
+    // is unchanged: finalize did not reach across into the cancel handler.
+    expect(c, "the lost answer is amber now, since PFR-DD2").toMatch(/setMsgTone\("warn"\)/);
     expect(c, "the terminality confirmation is untouched").toContain("cannot be reopened");
-    // HONEST LIMIT, carried forward from PR #144 rather than quietly dropped: `cancelDraft` still
-    // paints its `unconfirmed` red, a colour that claims a decision the server never made. PR #143's
-    // ticket forbade touching this bar's tone and this ticket allows only a tiny tone correction
-    // "if required" — it is not required for finalize, so it stays named debt rather than a
-    // drive-by edit inside a slice that is about a different button.
-    expect(c, "the cancel path's lost answer is still red — named debt")
-      .not.toMatch(/setMsgTone\("warn"\)/);
+    expect(c, "and it was NOT paid by borrowing finalize's vocabulary").not.toContain("FINALIZE_");
+    expect(c).not.toContain("finalizeDraftReaction");
+    expect(c, "it has its own").toContain("cancelDraftReaction");
   });
 
   it("createDirectReservation has since had its OWN slice, and did not borrow this one's", () => {

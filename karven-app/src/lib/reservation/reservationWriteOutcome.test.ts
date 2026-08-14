@@ -66,6 +66,34 @@ describe("PFR-RS1 §1 — three answers, and only three", () => {
     expect(RESERVATION_NOT_FOUND).toContain("refresh the list");
   });
 
+  it("THE ANTI-PROBE SENTENCE KEEPS BOTH CAUSES — it must never collapse to one", () => {
+    // PFR-DD2 ADDENDUM / MINOR-2. The title above has said "the row is gone, or not yours" since
+    // PR #143, but nothing ASSERTED it: the only pins were "Nothing was changed" and "refresh the
+    // list". Cutting the sentence down to "KARVEN could not find this reservation." — or to
+    // "This reservation is not yours to change." — passed every test in the repository.
+    //
+    // That collapse matters, and it matters on a live path. A zero-row UPDATE has two causes the
+    // server cannot tell apart and must not try to: the row moved or was deleted, or RLS hides
+    // another office's row. Saying only "could not find" confirms that no such reservation
+    // exists; saying only "not yours" confirms that it DOES exist and belongs to somebody else.
+    // Either half alone turns the reservations list — and the draft bar's Cancel button, which
+    // renders this exact sentence — into a probe for other offices' bookings.
+    //
+    // PR #149 pinned this property on the discard twin (DISCARD_ALREADY_GONE) and PR #148 pinned
+    // it on the Templates twin. This is the same guard on the sentence the cancel path actually
+    // shows.
+    expect(RESERVATION_NOT_FOUND, "the gone half").toContain("could not find this reservation");
+    expect(RESERVATION_NOT_FOUND, "the not-yours half").toContain("not yours to change");
+    expect(RESERVATION_NOT_FOUND, "…and neither is asserted over the other")
+      .toContain("could not find this reservation, or it is not yours to change");
+    // Wording that would answer the probe from the other direction. Kept to the obvious phrases
+    // rather than an open-ended vocabulary: this guards ONE sentence, it is not a copy review.
+    for (const tell of ["belongs to", "another office", "does not exist", "no such reservation",
+      "was never", "deleted by"])
+      expect(RESERVATION_NOT_FOUND.toLowerCase(), `"${tell}" would answer the probe`)
+        .not.toContain(tell);
+  });
+
   it("A DATABASE-DECIDED REFUSAL may say nothing was changed, because the database said so", () => {
     expect(RESERVATION_WRITE_REFUSED).toContain("nothing was changed");
     expect(reservationWriteTone(reservationRefused(RESERVATION_WRITE_REFUSED))).toBe("err");

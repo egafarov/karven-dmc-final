@@ -343,14 +343,19 @@ describe("§3 no reservations screen reads a message off an error any more", () 
 
   it("the draft bar's cancel reads the ANSWER — otherwise it would fail silently", () => {
     const b = BAR();
-    expect(b).toContain('const out = await setReservationStatus(props.reservationId, "cancelled");');
-    // The trailing `setMsgTone("err")` is PFR-DD1's, and it pins this handler to the colour it
-    // already rendered in: the bar's box was unconditionally red before that slice gave it a tone,
-    // so writing "err" here changes nothing and stops a later edit from changing it by accident.
-    expect(b).toContain('if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }');
-    expect(b, "and it only refreshes when the answer was `saved`")
-      .toMatch(/out\.kind !== "saved"[\s\S]{0,120}router\.refresh\(\);/);
-    expect(b).toContain('catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("err"); }');
+    // PFR-DD2 RESTATED, with the reason named. This pin recorded the hand-written unwrap
+    // `if (isReservationWriteOutcome(out) && out.kind !== "saved") { … setMsgTone("err") … }` and
+    // the red catch beside it, because PFR-RS1's ticket forbade touching this bar's colours. The
+    // PFR-DD2 slice replaced both with a typed reaction. What this pin was FOR is unchanged and is
+    // kept in full: the cancel path must read the ANSWER and must refresh ONLY on a real success —
+    // and it is now a STRONGER claim, because an unrecognised answer no longer falls through to
+    // the refresh either.
+    expect(b).toContain('const r = cancelDraftReaction(await setReservationStatus(props.reservationId, "cancelled"));');
+    expect(b, "and it only refreshes when the answer really was `saved`")
+      .toContain("if (r.done) { router.refresh(); return; }");
+    expect(b, "the sentence and its tone travel together, chosen by the module")
+      .toContain("setMsg(r.message); setMsgTone(r.tone);");
+    expect(b).toContain('catch { setMsg(CANCEL_ACTION_UNCONFIRMED); setMsgTone("warn"); }');
   });
 
   it("the draft bar's OTHER two handlers still call their own actions", () => {
@@ -367,8 +372,14 @@ describe("§3 no reservations screen reads a message off an error any more", () 
     expect(b, "and finalize reads ITS own, not this slice's either")
       .toContain("finalizeDraftReaction(await finalizeDirectReservation(props.reservationId))");
     expect((b.match(/setReservationStatus\(/g) ?? []).length, "only cancelDraft uses the status action").toBe(1);
+    // PFR-DD2 INVERTED. This asserted that exactly ONE handler unwrapped the status outcome by
+    // hand — a true and useful count while the hand-unwrap existed. It does not any more: the
+    // cancel path reads `cancelDraftReaction`, so NO handler on this bar interprets an outcome
+    // itself. That is strictly the better fact, so the count is inverted rather than deleted.
     expect((b.match(/isReservationWriteOutcome\(/g) ?? []).length,
-      "…and only cancelDraft unwraps the status action's outcome by hand").toBe(1);
+      "no handler unwraps the status action's outcome by hand any more").toBe(0);
+    expect(b, "cancel reads its OWN outcome module too, since PFR-DD2")
+      .toContain("cancelDraftReaction(await setReservationStatus(props.reservationId, \"cancelled\"))");
   });
 });
 

@@ -17,7 +17,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { finalizeDirectReservation, discardDirectDraft } from "../directActions";
 import { setReservationStatus } from "../../quote/actions";
-import { isReservationWriteOutcome, RESERVATION_ACTION_UNCONFIRMED } from "@/lib/reservation/reservationWriteOutcome";
+import { cancelDraftReaction, CANCEL_ACTION_UNCONFIRMED } from "@/lib/reservation/cancelDraftOutcome";
 import { discardDraftReaction, DISCARD_ACTION_UNCONFIRMED } from "@/lib/reservation/discardDraftOutcome";
 import { finalizeDraftReaction, FINALIZE_ACTION_UNCONFIRMED } from "@/lib/reservation/finalizeDraftOutcome";
 import { type ScreenTone } from "@/lib/ui/saveOutcome";
@@ -37,9 +37,11 @@ export default function DirectDraftBar(props: {
   const [msg, setMsg] = useState<string | null>(null);
   // PFR-DD1 — the box had exactly one colour, red, which is a CLAIM: "the server decided against
   // you". For an answer that never came back that claim is false, and amber is the only honest
-  // one. PFR-FD1 brought `finalize` under the same rule; `cancelDraft` still writes "err" on every
-  // path, which is exactly the colour it rendered in before either slice — named debt, not an
-  // oversight, and pinned as such.
+  // one. PFR-FD1 brought `finalize` under the same rule, and PFR-DD2 has now brought `cancelDraft`
+  // — the debt those two slices named in writing rather than fixed. All three handlers read a
+  // typed reaction now, so the tone travels WITH the sentence and no handler picks a colour by
+  // hand. The initial value stays "err": a tone is always set beside the sentence it belongs to,
+  // and if that ever stopped being true the box must fail safe rather than paint a refusal green.
   const [msgTone, setMsgTone] = useState<ScreenTone>("err");
   const [serverSaysData, setServerSaysData] = useState(false);
   const showCancel = props.hasData || serverSaysData;
@@ -112,11 +114,18 @@ export default function DirectDraftBar(props: {
     // would never have fired, and the bar would have refreshed as though the cancel had landed.
     // The refusal is read from the answer; the catch keeps its old job of covering a request that
     // never reached — or never left — the server, and no longer prints the error it caught.
+    //
+    // PFR-DD2 — the hand-written unwrap is gone. WHAT IT SENDS AND WHEN IT REFRESHES IS UNCHANGED:
+    // the same action, the same `"cancelled"`, the same confirmation above it, and a refresh only
+    // on a real `saved`. What changed is the two things that unwrap got wrong. A lost answer is
+    // amber, because red said "the server decided against you" about an answer nobody has. And an
+    // answer in an UNRECOGNISED shape no longer falls through to `router.refresh()` — that
+    // `isReservationWriteOutcome(out) && …` was a silent success waiting for a stale bundle.
     try {
-      const out = await setReservationStatus(props.reservationId, "cancelled");
-      if (isReservationWriteOutcome(out) && out.kind !== "saved") { setMsg(out.message); setMsgTone("err"); return; }
-      router.refresh();
-    } catch { setMsg(RESERVATION_ACTION_UNCONFIRMED); setMsgTone("err"); }
+      const r = cancelDraftReaction(await setReservationStatus(props.reservationId, "cancelled"));
+      if (r.done) { router.refresh(); return; }
+      setMsg(r.message); setMsgTone(r.tone);
+    } catch { setMsg(CANCEL_ACTION_UNCONFIRMED); setMsgTone("warn"); }
     finally { setBusy(false); }
   }
 

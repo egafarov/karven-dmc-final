@@ -347,13 +347,19 @@ describe("§5 everything this slice was told to preserve", () => {
     expect(d, "it must not have grown the CREATE vocabulary").not.toContain("createDirectRefused");
   });
 
-  it("the draft bar's three handlers are untouched", () => {
+  it("the draft bar's three handlers were untouched by THIS slice", () => {
     const bar = code(RAW("app/reservations/[id]/DirectDraftBar.tsx"));
     expect(bar).toContain("finalizeDraftReaction(await finalizeDirectReservation(props.reservationId))");
     expect(bar).toContain("discardDraftReaction(await discardDirectDraft(props.reservationId))");
-    expect(bar).toContain('const out = await setReservationStatus(props.reservationId, "cancelled");');
+    // PFR-DD2 RESTATED. This line pinned the cancel handler's hand-written unwrap
+    // (`const out = await setReservationStatus(…)`), which was the shape PFR-CD1 found and left
+    // alone. The PFR-DD2 slice replaced it with a typed reaction of its own — so the pin is
+    // updated to the new shape rather than deleted, and it still says exactly what this file is
+    // entitled to say: the CREATE slice did not touch this bar.
+    expect(bar).toContain('cancelDraftReaction(await setReservationStatus(props.reservationId, "cancelled"))');
     expect(bar).toContain("if (r.offerCancel) setServerSaysData(true);");
     expect(bar, "no handler on the bar reads an error").not.toMatch(/e instanceof Error \? e\.message/);
+    expect(bar, "and none of them speaks the CREATE vocabulary").not.toContain("CREATE_");
   });
 
   it("the mirror's return values are byte-for-byte what they always were", () => {
