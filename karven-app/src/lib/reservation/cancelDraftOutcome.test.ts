@@ -185,14 +185,48 @@ describe("§4 coupling — the substitution is only safe while the server has ON
   it("`setReservationStatus` still has exactly ONE unconfirmed exit, and this is it", () => {
     // `cancelDraftReaction` REPLACES the server's unconfirmed sentence with a bar-shaped one. That
     // is lossless only while the server has a single generic lost-answer sentence to lose. If a
-    // second, more specific one is ever added, this pin fails — and whoever adds it has to decide
-    // whether the bar should be showing it, instead of the bar silently swallowing it.
+    // second, more specific one is ever added, this pin must fail — otherwise the bar swallows it
+    // in silence and an operator never reads the sentence somebody wrote for them.
+    //
+    // ADDENDUM / MINOR-1. The first version of this pin matched
+    // `/reservationUnconfirmed\(([A-Z_]+)\)/g` and asserted one hit. That only sees arguments
+    // spelled as an UPPER_SNAKE constant: a second exit written
+    // `reservationUnconfirmed("KARVEN did not …")` or `reservationUnconfirmed(sentenceFor(to))`
+    // matched nothing at all, the count stayed at one, and the pin went green while the hole it
+    // exists to guard was open. The review proved it on a sample with three exits.
+    //
+    // So the count is now taken over CALL SITES, whatever shape the argument has, and the single
+    // surviving argument is checked by name. `[^)]*` deliberately does not tolerate a nested
+    // call: `reservationUnconfirmed(pick(x))` captures `pick(x` and fails the equality below,
+    // which is the correct outcome — an argument this pin cannot read is an argument it cannot
+    // vouch for.
     const a = ACTIONS();
-    const calls = a.match(/reservationUnconfirmed\(([A-Z_]+)\)/g) ?? [];
-    expect(calls, "one unconfirmed sentence in the whole action file").toHaveLength(1);
-    expect(calls[0]).toBe("reservationUnconfirmed(RESERVATION_WRITE_UNCONFIRMED)");
+    const sites = a.match(/reservationUnconfirmed\(/g) ?? [];
+    expect(sites, "one unconfirmed CALL SITE in the whole action file, whatever it is passed")
+      .toHaveLength(1);
+    const args = [...a.matchAll(/reservationUnconfirmed\(([^)]*)\)/g)].map((m) => m[1].trim());
+    expect(args, "and the pin could actually read that one argument").toHaveLength(1);
+    expect(args[0], "the only lost-answer sentence the cancel bar may substitute for")
+      .toBe("RESERVATION_WRITE_UNCONFIRMED");
+    // Non-vacuity: the needle really is present, so a rename of the helper cannot turn this whole
+    // test into a green no-op the way an empty match set would.
+    expect(a, "the helper is still called by this name").toContain("reservationUnconfirmed(");
     // …and the cancel path really does reach it, through the shared classifier.
     expect(a).toContain("export async function setReservationStatus(id: string, to: ReservationStatus): Promise<ReservationWriteOutcome> {");
     expect(a).toContain("return reservationWriteFailure(error);");
+  });
+
+  it("the type alias is the shared union and nothing else — no second result language", () => {
+    // ADDENDUM / NIT. The review noted that `CancelDraftOutcome`'s comment claims it "reads
+    // correctly at the call site" while the call site (DirectDraftBar) never names it — only this
+    // test does. The ticket allows leaving the wording alone and saying why, and that is what the
+    // report does. What is added here is the fact the alias is actually FOR: it must stay the
+    // shared union, so a later edit cannot quietly turn it into a fourth, incompatible result
+    // language while every call site still reads `CancelDraftOutcome`.
+    const all: CancelDraftOutcome[] = [
+      reservationSaved(), reservationRefused("m"), reservationUnconfirmed("m"),
+    ];
+    expect(all.map((o) => o.kind)).toEqual(["saved", "refused", "unconfirmed"]);
+    for (const o of all) expect(cancelDraftReaction(o).tone).toBe(reservationWriteTone(o));
   });
 });
