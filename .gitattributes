@@ -1,0 +1,64 @@
+# REC-1 — LINE ENDINGS ARE DECIDED HERE, NOT BY EACH DEVELOPER'S GIT CONFIG.
+#
+# WHY THIS FILE EXISTS. The repository had no .gitattributes, so every checkout obeyed whatever
+# `core.autocrlf` the machine happened to have. On a Windows machine with `core.autocrlf=true` a
+# fresh checkout materialises CRLF; on Linux CI it materialises LF. Several tests in this project
+# read PRODUCT SOURCE and MIGRATION files as raw text and search them for multi-line needles —
+# `from("reservation")\n    .update({` and the like — so the same commit passed on CI and failed on
+# a Windows working tree. That is the worst shape a test failure can take: invisible to the gate
+# that guards main, and visible only to the person trying to work.
+#
+# `text=auto` lets git detect text and store it with LF in the object database, which is what it
+# already did. `eol=lf` is the new half: it also CHECKS OUT LF, on every platform, regardless of
+# `core.autocrlf`. From here on, a fresh clone or checkout gives the same bytes to CI and to a
+# laptop.
+#
+# CHURN: TWO FILES, NAMED. The first version of this comment claimed "adding this file changes no
+# blob", and that was an overclaim — true of 931 of the 933 tracked files, and false of exactly two.
+# `git ls-files --eol` finds them: `.gitignore` was stored `i/crlf` and `karven-app/src/proxy.ts`
+# `i/mixed`. Left alone, `eol=lf` would check those two out as LF while the index still held CRLF,
+# and they would sit dirty in everybody's tree forever. They are renormalised in the same commit as
+# this file — a line-ending-only change, proved byte-for-byte, with no semantic edit in either.
+#
+# Nothing else moves. The other 931 were already LF (or carry no line endings at all: five .svg
+# files are single-line), so no blob of theirs is rewritten. Existing working trees keep whatever
+# bytes they have on disk until their next checkout — which is exactly why REC-1 also normalises
+# the reads inside the test that was failing. This file fixes tomorrow; that change fixes today.
+#
+# AFTER MERGE, an existing clone still has the old bytes on disk. `git checkout .` (or a fresh
+# clone) is what actually materialises LF for it; until then the working tree is unchanged.
+
+* text=auto eol=lf
+
+# Binaries: never touched, never converted. `text=auto` would already leave them alone by NUL-byte
+# detection — this block says so explicitly so the guarantee does not depend on a heuristic.
+#
+# `.xls` is here because it was NOT, and the gap was real rather than theoretical: the repository
+# tracks `Kopya KOTASYON ŞABLON FINAL updated.xls`, and `git ls-files --eol` reported it as
+# `attr/text=auto eol=lf` — declared text by the `*` rule above, and saved from conversion only by
+# the NUL-byte heuristic. Every other tracked binary already read `attr/-text`; that legacy
+# spreadsheet was the one file relying on luck. It now reads `-text` like the rest.
+#
+# The list covers every binary extension tracked today (png/PNG, jpg, jpeg, ico, pdf, docx, xls,
+# xlsx) plus the obvious neighbours a future asset would arrive as.
+*.png  -text
+*.PNG  -text
+*.jpg  -text
+*.jpeg -text
+*.gif  -text
+*.ico  -text
+*.webp -text
+*.avif -text
+*.pdf  -text
+*.docx -text
+*.xls  -text
+*.xlsx -text
+*.pptx -text
+*.zip  -text
+*.woff  -text
+*.woff2 -text
+*.ttf  -text
+*.otf  -text
+*.eot  -text
+*.mp4  -text
+*.mp3  -text
