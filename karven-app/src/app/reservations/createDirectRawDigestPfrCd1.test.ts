@@ -73,7 +73,9 @@ describe("§0 the scans are not vacuous", () => {
     expect(RAW("lib/reservation/createDirectOutcome.ts"), "the module is pure — no directive")
       .not.toMatch(/^\s*["']use (server|client)["']/);
     expect(createAction()).toContain('from("reservation").insert({');
-    expect(submitHandler()).toContain("validateDirectCreate(");
+    // PFR-CD3 RESTATED — a non-vacuity check: the extracted region really is the submit handler,
+    // recognised by the mirror call it opens with. The mirror is now `directCreateProblem`.
+    expect(submitHandler()).toContain("directCreateProblem(");
     expect(code(createAction()), "comment stripping really ran").not.toContain("PFR-CD1");
   });
 
@@ -243,21 +245,35 @@ describe("§3 the submit handler", () => {
     expect(h).toContain('if (r.done) { router.push(`/reservations/${r.reservationId}`); return; }');
     expect((h.match(/router\.push/g) ?? []).length, "exactly one navigation").toBe(1);
     expect(h, "the old bare-id navigation is gone").not.toContain("router.push(`/reservations/${id}`)");
+    // PFR-CD3 RESTATED — same claim, same path, one word different. `setErr(r.message);
+    // setErrTone(r.tone);` is now `announce(r.message, r.tone, null)`: one function that sets the
+    // sentence, sets the tone AND counts the attempt, so a message can no longer be put on screen
+    // without being re-announced. `null` is the field, and null is correct here — a server refusal
+    // is a decision about the booking, not about one box. The claim this test makes is unchanged:
+    // the message is set on every path that did not navigate.
     expect(h, "the message is set on every path that did NOT navigate")
-      .toMatch(/if \(r\.done\)[\s\S]{0,120}setErr\(r\.message\); setErrTone\(r\.tone\); setBusy\(false\);/);
+      .toMatch(/if \(r\.done\)[\s\S]{0,400}announce\(r\.message, r\.tone, null\); setBusy\(false\);/);
   });
 
   it("the browser's own last resort names no error, and is AMBER", () => {
+    // PFR-CD3 RESTATED — the same sentence, the same amber, through the one announcer.
     expect(submitHandler())
-      .toContain('setErr(CREATE_ACTION_UNCONFIRMED); setErrTone("warn"); setBusy(false);');
+      .toContain('announce(CREATE_ACTION_UNCONFIRMED, "warn", null); setBusy(false);');
   });
 
   it("the mirror still runs FIRST, and still paints red", () => {
+    // PFR-CD3 RESTATED. `validateDirectCreate` returned the sentence only, so the screen knew WHAT
+    // was wrong and not WHERE. `directCreateProblem` returns both from the one set of rules, and
+    // the form now focuses the box it names. Every claim this test has always made survives word
+    // for word — the mirror runs first, the failure is red, and it RETURNS, so no request leaves
+    // the screen for a problem the screen can already see. What is added is the third claim the
+    // slice exists for: the same failure, twice, is announced twice.
     const h = submitHandler();
-    expect(h).toContain("const problem = validateDirectCreate(d, canPickPartner);");
-    expect(h).toContain('if (problem) { setErr(problem); setErrTone("err"); return; }');
+    expect(h).toContain("const problem = directCreateProblem(d, canPickPartner);");
+    expect(h, "the mirror's own sentence, painted red").toContain('announce(problem.message, "err", problem.field);');
+    expect(h, "…and it still returns before anything is sent").toMatch(/announce\(problem\.message, "err", problem\.field\);[\s\S]{0,400}return;\s*\n\s*\}/);
     expect(h, "…before the action is called")
-      .toMatch(/validateDirectCreate\(d, canPickPartner\)[\s\S]*createDirectReservation\(\{/);
+      .toMatch(/directCreateProblem\(d, canPickPartner\)[\s\S]*createDirectReservation\(\{/);
     expect(h, "and the double-submit guard still opens it").toContain("if (busy) return; // double-submit guard");
   });
 
@@ -372,8 +388,17 @@ describe("§5 everything this slice was told to preserve", () => {
     expect(m).toContain('export const DATE_ORDER_FOR_DIRECT = "End date must not be before the start date.";');
     expect(m).toContain('export const PAX_REQUIRED_FOR_DIRECT = "Pax must be at least 1.";');
     expect(m).toContain('export const DIRECT_COMPANY_NAME_REQUIRED = "Company name is required for a direct reservation.";');
+    // PFR-CD3 RESTATED — the sentences are still RETURNED rather than retyped, and they are still
+    // the same five constants; what each branch returns is now the sentence AND the control it is
+    // about, because a screen that says "partner is required" and then focuses the pax box would
+    // be worse than one that focuses nothing. `validateDirectCreate` is DERIVED from this one
+    // decision rather than being a second copy of it, so the two can never disagree — the claim
+    // this test makes, that the mirror's return values are byte-for-byte what they were, is
+    // checked directly by executing both in directValidationReannouncePfrCd3.test.ts.
     expect(m, "and the mirror now RETURNS them rather than literals")
-      .toContain("if (!d.partnerId) return PARTNER_REQUIRED_FOR_DIRECT;");
+      .toContain("if (!d.partnerId) return { message: PARTNER_REQUIRED_FOR_DIRECT, field: \"partner\" };");
+    expect(m, "…and the sentence-only reader is derived from it, never re-implemented")
+      .toContain("return directCreateProblem(d, canPickPartner)?.message ?? null;");
     expect(m, "the validation ORDER is unchanged")
       .toMatch(/PARTNER_REQUIRED_FOR_DIRECT[\s\S]*DIRECT_COMPANY_NAME_REQUIRED[\s\S]*DATES_REQUIRED_FOR_DIRECT[\s\S]*DATE_ORDER_FOR_DIRECT[\s\S]*PAX_REQUIRED_FOR_DIRECT[\s\S]*SALE_CURRENCY_FOR_DIRECT/);
   });

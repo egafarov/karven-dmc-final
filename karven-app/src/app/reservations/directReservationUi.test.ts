@@ -45,7 +45,13 @@ describe("create page — /reservations/new", () => {
   it("form submits through the PR-1 action only, with validation mirror + double-submit guard", () => {
     expect(newForm).toContain('import { createDirectReservation } from "../directActions";');
     expect(newForm).toContain("createDirectReservation({");
-    expect(newForm).toContain("validateDirectCreate(");
+    // PFR-CD3 RESTATED — "with validation mirror" is still true and is still the point of the
+    // line. The mirror the form calls is `directCreateProblem`, which returns the same authored
+    // sentences plus the control they are about; `validateDirectCreate` is derived from it and is
+    // what the server-side mirror still reads. One rule, two readers, no second copy.
+    expect(newForm).toContain("directCreateProblem(");
+    expect(newForm, "and the mirror still gates the action, not the other way round")
+      .toMatch(/directCreateProblem\([\s\S]*createDirectReservation\(\{/);
     expect(newForm).toContain("if (busy) return; // double-submit guard");
   });
   it("sale currency is USD/EUR only and pax input floors at 1", () => {

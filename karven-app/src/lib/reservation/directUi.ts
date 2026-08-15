@@ -145,6 +145,28 @@ export const DATE_ORDER_FOR_DIRECT = "End date must not be before the start date
 export const PAX_REQUIRED_FOR_DIRECT = "Pax must be at least 1.";
 export const SALE_CURRENCY_FOR_DIRECT = "Sale currency must be USD or EUR.";
 
+/* PFR-CD3 — WHICH CONTROL THE OPERATOR HAS TO GO AND FIX.
+ *
+ * A sentence tells the operator what is wrong. It does not tell them WHERE, and on a form of ten
+ * controls that is a real cost: they have to read the sentence, translate it back into a field,
+ * and find it. A keyboard or screen-reader user pays it twice, because after pressing a button at
+ * the bottom of the form their focus is at the bottom of the form.
+ *
+ * The field is named HERE, beside the rule that decides it, and not in the screen. Anywhere else
+ * would be a second copy of the same order of checks — and this file already carries the reason
+ * why that is forbidden, a few lines up: "Two places spelling one rule agree by convention, which
+ * is another way of saying they will eventually disagree."
+ */
+export type DirectCreateField = "partner" | "startDate" | "endDate" | "pax" | "saleCurrency";
+
+export interface DirectCreateProblem {
+  /** The authored sentence — byte-for-byte the one `validateDirectCreate` has always returned. */
+  message: string;
+  /** The control to send the operator to. Both halves come from ONE decision, so a screen that
+   *  shows the sentence and focuses the field can never show one rule and point at another. */
+  field: DirectCreateField;
+}
+
 /**
  * Friendly mirror of createDirectReservation's own checks.
  *
@@ -155,17 +177,32 @@ export const SALE_CURRENCY_FOR_DIRECT = "Sale currency must be USD or EUR.";
  * Exactly one of the two is required in either mode; a booking with no company at all was never
  * allowed and still is not.
  *
+ * Both modes point at the SAME control, because in either mode there is exactly one identity box
+ * on the screen — a picker or a text field, never both (PCL-01).
+ *
  * The parameter defaults to `true` so every pre-PCL-01 caller and test keeps its old meaning.
  */
-export function validateDirectCreate(d: DirectCreateDraft, canPickPartner = true): string | null {
+export function directCreateProblem(d: DirectCreateDraft, canPickPartner = true): DirectCreateProblem | null {
   if (canPickPartner) {
-    if (!d.partnerId) return PARTNER_REQUIRED_FOR_DIRECT;
+    if (!d.partnerId) return { message: PARTNER_REQUIRED_FOR_DIRECT, field: "partner" };
   } else if (!String(d.partnerName ?? "").trim()) {
-    return DIRECT_COMPANY_NAME_REQUIRED;
+    return { message: DIRECT_COMPANY_NAME_REQUIRED, field: "partner" };
   }
-  if (!d.startDate || !d.endDate) return DATES_REQUIRED_FOR_DIRECT;
-  if (d.endDate < d.startDate) return DATE_ORDER_FOR_DIRECT;
-  if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return PAX_REQUIRED_FOR_DIRECT;
-  if (d.saleCurrency !== "USD" && d.saleCurrency !== "EUR") return SALE_CURRENCY_FOR_DIRECT;
+  // One sentence, two possible boxes: send them to the half that is actually blank, and to the
+  // start date when both are, because that is the one they have to fill in first.
+  if (!d.startDate || !d.endDate) return { message: DATES_REQUIRED_FOR_DIRECT, field: !d.startDate ? "startDate" : "endDate" };
+  // An inverted pair names the END date: the start is where the stay begins and is far more often
+  // the one they meant, so the end is the one to correct. Same choice the hold row already makes.
+  if (d.endDate < d.startDate) return { message: DATE_ORDER_FOR_DIRECT, field: "endDate" };
+  if (!(Number.isFinite(d.pax) && Math.round(d.pax) >= 1)) return { message: PAX_REQUIRED_FOR_DIRECT, field: "pax" };
+  if (d.saleCurrency !== "USD" && d.saleCurrency !== "EUR") return { message: SALE_CURRENCY_FOR_DIRECT, field: "saleCurrency" };
   return null;
+}
+
+/** The same answer, sentence only. DERIVED, never re-implemented: every value this returns is the
+ *  value it has always returned, and it cannot drift from the field the screen focuses because
+ *  there is only one set of rules left to drift from. Callers that only need the words — the
+ *  server-side mirror in createDirectOutcome among them — keep using this. */
+export function validateDirectCreate(d: DirectCreateDraft, canPickPartner = true): string | null {
+  return directCreateProblem(d, canPickPartner)?.message ?? null;
 }
