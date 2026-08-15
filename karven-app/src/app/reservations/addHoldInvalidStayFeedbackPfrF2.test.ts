@@ -284,6 +284,14 @@ describe("PFR-F2 §6 — scope", () => {
     // reach it (Tab walks between a date input's segments instead of blurring it, so on Tab the
     // guard never ran and neither did the write). This slices the two commit BODIES instead, which
     // is the same code the two tags now call — and asserts that they really do call it.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED AGAIN, because the second half of that sentence was
+    // wrong. The first push had Tab CALL the commit; review showed a segmented date box reads
+    // back a complete, unchosen value mid-edit, so a key-time call could refuse a pair the
+    // operator was still typing. Tab now MOVES FOCUS, the box blurs for real, and this same
+    // guard runs from the same single blur — so the claim below is what it always was: the two
+    // tags reach this refusal, and they reach it through `onBlur`. What Tab does to make that
+    // blur happen is `commitOnKey`'s business and is pinned in holdDateTabSavePfrHh2.
     const src = code(UI());
     const commit = (name: string) => {
       const i = src.indexOf(`const ${name} = (`);
@@ -301,7 +309,8 @@ describe("PFR-F2 §6 — scope", () => {
       const at = src.indexOf(`aria-label="Hold ${label}"`);
       const tag = src.slice(at, src.indexOf("/>", at));
       expect(tag, `the ${label} box commits through ${fn} on blur`).toContain(`onBlur={(e) => ${fn}(e)}`);
-      expect(tag, `…and on Tab`).toContain(`commitOnKey(e, () => ${fn}(`);
+      expect(tag, `…and Tab reaches it by leaving the box, not by calling it`)
+        .toContain("onKeyDown={commitOnKey}");
     }
   });
 

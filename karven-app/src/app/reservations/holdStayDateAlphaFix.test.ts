@@ -134,6 +134,14 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
     // input's day/month/year segments rather than leaving it, so on Tab this guard, and the write
     // behind it, never ran at all. Reading the commit function instead keeps the very same
     // assertions AND now covers the Tab door, which the tag-slice never could.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED — there is no "Tab door". Review showed that a
+    // segmented date box hands back a complete, unchosen value the moment one segment changes,
+    // so a commit fired from the Tab KEY could refuse a pair the operator was still typing and
+    // put the old date back under their fingers. Tab now moves focus; the box blurs for real;
+    // this same guard runs from the same single blur. The assertions are unchanged, and the
+    // wiring claim becomes the accurate one: the tag commits on blur, and hands its keys to
+    // `commitOnKey`, whose own behaviour is pinned in holdDateTabSavePfrHh2.
     const ci = commitBody(U(), "commitCheckIn");
     const co = commitBody(U(), "commitCheckOut");
     expect(ci).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
@@ -143,11 +151,12 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
       .not.toContain("stayDatesInverted(liveStayOut(h), v)");
     expect(co).not.toContain("stayDatesInverted(v, liveStayIn(h))");
     for (const tag of [ci, co]) expect(tag).toContain("return refuse(STAY_DATES_INVERTED_HINT);");
-    // …and both doors really do reach it.
+    // …and the boxes really do reach it, through the one door.
     for (const [label, fn] of [["Hold check-in", "commitCheckIn"], ["Hold check-out", "commitCheckOut"]] as const) {
       const tag = inputTag(U(), label);
       expect(tag, `${label} commits on blur`).toContain(`onBlur={(e) => ${fn}(e)}`);
-      expect(tag, `${label} commits on Tab`).toContain(`commitOnKey(e, () => ${fn}(`);
+      expect(tag, `${label} lets Tab take it out of the box, so that blur happens`)
+        .toContain("onKeyDown={commitOnKey}");
     }
   });
 });

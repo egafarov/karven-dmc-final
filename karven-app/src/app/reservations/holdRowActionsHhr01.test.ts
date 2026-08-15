@@ -422,14 +422,22 @@ describe("§7 the stay guard reads the screen, not the last server render", () =
     // all. The tag no longer holds the logic, so the pin reads the function. Every claim below is
     // the one this test always made, unchanged, plus one the move makes worth stating: the tag
     // must actually CALL the function it is judged by.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED. "A second door — Tab" is no longer accurate and was
+    // the thing review rejected: a segmented date box reads back a complete, unchosen value the
+    // instant one segment changes, so committing on the Tab KEY could write — or refuse — a date
+    // the operator never picked. There is now ONE door, the real blur. Tab's job is to make that
+    // blur happen by moving focus to the next field. The claim here is therefore the original
+    // one: the guard lives in the named commit, and the tag calls that commit from `onBlur`.
     for (const field of ["check_in", "check_out"]) {
       const label = field === "check_in" ? "check-in" : "check-out";
       const fn = field === "check_in" ? "commitCheckIn" : "commitCheckOut";
       const at = u.indexOf(`aria-label="Hold ${label}"`);
       const tag = u.slice(at, u.indexOf("/>", at));
-      expect(tag, `the ${label} box commits through ${fn}, on blur AND on Tab`).toContain(`${fn}(`);
-      expect(tag, "blur is still a commit").toContain(`onBlur={(e) => ${fn}(e)}`);
-      expect(tag, "and Tab now reaches the same one").toContain(`commitOnKey(e, () => ${fn}(`);
+      expect(tag, `the ${label} box commits through ${fn}`).toContain(`${fn}(`);
+      expect(tag, "the real blur is the commit").toContain(`onBlur={(e) => ${fn}(e)}`);
+      expect(tag, "and Tab reaches it by leaving the box, never by calling it")
+        .toContain("onKeyDown={commitOnKey}");
       const fnAt = u.indexOf(`const ${fn} = (`);
       expect(fnAt, `${fn} must exist`).toBeGreaterThan(0);
       const body = u.slice(fnAt, u.indexOf("\n                      };", fnAt));
@@ -437,7 +445,7 @@ describe("§7 the stay guard reads the screen, not the last server render", () =
       expect(body, "the box goes back to what is actually stored").toContain("e.target.value = h.");
       expect(body, "and the cell says Not saved").toContain("\"refused\"");
       expect(body, "no write leaves the screen for an inverted pair")
-        .toMatch(/return refuse\(STAY_DATES_INVERTED_HINT\);[\s\S]*?\}\s*rememberSent\([\s\S]*?holdCell\(/);
+        .toMatch(/return refuse\(STAY_DATES_INVERTED_HINT\);[\s\S]*?\}\s*holdCell\(/);
     }
   });
 });
@@ -455,7 +463,7 @@ describe("§8 the release-date cell stops being a control that does nothing", ()
     expect(readOnly).not.toBe(closed);
   });
 
-  it("the live input still commits on blur — and, since PFR-HH2, on Tab as well", () => {
+  it("the live input still commits on blur — and, since PFR-HH2, Tab makes that blur happen", () => {
     const u = U();
     const at = u.indexOf("aria-label=\"Hold release date\"");
     const tag = u.slice(at, u.indexOf("/>", at));
@@ -464,10 +472,16 @@ describe("§8 the release-date cell stops being a control that does nothing", ()
     // PFR-HH2 RESTATED. The `holdCell(hKey("release_date")` call moved out of this tag and into
     // `commitRelease`, so that Tab can reach it too: Tab walks between a date input's segments
     // instead of leaving it, so this cell never committed on Tab and the edit vanished with no
-    // request and no message. The claim is unchanged and now covers both doors — the box commits,
-    // and it reports into ITS OWN cell key.
-    expect(tag, "blur commits").toContain("onBlur={(e) => commitRelease(e)}");
-    expect(tag, "and Tab commits the same way").toContain("commitOnKey(e, () => commitRelease(");
+    // request and no message. The claim is unchanged — the box commits, and it reports into ITS
+    // OWN cell key.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED: "both doors" was the wrong shape and review rejected
+    // it. Tab no longer calls the commit — a segmented date box exposes a complete, unchosen
+    // value mid-edit, so a key-time write records a date nobody picked. Tab moves focus instead;
+    // the resulting real blur runs the one commit. So the pin is the ONE door plus the key
+    // handler that leads to it.
+    expect(tag, "the real blur is the commit").toContain("onBlur={(e) => commitRelease(e)}");
+    expect(tag, "and Tab reaches it by leaving the box").toContain("onKeyDown={commitOnKey}");
     const fnAt = u.indexOf("const commitRelease = (");
     expect(fnAt, "commitRelease must exist").toBeGreaterThan(0);
     const body = u.slice(fnAt, u.indexOf("\n                      };", fnAt));
