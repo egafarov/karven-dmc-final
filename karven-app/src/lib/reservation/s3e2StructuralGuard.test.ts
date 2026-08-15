@@ -594,16 +594,30 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
     // Blur fires on tab-out even when nothing was typed. Without a no-op check, merely TABBING
     // across a Regular's rooms cell now runs the release check and answers a refusal to someone who
     // changed nothing — the new guard above would have turned a keyboard walk into an error box.
+    // PFR-HH2 RESTATED for the release date only. The claim — an untouched cell must cost no
+    // write — is unchanged and its guard line is byte-for-byte what it was; it simply moved out
+    // of the input tag into the named `commitRelease`, so that Tab could reach the same code. A
+    // date input's Tab walks between its day/month/year segments rather than leaving it, so until
+    // PFR-HH2 that cell committed on nothing but a real blur. The other two cells are untouched
+    // and are still read from their tags.
     for (const [label, guard] of [
       ["Hotel name", "if (e.target.value === h.hotel_name) return;"],
       ["Rooms held", "if (v === h.rooms) return;"],
-      ["Hold release date", "if (v === (h.release_date ?? null)) return;"],
     ] as const) {
       const at = ui.indexOf(`aria-label="${label}"`);
       expect(at, `the ${label} cell must exist`).toBeGreaterThan(0);
       // DR-C — same boundary change, same reason as above: the tag's own `/>`, not the cell's end.
       expect(ui.slice(at, ui.indexOf("/>", at) + 2), `${label} must not write when nothing changed`).toContain(guard);
     }
+    const relAt = ui.indexOf("const commitRelease = (");
+    expect(relAt, "commitRelease must exist").toBeGreaterThan(0);
+    expect(ui.slice(relAt, ui.indexOf("\n                      };", relAt)),
+      "Hold release date must not write when nothing changed")
+      .toContain("if (v === (h.release_date ?? null)) return;");
+    const relTag = ui.indexOf('aria-label="Hold release date"');
+    expect(ui.slice(relTag, ui.indexOf("/>", relTag) + 2),
+      "…and the box really does call it, on blur and on Tab")
+      .toContain("onBlur={(e) => commitRelease(e)}");
   });
 
   it("the room-cut guard cannot be laundered by un-holding first", () => {

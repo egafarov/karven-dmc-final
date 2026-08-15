@@ -450,10 +450,27 @@ describe("DR-C · every field named in the slice actually reports", () => {
     expect(body, "Enter is judged by the shared predicate").toMatch(/isSaveKey\(ev\.key\)/);
     expect(body, "…and it commits by BLURRING, not by calling an action")
       .toMatch(/ev\.currentTarget\.blur\(\)/);
+    // PFR-HH2 RESTATED. The count used to be a flat 13 — every editable box shared `saveOnEnter`.
+    // Ten still do. The three DATE boxes now use `commitOnKey`, and the reason is behavioural, not
+    // cosmetic: Tab walks between a date input's day/month/year segments instead of leaving it, so
+    // those three never blurred on Tab and their edit was dropped in silence. `commitOnKey` adds a
+    // Tab path for them — and handles Enter by BLURRING, which is the claim this test is really
+    // about, so the claim itself is unchanged: NO key handler on this screen calls an action.
     expect((ui.match(/onKeyDown=\{saveOnEnter\}/g) ?? []).length,
-      "five hold boxes and eight optional boxes commit on Enter").toBe(13);
+      "two hold boxes and eight optional boxes still commit on Enter through saveOnEnter").toBe(10);
+    expect((ui.match(/onKeyDown=\{\(e\) => commitOnKey\(/g) ?? []).length,
+      "and the three date boxes commit on Enter through commitOnKey").toBe(3);
     expect(body, "Enter must not call a server action of its own")
       .not.toMatch(/holdCell\(|optCell\(|update[A-Z]/);
+    const keyAt = ui.indexOf("const commitOnKey = (");
+    expect(keyAt, "commitOnKey must exist").toBeGreaterThan(0);
+    const keyBody = ui.slice(keyAt, keyAt + 320);
+    expect(keyBody, "Enter is judged by the same shared predicate").toMatch(/isSaveKey\(ev\.key\)/);
+    expect(keyBody, "…and Enter still commits by BLURRING, exactly as it always did")
+      .toMatch(/isSaveKey\(ev\.key\)\) \{ ev\.currentTarget\.blur\(\); return; \}/);
+    expect(keyBody, "Tab is the only other key it reacts to").toMatch(/isTabCommitKey\(ev\.key\)/);
+    expect(keyBody, "and Tab must NOT blur — that would drop focus to the body")
+      .not.toMatch(/isTabCommitKey\(ev\.key\)\)[^\n]*blur\(\)/);
   });
 
   it("the boxes stay UNCONTROLLED, so a refresh mid-edit cannot fight the typist", () => {

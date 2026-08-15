@@ -35,7 +35,8 @@ import { type HoldWriteOutcome, isHoldWriteOutcome } from "@/lib/reservation/hol
 import {
   CELL_STATE_SPOKEN, CELL_STATE_TEXT, cellKey, cellState, clearCell, holdOutcomeState,
   isSaveKey, markCell, restoresServerValue, saveOutcomeState,
-  type RowSaveMap, type RowSaveState,
+  isTabCommitKey, tabMayCommit, rememberCommitted, alreadyCommitted, forgetCommitted,
+  type RowSaveMap, type RowSaveState, type CommittedMap,
 } from "@/lib/reservation/rowSaveState";
 import { stayLabel, stayNights, sortHoldsByStay, currentStayValue, STAY_UNKNOWN } from "@/lib/reservation/holdStay";
 import { addOptional, updateOptional, deleteOptional } from "../optionalActions";
@@ -689,8 +690,26 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const liveStayIn = (h: Hold) => currentStayValue(stayBoxes.current[h.id]?.in?.value, h.check_in);
   const liveStayOut = (h: Hold) => currentStayValue(stayBoxes.current[h.id]?.out?.value, h.check_out);
   const [cellStates, setCellStates] = useState<RowSaveMap>({});
+  /* PFR-HH2 — WHAT EVERY DATE CELL LAST SENT.
+   *
+   * A date box is a composite of day / month / year segments and Tab walks BETWEEN them, so the
+   * first Tab after typing a date never blurred the box and the edit was dropped in silence. A
+   * date cell therefore commits on Tab IN PLACE (see `commitOnKey`), and the real blur that
+   * eventually follows would send the identical value a second time. This is what stops it.
+   *
+   * A ref, not state: nothing renders from it, and a re-render between the Tab and the blur must
+   * not lose it. Keyed exactly like the marks — by hold id and field, never by row position. */
+  const committed = useRef<CommittedMap>({});
+  const sentAlready = (key: string, value: string) => alreadyCommitted(committed.current, key, value);
+  const rememberSent = (key: string, value: string) => { committed.current = rememberCommitted(committed.current, key, value); };
   const cellSaving = (key: string) => setCellStates((m) => markCell(m, key, "saving"));
-  const cellForget = (key: string) => setCellStates((m) => clearCell(m, key));
+  /** Returning to a cell forgets EVERYTHING remembered about it — the mark it earned, and (PFR-HH2)
+   *  the value it last sent. Both for the same reason: the operator is about to type over it, and
+   *  a refused date must be re-sendable with the very value they first typed. */
+  const cellForget = (key: string) => {
+    committed.current = forgetCommitted(committed.current, key);
+    setCellStates((m) => clearCell(m, key));
+  };
   /** Record the outcome and — on a DECIDED refusal only — put the last confirmed server value
    *  back in the box. `restoresServerValue` owns that decision so no call site can re-decide it:
    *  an amber "we do not know" must never overwrite the operator's only copy of what they typed. */
@@ -722,6 +741,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   /** Enter commits, by BLURRING the box — so it travels the same onBlur path as every other
    *  commit and adds no second write path that could drift from it. */
   const saveOnEnter = (ev: { key: string; currentTarget: { blur: () => void } }) => { if (isSaveKey(ev.key)) ev.currentTarget.blur(); };
+  /** A DATE box's key handler. Enter still commits by BLURRING, exactly as `saveOnEnter` does for
+   *  every other box — same path, no drift. Tab commits IN PLACE and deliberately does NOT blur:
+   *  calling `blur()` inside a Tab keydown drops focus to the document body, and the browser's own
+   *  sequential navigation then walks from the TOP of the page instead of to the next cell. Focus
+   *  is left entirely alone; `sentAlready` is what stops the later real blur from sending twice. */
+  const commitOnKey = (ev: { key: string; currentTarget: { blur: () => void } }, commitViaTab: () => void) => {
+    if (isSaveKey(ev.key)) { ev.currentTarget.blur(); return; }
+    if (isTabCommitKey(ev.key)) commitViaTab();
+  };
   const CELL_MARK_TONE: Record<RowSaveState, string> = { saving: "text-slate-500", saved: "text-emerald-700", refused: "text-red-700", unconfirmed: "text-amber-700" };
   /** The mark under one cell. Nothing at all until that cell has been saved this session, so a
    *  table nobody has touched stays exactly as quiet as it is today. */
@@ -1294,6 +1322,51 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       // DR-C — every mark on this row is addressed by the hold's OWN id, so a
                       // released or re-sorted table can never move one onto a different booking.
                       const hKey = (f: string) => cellKey(h.id, f);
+                      /* PFR-HH2 — THE THREE DATE COMMITS, NAMED ONCE AND REACHED FROM BOTH DOORS.
+                       *
+                       * These bodies are what used to sit inline in each `onBlur`, moved out with
+                       * every line intact — the same equality check, the same inversion guard,
+                       * the same restore, the same `holdCell`, the same `updateHold`, the same
+                       * cell key, and `e.target` still named exactly as it was. Not a new write
+                       * path: what changed is only that Tab can now reach the one that exists.
+                       *
+                       * TWO RULES TAB DOES NOT SHARE WITH BLUR, and both are safety, not polish:
+                       *
+                       *   `tabMayCommit` — a half-typed date reads as the EMPTY STRING and Tab
+                       *   fires in the middle of typing a year, so a Tab commit may never turn a
+                       *   stored date into nothing. Clearing a date is not lost: mouse click-away
+                       *   and Enter are real blurs and still clear it.
+                       *
+                       *   `sentAlready` — the Tab commit runs while focus is still inside the box,
+                       *   so the real blur arrives later and would send the identical value again.
+                       *   Returning to the cell forgets it, so a refusal can be retried with the
+                       *   very value first typed. */
+                      const commitCheckIn = (e: { target: HTMLInputElement }, via: "blur" | "tab" = "blur") => {
+                        const v = e.target.value || null;
+                        if (v === (h.check_in ?? null)) return;
+                        if (via === "tab" && !tabMayCommit(e.target.value, h.check_in)) return;
+                        if (sentAlready(hKey("check_in"), e.target.value)) return;
+                        if (stayDatesInverted(v, liveStayOut(h))) { e.target.value = h.check_in ?? ""; cellSettle(hKey("check_in"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); }
+                        rememberSent(hKey("check_in"), e.target.value);
+                        holdCell(hKey("check_in"), e.target, h.check_in ?? "", () => updateHold(h.id, r.id, { check_in: v }));
+                      };
+                      const commitCheckOut = (e: { target: HTMLInputElement }, via: "blur" | "tab" = "blur") => {
+                        const v = e.target.value || null;
+                        if (v === (h.check_out ?? null)) return;
+                        if (via === "tab" && !tabMayCommit(e.target.value, h.check_out)) return;
+                        if (sentAlready(hKey("check_out"), e.target.value)) return;
+                        if (stayDatesInverted(liveStayIn(h), v)) { e.target.value = h.check_out ?? ""; cellSettle(hKey("check_out"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); }
+                        rememberSent(hKey("check_out"), e.target.value);
+                        holdCell(hKey("check_out"), e.target, h.check_out ?? "", () => updateHold(h.id, r.id, { check_out: v }));
+                      };
+                      const commitRelease = (e: { target: HTMLInputElement }, via: "blur" | "tab" = "blur") => {
+                        const v = e.target.value || null;
+                        if (v === (h.release_date ?? null)) return;
+                        if (via === "tab" && !tabMayCommit(e.target.value, h.release_date)) return;
+                        if (sentAlready(hKey("release_date"), e.target.value)) return;
+                        rememberSent(hKey("release_date"), e.target.value);
+                        holdCell(hKey("release_date"), e.target, h.release_date ?? "", () => updateHold(h.id, r.id, { release_date: v }));
+                      };
                       return (
                       <tr key={h.id} className={`border-t border-slate-100 ${!active ? "text-slate-600 line-through decoration-slate-400" : h.confirmed ? "" : "text-slate-500"}`}>
                         {/* Blur fires on every tab-through, not only after an edit, so an untouched cell
@@ -1337,9 +1410,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                               order to use. Inversion still cannot be written: this check, then
                               parseStayDates on the server, then 0078's own CHECK. */}
                           <div className="flex items-center gap-1">
-                            <input type="date" aria-label="Hold check-in" title="Check-in" ref={(el) => { stayBox(h.id).in = el; }} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_in"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_in ?? null)) return; if (stayDatesInverted(v, liveStayOut(h))) { e.target.value = h.check_in ?? ""; cellSettle(hKey("check_in"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_in"), e.target, h.check_in ?? "", () => updateHold(h.id, r.id, { check_in: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-in" title="Check-in" ref={(el) => { stayBox(h.id).in = el; }} defaultValue={h.check_in ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_in"))} onKeyDown={(e) => commitOnKey(e, () => commitCheckIn({ target: e.currentTarget }, "tab"))} onBlur={(e) => commitCheckIn(e)} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                             <span aria-hidden="true" className="text-slate-400">&rarr;</span>
-                            <input type="date" aria-label="Hold check-out" title="Check-out" ref={(el) => { stayBox(h.id).out = el; }} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_out"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.check_out ?? null)) return; if (stayDatesInverted(liveStayIn(h), v)) { e.target.value = h.check_out ?? ""; cellSettle(hKey("check_out"), null, "", "refused"); return refuse(STAY_DATES_INVERTED_HINT); } holdCell(hKey("check_out"), e.target, h.check_out ?? "", () => updateHold(h.id, r.id, { check_out: v })); }} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
+                            <input type="date" aria-label="Hold check-out" title="Check-out" ref={(el) => { stayBox(h.id).out = el; }} defaultValue={h.check_out ?? ""} disabled={!mayEditHold || !active} onFocus={() => cellForget(hKey("check_out"))} onKeyDown={(e) => commitOnKey(e, () => commitCheckOut({ target: e.currentTarget }, "tab"))} onBlur={(e) => commitCheckOut(e)} className={inp + " w-[8.5rem] disabled:bg-slate-50 disabled:text-slate-500"} />
                           </div>
                           {/* The written stay, under the inputs: "10 Sep → 12 Sep · 2 nights". This is the
                               line that makes a split stay readable at a glance without reading two date
@@ -1388,7 +1461,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                             beside it, exactly the way the room-type cell already drops its dropdown
                             for a reader. The caption under the table keeps the fuller rule. */}
                         <td>{mayExtendHold && active ? (
-                          <input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} onFocus={() => cellForget(hKey("release_date"))} onKeyDown={saveOnEnter} onBlur={(e) => { const v = e.target.value || null; if (v === (h.release_date ?? null)) return; holdCell(hKey("release_date"), e.target, h.release_date ?? "", () => updateHold(h.id, r.id, { release_date: v })); }} className={inp} />
+                          <input type="date" aria-label="Hold release date" defaultValue={h.release_date ?? ""} onFocus={() => cellForget(hKey("release_date"))} onKeyDown={(e) => commitOnKey(e, () => commitRelease({ target: e.currentTarget }, "tab"))} onBlur={(e) => commitRelease(e)} className={inp} />
                         ) : (
                           <span className="block text-xs font-semibold">{h.release_date ?? STAY_UNKNOWN}<span className="block font-normal text-[10px] leading-tight text-slate-500">{active ? HOLD_RELEASE_READ_ONLY : HOLD_RELEASE_CLOSED}</span></span>
                         )}{cellMark(hKey("release_date"))}</td>

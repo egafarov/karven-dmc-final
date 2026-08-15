@@ -142,9 +142,95 @@ export function restoresServerValue(state: RowSaveState): boolean {
 
 /** Enter commits the cell. It does so by BLURRING the box, so the save travels the same onBlur
  *  path as every other commit and no second write path exists to drift from it. Only Enter — a
- *  keyboard walk across a row (Tab, arrows, Escape) must never write. */
+ *  keyboard walk across a row (Tab, arrows, Escape) must never write.
+ *
+ *  PFR-HH2 AMENDS THE SECOND SENTENCE, PRECISELY. "Tab must never write" was written for boxes
+ *  where Tab DOES blur, and there it is still exactly right: the blur writes, so a second Tab
+ *  path would be a duplicate. It is wrong for one box in this app — see `isTabCommitKey`. */
 export function isSaveKey(key: unknown): boolean {
   return key === "Enter";
+}
+
+/* ==============================================================================
+   PFR-HH2 — TAB DOES NOT LEAVE A DATE BOX, SO TAB NEVER SAVED ONE.
+   The rule above is drawn in plain ASCII on purpose: every byte in this file has
+   to be one a reviewer can see, and its own test scans for exactly that.
+   ============================================================================ */
+
+/**
+ * A browser's `<input type="date">` is not one field. It is a composite of day / month / year
+ * segments, and Tab walks BETWEEN THOSE SEGMENTS before it leaves the control. So the first Tab
+ * after typing a date does not blur the input, no `onBlur` runs, and the edit is dropped with no
+ * request, no message and no mark — while the typed date sits on screen looking committed.
+ *
+ * That is exactly the field-by-field pattern the manual repro found: text, number and select
+ * cells save on Tab (Tab really does blur them), the three date cells do not, and all of them
+ * save on a mouse click-away (which blurs whatever it lands away from).
+ *
+ * So a date cell — and ONLY a date cell — commits on Tab in place. It must NOT blur to do it:
+ * calling `blur()` inside a Tab keydown moves focus to the document body, and the browser's own
+ * sequential navigation then walks from the TOP of the page instead of to the next cell. The
+ * commit runs, focus is left entirely alone, and `alreadyCommitted` below is what stops the real
+ * blur that eventually follows from sending the same value twice.
+ *
+ * Shift+Tab counts. Leaving a field backwards is still leaving it, and an operator correcting the
+ * cell before the one they are in would otherwise lose the correction they just made.
+ */
+export function isTabCommitKey(key: unknown): boolean {
+  return key === "Tab";
+}
+
+/**
+ * MAY a Tab commit send this value?
+ *
+ * A half-typed date reads as the EMPTY STRING — a browser reports no value at all until every
+ * segment is filled. An empty box is also how an operator deliberately clears a date. The two are
+ * indistinguishable from the value alone, and the difference matters enormously: committing the
+ * first would write NULL over a stored date the operator was in the middle of retyping, which is
+ * data loss far worse than the dropped save this whole slice exists to fix.
+ *
+ * So a Tab commit refuses to turn a stored date into nothing. Clearing a date is not lost — it
+ * still works by mouse click-away, and by Enter, both of which are REAL blurs the operator can
+ * only reach deliberately. Tab, which fires halfway through typing a year, is the one trigger
+ * that cannot tell the two apart, so it is the one trigger that does not get to decide.
+ */
+export function tabMayCommit(nextValue: unknown, storedValue: unknown): boolean {
+  const next = String(nextValue ?? "").trim();
+  if (next !== "") return true;
+  return String(storedValue ?? "").trim() === "";
+}
+
+/** What each cell last SENT, so the same value is never sent twice. Keyed exactly like
+ *  `RowSaveMap` — by `cellKey(rowId, field)`, never by position. */
+export type CommittedMap = Readonly<Record<string, string>>;
+
+/** Remember what this cell just sent. Returns a NEW map; nothing here is mutated. */
+export function rememberCommitted(map: CommittedMap, key: string, value: unknown): CommittedMap {
+  return { ...map, [key]: String(value ?? "") };
+}
+
+/**
+ * Has this cell ALREADY sent this exact value?
+ *
+ * This is the whole double-submit guard. A Tab commit runs while focus is still inside the date
+ * box; the real blur arrives later — when the operator finally leaves it — and would otherwise
+ * send the identical value a second time. The server would accept both, and the second one would
+ * race the first's refresh.
+ *
+ * Deliberately NOT "has this cell sent anything": a second, DIFFERENT value must always go.
+ */
+export function alreadyCommitted(map: CommittedMap, key: string, value: unknown): boolean {
+  return key in map && map[key] === String(value ?? "");
+}
+
+/** Forget what a cell sent. Called when the operator focuses it again, which is the only way back
+ *  into a box — so a refusal can be corrected and RE-SENT with the very same value they first
+ *  typed. Without this, retrying a rejected save by retyping the same date would do nothing. */
+export function forgetCommitted(map: CommittedMap, key: string): CommittedMap {
+  if (!(key in map)) return map;
+  const next: Record<string, string> = { ...map };
+  delete next[key];
+  return next;
 }
 
 /** What the cell SHOWS. Short, because it sits inside a table column a few characters wide.

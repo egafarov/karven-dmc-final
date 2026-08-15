@@ -54,6 +54,17 @@ function inputTag(src: string, label: string): string {
   return src.slice(src.lastIndexOf("<input", i), src.indexOf("/>", i) + 2);
 }
 
+/** PFR-HH2 — the body of one named date commit. The stay guard used to live inside the input's
+ *  `onBlur`, so `inputTag` was enough to read it; it now lives in a named function so that Tab can
+ *  reach the same code, and this is how the pins read it. Bounded by the closing `};` of the
+ *  arrow, so an assertion about ONE commit cannot be satisfied by the next one. */
+function commitBody(src: string, name: string): string {
+  const i = src.indexOf(`const ${name} = (`);
+  if (i < 0) return "";
+  const end = src.indexOf("\n                      };", i);
+  return end < 0 ? "" : src.slice(i, end);
+}
+
 /* ─────────── A — the inverted pair is refused in the app's own words ─────────── */
 
 describe("ALPHA A — an inverted stay is refused cleanly, never as a framework digest", () => {
@@ -116,8 +127,15 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
     // through, the server refuses it, and in production that refusal is a digest. The guard now
     // reads the sibling BOX, falling back to the stored value only when there is no box at all
     // (currentStayValue, executed in holdRowActionsHhr01.test.ts).
-    const ci = inputTag(U(), "Hold check-in");
-    const co = inputTag(U(), "Hold check-out");
+    // PFR-HH2 RESTATED — the guard is unchanged; only where it is WRITTEN moved.
+    //
+    // These two slices used to read the `<input …/>` tag, because the guard lived in its `onBlur`.
+    // PFR-HH2 gave each date cell a named commit so Tab can reach it — Tab walks between a date
+    // input's day/month/year segments rather than leaving it, so on Tab this guard, and the write
+    // behind it, never ran at all. Reading the commit function instead keeps the very same
+    // assertions AND now covers the Tab door, which the tag-slice never could.
+    const ci = commitBody(U(), "commitCheckIn");
+    const co = commitBody(U(), "commitCheckOut");
     expect(ci).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
     expect(co).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
     // The argument ORDER is the whole meaning: check-in is the first date, check-out the second.
@@ -125,6 +143,12 @@ describe("ALPHA A — an inverted stay is refused cleanly, never as a framework 
       .not.toContain("stayDatesInverted(liveStayOut(h), v)");
     expect(co).not.toContain("stayDatesInverted(v, liveStayIn(h))");
     for (const tag of [ci, co]) expect(tag).toContain("return refuse(STAY_DATES_INVERTED_HINT);");
+    // …and both doors really do reach it.
+    for (const [label, fn] of [["Hold check-in", "commitCheckIn"], ["Hold check-out", "commitCheckOut"]] as const) {
+      const tag = inputTag(U(), label);
+      expect(tag, `${label} commits on blur`).toContain(`onBlur={(e) => ${fn}(e)}`);
+      expect(tag, `${label} commits on Tab`).toContain(`commitOnKey(e, () => ${fn}(`);
+    }
   });
 });
 
@@ -237,9 +261,12 @@ describe("ALPHA B — the silent block is gone, and an edit can no longer vanish
   });
 
   it("the field is reset to the STORED value on a refusal, so no unsaved date sits on screen", () => {
-    for (const [label, back] of [["Hold check-in", 'e.target.value = h.check_in ?? "";'],
-      ["Hold check-out", 'e.target.value = h.check_out ?? "";']] as const)
-      expect(inputTag(U(), label), label).toContain(back);
+    // PFR-HH2 RESTATED — identical claim, read from the named commit instead of the input tag,
+    // because that is where the restore now lives so that Tab reaches it too. The restore line
+    // itself is byte-for-byte what it was, `e.target` included.
+    for (const [fn, back] of [["commitCheckIn", 'e.target.value = h.check_in ?? "";'],
+      ["commitCheckOut", 'e.target.value = h.check_out ?? "";']] as const)
+      expect(commitBody(U(), fn), fn).toContain(back);
   });
 
   it("no duplicate hold can come out of this: still one add path, still blur-not-keystroke", () => {
