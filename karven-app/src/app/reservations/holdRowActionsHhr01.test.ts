@@ -413,13 +413,38 @@ describe("§7 the stay guard reads the screen, not the last server render", () =
   it("an inverted pair is refused BEFORE any write, in the project's own words, and put back", () => {
     const u = U();
     expect(u).toContain("import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT }");
+    // PFR-HH2 RESTATED — same claim, read from where the logic now lives.
+    //
+    // This used to slice the `<input …/>` TAG and look for the guard inside it, because the whole
+    // commit sat in that tag's `onBlur`. PFR-HH2 moved each date commit into a NAMED function so a
+    // second door — Tab — can reach the identical code; a date input's Tab walks between its
+    // day/month/year segments instead of blurring it, so those cells never committed on Tab at
+    // all. The tag no longer holds the logic, so the pin reads the function. Every claim below is
+    // the one this test always made, unchanged, plus one the move makes worth stating: the tag
+    // must actually CALL the function it is judged by.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED. "A second door — Tab" is no longer accurate and was
+    // the thing review rejected: a segmented date box reads back a complete, unchosen value the
+    // instant one segment changes, so committing on the Tab KEY could write — or refuse — a date
+    // the operator never picked. There is now ONE door, the real blur. Tab's job is to make that
+    // blur happen by moving focus to the next field. The claim here is therefore the original
+    // one: the guard lives in the named commit, and the tag calls that commit from `onBlur`.
     for (const field of ["check_in", "check_out"]) {
-      const at = u.indexOf(`aria-label="Hold ${field === "check_in" ? "check-in" : "check-out"}"`);
+      const label = field === "check_in" ? "check-in" : "check-out";
+      const fn = field === "check_in" ? "commitCheckIn" : "commitCheckOut";
+      const at = u.indexOf(`aria-label="Hold ${label}"`);
       const tag = u.slice(at, u.indexOf("/>", at));
-      expect(tag, "the refusal is the shared authored sentence").toContain("refuse(STAY_DATES_INVERTED_HINT)");
-      expect(tag, "the box goes back to what is actually stored").toContain("e.target.value = h.");
-      expect(tag, "and the cell says Not saved").toContain("\"refused\"");
-      expect(tag, "no write leaves the screen for an inverted pair")
+      expect(tag, `the ${label} box commits through ${fn}`).toContain(`${fn}(`);
+      expect(tag, "the real blur is the commit").toContain(`onBlur={(e) => ${fn}(e)}`);
+      expect(tag, "and Tab reaches it by leaving the box, never by calling it")
+        .toContain("onKeyDown={commitOnKey}");
+      const fnAt = u.indexOf(`const ${fn} = (`);
+      expect(fnAt, `${fn} must exist`).toBeGreaterThan(0);
+      const body = u.slice(fnAt, u.indexOf("\n                      };", fnAt));
+      expect(body, "the refusal is the shared authored sentence").toContain("refuse(STAY_DATES_INVERTED_HINT)");
+      expect(body, "the box goes back to what is actually stored").toContain("e.target.value = h.");
+      expect(body, "and the cell says Not saved").toContain("\"refused\"");
+      expect(body, "no write leaves the screen for an inverted pair")
         .toMatch(/return refuse\(STAY_DATES_INVERTED_HINT\);[\s\S]*?\}\s*holdCell\(/);
     }
   });
@@ -438,13 +463,31 @@ describe("§8 the release-date cell stops being a control that does nothing", ()
     expect(readOnly).not.toBe(closed);
   });
 
-  it("the live input still commits on blur and still reports into its own cell", () => {
+  it("the live input still commits on blur — and, since PFR-HH2, Tab makes that blur happen", () => {
     const u = U();
     const at = u.indexOf("aria-label=\"Hold release date\"");
     const tag = u.slice(at, u.indexOf("/>", at));
     expect(tag, "onBlur, never onChange — a date input fires change on every keystroke").toContain("onBlur=");
     expect(tag).not.toContain("onChange=");
-    expect(tag).toContain("holdCell(hKey(\"release_date\")");
+    // PFR-HH2 RESTATED. The `holdCell(hKey("release_date")` call moved out of this tag and into
+    // `commitRelease`, so that Tab can reach it too: Tab walks between a date input's segments
+    // instead of leaving it, so this cell never committed on Tab and the edit vanished with no
+    // request and no message. The claim is unchanged — the box commits, and it reports into ITS
+    // OWN cell key.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED: "both doors" was the wrong shape and review rejected
+    // it. Tab no longer calls the commit — a segmented date box exposes a complete, unchosen
+    // value mid-edit, so a key-time write records a date nobody picked. Tab moves focus instead;
+    // the resulting real blur runs the one commit. So the pin is the ONE door plus the key
+    // handler that leads to it.
+    expect(tag, "the real blur is the commit").toContain("onBlur={(e) => commitRelease(e)}");
+    expect(tag, "and Tab reaches it by leaving the box").toContain("onKeyDown={commitOnKey}");
+    const fnAt = u.indexOf("const commitRelease = (");
+    expect(fnAt, "commitRelease must exist").toBeGreaterThan(0);
+    const body = u.slice(fnAt, u.indexOf("\n                      };", fnAt));
+    expect(body).toContain("holdCell(hKey(\"release_date\")");
+    expect(body, "and it is still the same action with the same column")
+      .toContain("updateHold(h.id, r.id, { release_date: v })");
   });
 });
 

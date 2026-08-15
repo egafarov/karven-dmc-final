@@ -142,9 +142,43 @@ export function restoresServerValue(state: RowSaveState): boolean {
 
 /** Enter commits the cell. It does so by BLURRING the box, so the save travels the same onBlur
  *  path as every other commit and no second write path exists to drift from it. Only Enter — a
- *  keyboard walk across a row (Tab, arrows, Escape) must never write. */
+ *  keyboard walk across a row (Tab, arrows, Escape) must never write.
+ *
+ *  PFR-HH2 CONFIRMS THE SECOND SENTENCE RATHER THAN AMENDING IT. An earlier draft of that slice
+ *  made Tab write, and the review showed why that is wrong on a segmented date box: the value
+ *  visible mid-edit can be complete and valid and still not be the date the operator chose. Tab
+ *  still never writes. What it does now is MOVE FOCUS — see `isTabKey` — and the blur that
+ *  follows is what commits, through this same one path. */
 export function isSaveKey(key: unknown): boolean {
   return key === "Enter";
+}
+
+/* ==============================================================================
+   PFR-HH2 (option B) — IN A GRID, TAB MEANS "NEXT FIELD", NOT "NEXT DATE SEGMENT".
+   The rule above is drawn in plain ASCII on purpose: every byte in this file has
+   to be one a reviewer can see, and its own test scans for exactly that.
+   ============================================================================ */
+
+/**
+ * Is this the key a grid date cell takes back from the browser?
+ *
+ * A browser `<input type="date">` is a composite of day / month / year segments, and Tab walks
+ * BETWEEN those segments before it leaves the control. In a table of editable cells that is the
+ * wrong contract: an operator pressing Tab means "I am done with this cell". It also meant the
+ * first Tab produced no blur at all, so the cell never committed and the edit sat on screen
+ * looking saved. The owner's decision (option B) is that Tab moves to the next FIELD.
+ *
+ * WHAT THIS PREDICATE DOES NOT MEAN. It does not mean "commit on Tab". An earlier draft of this
+ * slice did commit on the key itself, and the review found the price: editing the month of a
+ * stored `2026-09-10` makes Chromium expose a COMPLETE, VALID `2026-10-10` at once, so a key-time
+ * write records a date the operator never chose. Nothing in this feature writes from a key event.
+ * Tab moves focus, the input blurs for real, and the existing blur commit runs once.
+ *
+ * Shift+Tab is the same key and is handled by the same path — leaving a field backwards is still
+ * leaving it, and an operator correcting the cell before this one must be able to reach it.
+ */
+export function isTabKey(key: unknown): boolean {
+  return key === "Tab";
 }
 
 /** What the cell SHOWS. Short, because it sits inside a table column a few characters wide.

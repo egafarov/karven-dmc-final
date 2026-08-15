@@ -279,13 +279,38 @@ describe("PFR-F2 §6 — scope", () => {
     // `h.check_in`) has already gone stale by the time the second half of a stay is blurred, so a
     // pair retyped in one pass slipped through and was refused only by the server — as a digest.
     // It now reads the sibling BOX; see currentStayValue, executed in holdRowActionsHhr01.
+    // PFR-HH2 RESTATED — the row editor's refusal is exactly what PR #123 shipped; it simply is
+    // no longer written inside the input tag. PFR-HH2 named each date commit so that Tab could
+    // reach it (Tab walks between a date input's segments instead of blurring it, so on Tab the
+    // guard never ran and neither did the write). This slices the two commit BODIES instead, which
+    // is the same code the two tags now call — and asserts that they really do call it.
+    //
+    // PFR-HH2 ADDENDUM (option B) RESTATED AGAIN, because the second half of that sentence was
+    // wrong. The first push had Tab CALL the commit; review showed a segmented date box reads
+    // back a complete, unchosen value mid-edit, so a key-time call could refuse a pair the
+    // operator was still typing. Tab now MOVES FOCUS, the box blurs for real, and this same
+    // guard runs from the same single blur — so the claim below is what it always was: the two
+    // tags reach this refusal, and they reach it through `onBlur`. What Tab does to make that
+    // blur happen is `commitOnKey`'s business and is pinned in holdDateTabSavePfrHh2.
     const src = code(UI());
-    const ci = src.slice(src.indexOf('aria-label="Hold check-in"'), src.indexOf('aria-label="Hold check-out"'));
-    const co = src.slice(src.indexOf('aria-label="Hold check-out"'));
+    const commit = (name: string) => {
+      const i = src.indexOf(`const ${name} = (`);
+      expect(i, `${name} must exist`).toBeGreaterThan(0);
+      return src.slice(i, src.indexOf("\n                      };", i));
+    };
+    const ci = commit("commitCheckIn");
+    const co = commit("commitCheckOut");
     expect(ci).toContain("if (stayDatesInverted(v, liveStayOut(h))) {");
-    expect(co.slice(0, co.indexOf("/>"))).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
-    for (const tag of [ci, co.slice(0, co.indexOf("/>"))]) {
+    expect(co).toContain("if (stayDatesInverted(liveStayIn(h), v)) {");
+    for (const tag of [ci, co]) {
       expect(tag).toContain("return refuse(STAY_DATES_INVERTED_HINT);");
+    }
+    for (const [label, fn] of [["check-in", "commitCheckIn"], ["check-out", "commitCheckOut"]] as const) {
+      const at = src.indexOf(`aria-label="Hold ${label}"`);
+      const tag = src.slice(at, src.indexOf("/>", at));
+      expect(tag, `the ${label} box commits through ${fn} on blur`).toContain(`onBlur={(e) => ${fn}(e)}`);
+      expect(tag, `…and Tab reaches it by leaving the box, not by calling it`)
+        .toContain("onKeyDown={commitOnKey}");
     }
   });
 
