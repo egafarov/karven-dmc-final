@@ -51,10 +51,26 @@ export default function NewDirectReservationForm(props: { partners: { id: string
    * even when the words do not — which is the whole point. Clearing the message and setting it back
    * on a timer would do the same job with a race attached; a counter has no timing at all. */
   const [errSeq, setErrSeq] = useState(0);
-  /** Which control the sentence is ABOUT, for `aria-invalid`. Null for a server refusal: that is a
-   *  decision about the booking, not about one box, and marking a field invalid for it would send
-   *  the operator to correct something that is not wrong. */
+  /** Which control the operator was last TOLD about. Null for a server refusal: that is a decision
+   *  about the booking, not about one box, and marking a field invalid for it would send them to
+   *  correct something that is not wrong. */
   const [badField, setBadField] = useState<DirectCreateField | null>(null);
+  /* PFR-CD3 ADDENDUM (NIT-1) — `aria-invalid` IS DERIVED, NOT REMEMBERED.
+   *
+   * Held as state, the marker was stale the moment it mattered: the operator picks the partner
+   * they were just asked for, and the picker goes on telling a screen reader it is invalid until
+   * they press Create again. That is worse than saying nothing — it contradicts what they just
+   * did, and it teaches them to distrust the marker on the one field that is genuinely wrong.
+   *
+   * So the attribute is recomputed from the draft on every render, and it takes TWO things to be
+   * true: the operator has been told about this box, AND the rule still names it. `badField`
+   * alone would be stale; the live problem alone would mark boxes the operator has not been told
+   * about yet, turning an untouched form into a wall of red as soon as they type one character.
+   *
+   * The live half is the same `directCreateProblem` the submit path uses — not a second opinion
+   * about what is wrong, which is the whole reason that function returns the field at all. */
+  const liveProblemField = directCreateProblem(d, canPickPartner)?.field ?? null;
+  const invalidBox = (f: DirectCreateField) => (badField === f && liveProblemField === f) || undefined;
   /** THE ONLY WAY A MESSAGE REACHES THE SCREEN. Every path goes through here, so no future branch
    *  can set a message and forget to make it heard — the failure mode this slice exists to remove
    *  is precisely a message that is present but never announced. */
@@ -141,7 +157,7 @@ export default function NewDirectReservationForm(props: { partners: { id: string
             {canPickPartner ? (
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Partner (client) *</span>
-                <select ref={(el) => { box.current.partner = el; }} aria-invalid={badField === "partner" || undefined}
+                <select ref={(el) => { box.current.partner = el; }} aria-invalid={invalidBox("partner")}
                   value={d.partnerId} onChange={(e) => set("partnerId", e.target.value)} className={inp + " w-full"}>
                   <option value="">— select partner —</option>
                   {props.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -158,7 +174,7 @@ export default function NewDirectReservationForm(props: { partners: { id: string
                  reader, and offering a door that does not open is worse than not offering one. */
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">{PARTNER_FREE_TEXT_LABEL} *</span>
-                <input ref={(el) => { box.current.partner = el; }} aria-invalid={badField === "partner" || undefined}
+                <input ref={(el) => { box.current.partner = el; }} aria-invalid={invalidBox("partner")}
                   value={d.partnerName} onChange={(e) => set("partnerName", e.target.value)}
                   placeholder="e.g. Wagon Travel Ltd" maxLength={200} className={inp + " w-full"} />
                 <span className="mt-1 block text-[11px] leading-snug text-slate-400">Required. Your office: {props.officeLabel}.</span>
@@ -181,7 +197,7 @@ export default function NewDirectReservationForm(props: { partners: { id: string
 
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Sale currency</span>
-              <select ref={(el) => { box.current.saleCurrency = el; }} aria-invalid={badField === "saleCurrency" || undefined}
+              <select ref={(el) => { box.current.saleCurrency = el; }} aria-invalid={invalidBox("saleCurrency")}
                 value={d.saleCurrency} onChange={(e) => set("saleCurrency", e.target.value as DirectCreateDraft["saleCurrency"])} className={inp + " w-full"}>
                 <option value="USD">USD</option>
                 <option value="EUR">EUR</option>
@@ -191,18 +207,18 @@ export default function NewDirectReservationForm(props: { partners: { id: string
 
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Start date *</span>
-              <input type="date" ref={(el) => { box.current.startDate = el; }} aria-invalid={badField === "startDate" || undefined}
+              <input type="date" ref={(el) => { box.current.startDate = el; }} aria-invalid={invalidBox("startDate")}
                 value={d.startDate} onChange={(e) => set("startDate", e.target.value)} className={inp + " w-full"} />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">End date *</span>
-              <input type="date" ref={(el) => { box.current.endDate = el; }} aria-invalid={badField === "endDate" || undefined}
+              <input type="date" ref={(el) => { box.current.endDate = el; }} aria-invalid={invalidBox("endDate")}
                 value={d.endDate} min={d.startDate || undefined} onChange={(e) => set("endDate", e.target.value)} className={inp + " w-full"} />
             </label>
 
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Pax *</span>
-              <input type="number" min={1} ref={(el) => { box.current.pax = el; }} aria-invalid={badField === "pax" || undefined}
+              <input type="number" min={1} ref={(el) => { box.current.pax = el; }} aria-invalid={invalidBox("pax")}
                 value={d.pax} onChange={(e) => set("pax", Number(e.target.value))} className={inp + " w-full"} />
             </label>
             <label className="block">

@@ -291,7 +291,7 @@ describe("§3 the screen says WHERE, not only what", () => {
   it("the offending control also SAYS it is invalid, and stops saying so when it is not", () => {
     const f = FORM();
     for (const field of ["partner", "startDate", "endDate", "pax", "saleCurrency"])
-      expect(f, `${field} carries aria-invalid`).toContain(`aria-invalid={badField === "${field}" || undefined}`);
+      expect(f, `${field} carries aria-invalid`).toContain(`aria-invalid={invalidBox("${field}")}`);
     expect((f.match(/aria-invalid=/g) ?? []).length, "one per control, six controls in two modes").toBe(6);
     // `|| undefined` and not `false`: an absent attribute is silence, `aria-invalid="false"` is a
     // claim, and every box on an untouched form would be making it.
@@ -301,6 +301,28 @@ describe("§3 the screen says WHERE, not only what", () => {
       .toContain("announce(r.message, r.tone, null)");
     expect(f, "and the marker is cleared the moment the draft is good")
       .toContain("setBusy(true); setErr(null); setBadField(null);");
+  });
+
+  it("ADDENDUM (NIT-1) — the marker is DERIVED on every render, from the same one rule", () => {
+    const f = FORM();
+    // Recomputed from the CURRENT draft, so it cannot outlive the problem it described. Held as
+    // state it did exactly that: fix the field and the box went on saying it was invalid until
+    // the next submit — a screen reader contradicting what the operator had just done.
+    expect(f).toContain("const liveProblemField = directCreateProblem(d, canPickPartner)?.field ?? null;");
+    expect(f).toContain('const invalidBox = (f: DirectCreateField) => (badField === f && liveProblemField === f) || undefined;');
+    // BOTH halves, and this is the whole of the rule. `badField` alone is stale; `liveProblemField`
+    // alone marks boxes the operator has never been told about.
+    expect(f, "the told half may not be dropped").toMatch(/invalidBox = \([^)]*\) => \(badField === f &&/);
+    expect(f, "the live half may not be dropped").toMatch(/&& liveProblemField === f\) \|\| undefined;/);
+    // It is the SAME decision the submit path uses, not a second opinion about what is wrong.
+    expect((f.match(/directCreateProblem\(/g) ?? []).length,
+      "one call to derive the marker, one in submit — and no third rule anywhere").toBe(2);
+    // Derivation, not an effect and not another piece of state: nothing to fall out of step with.
+    expect(f, "no effect may be introduced to chase the draft").not.toContain("useEffect");
+    // Six `useState` calls — draft, busy, message, tone, attempt counter, told-about — plus the
+    // import that names it. Seven mentions, and the addendum added none of them.
+    expect((f.match(/useState/g) ?? []).length, "no new state was added for this").toBe(7);
+    expect((f.match(/= useState[<(]/g) ?? []).length, "…six of them are actual state").toBe(6);
   });
 });
 
@@ -322,6 +344,7 @@ describe("§3 the screen says WHERE, not only what", () => {
    ============================================================================================ */
 
 function screen(canPickPartner: boolean) {
+  let draft: DirectCreateDraft = BASE;
   let err: string | null = null;
   let errTone = "err";
   let errSeq = 0;
@@ -337,21 +360,34 @@ function screen(canPickPartner: boolean) {
     nodes.push({ key: errSeq, text: message, tone });
   };
 
-  const submit = (d: DirectCreateDraft) => {
+  /** The operator edits a control. Nothing is announced and nothing is marked: a form is not
+   *  scolded while it is being filled in. */
+  const change = (patch: Partial<DirectCreateDraft>) => { draft = { ...draft, ...patch }; };
+
+  const submit = (d?: DirectCreateDraft) => {
+    if (d) draft = d;
     if (busy) return;
-    const problem = directCreateProblem(d, canPickPartner);
+    const problem = directCreateProblem(draft, canPickPartner);
     if (problem) {
       announce(problem.message, "err", problem.field);
       focused.push(problem.field);
       return;
     }
     err = null; badField = null;
-    sent.push(d);
+    sent.push(draft);
+  };
+
+  /** PFR-CD3 ADDENDUM — what the screen RENDERS on a control, derived on every render exactly as
+   *  the form derives it: told about it AND still named by the rule. Held as state it went stale
+   *  the moment the operator fixed the field, which is the whole of NIT-1. */
+  const invalid = (f: DirectCreateField) => {
+    const live = directCreateProblem(draft, canPickPartner)?.field ?? null;
+    return (badField === f && live === f) || undefined;
   };
 
   return {
-    submit, nodes, focused, sent,
-    text: () => err, tone: () => errTone, invalid: () => badField, key: () => errSeq,
+    submit, change, nodes, focused, sent, invalid,
+    text: () => err, tone: () => errTone, told: () => badField, key: () => errSeq,
   };
 }
 
@@ -376,7 +412,8 @@ describe("§4 the second press is heard, on every branch", () => {
       expect(s.tone(), "a client-side refusal is a decision, so it is red").toBe("err");
       expect(s.text()).toBe(b.says);
       expect(s.focused, "the operator is taken to the box they have to fix").toEqual([b.box]);
-      expect(s.invalid(), "and that box says it is invalid").toBe(b.box);
+      expect(s.told(), "and that box is the one they were told about").toBe(b.box);
+      expect(s.invalid(b.box), "…and it renders as invalid").toBe(true);
     });
   }
 
@@ -393,10 +430,11 @@ describe("§4 the second press is heard, on every branch", () => {
     const s = screen(true);
     s.submit({ ...BASE, partnerId: "", pax: 0 });
     expect(s.text()).toBe(PARTNER_REQUIRED_FOR_DIRECT);
-    expect(s.invalid()).toBe("partner");
+    expect(s.invalid("partner")).toBe(true);
     s.submit({ ...BASE, pax: 0 });                       // partner chosen; pax still wrong
     expect(s.text()).toBe(PAX_REQUIRED_FOR_DIRECT);
-    expect(s.invalid()).toBe("pax");
+    expect(s.invalid("pax")).toBe(true);
+    expect(s.invalid("partner"), "and the fixed field is no longer marked").toBeUndefined();
     expect(s.focused).toEqual(["partner", "pax"]);
     expect(s.sent, "still nothing sent").toHaveLength(0);
   });
@@ -404,12 +442,14 @@ describe("§4 the second press is heard, on every branch", () => {
   it("a good draft sends once, says nothing, and leaves no box marked wrong", () => {
     const s = screen(true);
     s.submit({ ...BASE, partnerId: "" });                // refused, box marked
-    expect(s.invalid()).toBe("partner");
+    expect(s.invalid("partner")).toBe(true);
     s.submit(BASE);                                      // corrected
     expect(s.sent, "the real create flow runs exactly once").toEqual([BASE]);
     expect(s.nodes, "and no new announcement was made over it").toHaveLength(1);
     expect(s.text(), "the old sentence is gone").toBeNull();
-    expect(s.invalid(), "and nothing is still marked invalid").toBeNull();
+    expect(s.told(), "and nothing is still marked invalid").toBeNull();
+    for (const f of ["partner", "startDate", "endDate", "pax", "saleCurrency"] as DirectCreateField[])
+      expect(s.invalid(f), `${f} renders clean`).toBeUndefined();
   });
 
   it("the locked-out role's branch behaves identically, on its own control", () => {
@@ -421,6 +461,84 @@ describe("§4 the second press is heard, on every branch", () => {
     expect(s.focused).toEqual(["partner", "partner"]);
     s.submit({ ...BASE, partnerName: "Wagon Travel Ltd" });
     expect(s.sent).toHaveLength(1);
+  });
+});
+
+describe("§4e ADDENDUM (NIT-1) — the marker goes when the operator fixes the field", () => {
+  it("choosing the partner clears the picker's marker BEFORE the next submit", () => {
+    const s = screen(true);
+    s.submit({ ...BASE, partnerId: "" });
+    expect(s.invalid("partner"), "told, and still wrong").toBe(true);
+    s.change({ partnerId: "partner-7" });              // they pick one — no submit yet
+    expect(s.invalid("partner"), "the contradiction is gone at once").toBeUndefined();
+    expect(s.told(), "…without forgetting what they were told, which is a different thing")
+      .toBe("partner");
+    expect(s.nodes, "and nothing was re-announced merely for typing").toHaveLength(1);
+    expect(s.text(), "the sentence stays on screen until they act on it").toBe(PARTNER_REQUIRED_FOR_DIRECT);
+  });
+
+  it("typing the company name clears it for a locked-out role too", () => {
+    const s = screen(false);
+    s.submit({ ...BASE, partnerName: "" });
+    expect(s.invalid("partner")).toBe(true);
+    s.change({ partnerName: "W" });                    // one character is enough to stop lying
+    expect(s.invalid("partner")).toBeUndefined();
+    s.change({ partnerName: "   " });                  // …and whitespace is not a name
+    expect(s.invalid("partner"), "the marker comes back if the fix is undone").toBe(true);
+  });
+
+  it("correcting the date order clears the end-date marker", () => {
+    const s = screen(true);
+    s.submit({ ...BASE, startDate: "2026-09-20", endDate: "2026-09-10" });
+    expect(s.invalid("endDate")).toBe(true);
+    s.change({ endDate: "2026-09-25" });
+    expect(s.invalid("endDate")).toBeUndefined();
+  });
+
+  it("raising pax above zero clears the pax marker", () => {
+    const s = screen(true);
+    s.submit({ ...BASE, pax: 0 });
+    expect(s.invalid("pax")).toBe(true);
+    s.change({ pax: 2 });
+    expect(s.invalid("pax")).toBeUndefined();
+    s.change({ pax: 0 });
+    expect(s.invalid("pax"), "and returns if they empty it again").toBe(true);
+  });
+
+  it("IT TAKES BOTH HALVES — a box nobody was told about is never marked", () => {
+    // The live problem alone would turn an untouched form into a wall of red the moment the
+    // operator typed one character into it. Only the box they were TOLD about can be marked.
+    const s = screen(true);
+    s.change({ partnerId: "", pax: 0 });
+    for (const f of ["partner", "startDate", "endDate", "pax", "saleCurrency"] as DirectCreateField[])
+      expect(s.invalid(f), `${f} must be silent before any submit`).toBeUndefined();
+    s.submit();
+    expect(s.invalid("partner"), "after the submit, only the named box").toBe(true);
+    expect(s.invalid("pax"), "…and not the one still queued behind it").toBeUndefined();
+  });
+
+  it("a correction that only moves the problem ELSEWHERE still clears the old box", () => {
+    const s = screen(true);
+    s.submit({ ...BASE, partnerId: "", pax: 0 });
+    expect(s.invalid("partner")).toBe(true);
+    s.change({ partnerId: "partner-7" });              // partner fixed; pax is now the problem
+    expect(s.invalid("partner"), "the old marker must not survive on a fixed field").toBeUndefined();
+    expect(s.invalid("pax"), "and the new one waits to be announced, not asserted").toBeUndefined();
+  });
+
+  it("clearing the marker did NOT weaken the re-announce, the tone or the silence", () => {
+    const s = screen(true);
+    s.submit({ ...BASE, partnerId: "" });
+    s.change({ partnerId: "partner-7" });
+    s.change({ partnerId: "" });                       // they undo it
+    s.submit();
+    s.submit();                                        // and press twice more, unchanged
+    expect(s.nodes.map((n) => n.text),
+      "three presses, three announcements of the same sentence").toEqual(
+        [PARTNER_REQUIRED_FOR_DIRECT, PARTNER_REQUIRED_FOR_DIRECT, PARTNER_REQUIRED_FOR_DIRECT]);
+    expect(new Set(s.nodes.map((n) => n.key)).size, "each in its own node").toBe(3);
+    expect(s.nodes.every((n) => n.tone === "err"), "all red").toBe(true);
+    expect(s.sent, "and no request left the screen at any point").toHaveLength(0);
   });
 });
 
