@@ -638,7 +638,14 @@ describe("PCL-01 §8 — free-text company authoring", () => {
   it("the direct-reservation form is wired to the server's decision", () => {
     expect(newResPage).toContain("canPickPartner={canPick}");
     expect(newResForm).toContain("const canPickPartner = props.canPickPartner !== false;");
-    expect(newResForm).toContain("validateDirectCreate(d, canPickPartner)");
+    // PFR-CD3 RESTATED — the claim is that the form asks the shared mirror WITH the server's flag,
+    // so the required identity field is decided in one place for both roles. It still does; the
+    // mirror it asks now answers with the offending control as well as the sentence, so the screen
+    // can focus the box. `validateDirectCreate` still exists and still returns exactly the same
+    // sentences — it is derived from this same call — and the server mirror keeps using it.
+    expect(newResForm).toContain("directCreateProblem(d, canPickPartner)");
+    expect(newResForm, "and both roles' boxes answer to the same field name, because only one is rendered")
+      .toMatch(/box\.current\.partner = el;[\s\S]*box\.current\.partner = el;/);
     expect(newResForm).toContain("...(canPickPartner ? { partnerId: d.partnerId } : { partnerName: d.partnerName }),");
     expect(newResForm).toContain("PARTNER_FREE_TEXT_LABEL");
     expect(newResForm).toContain("PARTNER_FREE_TEXT_NOTE");

@@ -287,7 +287,14 @@ describe("surroundings — cockpit, docs, invoice gate, past-date warning", () =
   });
   it("past dates confirm-once on create, never hard-block; end >= start rule stays", () => {
     expect(newForm).toContain("These dates are in the past. Create anyway?");
-    expect(newForm).toContain("validateDirectCreate(");
+    // PFR-CD3 RESTATED — this line's claim is "the end >= start rule is still enforced by the
+    // shared mirror, not re-typed here". It is: `directCreateProblem` is that mirror, returning
+    // the same authored sentence it always did plus the box to send the operator to.
+    // `validateDirectCreate` is now derived from it, so neither reader can drift.
+    expect(newForm).toContain("directCreateProblem(");
+    expect(newForm, "and the order rule is still NOT re-typed on the screen")
+      .not.toContain("d.endDate < d.startDate");
+    expect(mirrorUi, "it lives in the mirror, once").toContain("if (d.endDate < d.startDate) return {");
     // honest copy: only an EMPTY draft is discardable
     expect(newForm).toContain("An empty draft can still be discarded");
   });
