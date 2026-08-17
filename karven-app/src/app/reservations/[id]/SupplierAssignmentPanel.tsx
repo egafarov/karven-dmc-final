@@ -12,7 +12,8 @@
 import { useMemo, useState } from "react";
 import {
   buildSupplierPanelModel, menusForRestaurant,
-  SUPPLIER_CONFIRM_GATE_SHORT, SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE,
+  SUPPLIER_CONFIRM_GATE_SHORT, SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_REOPEN_GATE_SHORT,
+  SUPPLIER_READINESS_GATE_NOTE,
   type SupplierPanelData, type SupplierPanelActions, type SupplierActionOutcome,
   type CategoryVM, type AssignmentRowVM,
 } from "./supplierAssignmentPanelModel";
@@ -346,6 +347,16 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
         {/* INV-READY-02 — the same footer a Master/Admin gets, disabled, so the two roles see the
             same shape of screen and a supervisor can see that the step exists and is someone
             else's. Nothing here can be pressed, and nothing here is a permission. */}
+        {/* NIT-1 — the SAME branch as the manager footer above: a settled category has only
+            Reopen, so a gated role is shown that and not a stale "Mark complete" on something
+            already complete. Same shape of screen, minus the power. */}
+        {cat.reopenGated && (
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-2">
+            <button type="button" className={btnGhost} disabled aria-describedby={GATE_ID}
+              title={SUPPLIER_REOPEN_GATE_SHORT}
+              aria-label={`Reopen ${cat.label} — ${SUPPLIER_REOPEN_GATE_SHORT}`}>{`Reopen ${cat.label}`}</button>
+          </div>
+        )}
         {cat.manageGated && (
           <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-2">
             <button type="button" className={btnGhost} disabled aria-describedby={GATE_ID}

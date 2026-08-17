@@ -28,7 +28,8 @@ import { fileURLToPath } from "node:url";
 import {
   buildSupplierPanelModel,
   SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT,
-  SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE, SUPPLIER_GATE_SENTENCES,
+  SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_REOPEN_GATE_SHORT,
+  SUPPLIER_READINESS_GATE_NOTE, SUPPLIER_GATE_SENTENCES,
   type SupplierPanelData, type SupplierPanelActions, type SupplierActionOutcome,
   type CategoryRow, type AssignmentRow,
 } from "./supplierAssignmentPanelModel";
@@ -78,6 +79,27 @@ const allDisabled = (html: string, text: string) =>
   buttons(html, text).length > 0 && buttons(html, text).every((b) => /\sdisabled=""/.test(b));
 const anyEnabled = (html: string, text: string) =>
   buttons(html, text).some((b) => !/\sdisabled=""/.test(b));
+
+/** ADDENDUM MINOR-1 — every gated control, by its ACCESSIBLE NAME.
+ *
+ *  The first version of this file checked that the reason appeared "somewhere in the HTML", which
+ *  a Revisor mutant walked straight through: it removed the reason from the row Confirm's
+ *  `aria-label`, left the `title` and the `aria-describedby` in place, and the suite stayed green.
+ *  A `title` on a disabled button is announced to nobody and `aria-describedby` is supplementary —
+ *  the NAME is what a screen reader reads when the control is reached in a list of form controls,
+ *  so the name is what has to carry it. This collects them and lets the tests assert over the SET,
+ *  not over "at least one". */
+const gatedControls = (html: string): { label: string; describedBy: boolean; disabled: boolean }[] =>
+  (html.match(/<button[^>]*>/g) ?? [])
+    .filter((b) => /aria-describedby="supplier-confirm-gate"/.test(b))
+    .map((b) => ({
+      label: (/aria-label="([^"]*)"/.exec(b) ?? [, ""])[1] ?? "",
+      describedBy: true,
+      disabled: /\sdisabled=""/.test(b),
+    }));
+/** HTML-escaped the way React renders it into an attribute, so the needle matches what a browser
+ *  would actually expose as the name. */
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 
 const cat = (category: string, status: string, note: string | null = null): CategoryRow => ({ category, status, note });
 const asg = (o: { id: string; category: string; status: string } & Partial<AssignmentRow>): AssignmentRow => ({
@@ -209,6 +231,29 @@ describe("§3 what the screen actually renders", () => {
       const described = html.match(/aria-describedby="supplier-confirm-gate"/g) ?? [];
       expect(described.length, "one per gated control: 1 row + 2 per category × 4").toBe(9);
     });
+
+    it(`${role}: EVERY gated control's accessible NAME carries the reason`, () => {
+      // ADDENDUM MINOR-1. Asserted over the whole SET, and on the NAME rather than on the HTML at
+      // large: a mutant that stripped the reason from one control's `aria-label` while leaving its
+      // `title` and `aria-describedby` intact used to survive, because the phrase was still
+      // "somewhere in the page".
+      const controls = gatedControls(renderPanel({ role, data: mkData(ALPHA_STATE) }));
+      expect(controls.length, "1 row Confirm + 2 per category × 4").toBe(9);
+      for (const c of controls) {
+        expect(c.disabled, `gated control must be disabled: ${c.label}`).toBe(true);
+        expect(c.label.length, "a gated control must have a name at all").toBeGreaterThan(0);
+        expect(c.label, `the name must say who can do it: ${c.label}`).toContain("Only an Admin or Master");
+      }
+      // …and the names are the right ones, per control, not one sentence repeated blindly.
+      const names = controls.map((c) => c.label);
+      expect(names.filter((n) => n.includes(esc(SUPPLIER_CONFIRM_GATE_SHORT))).length,
+        "one Confirm, named for its supplier").toBe(1);
+      expect(names.filter((n) => n.includes(esc(SUPPLIER_COMPLETE_GATE_SHORT))).length,
+        "two per category × four categories").toBe(8);
+      expect(names).toContain(`Confirm Hotel Alpha — ${esc(SUPPLIER_CONFIRM_GATE_SHORT)}`);
+      expect(names).toContain(`Mark Hotel complete — ${esc(SUPPLIER_COMPLETE_GATE_SHORT)}`);
+      expect(names).toContain(`Mark Restaurants not applicable — ${esc(SUPPLIER_COMPLETE_GATE_SHORT)}`);
+    });
   }
 
   for (const role of MANAGER_ROLES) {
@@ -241,10 +286,77 @@ describe("§3 what the screen actually renders", () => {
   });
 });
 
+describe("§3b NIT-1 — a settled category offers Reopen, to everyone, or to no one", () => {
+  /** Hotel already Complete with its one assignment confirmed; the other three untouched. */
+  const SETTLED: Partial<SupplierPanelData> = {
+    categoryRows: [cat("hotel", "complete")],
+    assignmentRows: [asg({ id: "a1", category: "hotel", status: "confirmed", hotel_supplier_id: "h1" })],
+  };
+
+  it("the two footers branch the same way — the gated one is the manager's, minus the power", () => {
+    for (const role of GATED_ROLES) {
+      const hotel = build(SETTLED, role).categories.find((c) => c.category === "hotel");
+      expect(hotel?.reopenGated, "a settled category offers Reopen").toBe(true);
+      expect(hotel?.manageGated, "…and NOT a stale Mark complete").toBe(false);
+      const other = build(SETTLED, role).categories.find((c) => c.category === "guide");
+      expect(other?.manageGated, "an unsettled one still offers Complete / N-A").toBe(true);
+      expect(other?.reopenGated).toBe(false);
+    }
+    const master = build(SETTLED, "master").categories.find((c) => c.category === "hotel");
+    expect(master?.canReopen, "the manager takes the same branch").toBe(true);
+    expect(master?.canMarkComplete).toBe(false);
+  });
+
+  it("na is settled too — the same branch, not a special case", () => {
+    const hotel = build({ categoryRows: [cat("hotel", "na")] }, "supervisor")
+      .categories.find((c) => c.category === "hotel");
+    expect(hotel?.reopenGated).toBe(true);
+    expect(hotel?.manageGated).toBe(false);
+  });
+
+  it("the flags are mutually exclusive for every role and every status", () => {
+    for (const role of [...GATED_ROLES, ...MANAGER_ROLES, "finance"])
+      for (const status of ["not_started", "in_progress", "complete", "na"])
+        for (const c of build({ categoryRows: [cat("hotel", status)] }, role).categories)
+          expect(c.manageGated && c.reopenGated, `${role}/${status} must not be both`).toBe(false);
+  });
+
+  it("the screen shows a disabled Reopen with its own reason, and no stale Mark complete", () => {
+    const html = renderPanel({ role: "supervisor", data: mkData(SETTLED) });
+    expect(html).toContain(SUPPLIER_REOPEN_GATE_SHORT);
+    const names = gatedControls(html).map((c) => c.label);
+    expect(names).toContain(`Reopen Hotel — ${esc(SUPPLIER_REOPEN_GATE_SHORT)}`);
+    expect(names.filter((n) => n.startsWith("Mark Hotel")),
+      "the settled category offers no Mark complete / N-A at all").toHaveLength(0);
+    // The other three categories are untouched and still show theirs.
+    expect(names.filter((n) => n.startsWith("Mark ")), "3 unsettled categories × 2").toHaveLength(6);
+    for (const c of gatedControls(html)) {
+      expect(c.disabled, `${c.label} must be disabled`).toBe(true);
+      expect(c.label).toContain("Only an Admin or Master");
+    }
+  });
+
+  it("Master's own footer is untouched by NIT-1", () => {
+    const html = renderPanel({ role: "master", data: mkData(SETTLED) });
+    expect(anyEnabled(html, "Reopen Hotel"), "the real Reopen is live").toBe(true);
+    expect(html).not.toContain(SUPPLIER_REOPEN_GATE_SHORT);
+    expect(html).not.toContain("supplier-confirm-gate");
+  });
+});
+
 describe("§4 the copy is true, and promises nothing that does not exist", () => {
   it("it names the role that really holds the gate, and no other", () => {
-    for (const s of [SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT, SUPPLIER_COMPLETE_GATE_SHORT])
-      expect(s).toContain("Admin or Master");
+    // ADDENDUM MINOR-2. This loop used to name three sentences by hand and left the readiness note
+    // out, so a mutant that deleted "both done by an Admin or Master" from it survived — the note
+    // went on describing the rule while no longer saying whose rule it is. It now iterates the
+    // EXPORTED set, which is the same set the negative bans below already use, so a sentence
+    // cannot be added to this module and silently escape the positive check.
+    expect(SUPPLIER_GATE_SENTENCES.length, "every gate sentence is in the set").toBe(5);
+    for (const s of [SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT,
+      SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_REOPEN_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE])
+      expect(SUPPLIER_GATE_SENTENCES, "…including this one").toContain(s);
+    for (const s of SUPPLIER_GATE_SENTENCES)
+      expect(s, `every gate sentence must name who holds the gate: ${s}`).toContain("Admin or Master");
     // The two roles that CANNOT confirm must never be named as though they could. Finance is
     // money-privileged and it would be a plausible-sounding lie; Regular is the reader itself.
     for (const s of SUPPLIER_GATE_SENTENCES)
@@ -352,7 +464,7 @@ describe("§5 the rules this slice was forbidden to touch", () => {
       expect(panel, `the view must not reach for ${forbidden}`).not.toContain(forbidden);
     // The gated controls carry no handler at all — "rendered" must never become "pressable".
     const gatedButtons = panel.match(/<button[^>]*disabled aria-describedby=\{GATE_ID\}[\s\S]{0,400}?<\/button>/g) ?? [];
-    expect(gatedButtons.length, "three gated controls: Confirm, Mark complete, Mark N/A").toBe(3);
+    expect(gatedButtons.length, "four gated controls: Confirm, Mark complete, Mark N/A, Reopen").toBe(4);
     for (const b of gatedButtons) {
       expect(b, "no click handler").not.toContain("onClick");
       expect(b, "and it is unconditionally disabled, not disabled={busy}").not.toContain("disabled={");

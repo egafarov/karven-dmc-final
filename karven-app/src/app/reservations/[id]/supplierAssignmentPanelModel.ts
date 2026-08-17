@@ -142,6 +142,13 @@ export const SUPPLIER_CONFIRM_GATE_SHORT =
   "Only an Admin or Master can confirm a supplier.";
 export const SUPPLIER_COMPLETE_GATE_SHORT =
   "Only an Admin or Master can mark a category complete or N/A.";
+/** NIT-1 — a category that is already complete or N/A has no Complete button to offer, for anybody.
+ *  A Master sees Reopen there; a gated role saw a disabled "Mark complete" on something already
+ *  complete, which is a control that would be meaningless even if they could press it. The two
+ *  footers now branch the same way, so the gated screen is the manager's screen with the power
+ *  taken out — not a different screen. */
+export const SUPPLIER_REOPEN_GATE_SHORT =
+  "Only an Admin or Master can reopen a completed category.";
 
 /** Beside the readiness figures, because that is where an operator looks when asking why the flag
  *  has not moved. It restates the FORMULA — every assignment confirmed, all four categories
@@ -154,8 +161,8 @@ export const SUPPLIER_READINESS_GATE_NOTE =
 /** Every sentence this gate can put in front of an operator, so the bans below are executed over
  *  ALL of them rather than over whichever ones a test remembered. */
 export const SUPPLIER_GATE_SENTENCES: readonly string[] = Object.freeze([
-  SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT,
-  SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE,
+  SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT, SUPPLIER_COMPLETE_GATE_SHORT,
+  SUPPLIER_REOPEN_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE,
 ]);
 
 /** Guide display name: nickname when present, else "First Last". Never blank. */
@@ -164,6 +171,11 @@ export function guideDisplayName(g: { first_name: string; last_name: string; nic
   if (nick) return nick;
   return `${g.first_name ?? ""} ${g.last_name ?? ""}`.trim() || "Guide";
 }
+
+/** NIT-1 — a category whose disposition has been DECIDED: Complete or N/A. The only footer control
+ *  it has is Reopen, for anyone. Named once so the manager branch and the gated branch cannot
+ *  drift into disagreeing about which of the two footers a category gets. */
+const settled = (s: SupplierCategoryStatus): boolean => s === "complete" || s === "na";
 
 const asCategoryStatus = (s: string): SupplierCategoryStatus => (isSupplierCategoryStatus(s) ? s : "not_started");
 const asAssignmentStatus = (s: string): SupplierAssignmentStatus => (isSupplierAssignmentStatus(s) ? s : "assigned");
@@ -212,8 +224,12 @@ export interface CategoryVM {
   readonly canMarkNA: boolean;
   readonly canReopen: boolean;
   /** INV-READY-02 — the Complete / N-A footer belongs to a role this viewer is not. Never true at
-   *  the same time as `canManage`. */
+   *  the same time as `canManage`, and — NIT-1 — never at the same time as `reopenGated`: they are
+   *  the two halves of the manager footer's own branch, seen from the other side of the gate. */
   readonly manageGated: boolean;
+  /** NIT-1 — the category is already complete or N/A, so the only control that exists there is
+   *  Reopen, and it is not this viewer's to press. */
+  readonly reopenGated: boolean;
 }
 
 export interface DocReadiness {
@@ -377,8 +393,11 @@ export function buildSupplierPanelModel({ data, role, archived, cancelled }: Bui
       canEditNote: canAssignRole,
       canMarkComplete: canManageRole && state.status !== "complete" && markCategoryComplete(state, assignments).ok,
       canMarkNA: canManageRole && state.status !== "na" && markCategoryNA(state, assignments).ok,
-      canReopen: canManageRole && (state.status === "complete" || state.status === "na"),
-      manageGated: gated,
+      // NIT-1 — the SAME branch the manager footer takes, from the other side. `settled` is the
+      // condition `canReopen` already uses, spelled once and used by both.
+      canReopen: canManageRole && settled(state.status),
+      manageGated: gated && !settled(state.status),
+      reopenGated: gated && settled(state.status),
     };
   });
 
