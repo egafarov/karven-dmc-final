@@ -103,6 +103,61 @@ const ROLES_CAN_ASSIGN: ReadonlySet<string> = new Set(["regular", "supervisor", 
 // Only Master/Admin may confirm/unconfirm, Complete/N-A/reopen, and cancel a confirmed row.
 const ROLES_CAN_MANAGE: ReadonlySet<string> = new Set(["master", "admin"]);
 
+/* ─────────────────────────────────────────────────────────────────────────────
+   INV-READY-02 — SAYING WHO CONFIRMS, TO THE ROLES THAT CANNOT.
+   ─────────────────────────────────────────────────────────────────────────────
+   THE DEFECT, from Round 2/3 alpha. A supervisor assigned all four categories, set rooming to
+   received, reconciled the cost lines, and watched "Suppliers ready" and "Operationally ready to
+   invoice" stay No. They were doing everything they were allowed to do — and everything they were
+   NOT allowed to do had simply vanished from the screen. `{row.canConfirm && <button…>}` renders
+   nothing for a supervisor: no control, no greyed control, no reason. The panel names the rule in
+   the abstract ("suppliers confirmed & rooming received") but never says WHO confirms, so the only
+   available reading was that the feature is broken.
+   
+   THE CURE, and its limits. Nothing about permissions, readiness or invoicing changes — the rule
+   is the owner's and it stands. What changes is that a role which cannot pass the gate is TOLD
+   the gate exists, who holds it, and what they themselves can still do. That is the pattern the
+   reservations cockpit already uses for the invoice button: rendered, disabled, with the reason on
+   it, rather than absent.
+
+   WHO SEES IT. Exactly the roles that can assign but cannot manage — Regular and Supervisor — and
+   only while the reservation is live. Master/Admin have the real controls and need no sentence.
+   Finance is not in ROLES_CAN_ASSIGN at all, so it is untouched by construction: this slice must
+   not hand Finance a supplier affordance it never had, not even a disabled one. An archived or
+   cancelled reservation already carries `lockedReason`, and a second explanation there would be
+   noise arguing with the banner above it. */
+
+/** The one explanation, and the only place it is spelled. It says what the operator CAN do first —
+ *  they have just done a real piece of work and the screen should not open by refusing them — then
+ *  who finishes it. "Ask an Admin or Master" is the same real-world next move the template and
+ *  account refusals already use; KARVEN has no in-app request or hand-off queue, and promising one
+ *  here would send an operator hunting for a button that does not exist. */
+export const SUPPLIER_CONFIRM_GATE =
+  "You can add, change and cancel suppliers here. Confirming them — and marking a category "
+  + "complete or N/A — is done by an Admin or Master. Ask one to review this reservation once the "
+  + "suppliers are final.";
+
+/** On the disabled control itself. Short, because it sits in a `title` beside a button. */
+export const SUPPLIER_CONFIRM_GATE_SHORT =
+  "Only an Admin or Master can confirm a supplier.";
+export const SUPPLIER_COMPLETE_GATE_SHORT =
+  "Only an Admin or Master can mark a category complete or N/A.";
+
+/** Beside the readiness figures, because that is where an operator looks when asking why the flag
+ *  has not moved. It restates the FORMULA — every assignment confirmed, all four categories
+ *  complete or N/A — and does not mention invoicing: who may issue an invoice is a separate rule
+ *  on a separate screen, and conflating them is what produced the original report. */
+export const SUPPLIER_READINESS_GATE_NOTE =
+  "“Suppliers ready” turns to Yes once every assignment is confirmed and all four "
+  + "categories are marked complete or N/A — both done by an Admin or Master.";
+
+/** Every sentence this gate can put in front of an operator, so the bans below are executed over
+ *  ALL of them rather than over whichever ones a test remembered. */
+export const SUPPLIER_GATE_SENTENCES: readonly string[] = Object.freeze([
+  SUPPLIER_CONFIRM_GATE, SUPPLIER_CONFIRM_GATE_SHORT,
+  SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE,
+]);
+
 /** Guide display name: nickname when present, else "First Last". Never blank. */
 export function guideDisplayName(g: { first_name: string; last_name: string; nickname: string | null }): string {
   const nick = (g.nickname ?? "").trim();
@@ -132,6 +187,11 @@ export interface AssignmentRowVM {
   readonly canUnconfirm: boolean;
   readonly canEdit: boolean;
   readonly canCancel: boolean;
+  /** INV-READY-02 — this row is waiting for a confirmation THIS viewer may not give. Never true at
+   *  the same time as `canConfirm`: one of them renders a live button, the other a disabled one
+   *  carrying the reason. Both false means there is nothing to say (already confirmed, cancelled,
+   *  a locked reservation, or a viewer with no business here at all). */
+  readonly confirmGated: boolean;
 }
 
 export interface CategoryVM {
@@ -151,6 +211,9 @@ export interface CategoryVM {
   readonly canMarkComplete: boolean;
   readonly canMarkNA: boolean;
   readonly canReopen: boolean;
+  /** INV-READY-02 — the Complete / N-A footer belongs to a role this viewer is not. Never true at
+   *  the same time as `canManage`. */
+  readonly manageGated: boolean;
 }
 
 export interface DocReadiness {
@@ -168,6 +231,9 @@ export interface SupplierPanelModel {
   readonly doc: DocReadiness;
   readonly lockedReason: string | null;   // archived/cancelled banner (null when live)
   readonly isFinance: boolean;
+  /** INV-READY-02 — the explanation for a viewer who can assign suppliers but cannot confirm them.
+   *  Null for everyone else, which is what keeps Master/Admin and Finance byte-identical. */
+  readonly confirmGate: string | null;
 }
 
 /* ─── name resolution + catalogue options (pure) ──────────────────────────────────────────────── */
@@ -242,6 +308,10 @@ export function buildSupplierPanelModel({ data, role, archived, cancelled }: Bui
   const writable = !archived && !cancelled;           // reservation-level editability (DB blocks archived)
   const canAssignRole = writable && ROLES_CAN_ASSIGN.has(role);
   const canManageRole = writable && ROLES_CAN_MANAGE.has(role);
+  // INV-READY-02 — "can do the work, cannot close it". Derived from the SAME two role sets the
+  // controls are derived from, so the explanation cannot appear for a role that has the buttons,
+  // nor go missing for a role that does not. Finance fails `canAssignRole` and is untouched.
+  const gated = canAssignRole && !canManageRole;
   const lockedReason = archived
     ? "This reservation is archived — supplier assignment is locked."
     : cancelled ? "This reservation is cancelled — supplier assignment is locked." : null;
@@ -286,6 +356,7 @@ export function buildSupplierPanelModel({ data, role, archived, cancelled }: Bui
         canUnconfirm: canManageRole && isConfirmed,
         canEdit: canAssignRole && isAssigned,                                   // confirmed → must unconfirm first (§9)
         canCancel: isAssigned ? canAssignRole : isConfirmed ? canManageRole : false, // never on cancelled
+        confirmGated: gated && isAssigned,   // exactly where `canConfirm` would have been true
       };
     };
 
@@ -307,6 +378,7 @@ export function buildSupplierPanelModel({ data, role, archived, cancelled }: Bui
       canMarkComplete: canManageRole && state.status !== "complete" && markCategoryComplete(state, assignments).ok,
       canMarkNA: canManageRole && state.status !== "na" && markCategoryNA(state, assignments).ok,
       canReopen: canManageRole && (state.status === "complete" || state.status === "na"),
+      manageGated: gated,
     };
   });
 
@@ -320,6 +392,7 @@ export function buildSupplierPanelModel({ data, role, archived, cancelled }: Bui
       invoiceReady: supplierReady && data.roomingReceived,
     },
     lockedReason, isFinance,
+    confirmGate: gated ? SUPPLIER_CONFIRM_GATE : null,
   };
 }
 

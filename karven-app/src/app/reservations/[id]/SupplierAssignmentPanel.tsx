@@ -12,6 +12,7 @@
 import { useMemo, useState } from "react";
 import {
   buildSupplierPanelModel, menusForRestaurant,
+  SUPPLIER_CONFIRM_GATE_SHORT, SUPPLIER_COMPLETE_GATE_SHORT, SUPPLIER_READINESS_GATE_NOTE,
   type SupplierPanelData, type SupplierPanelActions, type SupplierActionOutcome,
   type CategoryVM, type AssignmentRowVM,
 } from "./supplierAssignmentPanelModel";
@@ -33,6 +34,10 @@ const lbl = "text-[11px] font-semibold uppercase tracking-wide text-slate-500";
 const btnPrimary = "rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:cursor-not-allowed disabled:opacity-50";
 const btnGhost = "rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-[#16a9c7] disabled:cursor-not-allowed disabled:opacity-50";
 const chip = "inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium";
+/** INV-READY-02 — one id, so every disabled Confirm / Complete / N-A control on the panel points
+ *  its `aria-describedby` at the SAME sentence. A disabled button cannot take focus, so its
+ *  `title` is never announced; the described-by target is what a screen reader can actually reach. */
+const GATE_ID = "supplier-confirm-gate";
 
 const CAT_STATUS_STYLE: Record<SupplierCategoryStatus, string> = {
   not_started: "border-slate-300 bg-slate-50 text-slate-600",
@@ -215,6 +220,10 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
         {row.note && <span className="w-full text-xs text-slate-500 sm:w-auto">“{row.note}”</span>}
         <span className="ml-auto flex flex-wrap gap-1.5">
           {row.canConfirm && <button type="button" className={btnGhost} disabled={busy} aria-label={`Confirm ${row.targetName}`} onClick={() => doConfirm(row)}>{busyKey === `confirm:${row.id}` ? "…" : "Confirm"}</button>}
+          {/* INV-READY-02 — rendered and disabled instead of absent, so the step is visible to the
+              role that has to hand it on. `aria-describedby` points at the one explanation above:
+              a disabled button takes no focus, so a `title` alone would never be announced. */}
+          {row.confirmGated && <button type="button" className={btnGhost} disabled aria-describedby={GATE_ID} title={SUPPLIER_CONFIRM_GATE_SHORT} aria-label={`Confirm ${row.targetName} — ${SUPPLIER_CONFIRM_GATE_SHORT}`}>Confirm</button>}
           {row.canUnconfirm && <button type="button" className={btnGhost} disabled={busy} aria-label={`Unconfirm ${row.targetName}`} onClick={() => doUnconfirm(row)}>{busyKey === `unconfirm:${row.id}` ? "…" : "Unconfirm"}</button>}
           {row.canEdit && <button type="button" className={btnGhost} disabled={busy} aria-label={`Edit ${row.targetName}`} onClick={() => startEdit(row)}>Edit</button>}
           {row.canCancel && <button type="button" className={btnGhost} disabled={busy} aria-label={`Cancel ${row.targetName}`} onClick={() => doCancel(row)}>{busyKey === `cancel:${row.id}` ? "…" : "Cancel"}</button>}
@@ -333,6 +342,20 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
             )}
           </div>
         )}
+
+        {/* INV-READY-02 — the same footer a Master/Admin gets, disabled, so the two roles see the
+            same shape of screen and a supervisor can see that the step exists and is someone
+            else's. Nothing here can be pressed, and nothing here is a permission. */}
+        {cat.manageGated && (
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-2">
+            <button type="button" className={btnGhost} disabled aria-describedby={GATE_ID}
+              title={SUPPLIER_COMPLETE_GATE_SHORT}
+              aria-label={`Mark ${cat.label} complete — ${SUPPLIER_COMPLETE_GATE_SHORT}`}>Mark complete</button>
+            <button type="button" className={btnGhost} disabled aria-describedby={GATE_ID}
+              title={SUPPLIER_COMPLETE_GATE_SHORT}
+              aria-label={`Mark ${cat.label} not applicable — ${SUPPLIER_COMPLETE_GATE_SHORT}`}>Mark N/A</button>
+          </div>
+        )}
       </section>
     );
   };
@@ -372,8 +395,23 @@ export function SupplierAssignmentPanel(props: SupplierAssignmentPanelProps) {
             Operational completeness only — suppliers confirmed &amp; rooming received. It does <b>not</b> check
             the invoice figures or the reservation P&amp;L, which are managed separately.
           </p>
+          {/* INV-READY-02 — the caption above says WHAT the flag measures; this says WHO moves it.
+              Only for a role that cannot move it themselves: telling a Master what a Master does
+              is noise, and Finance never sees a supplier control at all. */}
+          {model.confirmGate && (
+            <p className="mt-1.5 text-[11px] leading-snug text-slate-600">{SUPPLIER_READINESS_GATE_NOTE}</p>
+          )}
         </div>
       </div>
+
+      {/* INV-READY-02 — the one explanation, and the target of every disabled control's
+          `aria-describedby`. It leads with what this operator CAN do, because they can do most of
+          it, and the screen used to answer their finished work with silence. */}
+      {model.confirmGate && (
+        <p id={GATE_ID} className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          {model.confirmGate}
+        </p>
+      )}
 
       {model.lockedReason && (
         <p className="mb-3 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">

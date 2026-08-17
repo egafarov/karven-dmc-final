@@ -247,14 +247,25 @@ describe("B3 view — rendered structure + readiness", () => {
 
 describe("B3 view — role-gated controls in the DOM", () => {
   const withAssigned = mkData({ categoryRows: [cat("hotel", "in_progress")], assignmentRows: [asg({ id: "a1", category: "hotel", status: "assigned", hotel_supplier_id: "h1" })] });
-  it("Regular can add/edit/cancel assigned but sees no confirm/complete/na/reopen", () => {
+  it("Regular can add/edit/cancel assigned; confirm/complete/na are shown DISABLED, reopen absent", () => {
     const html = renderPanel({ role: "regular", data: withAssigned });
     expect(hasButton(html, "Add supplier")).toBe(true);
     expect(hasButton(html, "Edit")).toBe(true);
     expect(hasButton(html, "Cancel")).toBe(true);
-    expect(hasButton(html, "Confirm")).toBe(false);
-    expect(hasButton(html, "Mark complete")).toBe(false);
-    expect(hasButton(html, "Mark N/A")).toBe(false);
+    // INV-READY-02 RESTATED. The claim was "sees no confirm/complete/na", and it described the
+    // defect rather than the rule: the controls were ABSENT, so a Regular or Supervisor who had
+    // done everything they were allowed to do met a screen that answered with silence and a
+    // readiness flag that would not move. The rule itself is unchanged and is what this line has
+    // always been about — a Regular may not confirm and may not complete — so it is now asserted
+    // as what it is: the controls are THERE, DISABLED, and carry the reason.
+    expect(hasButton(html, "Confirm")).toBe(true);
+    expect(buttonDisabled(html, "Confirm"), "…and a Regular still cannot press it").toBe(true);
+    expect(hasButton(html, "Mark complete")).toBe(true);
+    expect(buttonDisabled(html, "Mark complete")).toBe(true);
+    expect(hasButton(html, "Mark N/A")).toBe(true);
+    expect(buttonDisabled(html, "Mark N/A")).toBe(true);
+    // Reopen belongs to a state a Regular can never reach, and stays absent.
+    expect(hasButton(html, "Reopen")).toBe(false);
   });
   it("Master sees Confirm (labelled by supplier) and disabled Complete/N-A with the right reasons", () => {
     const html = renderPanel({ role: "master", data: withAssigned });
