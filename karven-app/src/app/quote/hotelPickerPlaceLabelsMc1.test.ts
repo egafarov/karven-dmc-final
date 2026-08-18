@@ -240,8 +240,12 @@ describe("MC-1 — the query, the snapshot and the price are untouched", () => {
     const u = U();
     expect(u).toContain("return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });");
     expect(u).toContain("const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, saleCurrency };");
-    // Choosing a hotel still copies exactly what it copied — name and currency, nothing else.
-    expect(u).toContain('st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; }');
+    // Choosing a CATALOGUE hotel still copies exactly what it copied — name and currency,
+    // nothing else. QUOTE-MANUAL-HOTEL-01 added the other half of the same write: choosing
+    // Manual clears the name it had copied, so the Name field cannot open holding the hotel
+    // the operator just moved away from. The two halves are pinned as ONE string, because the
+    // defect was precisely that the else branch did not exist.
+    expect(u).toContain('st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } else { st.hotelName = ""; }');
     expect(u, "the label must never become the saved name")
       .not.toMatch(/st\.hotelName\s*=\s*hotelPlaceLabel/);
   });

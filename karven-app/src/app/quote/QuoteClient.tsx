@@ -784,9 +784,18 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                 <div key={i} className="rounded-xl border border-slate-200 p-3">
                   <div className="flex flex-wrap items-end gap-3">
                     <label className="text-sm text-slate-700"><div className="mb-1 text-xs font-semibold uppercase text-slate-500">Hotel</div>
+                      {/* QUOTE-MANUAL-HOTEL-01 — switching to Manual CLEARS the name.
+                          Picking a catalogue hotel writes that hotel's name into st.hotelName. That
+                          write used to survive the switch to "— Manual / off-catalogue —", so the Name
+                          field opened pre-filled with the hotel the operator had just moved away from,
+                          and hotelName is what a manual stay prints on the itinerary and the voucher.
+                          A pre-filled wrong name is worse than an empty one: an empty field asks to be
+                          typed in, a filled one asks to be believed. The manual currency (mCur) is
+                          deliberately kept — a currency is a starting default the operator can see and
+                          change in the Manual /night row, not a claim about which hotel this is. */}
                       <Sel value={s.hotelId} options={[...pickable.map((h) => h.id), MANUAL]}
                         labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, hotelPlaceLabel(h) || h.id])), [MANUAL]: "— Manual / off-catalogue —" }}
-                        w="w-60" onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } })} />
+                        w="w-60" onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } else { st.hotelName = ""; } })} />
                       {/* MC-1 — a view aid, nothing more. It never writes to a stay, and the chosen
                           hotel is pinned into the list above by visibleHotelOptions even when it does
                           not match, so filtering after choosing cannot lose the choice. Clearing the
