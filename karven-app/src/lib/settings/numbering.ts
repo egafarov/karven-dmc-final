@@ -45,21 +45,63 @@ export function coerceNumbering(raw: unknown): NumberingConfig {
   };
 }
 
-/** Render a pattern into a number. Same date parts (UTC) and the exact same RAND4
- *  generator as the legacy makeReservationCode (injectable now/rand for tests). */
-export function renderNumber(pattern: string, now = new Date(), rand = Math.random): string {
-  const p = isValidNumberPattern(pattern) ? pattern.trim() : DEFAULT_NUMBERING.reservation;
+/** Token substitution shared by the issued number and the settings preview, so the
+ *  two can never drift apart in token set, order or padding. */
+function applyTokens(p: string, now: Date, rand4: string): string {
   const yyyy = String(now.getUTCFullYear());
   const yy = yyyy.slice(2);
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(now.getUTCDate()).padStart(2, "0");
-  const rand4 = Math.floor(rand() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
   return p
     .replaceAll("{YYYY}", yyyy)
     .replaceAll("{YY}", yy)
     .replaceAll("{MM}", mm)
     .replaceAll("{DD}", dd)
     .replaceAll("{RAND4}", rand4);
+}
+
+/** Render a pattern into a number. Same date parts (UTC) and the exact same RAND4
+ *  generator as the legacy makeReservationCode (injectable now/rand for tests). */
+export function renderNumber(pattern: string, now = new Date(), rand = Math.random): string {
+  const p = isValidNumberPattern(pattern) ? pattern.trim() : DEFAULT_NUMBERING.reservation;
+  const rand4 = Math.floor(rand() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
+  return applyTokens(p, now, rand4);
+}
+
+// SET-HYDR-01 — the /settings numbering preview must be DETERMINISTIC.
+// Same family as PR #92/#93/#94: a "use client" body renders once on the server into the
+// HTML and once in the browser to hydrate, so anything it reads off the machine is read
+// off two machines. Here it was renderNumber, which draws a fresh {RAND4} on every call
+// AND reads the wall clock — so the two renders disagreed on every hard navigation to
+// /settings. React error #418, "the server rendered text didn't match the client", 100%
+// of loads, after which React discards the server HTML for the whole route. Proven on
+// production 2026-08-18: two consecutive SSR responses were byte-equal apart from exactly
+// these two preview strings.
+// The cure follows the same shape the sweeps established: remove the randomness with a
+// fixed sample, and take the day from the server as a prop instead of from a clock.
+// Issued numbers are unaffected — renderNumber above is untouched and still random.
+
+/** Fixed stand-in for {RAND4} in the settings preview. Deliberately regular-looking so
+ *  it reads as a sample rather than as a number the system just allocated. */
+export const PREVIEW_RAND4 = "1A2B";
+
+/** Deterministic preview of a pattern for the settings editor.
+ *  `today` is a `YYYY-MM-DD` day computed once on the server (operationalToday()) and
+ *  handed down as a prop; anything else falls back to zeros, which is visibly not a date
+ *  and — crucially — still deterministic. */
+export function previewNumber(pattern: string, today: string): string {
+  const p = isValidNumberPattern(pattern) ? pattern.trim() : DEFAULT_NUMBERING.reservation;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(today ?? ""));
+  const day = m ? new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime())) {
+    return p
+      .replaceAll("{YYYY}", "0000")
+      .replaceAll("{YY}", "00")
+      .replaceAll("{MM}", "00")
+      .replaceAll("{DD}", "00")
+      .replaceAll("{RAND4}", PREVIEW_RAND4);
+  }
+  return applyTokens(p, day, PREVIEW_RAND4);
 }
 
 /** Tolerant read of a quotation's stored number (snapshot.quoteNumber — option A, D3). */
