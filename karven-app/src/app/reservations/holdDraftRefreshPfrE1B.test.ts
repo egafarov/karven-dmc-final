@@ -21,6 +21,9 @@ import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { draftedNotYetVisible, holdsDraftPendingText } from "../../lib/reservation/holdsDraftPending";
 import { draftHoldsSeededText, DRAFT_HOLDS_NO_HOTEL } from "../../lib/reservation/draftHoldsResult";
+// DFB-DIRECT-02 — the empty-state sentence and the button's gate are now one pure decision each,
+// so this file executes the real ones instead of restating them.
+import { canOfferDraftFromBooking, holdsEmptyStateText } from "../../lib/reservation/holdsDraftOffer";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -30,12 +33,27 @@ const code = (s: string) =>
     && !l.trim().startsWith("/*") && !l.trim().startsWith("{/*")).join("\n");
 const UI = () => RAW("app/reservations/[id]/ReservationDetailClient.tsx");
 
-/** The empty-state cell, modelled. `null` means the row is not rendered at all. */
-const emptyCell = (o: { holds: number; drafted: number | null; readOnly?: boolean; mayAdd?: boolean }) => {
+/** The empty-state cell, modelled. `null` means the row is not rendered at all.
+ *
+ *  DFB-DIRECT-02 — the plain branch is no longer TRANSCRIBED here. It calls the real
+ *  `holdsEmptyStateText`, the same function the screen calls, so this model can no longer
+ *  paraphrase a sentence the screen has stopped saying. `namesHotel` defaults to true because
+ *  that is the case every test written before DFB-DIRECT-02 was describing: a quote-based
+ *  booking whose snapshot names hotels. The direct/no-stays case belongs to that slice and is
+ *  exercised in draftFromBookingDirectHideDfbDirect02.test.ts. */
+const emptyCell = (o: { holds: number; drafted: number | null; readOnly?: boolean; mayAdd?: boolean; namesHotel?: boolean }) => {
   if (o.holds > 0) return null;
   if (draftedNotYetVisible(o.drafted, o.holds)) return holdsDraftPendingText(o.drafted ?? 0);
-  return (o.readOnly ? "No hotel holds were recorded." : "No holds yet.")
-    + (o.mayAdd ? " Draft from the booking or add one below." : "");
+  return holdsEmptyStateText({
+    holdsReadOnly: Boolean(o.readOnly),
+    mayAddHold: Boolean(o.mayAdd),
+    canDraftFromBooking: canOfferDraftFromBooking({
+      bookingNamesHotel: o.namesHotel ?? true,
+      mayAddHold: Boolean(o.mayAdd),
+      visibleHolds: o.holds,
+      draftPending: draftedNotYetVisible(o.drafted, o.holds),
+    }),
+  });
 };
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -46,7 +64,12 @@ describe("PFR-E1-B §1 — success and 'No holds yet.' cannot coexist", () => {
     const u = code(UI());
     expect(u).toContain("{holds.length === 0 && <tr><td colSpan={8} className=\"py-2 text-center text-slate-500\">{holdsDraftPending");
     expect(u).toContain("? <span role=\"status\" className=\"font-semibold text-amber-800\">{holdsDraftPendingText(draftedHolds ?? 0)}</span>");
-    expect(u).toContain(": <>{holdsReadOnly ? \"No hotel holds were recorded.\" : \"No holds yet.\"}{mayAddHold ? \" Draft from the booking or add one below.\" : \"\"}</>}");
+    // DFB-DIRECT-02 — RESTATED, not dropped. The plain branch used to be a literal ternary and is
+    // now a call to the shared sentence, so the pin binds the model to the JSX the same way: the
+    // screen must render the very function this file executes above, with all three of its inputs.
+    expect(u).toContain(": holdsEmptyStateText({ holdsReadOnly, mayAddHold, canDraftFromBooking })}");
+    expect(u, "the sentence is not re-typed beside the call")
+      .not.toContain('{mayAddHold ? " Draft from the booking or add one below." : ""}');
   });
 
   it("the flag is derived from the shared predicate, never stored", () => {
@@ -111,7 +134,15 @@ describe("PFR-E1-B §2 — what the operator sees instead", () => {
   });
 
   it("the draft button steps aside while the draft is on its way", () => {
-    expect(code(UI())).toContain("{holds.length === 0 && mayAddHold && !holdsDraftPending && <button onClick={draftHolds}");
+    // DFB-DIRECT-02 — RESTATED. The three conjuncts moved off the JSX line and into
+    // canOfferDraftFromBooking, which this file executes; the CLAIM is unchanged and is now
+    // proved rather than read. The pin keeps the half only source can answer: the button is
+    // rendered from that decision and from nothing else.
+    expect(code(UI())).toContain("{canDraftFromBooking && <button onClick={draftHolds}");
+    expect(canOfferDraftFromBooking({ bookingNamesHotel: true, mayAddHold: true, visibleHolds: 0, draftPending: true }))
+      .toBe(false);
+    expect(canOfferDraftFromBooking({ bookingNamesHotel: true, mayAddHold: true, visibleHolds: 0, draftPending: false }))
+      .toBe(true);
   });
 });
 

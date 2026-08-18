@@ -8,6 +8,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+// DFB-DIRECT-02 — the draft gate and the empty-state sentence are pure functions now, so the two
+// pins that used to read their inline spellings CALL them instead.
+import { canOfferDraftFromBooking, holdsEmptyStateText } from "./holdsDraftOffer";
 
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const migrations = () =>
@@ -144,11 +147,19 @@ describe("read-only means read-only — for a role AND for a closed reservation"
     // makes is "the control is behind the right", so it is now stated that way: whatever the gate
     // grows, it must still contain both the emptiness test and `mayAddHold`, and it must still be
     // a `&&` chain that ends at the button. Dropping `mayAddHold` fails exactly as before.
-    const draftGate = section.slice(section.indexOf("{holds.length === 0 &&"), section.indexOf("<button onClick={draftHolds}"));
-    expect(draftGate, "draft from booking is gated at all").not.toBe("");
-    expect(draftGate, "…on the empty table").toContain("holds.length === 0 &&");
-    expect(draftGate, "…and on the right").toContain("mayAddHold &&");
-    expect(draftGate.trim().endsWith("&&"), "the gate reaches the button as one && chain").toBe(true);
+    //
+    // DFB-DIRECT-02 restated it once more, and this time the conjuncts left the JSX entirely:
+    // the gate is `canOfferDraftFromBooking`, a pure function the tests can CALL. So the claim
+    // splits in two and gets stronger. Source answers what only source can — the button is
+    // rendered from that one decision — and the decision itself is EXECUTED here, including the
+    // conjunct this guard has always been about: drop the right and it must return false.
+    expect(section, "draft from booking is gated at all").toContain("{canDraftFromBooking && <button onClick={draftHolds}");
+    const gate = (o: Partial<Parameters<typeof canOfferDraftFromBooking>[0]>) =>
+      canOfferDraftFromBooking({ bookingNamesHotel: true, mayAddHold: true, visibleHolds: 0, draftPending: false, ...o });
+    expect(gate({}), "…offered when everything allows it").toBe(true);
+    expect(gate({ mayAddHold: false }), "…and never without the right").toBe(false);
+    expect(gate({ visibleHolds: 1 }), "…nor on a table that already has holds").toBe(false);
+    expect(gate({ bookingNamesHotel: false }), "…nor on a booking that names no hotel").toBe(false);
     expect(section).toContain("{active && mayReleaseHold && <button");
     expect(section).toContain("{active && mayCancelHold && <button");
     expect(section).toContain("{mayDeleteHold && <button");
@@ -362,8 +373,20 @@ describe("the table holds together, and an empty one still says something true",
     expect(section).toContain('<th scope="col"><span className="sr-only">Actions</span></th>');
   });
   it("an empty table is honest about the state it is in", () => {
-    expect(section).toContain('{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}');
-    expect(section).toContain('{mayAddHold ? " Draft from the booking or add one below." : ""}');
+    // DFB-DIRECT-02 — RESTATED, not dropped. The two literals were an inline ternary pair; they
+    // are now one shared sentence, because the row must never offer a route the button does not.
+    // Source pins that the screen calls it; the four states it can produce are EXECUTED, so this
+    // guard now proves the honesty it used to merely spell.
+    expect(section).toContain("holdsEmptyStateText({ holdsReadOnly, mayAddHold, canDraftFromBooking })");
+    const cell = (o: Parameters<typeof holdsEmptyStateText>[0]) => holdsEmptyStateText(o);
+    expect(cell({ holdsReadOnly: false, mayAddHold: true, canDraftFromBooking: true }))
+      .toBe("No holds yet. Draft from the booking or add one below.");
+    expect(cell({ holdsReadOnly: false, mayAddHold: true, canDraftFromBooking: false }))
+      .toBe("No holds yet. Add one below.");
+    expect(cell({ holdsReadOnly: false, mayAddHold: false, canDraftFromBooking: false }))
+      .toBe("No holds yet.");
+    expect(cell({ holdsReadOnly: true, mayAddHold: false, canDraftFromBooking: false }))
+      .toBe("No hotel holds were recorded.");
   });
   it("a read-only table says WHY — the reservation, or the role, never the wrong one", () => {
     expect(section).toContain("This reservation is <b>{r.status}</b>. Its hotel holds are kept as a record and can no longer be changed — by any role.");

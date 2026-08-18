@@ -9,6 +9,10 @@ import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
 import { draftedNotYetVisible, holdsDraftPendingText } from "@/lib/reservation/holdsDraftPending";
+// DFB-DIRECT-02 — whether `Draft from booking` may be offered at all, and what the empty holds
+// row says when it may not. One decision, read by the button and by the sentence, so the two
+// cannot invite the operator to press something that is not there.
+import { canOfferDraftFromBooking, holdsEmptyStateText } from "@/lib/reservation/holdsDraftOffer";
 import { draftHoldsMessage, draftHoldsSeededCount } from "@/lib/reservation/draftHoldsResult";
 import { draftCostLinesMessage } from "@/lib/reservation/draftCostLinesResult";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
@@ -241,7 +245,13 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[]; optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; activeCountryCode?: string | null; catalogUnavailable?: boolean; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[];
+  /** DFB-DIRECT-02 — does the frozen booking snapshot name a hotel the seeder could draft?
+   *  Computed once on the server (the snapshot never reaches this component). REQUIRED, not
+   *  optional: an optional flag would default to one answer for every screen that forgot to
+   *  pass it, and either default is wrong for half the reservations in the system. */
+  bookingNamesHotel: boolean;
+  optionals?: Optional[]; guideCash?: GCash[]; optionalCatalog?: CatalogOptional[]; optionalCatalogCosts?: CatalogOptionalCost[]; landmarks?: CatalogLandmark[]; activeCountryCode?: string | null; catalogUnavailable?: boolean; brands?: BrandOpt[]; blackouts?: Blackout[]; offices?: OfficeOpt[]; segments?: RSeg[]; showProfit?: boolean; notes?: NoteRow[]; audit?: AuditRow[]; canSeeAudit?: boolean; canDeleteAny?: boolean; amf?: boolean; role?: string; supplierAssignment?: SupplierPanelData;
   // PR-2 (direct reservations): server-rendered Services panel slot. Provided ONLY for direct
   // reservations (quotation_id NULL); quote-based pages pass nothing and render exactly as before.
   directServices?: ReactNode;
@@ -565,6 +575,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   /** True only in the impossible-looking state this slice exists to remove: a confirmed draft, and
    *  a table still showing nothing. Derived every render from the two live values, never stored. */
   const holdsDraftPending = draftedNotYetVisible(draftedHolds, holds.length);
+  // DFB-DIRECT-02 — ONE decision for the button and for the empty row's sentence. It now also
+  // asks whether the booking names a hotel at all: a direct reservation's snapshot never carries
+  // stays, so the seeder could only ever answer "nothing to draft", and offering the press was
+  // asking the operator to discover that by pressing it.
+  const canDraftFromBooking = canOfferDraftFromBooking({
+    bookingNamesHotel: props.bookingNamesHotel,
+    mayAddHold,
+    visibleHolds: holds.length,
+    draftPending: holdsDraftPending,
+  });
 
   const [cm, setCm] = useState({ source: "restaurant", description: "", amount: "", currency: "USD" });
   const addCm = () => wrapMoney(async () => { await addCommission(r.id, { source: cm.source, description: cm.description || "Commission", amount: parseFloat(cm.amount) || 0, currency: cm.currency }); setCm({ source: "restaurant", description: "", amount: "", currency: "USD" }); setMsg("Commission added."); }, UNCONFIRMED_COMMISSION_ADD);
@@ -1280,7 +1300,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       answers "the booking does not name a hotel yet" — a second false sentence, on
                       a booking that just named two. Nothing is lost by hiding it: the row below now
                       says what happened, and the button returns the moment the rows do. */}
-                  {holds.length === 0 && mayAddHold && !holdsDraftPending && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
+                  {/* DFB-DIRECT-02 — the gate moved into canOfferDraftFromBooking so the button
+                      and the empty row read ONE decision. It still contains everything it did:
+                      an empty table, the right to add, and no draft in flight — plus the new
+                      question, whether the booking names a hotel the seeder could use. */}
+                  {canDraftFromBooking && <button onClick={draftHolds} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Draft from booking</button>}
                 </div>
               </div>
               <div className="overflow-x-auto">
@@ -1520,9 +1544,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                         the rows still do not arrive. It is not an error: nothing failed, so it wears
                         the amber "not yet confirmed on screen" tone this screen already uses for
                         landed-but-unshown, never the red of a refusal. */}
+                    {/* DFB-DIRECT-02 — the plain sentence is built from the SAME decision the
+                        button is rendered from, so the row cannot offer "Draft from the booking"
+                        on a reservation where that button does not exist. On a direct booking it
+                        points at the only route that works: the Add form directly below. */}
                     {holds.length === 0 && <tr><td colSpan={8} className="py-2 text-center text-slate-500">{holdsDraftPending
                       ? <span role="status" className="font-semibold text-amber-800">{holdsDraftPendingText(draftedHolds ?? 0)}</span>
-                      : <>{holdsReadOnly ? "No hotel holds were recorded." : "No holds yet."}{mayAddHold ? " Draft from the booking or add one below." : ""}</>}</td></tr>}
+                      : holdsEmptyStateText({ holdsReadOnly, mayAddHold, canDraftFromBooking })}</td></tr>}
                   </tbody>
                 </table>
               </div>
