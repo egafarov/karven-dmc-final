@@ -13,6 +13,29 @@ export interface HotelAlt { hotelId?: string; hotelName: string }
 
 const capName = (v: unknown): string => String(v ?? "").trim().slice(0, ALT_NAME_MAX);
 
+/**
+ * QUOTE-MANUAL-HOTEL-01 addendum (MINOR-1) — the ONE word a readview prints for a stay whose
+ * hotel has no name yet.
+ *
+ * A manual stay can legitimately reach a document unnamed: the lead picker clears the name when
+ * the operator switches to "Manual / off-catalogue" and they may save before typing one. Every
+ * client- or supplier-facing surface then has to answer the same question, and they were not
+ * answering it the same way — the Sales Itinerary said "Hotel", the night engine said "hotel 1",
+ * and the voucher and guide sheet printed an EMPTY CELL on a document handed to a hotel.
+ *
+ * The fallback is deliberately "Hotel" and not a new third wording. The complaint MINOR-1 raises
+ * is inconsistency, and inventing a fourth spelling to fix it would deepen exactly that; "Hotel"
+ * is what this module has always printed for the same stay on the client's own itinerary, so the
+ * voucher and the itinerary now agree word for word. This function is where that word lives, so
+ * there is one owner for it rather than three copies of `|| "Hotel"`.
+ *
+ * NOT a validation rule and NOT a write: nothing is stored, no save is blocked, and the empty
+ * name still reads as empty everywhere the operator is being asked to fill it in.
+ */
+export function stayHotelLabel(hotelName: unknown): string {
+  return capName(hotelName) || "Hotel";
+}
+
 /** Tolerant coercion of a stored alts array: junk dropped, max 2 kept, names capped. */
 export function coerceAlts(raw: unknown): HotelAlt[] {
   if (!Array.isArray(raw)) return [];
@@ -85,7 +108,9 @@ export interface StayOptionsLite { hotelName: string; alts?: HotelAlt[]; orSimil
 
 /** "Wyndham Baku / Hilton Baku / Marriott Baku" — lead first, then alternates. */
 export function optionNames(stay: StayOptionsLite): string {
-  const names = [capName(stay.hotelName) || "Hotel", ...coerceAlts(stay.alts).map((a) => a.hotelName)];
+  // Byte-identical to the expression this replaces — stayHotelLabel IS `capName(x) || "Hotel"`.
+  // Routed through it so the word has one owner and the voucher cannot drift away from it.
+  const names = [stayHotelLabel(stay.hotelName), ...coerceAlts(stay.alts).map((a) => a.hotelName)];
   return names.join(" / ");
 }
 
@@ -141,7 +166,7 @@ export function applyPicksToSnapshot(snapshot: unknown, picks?: Record<number, n
     const chosen = alts[p - 1];
     const formerLead: HotelAlt = {
       ...(typeof stay.hotelId === "string" && stay.hotelId && stay.hotelId !== "__manual__" ? { hotelId: stay.hotelId as string } : {}),
-      hotelName: capName(stay.hotelName) || "Hotel",
+      hotelName: stayHotelLabel(stay.hotelName),   // same expression, one owner (see MINOR-1)
     };
     const remaining = alts.filter((_, k) => k !== p - 1);
     stay.hotelId = chosen.hotelId ?? "";           // "" = off-catalogue (same convention as manual stays)

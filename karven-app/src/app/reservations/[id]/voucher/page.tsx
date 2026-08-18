@@ -8,6 +8,9 @@ import { loadBrandForReservation, shouldRenderStamp } from "@/lib/settings/brand
 import { paxDisplay } from "@/lib/reservation/truth";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
+// QUOTE-MANUAL-HOTEL-01 addendum (MINOR-1) — the same word the Sales Itinerary prints for a stay
+// whose hotel has no name yet. This document goes to the hotel; a blank cell is not an answer.
+import { stayHotelLabel } from "@/lib/quote/hotelOptions";
 import { operationalToday } from "@/lib/time/operationalDay";
 
 export const dynamic = "force-dynamic";
@@ -129,7 +132,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
                 const cout = cin ? addDaysStr(cin, Number(st.nights) || 0) : "";
                 return (
                   <tr key={i} className="border-b border-slate-100">
-                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{st.hotelName}</td>
+                    <td className="py-1.5 pr-2 font-medium text-[#1b2c46]">{stayHotelLabel(st.hotelName)}</td>
                     <td className="pr-2 text-slate-600">{fmtDate(cin)}</td>
                     <td className="pr-2 text-slate-600">{fmtDate(cout)}</td>
                     <td className="pr-2">{st.nights}</td>

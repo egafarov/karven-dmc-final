@@ -24,6 +24,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Stay, type QuoteContext, buildQuoteHotels } from "../../lib/quote/build";
 import type { RateRow } from "../../lib/rates/resolve";
+// ADDENDUM (MAJOR-1 / MINOR-1) — the alternates chain is entirely pure, so the Sales Itinerary
+// line and the conversion pick are EXECUTED here against production code, not modelled.
+import {
+  coerceAlts, optionNames, applyPicksToSnapshot, stayHotelLabel, type HotelAlt,
+} from "../../lib/quote/hotelOptions";
 
 const read = (...p: string[]) =>
   readFileSync(join(process.cwd(), "src", ...p), "utf8").replace(/\r\n/g, "\n");
@@ -217,13 +222,19 @@ describe("QUOTE-MANUAL-HOTEL-01 — the screen matches the transcription", () =>
     expect(CODE).toContain("manual: s.useManual || s.hotelId === MANUAL ? { cur: s.mCur, single: s.mSingle, suppl: s.mSuppl, exb: s.mExb } : undefined,");
   });
 
-  it("the ALTERNATES picker was not touched by this slice", () => {
-    // It carries the same shape of staleness — switching an alternate to "— typed name —"
-    // keeps the catalogue name it had — but its `|| "Hotel"` fallback exists to stop an
-    // alternate from ever printing with no name at all. Clearing it would introduce the
-    // empty-alternate state that fallback was written to prevent, which is a decision about
-    // what an alternate means, not a one-branch bug fix. Left as found, on purpose.
-    expect(CODE).toContain('st.alts[ai] = v === MANUAL ? { hotelName: st.alts[ai].hotelName || "Hotel" } : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };');
+  it("the ALTERNATES picker carries the same fix — and the reason it was skipped was WRONG", () => {
+    // SUPERSEDED, NOT DELETED. This test used to read "the ALTERNATES picker was not touched by
+    // this slice", and justified it: the `|| "Hotel"` fallback supposedly existed to stop an
+    // alternate ever printing with no name, so clearing it would introduce an empty-alternate
+    // state. That justification does not survive contact with coerceAlts, which drops a nameless
+    // alternate before anything is saved or printed (`if (!hotelName) continue;`). There was no
+    // state to protect — only a stale catalogue name being kept, on an option that the Sales
+    // Itinerary prints and that conversion can promote into a confirmed reservation hotel.
+    // MAJOR-1 of the review closed it; §A below executes the whole chain.
+    expect(CODE).toContain('st.alts[ai] = v === MANUAL');
+    expect(CODE).toContain('? { hotelName: st.alts[ai].hotelId ? "" : st.alts[ai].hotelName }');
+    expect(CODE).toContain(': { hotelId: v, hotelName: hotelById[v]?.name ?? "" };');
+    expect(CODE, "no fabricated name on the switch path").not.toContain('{ hotelName: st.alts[ai].hotelName || "Hotel" }');
     expect(CODE).toContain('[MANUAL]: "— typed name —"');
   });
 
@@ -231,5 +242,333 @@ describe("QUOTE-MANUAL-HOTEL-01 — the screen matches the transcription", () =>
     for (const banned of ["Math.random", "Date.now(", "operationalToday("]) {
       expect(`${banned}: ${CODE.includes(banned)}`).toBe(`${banned}: false`);
     }
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   ADDENDUM — PR #154 review. MAJOR-1 (alternates), MINOR-3 (make lead), MINOR-1.
+   ═══════════════════════════════════════════════════════════════════════════════
+
+   MAJOR-1 is the lead's defect one row down, and it is worse there, because an
+   alternate is not decoration. `optionNames` prints it on the Sales Itinerary, and
+   `applyPicksToSnapshot` can promote it at conversion into a reservation stay with
+   `hotelId: ""`, `hotelName: "<the hotel nobody chose>"`, `confirmedHotel: true` —
+   which the voucher then inherits as the hotel's identity.
+
+   The original slice justified skipping it: the `|| "Hotel"` fallback supposedly
+   stopped an alternate printing nameless. `coerceAlts` had already made that untrue.
+   The three functions in that chain are PURE, so nothing below is a model of them. */
+
+/** TRANSCRIBED from the alternates onChange in QuoteClient.tsx — pinned verbatim above. */
+const pickAlt = (alt: HotelAlt, v: string): HotelAlt =>
+  v === MANUAL
+    ? { hotelName: alt.hotelId ? "" : alt.hotelName }
+    : { hotelId: v, hotelName: CATALOGUE[v]?.name ?? "" };
+
+/** The same write as it shipped in PR #154's first commit — the shape MAJOR-1 rejects. */
+const pickAltBeforeFix = (alt: HotelAlt, v: string): HotelAlt =>
+  v === MANUAL
+    ? { hotelName: alt.hotelName || "Hotel" }
+    : { hotelId: v, hotelName: CATALOGUE[v]?.name ?? "" };
+
+const stayWithAlts = (lead: string, alts: HotelAlt[]) => ({ hotelName: lead, alts, orSimilar: true });
+
+describe("ADDENDUM §A — MAJOR-1: a catalogue alternative switched to Manual loses the stale name", () => {
+  it("before the fix it kept the hotel the operator had just moved away from", () => {
+    const alt = pickAlt({ hotelName: "" }, "h1");            // operator picks Hilton Baku
+    expect(alt).toEqual({ hotelId: "h1", hotelName: "Hilton Baku" });
+    expect(pickAltBeforeFix(alt, MANUAL)).toEqual({ hotelName: "Hilton Baku" });
+  });
+
+  it("after the fix the catalogue name is gone and no name is invented", () => {
+    const alt = pickAlt({ hotelName: "" }, "h1");
+    const manual = pickAlt(alt, MANUAL);
+    expect(manual).toEqual({ hotelName: "" });
+    expect(manual.hotelName).not.toBe("Hotel");
+  });
+
+  it("a name the operator TYPED is theirs and survives the switch", () => {
+    expect(pickAlt({ hotelName: "Guest House Xinaliq" }, MANUAL))
+      .toEqual({ hotelName: "Guest House Xinaliq" });
+  });
+
+  it("catalogue selection itself is untouched, including the unknown-id fallback", () => {
+    expect(pickAlt({ hotelName: "" }, "h2")).toEqual({ hotelId: "h2", hotelName: "Sheki Palace" });
+    expect(pickAlt({ hotelId: "h1", hotelName: "Hilton Baku" }, "h2"))
+      .toEqual({ hotelId: "h2", hotelName: "Sheki Palace" });
+    expect(pickAlt({ hotelName: "" }, "ghost")).toEqual({ hotelId: "ghost", hotelName: "" });
+  });
+
+  it("an emptied alternative is DROPPED by coerceAlts — the fallback was protecting nothing", () => {
+    const emptied = pickAlt(pickAlt({ hotelName: "" }, "h1"), MANUAL);
+    expect(coerceAlts([emptied])).toEqual([]);
+    expect(coerceAlts([{ hotelName: "   " }]), "whitespace too").toEqual([]);
+    expect(coerceAlts([emptied, { hotelName: "Real Name" }])).toEqual([{ hotelName: "Real Name" }]);
+  });
+});
+
+describe("ADDENDUM §B — MAJOR-1: the chain the stale alternative used to travel", () => {
+  it("the Sales Itinerary can no longer print the hotel nobody chose", () => {
+    const stale = pickAltBeforeFix(pickAlt({ hotelName: "" }, "h1"), MANUAL);
+    const clean = pickAlt(pickAlt({ hotelName: "" }, "h1"), MANUAL);
+    // The real document line, from the real formatter.
+    expect(optionNames(stayWithAlts("Sheki Palace", coerceAlts([stale]))))
+      .toBe("Sheki Palace / Hilton Baku");
+    expect(optionNames(stayWithAlts("Sheki Palace", coerceAlts([clean]))))
+      .toBe("Sheki Palace");
+  });
+
+  it("conversion can no longer promote it into a CONFIRMED reservation hotel", () => {
+    const stale = pickAltBeforeFix(pickAlt({ hotelName: "" }, "h1"), MANUAL);
+    const before = applyPicksToSnapshot(
+      { stays: [{ hotelId: "h2", hotelName: "Sheki Palace", nights: 2, alts: [stale] }] },
+      { 0: 1 },
+    );
+    const s = (before.stays as Record<string, unknown>[])[0];
+    // This is the reservation the voucher would have inherited its hotel identity from.
+    expect(s.hotelId).toBe("");
+    expect(s.hotelName).toBe("Hilton Baku");
+    expect(s.confirmedHotel).toBe(true);
+  });
+
+  it("…because after the fix there is no such option to pick", () => {
+    const clean = pickAlt(pickAlt({ hotelName: "" }, "h1"), MANUAL);
+    // coerceAlts drops it, so option 1 does not exist and the server refuses the pick outright.
+    expect(() => applyPicksToSnapshot(
+      { stays: [{ hotelId: "h2", hotelName: "Sheki Palace", nights: 2, alts: [clean] }] },
+      { 0: 1 },
+    )).toThrow(/option 1 does not exist/);
+  });
+
+  it("a REAL alternative still converts exactly as it did — the fix narrows nothing legitimate", () => {
+    const real = pickAlt({ hotelName: "" }, "h1");
+    const out = applyPicksToSnapshot(
+      { stays: [{ hotelId: "h2", hotelName: "Sheki Palace", nights: 2, alts: [real] }] },
+      { 0: 1 },
+    );
+    const s = (out.stays as Record<string, unknown>[])[0];
+    expect(s.hotelId).toBe("h1");
+    expect(s.hotelName).toBe("Hilton Baku");
+    expect(s.confirmedHotel).toBe(true);
+    expect(s.alts).toEqual([{ hotelId: "h2", hotelName: "Sheki Palace" }]);   // former lead retained
+  });
+
+  it("a typed manual alternative still converts — only the STALE one disappeared", () => {
+    const typed = pickAlt({ hotelName: "Guest House Xinaliq" }, MANUAL);
+    const out = applyPicksToSnapshot(
+      { stays: [{ hotelId: "h2", hotelName: "Sheki Palace", nights: 2, alts: [typed] }] },
+      { 0: 1 },
+    );
+    const s = (out.stays as Record<string, unknown>[])[0];
+    expect(s.hotelId).toBe("");
+    expect(s.hotelName).toBe("Guest House Xinaliq");
+    expect(s.confirmedHotel).toBe(true);
+  });
+});
+
+/* ── §C — MINOR-3: `make lead` is the other writer into manual mode ─────────────
+   It was unpinned, so a change that made it drag the OUTGOING lead's catalogue name
+   into the new manual lead would have shipped unnoticed. The path is transcribed and
+   pinned here; the source pins below are what stop the transcription drifting. */
+
+interface AltStay { hotelId: string; hotelName: string; mCur: string; useManual: boolean; alts: HotelAlt[] }
+
+/** TRANSCRIBED from the `make lead` onClick in QuoteClient.tsx — pinned verbatim below. */
+const makeLead = (st: AltStay, ai: number): AltStay => {
+  const nx: AltStay = { ...st, alts: [...st.alts] };
+  const alt = nx.alts[ai];
+  const formerLead: HotelAlt = { ...(nx.hotelId !== MANUAL ? { hotelId: nx.hotelId } : {}), hotelName: nx.hotelName || "Hotel" };
+  if (alt.hotelId) {
+    nx.hotelId = alt.hotelId;
+    nx.hotelName = CATALOGUE[alt.hotelId]?.name ?? alt.hotelName;
+    nx.useManual = false;
+    nx.mCur = CATALOGUE[alt.hotelId]?.currency ?? nx.mCur;
+  } else {
+    nx.hotelId = MANUAL;
+    nx.hotelName = alt.hotelName || "Hotel";
+    nx.useManual = true;
+  }
+  nx.alts[ai] = formerLead;
+  return nx;
+};
+
+const leadStay = (o: Partial<AltStay> = {}): AltStay =>
+  ({ hotelId: "h1", hotelName: "Hilton Baku", mCur: "AZN", useManual: false, alts: [], ...o });
+
+describe("ADDENDUM §C — MINOR-3: make lead cannot drag the outgoing lead's identity", () => {
+  it("promoting a TYPED manual alternative gives the typed name, never the old lead's", () => {
+    const out = makeLead(leadStay({ alts: [{ hotelName: "Guest House Xinaliq" }] }), 0);
+    expect(out.hotelId).toBe(MANUAL);
+    expect(out.hotelName).toBe("Guest House Xinaliq");
+    expect(out.hotelName, "the outgoing lead must not follow it into manual mode").not.toBe("Hilton Baku");
+    expect(out.useManual).toBe(true);
+  });
+
+  it("the outgoing lead is demoted WITH its own identity, not the incoming one's", () => {
+    const out = makeLead(leadStay({ alts: [{ hotelName: "Guest House Xinaliq" }] }), 0);
+    expect(out.alts[0]).toEqual({ hotelId: "h1", hotelName: "Hilton Baku" });
+  });
+
+  it("promoting a CATALOGUE alternative reads the catalogue, not the alternative's stored name", () => {
+    // The alt row carries a name, but the catalogue is the authority for a catalogue hotel.
+    const out = makeLead(leadStay({ alts: [{ hotelId: "h2", hotelName: "stale copy" }] }), 0);
+    expect(out.hotelId).toBe("h2");
+    expect(out.hotelName).toBe("Sheki Palace");
+    expect(out.useManual).toBe(false);
+    expect(out.mCur).toBe("USD");
+    expect(out.alts[0]).toEqual({ hotelId: "h1", hotelName: "Hilton Baku" });
+  });
+
+  it("a manual lead with no name demotes to nothing printable, and coerceAlts drops it", () => {
+    // The state PR #154's lead fix makes reachable: manual lead, name not typed yet.
+    const out = makeLead(leadStay({ hotelId: MANUAL, hotelName: "", useManual: true, alts: [{ hotelId: "h2", hotelName: "Sheki Palace" }] }), 0);
+    expect(out.hotelName).toBe("Sheki Palace");     // the promoted catalogue hotel
+    expect(out.alts[0]).toEqual({ hotelName: "Hotel" });
+    // PRE-EXISTING and deliberately NOT changed here: `|| "Hotel"` on this path predates the
+    // slice — `+ alternative` has always been able to create a blank alternate, and promoting
+    // one has always produced this literal. Reported for a separate slice rather than widened
+    // into this addendum, whose scope is the stale-identity defect.
+    expect(coerceAlts(out.alts), "and it is at least a name, so it is kept")
+      .toEqual([{ hotelName: "Hotel" }]);
+  });
+
+  it("promoting a NAMELESS alternative does not reach for the old lead either", () => {
+    const out = makeLead(leadStay({ alts: [{ hotelName: "" }] }), 0);
+    expect(out.hotelName).not.toBe("Hilton Baku");
+    expect(out.hotelName).toBe("Hotel");            // pre-existing fallback, pinned as-is
+    expect(out.hotelId).toBe(MANUAL);
+  });
+});
+
+/* ── §D — MINOR-1: one word for a stay whose hotel has no name yet ─────────────
+   TAKEN, with a deviation stated openly: the fallback is "Hotel", not the suggested
+   "Hotel TBD". The complaint is INCONSISTENCY across six surfaces; adding a fourth
+   spelling to two of them would deepen it. "Hotel" is what this repo has printed for
+   exactly this case since P0-1 (optionNames, applyPicksToSnapshot) and what the cost
+   sheet uses (draftCostRows), so the voucher and the client's own itinerary now agree
+   word for word. Scope held to the two readviews named: no validation, no hold or
+   cost behaviour, and nothing is written anywhere. */
+
+describe("ADDENDUM §D — MINOR-1: the voucher and guide sheet stop printing an empty cell", () => {
+  it("stayHotelLabel answers the question every readview was answering differently", () => {
+    expect(stayHotelLabel("Hilton Baku")).toBe("Hilton Baku");
+    expect(stayHotelLabel("")).toBe("Hotel");
+    expect(stayHotelLabel("   ")).toBe("Hotel");
+    expect(stayHotelLabel(null)).toBe("Hotel");
+    expect(stayHotelLabel(undefined)).toBe("Hotel");
+    expect(stayHotelLabel(42)).toBe("42");
+  });
+
+  it("it trims and caps exactly as the module always did — same expression, one owner", () => {
+    expect(stayHotelLabel("  Sheki Palace  ")).toBe("Sheki Palace");
+    expect(stayHotelLabel("x".repeat(200))).toBe("x".repeat(120));
+  });
+
+  it("the Sales Itinerary line is BYTE-IDENTICAL to before the refactor", () => {
+    for (const lead of ["Hilton Baku", "", "   ", "  Sheki Palace  "]) {
+      expect(optionNames(stayWithAlts(lead, [{ hotelName: "Alt One" }])))
+        .toBe(`${lead.trim().slice(0, 120) || "Hotel"} / Alt One`);
+    }
+  });
+
+  it("the conversion former-lead label is BYTE-IDENTICAL to before the refactor", () => {
+    const out = applyPicksToSnapshot(
+      { stays: [{ hotelId: "", hotelName: "", nights: 1, alts: [{ hotelName: "Alt One" }] }] },
+      { 0: 1 },
+    );
+    expect(((out.stays as Record<string, unknown>[])[0].alts as HotelAlt[])[0]).toEqual({ hotelName: "Hotel" });
+  });
+
+  it("both documents render through it, and neither prints the raw field any more", () => {
+    for (const doc of [["app", "reservations", "[id]", "voucher", "page.tsx"],
+      ["app", "reservations", "[id]", "guide-sheet", "page.tsx"]]) {
+      const src = read(...doc);
+      const where = doc[doc.length - 2];
+      expect(`${where} imports it: ${src.includes('import { stayHotelLabel } from "@/lib/quote/hotelOptions";')}`)
+        .toBe(`${where} imports it: true`);
+      expect(`${where} renders it: ${src.includes("{stayHotelLabel(st.hotelName)}")}`)
+        .toBe(`${where} renders it: true`);
+      expect(`${where} raw field: ${src.includes(">{st.hotelName}<")}`)
+        .toBe(`${where} raw field: false`);
+    }
+  });
+
+  it("no new wording was invented — the repo still knows exactly one fallback word", () => {
+    const helper = read("lib", "quote", "hotelOptions.ts");
+    for (const invented of ["Hotel TBD", "TBD", "Unnamed", "Not set", "N/A"]) {
+      expect(`${invented}: ${helper.includes(invented)}`).toBe(`${invented}: false`);
+    }
+  });
+
+  it("MINOR-1 stayed a display fallback: it writes nothing and blocks nothing", () => {
+    const helper = read("lib", "quote", "hotelOptions.ts");
+    // Scoped to the new function's own body. The MODULE does throw — applyPicksToSnapshot
+    // refuses an out-of-range pick, which is pre-existing and is what §B relies on — so a
+    // module-wide ban would have been a pin that fails for the wrong reason.
+    const at = helper.indexOf("export function stayHotelLabel(");
+    const body = helper.slice(at, helper.indexOf("}", at) + 1);
+    expect(at, "the helper is still there").toBeGreaterThan(-1);
+    expect(body).toContain('return capName(hotelName) || "Hotel";');
+    for (const banned of ["throw", "if (", "supabase", "insert(", "update(", "revalidate"]) {
+      expect(`${banned}: ${body.includes(banned)}`).toBe(`${banned}: false`);
+    }
+    for (const banned of ["supabase", "insert(", "revalidate"]) {
+      expect(`module ${banned}: ${helper.includes(banned)}`).toBe(`module ${banned}: false`);
+    }
+    // The operator-facing editors still show the field as EMPTY, so it still reads as unfinished
+    // work; only the printed documents fall back.
+    expect(CODE).toContain('<TxtIn w="w-44" value={s.hotelName} onChange={(v) => patchStay(i, (st) => { st.hotelName = v; })} />');
+    expect(CODE, "the builder must not adopt the document fallback").not.toContain("stayHotelLabel");
+  });
+});
+
+/* ── §E — the addendum's source pins ──────────────────────────────────────────
+   The transcriptions in §A and §C are only honest while the screen still says what
+   they say. Comment-stripped, as everywhere in this file. */
+
+describe("ADDENDUM §E — the screen matches the addendum's transcriptions", () => {
+  it("the alternates switch clears a CATALOGUE name and keeps a typed one", () => {
+    expect(CODE).toContain('? { hotelName: st.alts[ai].hotelId ? "" : st.alts[ai].hotelName }');
+    expect(CODE, "no invented name on this path").not.toContain('st.alts[ai].hotelName || "Hotel"');
+  });
+
+  it("the typed-name input for an alternative is unchanged", () => {
+    expect(CODE).toContain('{!a.hotelId && <TxtIn w="w-36" placeholder="Hotel name…" value={a.hotelName} onChange={(v) => patchStay(i, (st) => { st.alts[ai] = { hotelName: v }; })} />}');
+  });
+
+  it("make lead still reads the catalogue for a catalogue alternative", () => {
+    expect(CODE).toContain("st.hotelId = alt.hotelId; st.hotelName = hotelById[alt.hotelId]?.name ?? alt.hotelName;");
+    expect(CODE).toContain("st.useManual = false; st.mCur = hotelById[alt.hotelId]?.currency ?? st.mCur;");
+  });
+
+  it("make lead takes the ALTERNATIVE's name into manual mode — never the outgoing lead's", () => {
+    // The one line MINOR-3 exists for: `alt.hotelName`, not `st.hotelName`.
+    expect(CODE).toContain('st.hotelId = MANUAL; st.hotelName = alt.hotelName || "Hotel"; st.useManual = true;');
+  });
+
+  it("the outgoing lead is captured BEFORE the promotion overwrites it", () => {
+    const at = CODE.indexOf("const formerLead: HotelAlt = {");
+    const promote = CODE.indexOf("st.hotelId = alt.hotelId;");
+    const assign = CODE.indexOf("st.alts[ai] = formerLead;");
+    expect(at, "the capture is still there").toBeGreaterThan(-1);
+    expect(at, "…and still precedes the promotion, or it would capture the new lead").toBeLessThan(promote);
+    expect(assign, "…and is written back after").toBeGreaterThan(promote);
+    expect(CODE).toContain('const formerLead: HotelAlt = { ...(st.hotelId !== MANUAL ? { hotelId: st.hotelId } : {}), hotelName: st.hotelName || "Hotel" };');
+  });
+
+  it("the LEAD fix from the original slice is still in place", () => {
+    expect(CODE).toContain(
+      'onChange={(v) => patchStay(i, (st) => { st.hotelId = v; if (v !== MANUAL) { st.hotelName = hotelById[v]?.name ?? ""; st.mCur = hotelById[v]?.currency ?? "USD"; } else { st.hotelName = ""; } })}',
+    );
+  });
+
+  it("nothing in this addendum touched pricing, FX, tiers or the save path", () => {
+    expect(CODE).toContain("return buildQuoteHotels(apiStays, { market, ratesByHotel, stopsByHotel });");
+    expect(CODE).toContain("const input: PricingInput = { hotels: built.hotels, lines, combos: DEMO_INPUT.combos, veh, fx, leaders, tiers, childPolicy: DEMO_INPUT.childPolicy, overrides, saleCurrency };");
+    expect(CODE).toContain('hotelId: s.hotelId === MANUAL ? "" : s.hotelId,');
+    const helper = read("lib", "quote", "hotelOptions.ts");
+    expect(helper, "the pick rule itself is untouched").toContain('stay.hotelId = chosen.hotelId ?? "";');
+    expect(helper).toContain("stay.confirmedHotel = true;");
+    expect(helper, "and coerceAlts still drops the nameless").toContain("if (!hotelName) continue;");
   });
 });

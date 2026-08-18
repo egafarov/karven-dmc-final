@@ -852,7 +852,21 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
                             labels={{ ...Object.fromEntries(props.hotels.map((h) => [h.id, hotelPlaceLabel(h) || h.id])), [MANUAL]: "— typed name —" }}
                             w="w-44"
                             onChange={(v) => patchStay(i, (st) => {
-                              st.alts[ai] = v === MANUAL ? { hotelName: st.alts[ai].hotelName || "Hotel" } : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };
+                              // QUOTE-MANUAL-HOTEL-01 addendum (MAJOR-1) — the lead's defect, in the
+                              // alternates row. Switching a CATALOGUE alternative to "— typed name —"
+                              // used to keep the catalogue name it had just been moved away from, and
+                              // an alternative is not decoration: optionNames prints it on the Sales
+                              // Itinerary, and applyPicksToSnapshot can promote it at conversion into
+                              // hotelId "" + confirmedHotel true — a reservation, and then a voucher,
+                              // carrying a hotel identity nobody chose.
+                              // The name is cleared only when it CAME FROM THE CATALOGUE (hotelId set);
+                              // a name the operator typed themselves is theirs and survives. No "Hotel"
+                              // fallback here: coerceAlts already drops a nameless alternative before
+                              // anything is saved or printed, so an empty one is correctly nothing —
+                              // whereas "Hotel" would be a made-up option on a client document.
+                              st.alts[ai] = v === MANUAL
+                                ? { hotelName: st.alts[ai].hotelId ? "" : st.alts[ai].hotelName }
+                                : { hotelId: v, hotelName: hotelById[v]?.name ?? "" };
                             })} />
                           {!a.hotelId && <TxtIn w="w-36" placeholder="Hotel name…" value={a.hotelName} onChange={(v) => patchStay(i, (st) => { st.alts[ai] = { hotelName: v }; })} />}
                           <button type="button" title="Make this the lead (priced) hotel"
