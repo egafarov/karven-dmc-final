@@ -8,6 +8,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveQuoteDocumentDefaults } from "./actions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage } from "@/lib/settings/writeOutcome";
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
+
+// SET-WRITE-01 — the action ANSWERS what it decided; the catch is only for the answer that
+// never arrived, and it deliberately does not read the error at all. There is nothing an Error
+// object can tell this screen that the server has not already said in an authored sentence, and
+// everything it CAN tell it — PostgREST text, a masked framework digest — is unsafe.
+const SUBJECT = SETTINGS_WRITE_SUBJECTS.saveQuoteDocumentDefaults;
 
 const inp = "w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
@@ -19,19 +28,18 @@ export default function QuoteDocDefaultsManager({ validityDays, childPolicy, pac
   const [policy, setPolicy] = useState(childPolicy.join("\n"));
   const [excludes, setExcludes] = useState(packageExcludes.join("\n"));
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
 
   async function save() {
     setBusy(true); setMsg(null);
     try {
-      await saveQuoteDocumentDefaults({
+      setMsg(settingsWriteScreenMessage(await saveQuoteDocumentDefaults({
         validityDays: parseInt(days, 10),
         childPolicy: policy.split("\n"),
         packageExcludes: excludes.split("\n"),
-      });
-      setMsg("Saved ✓ — new quotes pre-fill this validity; Sales Itineraries print these texts from now on.");
+      }), SUBJECT));
       router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch { setMsg(settingsUnconfirmedMessage(SUBJECT)); } finally { setBusy(false); }
   }
 
   return (
@@ -48,7 +56,7 @@ export default function QuoteDocDefaultsManager({ validityDays, childPolicy, pac
         {canEdit && <button type="button" onClick={save}
           className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save defaults"}</button>}
       </fieldset>
-      {msg && <p className={`mt-2 text-sm ${msg.startsWith("Saved") ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
+      <ScreenMessageBox message={msg} className="mt-2" />
     </section>
   );
 }

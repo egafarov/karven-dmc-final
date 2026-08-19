@@ -5,6 +5,13 @@ import { actionContext } from "@/lib/supabase/actionContext";
 
 import { isValidStampUrl } from "@/lib/settings/brand";
 import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
+// SET-WRITE-01 — the four BRAND actions reached from /settings answer instead of throwing.
+// The two below them (partner default, reservation override) are NOT settings writes: they are
+// called from the partner and reservation screens, which have their own outcome handling, and
+// changing their transport here would be a change to those screens with no test on this one.
+import {
+  type SettingsWriteResult, LOGO_URL_INVALID, STAMP_URL_INVALID, BRAND_DEFAULT_UNDELETABLE,
+} from "@/lib/settings/writeOutcome";
 
 export interface BrandInput {
   name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -12,70 +19,86 @@ export interface BrandInput {
   stamp_url?: string; show_stamp?: boolean; // P1-A4.1 (columns from 0052; document rendering comes in A4.2/A4.3)
 }
 
-function clean(input: BrandInput) {
+type Cleaned =
+  | { ok: true; row: Record<string, unknown> }
+  | { ok: false; message: string };
+
+function clean(input: BrandInput): Cleaned {
   const logo = input.logo_url?.trim();
-  if (logo && !/^https?:\/\//i.test(logo)) throw new Error("Logo URL must start with http:// or https://");
+  if (logo && !/^https?:\/\//i.test(logo)) return { ok: false, message: LOGO_URL_INVALID };
   // P1-A4 stamp URL (owner Q1): https URL or root-relative /path; empty allowed (Q6 warn-only —
   // show_stamp may stay enabled while the image URL is pending; documents will print nothing).
   const stamp = input.stamp_url?.trim();
-  if (stamp && !isValidStampUrl(stamp)) {
-    throw new Error("Stamp URL must start with https:// (or http://) or be a root-relative /path — javascript:, data:, ftp: and //host are not allowed.");
-  }
+  if (stamp && !isValidStampUrl(stamp)) return { ok: false, message: STAMP_URL_INVALID };
   return {
-    name: input.name?.trim() || "Brand",
-    tagline: input.tagline ?? null,
-    contact_email: input.contact_email ?? null,
-    contact_phone: input.contact_phone ?? null,
-    emergency_contact: input.emergency_contact ?? null,
-    address: input.address ?? null,
-    website: input.website ?? null,
-    bank_details: input.bank_details ?? null,
-    invoice_notes: input.invoice_notes ?? null,
-    logo_url: logo || null,
-    stamp_url: stamp || null,
-    show_stamp: input.show_stamp === true,
+    ok: true,
+    row: {
+      name: input.name?.trim() || "Brand",
+      tagline: input.tagline ?? null,
+      contact_email: input.contact_email ?? null,
+      contact_phone: input.contact_phone ?? null,
+      emergency_contact: input.emergency_contact ?? null,
+      address: input.address ?? null,
+      website: input.website ?? null,
+      bank_details: input.bank_details ?? null,
+      invoice_notes: input.invoice_notes ?? null,
+      logo_url: logo || null,
+      stamp_url: stamp || null,
+      show_stamp: input.show_stamp === true,
+    },
   };
 }
 
 async function adminCtx() {
   const ctx = await actionContext();
-  if (!["admin", "master"].includes(ctx.role)) throw new Error("Only Admin/Master can manage brands.");
-  return ctx;
+  return { ctx, allowed: ["admin", "master"].includes(ctx.role) };
 }
 
-export async function createBrand(input: BrandInput): Promise<void> {
-  const { supabase, userId, tenantId } = await adminCtx();
-  const { error } = await supabase.from("brand").insert({ tenant_id: tenantId, ...clean(input), created_by: userId });
-  if (error) throw new Error(error.message);
+export async function createBrand(input: BrandInput): Promise<SettingsWriteResult> {
+  const { ctx, allowed } = await adminCtx();
+  if (!allowed) return { kind: "not_permitted" };
+  const c = clean(input);
+  if (!c.ok) return { kind: "invalid", message: c.message };
+  const { error } = await ctx.supabase.from("brand").insert({ tenant_id: ctx.tenantId, ...c.row, created_by: ctx.userId });
+  if (error) return { kind: "not_saved" };
   revalidatePath("/settings");
+  return { kind: "saved" };
 }
 
-export async function updateBrand(id: string, input: BrandInput): Promise<void> {
-  const { supabase } = await adminCtx();
-  const { data, error } = await supabase.from("brand").update(clean(input)).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+export async function updateBrand(id: string, input: BrandInput): Promise<SettingsWriteResult> {
+  const { ctx, allowed } = await adminCtx();
+  if (!allowed) return { kind: "not_permitted" };
+  const c = clean(input);
+  if (!c.ok) return { kind: "invalid", message: c.message };
+  const { data, error } = await ctx.supabase.from("brand").update(c.row).eq("id", id).select("id");
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath("/settings");
+  return { kind: "saved" };
 }
 
-export async function setDefaultBrand(id: string): Promise<void> {
-  const { supabase, tenantId } = await adminCtx();
+export async function setDefaultBrand(id: string): Promise<SettingsWriteResult> {
+  const { ctx, allowed } = await adminCtx();
+  if (!allowed) return { kind: "not_permitted" };
   // unique partial index allows one default per tenant: clear the old default, then set the new.
-  await supabase.from("brand").update({ is_default: false }).eq("tenant_id", tenantId).eq("is_default", true);
-  const { data, error } = await supabase.from("brand").update({ is_default: true }).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  await ctx.supabase.from("brand").update({ is_default: false }).eq("tenant_id", ctx.tenantId).eq("is_default", true);
+  const { data, error } = await ctx.supabase.from("brand").update({ is_default: true }).eq("id", id).select("id");
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath("/settings");
+  return { kind: "saved" };
 }
 
-export async function deleteBrand(id: string): Promise<void> {
-  const { supabase } = await adminCtx();
-  const { data: b } = await supabase.from("brand").select("is_default").eq("id", id).maybeSingle();
-  if (b?.is_default) throw new Error("Cannot delete the default brand — set another brand as default first.");
-  const { data, error } = await supabase.from("brand").delete().eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+export async function deleteBrand(id: string): Promise<SettingsWriteResult> {
+  const { ctx, allowed } = await adminCtx();
+  if (!allowed) return { kind: "not_permitted" };
+  const { data: b } = await ctx.supabase.from("brand").select("is_default").eq("id", id).maybeSingle();
+  if (b?.is_default) return { kind: "invalid", message: BRAND_DEFAULT_UNDELETABLE };
+  const { data, error } = await ctx.supabase.from("brand").delete().eq("id", id).select("id");
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath("/settings");
+  return { kind: "saved" };
 }
 
 /** Partner's default brand for its documents (null = use the tenant default). */

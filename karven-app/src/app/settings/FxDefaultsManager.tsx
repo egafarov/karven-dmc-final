@@ -8,6 +8,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveFxDefaults } from "./actions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage } from "@/lib/settings/writeOutcome";
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
+
+// SET-WRITE-01 — the action ANSWERS what it decided; the catch is only for the answer that
+// never arrived, and it deliberately does not read the error at all. There is nothing an Error
+// object can tell this screen that the server has not already said in an authored sentence, and
+// everything it CAN tell it — PostgREST text, a masked framework digest — is unsafe.
+const SUBJECT = SETTINGS_WRITE_SUBJECTS.saveFxDefaults;
 
 const inp = "rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
@@ -20,7 +29,7 @@ export default function FxDefaultsManager({ fxDefaults, canEdit }: { fxDefaults:
     return e.length ? e.map(([ccy, rate]) => ({ ccy, rate: String(rate) })) : [];
   });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
 
   const set = (i: number, patch: Partial<Row>) => setRows((p) => p.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
@@ -33,10 +42,9 @@ export default function FxDefaultsManager({ fxDefaults, canEdit }: { fxDefaults:
         const rate = parseFloat(r.rate);
         if (ccy && Number.isFinite(rate) && rate > 0) fx[ccy] = rate;
       }
-      await saveFxDefaults(fx);
-      setMsg("Saved ✓ — new quotations will start from these rates (existing quotes keep their frozen FX).");
+      setMsg(settingsWriteScreenMessage(await saveFxDefaults(fx), SUBJECT));
       router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch { setMsg(settingsUnconfirmedMessage(SUBJECT)); } finally { setBusy(false); }
   }
 
   return (
@@ -58,7 +66,7 @@ export default function FxDefaultsManager({ fxDefaults, canEdit }: { fxDefaults:
             className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">{busy ? "Saving…" : "Save FX defaults"}</button>}
         </div>
       </fieldset>
-      {msg && <p className={`mt-2 text-sm ${msg.startsWith("Saved") ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
+      <ScreenMessageBox message={msg} className="mt-2" />
     </section>
   );
 }

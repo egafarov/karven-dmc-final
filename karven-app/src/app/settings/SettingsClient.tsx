@@ -4,6 +4,15 @@ import { useState } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { saveSettings } from "./actions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage } from "@/lib/settings/writeOutcome";
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
+
+// SET-WRITE-01 — the action ANSWERS what it decided; the catch is only for the answer that
+// never arrived, and it deliberately does not read the error at all. There is nothing an Error
+// object can tell this screen that the server has not already said in an authored sentence, and
+// everything it CAN tell it — PostgREST text, a masked framework digest — is unsafe.
+const SUBJECT = SETTINGS_WRITE_SUBJECTS.saveSettings;
 import BrandsManager, { type BrandRow } from "./BrandsManager";
 import BlackoutManager, { type BlackoutRow } from "./BlackoutManager";
 import FxDefaultsManager from "./FxDefaultsManager";
@@ -34,13 +43,13 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
     logo_url: settings?.logo_url ?? "",
   });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
 
   async function save() {
     setBusy(true); setMsg(null);
-    try { await saveSettings(f); setMsg("Saved ✓ — documents will use these details."); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    try { setMsg(settingsWriteScreenMessage(await saveSettings(f), SUBJECT)); router.refresh(); }
+    catch { setMsg(settingsUnconfirmedMessage(SUBJECT)); } finally { setBusy(false); }
   }
 
   return (
@@ -52,7 +61,7 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
           description="These appear on every generated document (itineraries, invoices, vouchers)."
         />
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        <ScreenMessageBox message={msg} />
         {!canEdit && <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">Read-only — only Admin/Master can edit company settings.</div>}
 
         <fieldset disabled={!canEdit} className="space-y-4">
