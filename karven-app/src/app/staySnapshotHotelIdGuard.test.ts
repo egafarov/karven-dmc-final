@@ -21,10 +21,13 @@
 //   name. Truthiness is NOT proof — `"__manual__"` is truthy.
 //
 // It is enforced three ways, because one way is not enough:
-//   §1  an INVENTORY — every file that touches `hotelId` is named and classified, so a new
-//       reader cannot appear unnoticed;
-//   §2  a SINK SCAN — any file combining a supplier lookup with `hotelId` must carry a proof,
-//       and no expression may pass a raw `…hotelId` into one;
+//   §1  an INVENTORY — every file in ALL of `src` that touches `hotelId` is named and
+//       classified, so a new reader cannot appear unnoticed;
+//   §2  a SINK SCAN — any file combining a supplier lookup with `hotelId` must carry a proof;
+//       no expression may pass a raw `…hotelId` into an id-like column (`id`, `supplier_id`,
+//       `hotel_id`, `hotel_supplier_id`); and no local variable derived from a `hotelId` may
+//       reach one of those columns unless its derivation carried the proof. The dataflow
+//       boundary — one hop, by name, within one file — is stated at `launderedIdentifiers`;
 //   §3  NAMED PINS — the five live normalisations, each pinned where it lives, plus the two
 //       truthiness readers pinned at their CALLER boundary rather than pretended safe.
 //
@@ -54,9 +57,14 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
-const ALL = [join(SRC, "app"), join(SRC, "lib"), join(SRC, "components")]
-  .flatMap((d) => walk(d));
+// MINOR-1 — the whole of `src`, not a hand-listed set of directories. The first version walked
+// [app, lib, components] and would have missed a reader anywhere else; `src/proxy.ts` already
+// sits outside those three, so the gap was not hypothetical. A guard whose scan root is a list
+// someone has to remember to extend is a guard with a hole in it.
+const ALL = walk(SRC);
 const read = (f: string) => code(readFileSync(join(SRC, f), "utf8"));
+/** karven-app/, reached from this file rather than from the process working directory (NIT-1). */
+const APP_ROOT = resolve(SRC, "..");
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    §1 · THE INVENTORY — every file that touches `hotelId`, classified
@@ -107,8 +115,11 @@ const CATALOGUE_ONLY: Readonly<Record<string, string>> = Object.freeze({
 describe("MANUAL-HOTEL-02 §1 — the inventory of hotelId readers", () => {
   const touching = ALL.filter((f) => /\bhotelId\b/.test(code(readFileSync(f, "utf8")))).map(rel).sort();
 
-  it("the scan is not vacuous — it walks real source and finds real readers", () => {
-    expect(ALL.length, "app + lib + components were walked").toBeGreaterThan(200);
+  it("the scan is not vacuous — it walks ALL of src and finds real readers", () => {
+    expect(ALL.length, "the whole src tree was walked").toBeGreaterThan(200);
+    // MINOR-1, pinned by example: a file that lives outside app/lib/components IS in the walk.
+    // If the root is ever narrowed back to a directory list, this fails immediately.
+    expect(ALL.map(rel), "a top-level src file is reachable").toContain("proxy.ts");
     expect(touching.length).toBeGreaterThan(8);
     expect(touching, "the editor that mints the sentinel").toContain("app/quote/QuoteClient.tsx");
     expect(touching, "the cost-line seeder").toContain("lib/reservation/draftCostRows.ts");
@@ -166,6 +177,47 @@ const isSupplierSink = (src: string): boolean => {
  *  literal ones must be kept in step with the writer, which is why they are pinned in §3. */
 const PROOF = /uuidOrNull\(|draftSupplierId\(|!==\s*["']__manual__["']|\[0-9a-f-\]\{36\}/i;
 
+/** MINOR-2 — the columns a snapshot hotel id could be matched against. All three are uuid
+ *  columns on `supplier`-shaped rows, so all three reject `"__manual__"` at the database, not
+ *  in the application. `"id"` alone was too narrow. */
+const ID_COLUMN = "id|supplier_id|hotel_id|hotel_supplier_id";
+
+/** MINOR-2, the laundering layer.
+ *
+ *  A regex over a single expression cannot see `const ids = stays.map(s => s.hotelId)` followed
+ *  fifteen lines later by `.in("id", ids)` — and that is not a hypothetical shape, it is exactly
+ *  what `app/reservations/[id]/page.tsx` does (safely, because the sentinel is filtered inside
+ *  the derivation). So the binding is followed by name: every `const NAME = …` whose initialiser
+ *  mentions `hotelId` is collected together with that initialiser, and if NAME later turns up as
+ *  an argument to `.in`/`.eq` on an id-like column, the initialiser must have carried a proof.
+ *
+ *  BOUNDARY, stated rather than implied: this follows ONE hop, by name, within ONE file. It does
+ *  not track a value through a function parameter, a re-assignment, an object field or a module
+ *  boundary — that needs a type-aware dataflow pass, not a scanner. Two things make the gap
+ *  narrow rather than comfortable: the §1 inventory means any file that can hold such a value is
+ *  named and reviewed, and the §2 file rule means a named file that reaches a supplier sink must
+ *  carry a proof somewhere regardless of how the value travelled. */
+function launderedIdentifiers(src: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const decl = /\bconst\s+([A-Za-z_$][\w$]*)\s*=/g;
+  let m: RegExpExecArray | null;
+  while ((m = decl.exec(src))) {
+    // Walk to the `;` that closes this declaration, tracking bracket depth so a multi-line
+    // chain of .map/.filter is captured whole rather than cut at its first newline.
+    let i = decl.lastIndex, depth = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch)) depth--;
+      else if (ch === ";" && depth <= 0) break;
+      i++;
+    }
+    const init = src.slice(decl.lastIndex, i);
+    if (/\bhotelId\b/.test(init)) out.set(m[1], init);
+  }
+  return out;
+}
+
 describe("MANUAL-HOTEL-02 §2 — no supplier lookup is fed an unproved snapshot hotelId", () => {
   const snapshotFiles = Object.keys(SNAPSHOT_READERS);
 
@@ -204,10 +256,12 @@ describe("MANUAL-HOTEL-02 §2 — no supplier lookup is fed an unproved snapshot
 
   it("NO expression anywhere passes a raw `…hotelId` into a supplier identity", () => {
     // This is the layer that catches a new unsafe lookup inside an already-safe file.
+    // MINOR-2 — the column list is ID_COLUMN, not just "id": `.eq("supplier_id", stay.hotelId)`
+    // and `.eq("hotel_id", stay.hotelId)` reach the same uuid column by another name.
     const DANGER: Array<[string, RegExp]> = [
       ["supplier_id assigned straight from a hotelId", /supplier_id:\s*[^,\n}]*\bhotelId\b[^,\n}]*/g],
-      ['.eq("id", …hotelId)', /\.eq\(\s*["']id["']\s*,\s*[^)]*\bhotelId\b[^)]*\)/g],
-      ['.in("id", …hotelId…)', /\.in\(\s*["']id["']\s*,\s*[^)]*\bhotelId\b[^)]*\)/g],
+      [".eq(<id column>, …hotelId)", new RegExp(`\\.eq\\(\\s*["'](?:${ID_COLUMN})["']\\s*,\\s*[^)]*\\bhotelId\\b[^)]*\\)`, "g")],
+      [".in(<id column>, …hotelId…)", new RegExp(`\\.in\\(\\s*["'](?:${ID_COLUMN})["']\\s*,\\s*[^)]*\\bhotelId\\b[^)]*\\)`, "g")],
     ];
     const offenders: string[] = [];
     for (const f of ALL) {
@@ -222,6 +276,51 @@ describe("MANUAL-HOTEL-02 §2 — no supplier lookup is fed an unproved snapshot
       }
     }
     expect(offenders, `raw snapshot hotelId reaching a supplier identity:\n${offenders.join("\n")}`).toEqual([]);
+  });
+
+  it("NO laundered identifier reaches an id-like column without a proof in its derivation", () => {
+    // The hop the expression scan cannot see: hotelId -> local -> .in("id", local).
+    const LOOKUP = new RegExp(`\\.(?:in|eq)\\(\\s*["'](?:${ID_COLUMN})["']\\s*,\\s*([^)]*)\\)`, "g");
+    const offenders: string[] = [];
+    for (const f of ALL) {
+      if (rel(f) in CATALOGUE_ONLY) continue;
+      const src = code(readFileSync(f, "utf8"));
+      const laundered = launderedIdentifiers(src);
+      if (laundered.size === 0) continue;
+      for (const hit of src.matchAll(LOOKUP)) {
+        for (const [name, init] of laundered) {
+          if (!new RegExp(`\\b${name}\\b`).test(hit[1])) continue;
+          if (PROOF.test(init)) continue;
+          offenders.push(`${rel(f)} — ${name} carries a hotelId into ${hit[0].replace(/\s+/g, " ").slice(0, 80)}`);
+        }
+      }
+    }
+    expect(offenders, `laundered snapshot hotelId reaching an id column:\n${offenders.join("\n")}`).toEqual([]);
+  });
+
+  it("…and the laundering scan is real — it follows the hop and demands the proof", () => {
+    // Non-vacuity, proved on both a safe and an unsafe sample rather than asserted.
+    const SAFE = 'const stayIds = stays.map((s) => s.hotelId).filter((id) => id && id !== "__manual__");\n'
+      + 'const { data } = await supabase.from("supplier").select("id").in("id", stayIds);';
+    const UNSAFE = "const stayIds = stays.map((s) => s.hotelId);\n"
+      + 'const { data } = await supabase.from("supplier").select("id").in("id", stayIds);';
+    expect(launderedIdentifiers(SAFE).has("stayIds"), "the binding is found").toBe(true);
+    expect(launderedIdentifiers(UNSAFE).has("stayIds")).toBe(true);
+    expect(PROOF.test(launderedIdentifiers(SAFE).get("stayIds") ?? ""), "safe: proof present").toBe(true);
+    expect(PROOF.test(launderedIdentifiers(UNSAFE).get("stayIds") ?? ""), "unsafe: no proof").toBe(false);
+    // …and the multi-line, bracket-nested real shape is captured WHOLE, not cut at a newline.
+    const REAL = "const stayIds = [...new Set(snapStays\n"
+      + '      .map((s) => (typeof s?.hotelId === "string" ? s.hotelId.trim() : ""))\n'
+      + '      .filter((id) => id && id !== "__manual__"))];';
+    expect(PROOF.test(launderedIdentifiers(REAL).get("stayIds") ?? "")).toBe(true);
+  });
+
+  it("the id-column list covers the aliases, not just \"id\"", () => {
+    const RE = new RegExp(`\\.eq\\(\\s*["'](?:${ID_COLUMN})["']\\s*,\\s*[^)]*\\bhotelId\\b[^)]*\\)`);
+    for (const col of ["id", "supplier_id", "hotel_id", "hotel_supplier_id"]) {
+      expect(`${col}: ${RE.test(`.eq("${col}", stay.hotelId)`)}`).toBe(`${col}: true`);
+    }
+    expect(RE.test('.eq("code", stay.hotelId)'), "a non-id column is not this rule's business").toBe(false);
   });
 
   it("…and that expression scan really does catch the shape it is looking for", () => {
@@ -391,9 +490,15 @@ describe("MANUAL-HOTEL-02 §5 — nothing was normalised, migrated or moved", ()
   });
 
   it("no migration came with this slice", () => {
-    const files = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(files.length, "82 migrations, no 0083").toBe(82);
-    expect(files.filter((f) => f.includes("0083"))).toEqual([]);
+    // NIT-1 — rooted at this file, not at process.cwd(), so the guard cannot pass or fail on
+    // where the runner happened to be started from.
+    // NIT-2 — the exact count is gone. Pinning "82" made every future migration break a guard
+    // that has nothing to say about migrations in general; what this slice actually claims is
+    // that IT added none. The absence of 0083 says that, and the floor below keeps the check
+    // from passing on a directory it failed to read.
+    const files = readdirSync(join(APP_ROOT, "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
+    expect(files.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(files.filter((f) => f.includes("0083")), "this slice adds no 0083").toEqual([]);
   });
 
   it("this guard is tests only — it ships no runtime module of its own", () => {
