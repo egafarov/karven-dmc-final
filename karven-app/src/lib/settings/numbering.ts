@@ -8,6 +8,8 @@
 // Existing stored numbers are NEVER renumbered (D3/Q3) — rendering happens only
 // when a NEW number is issued.
 
+import { operationalToday } from "../time/operationalDay";
+
 export const NUMBER_TOKENS = ["{YY}", "{YYYY}", "{MM}", "{DD}", "{RAND4}"] as const;
 export const PATTERN_MAX = 40;
 
@@ -46,12 +48,14 @@ export function coerceNumbering(raw: unknown): NumberingConfig {
 }
 
 /** Token substitution shared by the issued number and the settings preview, so the
- *  two can never drift apart in token set, order or padding. */
-function applyTokens(p: string, now: Date, rand4: string): string {
-  const yyyy = String(now.getUTCFullYear());
+ *  two can never drift apart in token set, order or padding. `day` is a `YYYY-MM-DD`
+ *  operational day, NEVER an instant — an instant here is exactly what let the issued
+ *  number keep a calendar of its own while the preview moved to Baku (NUM-DAY-01). */
+function applyTokens(p: string, day: string, rand4: string): string {
+  const yyyy = day.slice(0, 4);
   const yy = yyyy.slice(2);
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const mm = day.slice(5, 7);
+  const dd = day.slice(8, 10);
   return p
     .replaceAll("{YYYY}", yyyy)
     .replaceAll("{YY}", yy)
@@ -60,12 +64,33 @@ function applyTokens(p: string, now: Date, rand4: string): string {
     .replaceAll("{RAND4}", rand4);
 }
 
-/** Render a pattern into a number. Same date parts (UTC) and the exact same RAND4
- *  generator as the legacy makeReservationCode (injectable now/rand for tests). */
+/** A `YYYY-MM-DD` day put through the calendar; null when it is not a real date. The
+ *  ONE validator behind both the issued number and the preview. */
+function normalizeDay(day: unknown): string | null {
+  const s = typeof day === "string" ? day : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+// NUM-DAY-01 — an issued number is stamped with the OPERATOR'S day, not the server's.
+// SET-HYDR-01 moved the /settings preview onto operationalToday() and left the generator
+// below reading the UTC parts of a raw instant. Between 20:00 and 24:00 UTC that is a
+// different calendar day: Baku is already tomorrow, so an operator working at 01:00 local
+// saw the preview say 260819 and then created a quotation numbered 260818. The document
+// code is what they quote down a phone line; it has to be the day they are living in.
+// The cure is that both paths now read the same rule — operationalToday for the issued
+// number, the server-computed operational day for the preview — and meet at applyTokens,
+// which no longer accepts an instant at all, so no caller can bring its own calendar.
+// Nothing else moved: same tokens, same padding, same RAND4 draw, same uniqueness.
+
+/** Render a pattern into a number. The date parts are the BAKU OPERATIONAL DAY of `now`
+ *  — the very day /settings previews — and the RAND4 generator is the legacy one
+ *  (injectable now/rand for tests). */
 export function renderNumber(pattern: string, now = new Date(), rand = Math.random): string {
   const p = isValidNumberPattern(pattern) ? pattern.trim() : DEFAULT_NUMBERING.reservation;
   const rand4 = Math.floor(rand() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
-  return applyTokens(p, now, rand4);
+  return applyTokens(p, operationalToday(now), rand4);
 }
 
 // SET-HYDR-01 — the /settings numbering preview must be DETERMINISTIC.
@@ -89,19 +114,13 @@ export const PREVIEW_RAND4 = "1A2B";
  *  `today` is a `YYYY-MM-DD` day computed once on the server (operationalToday()) and
  *  handed down as a prop; anything else falls back to zeros, which is visibly not a date
  *  and — crucially — still deterministic. */
+/** Stand-in for a day that is not a date. Rendered through the same substitution as a
+ *  real day, so the fallback is visibly not a date AND cannot drift from the real path. */
+const NOT_A_DAY = "0000-00-00";
+
 export function previewNumber(pattern: string, today: string): string {
   const p = isValidNumberPattern(pattern) ? pattern.trim() : DEFAULT_NUMBERING.reservation;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(today ?? ""));
-  const day = m ? new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`) : null;
-  if (!day || Number.isNaN(day.getTime())) {
-    return p
-      .replaceAll("{YYYY}", "0000")
-      .replaceAll("{YY}", "00")
-      .replaceAll("{MM}", "00")
-      .replaceAll("{DD}", "00")
-      .replaceAll("{RAND4}", PREVIEW_RAND4);
-  }
-  return applyTokens(p, day, PREVIEW_RAND4);
+  return applyTokens(p, normalizeDay(today) ?? NOT_A_DAY, PREVIEW_RAND4);
 }
 
 /** Tolerant read of a quotation's stored number (snapshot.quoteNumber — option A, D3). */
