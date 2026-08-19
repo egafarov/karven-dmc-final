@@ -272,7 +272,12 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                           <button disabled={busy === r.id}
                             onClick={() => openPick(r)}
                             className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                            {busy === r.id ? "…" : "Convert →"}
+                            {/* QCONVERT-02 — this button OPENS the confirm dialog; it does not convert. The write
+                                happens on `Confirm & convert →` inside that dialog. The two labels used to read almost
+                                the same thing, so an operator who missed the dialog read the first click as a dead
+                                button. The trailing ellipsis is the ordinary mark for "a dialog follows", and the arrow
+                                is now carried only by the control that actually writes. */}
+                            {busy === r.id ? "…" : "Convert…"}
                           </button>
                         ) : <span className="text-xs text-slate-400">{r.status === "lost" ? "lost" : "—"}</span>}
                       </td>
