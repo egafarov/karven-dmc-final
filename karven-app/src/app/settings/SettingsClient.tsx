@@ -15,7 +15,11 @@ import type { TenantConfig } from "@/lib/settings/config";
 type Settings = Record<string, string | null> | null;
 const inp = "w-full rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-[#16a9c7] focus:outline-none focus:ring-1 focus:ring-[#16a9c7]";
 
-export default function SettingsClient({ settings, canEdit, brands, blackouts, canEditBlackout, fxDefaults, config }: { settings: Settings; canEdit: boolean; brands: BrandRow[]; blackouts: BlackoutRow[]; canEditBlackout: boolean; fxDefaults?: Record<string, number>; config?: TenantConfig }) {
+// SET-HYDR-01 — `today` is the operational (Baku) day computed once by the server page and
+// threaded down, so the numbering preview reads the same day on the server and during
+// hydration instead of each side asking its own clock. Required, never optional: an optional
+// prop with a clock fallback is how the second clock creeps back in.
+export default function SettingsClient({ settings, canEdit, brands, blackouts, canEditBlackout, fxDefaults, config, today }: { settings: Settings; canEdit: boolean; brands: BrandRow[]; blackouts: BlackoutRow[]; canEditBlackout: boolean; fxDefaults?: Record<string, number>; config?: TenantConfig; today: string }) {
   const router = useRouter();
   const [f, setF] = useState({
     brand_name: settings?.brand_name ?? "MICE&Travel",
@@ -97,7 +101,7 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
           <CommercialDefaultsManager leaders={config.quoteDefaults.leaders} tiers={config.quoteDefaults.tiers} canEdit={canEdit} />
         )}
         {config && (
-          <NumberingManager reservation={config.numbering.reservation} quotation={config.numbering.quotation} canEdit={canEdit} />
+          <NumberingManager reservation={config.numbering.reservation} quotation={config.numbering.quotation} canEdit={canEdit} today={today} />
         )}
         <BrandsManager brands={brands} canEdit={canEdit} />
         <BlackoutManager blackouts={blackouts} canEdit={canEditBlackout} />

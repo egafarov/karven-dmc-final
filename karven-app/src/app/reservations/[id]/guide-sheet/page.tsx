@@ -10,6 +10,9 @@ import WordExportButton from "@/components/WordExportButton";
 import { loadBrandForReservation } from "@/lib/settings/brand";
 import { isDirectReservation } from "@/lib/reservation/direct";
 import { docServiceList, type DocServiceLine } from "@/lib/reservation/docServices";
+// QUOTE-MANUAL-HOTEL-01 addendum (MINOR-1) — the same word the Sales Itinerary and the voucher
+// print for a stay whose hotel has no name yet. A guide reading a blank cell has to go and ask.
+import { stayHotelLabel } from "@/lib/quote/hotelOptions";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -148,7 +151,7 @@ export default async function GuideSheetPage({ params }: { params: Promise<{ id:
                   <tr key={i} className="border-b border-slate-100">
                     <td className="py-1.5 pr-2 text-slate-600">{fmtDate(cin)}</td>
                     <td className="pr-2 text-slate-600">{fmtDate(cout)}</td>
-                    <td className="pr-2 font-medium text-[#1b2c46]">{st.hotelName}</td>
+                    <td className="pr-2 font-medium text-[#1b2c46]">{stayHotelLabel(st.hotelName)}</td>
                     <td className="pr-2">{st.nights}</td>
                     <td className="text-slate-600">{BOARD[st.board ?? "any"] ?? "Bed & breakfast"}</td>
                   </tr>
