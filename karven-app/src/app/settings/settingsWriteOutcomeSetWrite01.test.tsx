@@ -63,12 +63,19 @@ const CLIENT_FILES = [
   "CommercialDefaultsManager.tsx", "NumberingManager.tsx", "BlackoutManager.tsx", "BrandsManager.tsx",
 ] as const;
 
-/** The two exported writes that live in a settings file but are NOT settings writes: they are
- *  called from the partner detail and reservation detail screens, which own their own outcome
- *  handling. Listed with their reason so the exclusion is a decision, not an oversight. */
+/** The two exported writes that live in a settings file but are NOT settings writes. Listed with
+ *  their reason so the exclusion is a decision, not an oversight — and the two reasons are NOT
+ *  the same. The first draft of this map said both screens "own their outcome transport", which
+ *  was true of one of them and wishful about the other; the pins below hold the difference. */
 const NOT_SETTINGS_WRITES: Readonly<Record<string, string>> = {
-  setPartnerDefaultBrand: "called from /partners/[id]; that screen owns its outcome transport",
-  setReservationBrand: "called from /reservations/[id]; that screen owns its outcome transport",
+  setPartnerDefaultBrand:
+    "called from /partners/[id], which has NO wrapper — its select handler still ends "
+    + ".catch(err => setMsg(err.message)). Open debt, pinned below; cleaning it means changing "
+    + "the partner screen, which no test in this PR covers",
+  setReservationBrand:
+    "called from /reservations/[id], which routes it through that screen's shared wrap() — three "
+    + "tones and a landed answer. What that wrapper does with a thrown message is that screen's "
+    + "own slice, not this one",
 };
 
 /** Fragments an operator can do nothing with. Nine come straight from the slice brief; the last
@@ -460,5 +467,205 @@ describe("SET-WRITE-01 — nothing else about /settings moved", () => {
     for (const hazard of ["useState", "useEffect", "new Date(", "Math.random", "localStorage"]) {
       expect(`box: ${box.includes(hazard)}`).toBe("box: false");
     }
+  });
+});
+
+// ── PR #159 ADDENDUM ───────────────────────────────────────────────────────────
+// MINOR-1. The two row managers already cleared their forms only after a confirmed `ok`, and the
+// review confirmed the behaviour by reading it — but removing that condition killed no test, so
+// the behaviour was true by accident rather than held. A refusal that wipes what the operator
+// typed is the cheapest way to make an honest red message feel like a punishment, and it is
+// exactly the kind of thing a later refactor drops without noticing.
+//
+// The managers cannot be executed here: `run` is a closure over React state inside a component
+// that imports server actions. So the guard is a SOURCE guard — but a specific one. It locates
+// the `run` factory, brace-matches the `if (shown.tone === "ok")` branch inside it, and holds
+// that every clear/close call sits in that branch and nowhere else in the factory, including the
+// catch. What "ok" MEANS is held separately, by execution, in the first test below.
+
+/** Brace-matched body starting at the first `{` at or after `from`, quote-aware. */
+function blockAt(src: string, from: number): string {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = from; i < src.length; i++) {
+    const c = src[i];
+    if (quote) { if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'" || c === "`") { quote = c; continue; }
+    if (c === "{") depth++;
+    else if (c === "}") { depth--; if (depth === 0) return src.slice(from, i + 1); }
+  }
+  throw new Error("block never closed");
+}
+
+/** The `run(...)` factory body of a settings row manager. */
+function runFactory(file: string): string {
+  const src = code("app", "settings", file);
+  const at = src.indexOf("const run = (subject: SettingsWriteSubject");
+  expect(at, `${file}: run factory not found`).toBeGreaterThan(-1);
+  expect(src.indexOf("const run = (subject", at + 1), `${file}: one factory only`).toBe(-1);
+  return blockAt(src, src.indexOf("{", src.indexOf("=> async () =>", at)));
+}
+
+/** The `if (shown.tone === "ok") { … }` branch inside a run factory. */
+function successBranch(runSrc: string, file: string): string {
+  const GUARD = 'if (shown.tone === "ok") {';
+  const at = runSrc.indexOf(GUARD);
+  expect(at, `${file}: the confirmed-only guard is gone`).toBeGreaterThan(-1);
+  expect(runSrc.indexOf(GUARD, at + 1), `${file}: one guard only`).toBe(-1);
+  return blockAt(runSrc, at + GUARD.length - 1);
+}
+
+/** The `catch { … }` body inside a run factory. */
+function catchBranch(runSrc: string, file: string): string {
+  const at = runSrc.indexOf("catch {");
+  expect(at, `${file}: the catch is gone`).toBeGreaterThan(-1);
+  return blockAt(runSrc, runSrc.indexOf("{", at + 5));
+}
+
+/** Every occurrence of `needle` in `file` that is NOT inside the run factory. */
+function outsideRun(file: string, needle: string): number {
+  const src = code("app", "settings", file);
+  return count(src, needle) - count(runFactory(file), needle);
+}
+
+const CLEARERS: Readonly<Record<string, readonly string[]>> = {
+  "BlackoutManager.tsx": ["setF(empty)"],
+  "BrandsManager.tsx": ["setAdding(false)", "setOpenId(null)"],
+};
+
+describe("SET-WRITE-01 addendum — a refusal never costs the operator their typing", () => {
+  it("`ok` can only mean the server confirmed the write — executed, not read", () => {
+    // The source guards below say "clear only inside the ok branch". This says what ok IS, so
+    // the pair together mean "clear only when the server said saved".
+    for (const s of SUBJECTS) {
+      for (const r of ALL_RESULTS) {
+        expect(settingsWriteScreenMessage(r, s).tone === "ok", `${s.what}/${r.kind}`)
+          .toBe(r.kind === "saved");
+      }
+      expect(settingsUnconfirmedMessage(s).tone, s.what).not.toBe("ok");
+      for (const junk of [null, {}, { kind: "nope" }, { kind: "invalid" }]) {
+        expect(settingsWriteScreenMessage(junk, s).tone, JSON.stringify(junk)).not.toBe("ok");
+      }
+    }
+  });
+
+  for (const [file, clearers] of Object.entries(CLEARERS)) {
+    it(`${file}: the form is cleared only inside the confirmed branch`, () => {
+      const run = runFactory(file);
+      const ok = successBranch(run, file);
+      expect(run.length, "non-vacuity: a real factory body").toBeGreaterThan(200);
+      expect(ok.length, "non-vacuity: a real branch").toBeGreaterThan(10);
+      for (const clear of clearers) {
+        expect(count(ok, clear), `${clear} must be in the confirmed branch`).toBe(1);
+        expect(count(run, clear), `${clear} must be nowhere else in run()`).toBe(1);
+      }
+    });
+
+    it(`${file}: a lost answer clears nothing`, () => {
+      const run = runFactory(file);
+      const lost = catchBranch(run, file);
+      expect(lost, "non-vacuity: the catch answers").toContain("settingsUnconfirmedMessage(subject)");
+      for (const clear of clearers) {
+        expect(lost.includes(clear), `${clear} must not run on a lost answer`).toBe(false);
+      }
+    });
+
+    it(`${file}: the refresh happens either way, the clearing does not`, () => {
+      const run = runFactory(file);
+      const ok = successBranch(run, file);
+      expect(count(run, "router.refresh();"), "one refresh, outside the branch").toBe(1);
+      expect(ok.includes("router.refresh();"), "the refresh is not gated on the outcome").toBe(false);
+    });
+  }
+
+  /** Every match of `re` outside the run factory must be driven by the operator, not by an
+   *  outcome — i.e. it sits inside an `onChange=` or `onClick=` handler. */
+  function everyOtherCallIsUserDriven(file: string, re: RegExp) {
+    const src = code("app", "settings", file);
+    const run = runFactory(file);
+    const runAt = src.indexOf(run);
+    let seen = 0;
+    for (const m of src.matchAll(re)) {
+      const at = m.index ?? 0;
+      if (at >= runAt && at < runAt + run.length) continue;
+      seen++;
+      const before = src.slice(Math.max(0, at - 120), at);
+      expect(/on(Change|Click)=/.test(before), `${file}: ${m[0]} at ${at} is not user-driven`).toBe(true);
+    }
+    return seen;
+  }
+
+  it("BlackoutManager: every other setF call is the operator's own typing", () => {
+    expect(outsideRun("BlackoutManager.tsx", "setF(empty)"), "the reset lives only in run()").toBe(0);
+    expect(everyOtherCallIsUserDriven("BlackoutManager.tsx", /setF\(/g), "the form's own fields")
+      .toBeGreaterThan(3);
+  });
+
+  it("BrandsManager: every other close call is the operator's own button", () => {
+    expect(outsideRun("BrandsManager.tsx", "setAdding(false)"), "the Cancel button").toBe(1);
+    expect(outsideRun("BrandsManager.tsx", "setOpenId(null)"), "the New brand button").toBe(1);
+    expect(everyOtherCallIsUserDriven("BrandsManager.tsx", /set(Adding|OpenId)\(/g)).toBeGreaterThan(2);
+  });
+});
+
+// MINOR-2. The first version of this file, and the note in brandActions.ts, said both excluded
+// brand writes were called from screens that "own their outcome transport". That was true of the
+// reservation screen and wishful about the partner one. Leaving the two actions out of this slice
+// is still the right call — cleaning either means changing a screen no test here covers — but the
+// REASON has to be accurate, or the next reader treats /partners/[id] as already done.
+//
+// The pins below therefore hold the DEBT, not the absence of it. The partner one is deliberately
+// written so that it FAILS THE DAY SOMEBODY FIXES IT: that is the moment this note, and the note
+// in brandActions.ts, must be rewritten, and a green suite would let both go stale instead.
+
+const PARTNER_CLIENT = ["app", "partners", "[id]", "PartnerDetailClient.tsx"] as const;
+const RESERVATION_CLIENT = ["app", "reservations", "[id]", "ReservationDetailClient.tsx"] as const;
+
+describe("SET-WRITE-01 addendum — the two writes left out, and the true reason for each", () => {
+  it("non-vacuity: both screens exist and really do call these actions", () => {
+    expect(code(...PARTNER_CLIENT)).toContain("setPartnerDefaultBrand(p.id, e.target.value || null)");
+    expect(code(...RESERVATION_CLIENT)).toContain("setReservationBrand(r.id, e.target.value || null)");
+  });
+
+  it("setReservationBrand goes through that screen's shared wrapper", () => {
+    const r = code(...RESERVATION_CLIENT);
+    expect(r).toContain("wrap(() => setReservationBrand(r.id, e.target.value || null))");
+    expect(r).toContain("async function wrap(fn: () => Promise<unknown>): Promise<boolean> {");
+  });
+
+  it("setPartnerDefaultBrand does NOT — the partner screen still reads the error object", () => {
+    const p = code(...PARTNER_CLIENT);
+    expect(p, "no wrapper: the outcome is handled inline on the select")
+      .toContain('.catch((err) => setMsg(err instanceof Error ? err.message : "Error"))');
+    expect(p, "and it is not routed through any shared handler either").not.toContain("wrap(() => setPartnerDefaultBrand");
+  });
+
+  it("the partner screen's raw catches are pinned as KNOWN, separate debt", () => {
+    // Deliberately fails when the debt is paid. That is the signal to rewrite the scope note in
+    // brandActions.ts and the reason in NOT_SETTINGS_WRITES — not a reason to delete this test.
+    const p = code(...PARTNER_CLIENT);
+    const rawReads = count(p, "e.message") + count(p, "err.message");
+    expect(rawReads, "PartnerDetailClient was cleaned — update the two scope notes").toBeGreaterThan(0);
+  });
+
+  it("the scope note in brandActions.ts no longer implies the partner screen is safe", () => {
+    const d = raw("app", "settings", "brandActions.ts");   // the note IS a comment: read raw
+    expect(d).toContain("PartnerDetailClient");
+    expect(d).toContain("OPEN DEBT");
+    for (const claim of [
+      "which have their own outcome handling",
+      "the partner and reservation screens, which have their own",
+      "already safe", "already cleaned", "both screens own",
+    ]) {
+      expect(d.includes(claim), `the note must not say: ${claim}`).toBe(false);
+    }
+  });
+
+  it("the registry reason for each excluded write says what is actually true", () => {
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/NO wrapper/);
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/Open debt/i);
+    expect(NOT_SETTINGS_WRITES.setReservationBrand).toMatch(/shared wrap\(\)/);
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).not.toBe(NOT_SETTINGS_WRITES.setReservationBrand);
+    for (const why of Object.values(NOT_SETTINGS_WRITES)) expect(why.length).toBeGreaterThan(60);
   });
 });

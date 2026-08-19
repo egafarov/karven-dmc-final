@@ -6,9 +6,17 @@ import { actionContext } from "@/lib/supabase/actionContext";
 import { isValidStampUrl } from "@/lib/settings/brand";
 import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
 // SET-WRITE-01 — the four BRAND actions reached from /settings answer instead of throwing.
-// The two below them (partner default, reservation override) are NOT settings writes: they are
-// called from the partner and reservation screens, which have their own outcome handling, and
-// changing their transport here would be a change to those screens with no test on this one.
+//
+// The two below them are NOT settings writes and are deliberately left as they are. They are not
+// in the same state, though, and the first draft of this note implied they were:
+//   setReservationBrand is called from the reservation detail screen, which routes it through
+//   that screen's shared `wrap` — three tones, and a `landed` answer the caller can read. What
+//   that wrapper still does with a thrown message belongs to that screen's own slice, not here.
+//   setPartnerDefaultBrand is called from PartnerDetailClient, which has NO wrapper at all: the
+//   select handler ends `.catch((err) => setMsg(err.message))`, so it still shows raw text — and
+//   in a production build, a bare framework digest. That is OPEN DEBT this slice did not fix. It
+//   is out of scope because cleaning it means changing the partner screen, which no test in this
+//   PR covers; settingsWriteOutcomeSetWrite01.test.tsx pins the debt so it cannot be forgotten.
 import {
   type SettingsWriteResult, LOGO_URL_INVALID, STAMP_URL_INVALID, BRAND_DEFAULT_UNDELETABLE,
 } from "@/lib/settings/writeOutcome";
