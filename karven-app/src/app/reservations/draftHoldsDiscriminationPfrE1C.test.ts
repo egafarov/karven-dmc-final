@@ -16,6 +16,9 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DRAFT_HOLDS_KINDS, draftHoldsMessage, draftHoldsSeededCount } from "../../lib/reservation/draftHoldsResult";
+// DFB-DIRECT-02 — the two screen decisions this file's §4 pins now live in a pure module, so the
+// restated pins call them instead of reading their old inline spellings.
+import { canOfferDraftFromBooking, holdsEmptyStateText } from "../../lib/reservation/holdsDraftOffer";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -209,7 +212,12 @@ describe("PFR-E1-C §4 — the pending/amber slice is not disturbed", () => {
     const u = UI();
     expect(u).toContain("{holds.length === 0 && <tr><td colSpan={8} className=\"py-2 text-center text-slate-500\">{holdsDraftPending");
     expect(u).toContain("? <span role=\"status\" className=\"font-semibold text-amber-800\">{holdsDraftPendingText(draftedHolds ?? 0)}</span>");
-    expect(u).toContain(": <>{holdsReadOnly ? \"No hotel holds were recorded.\" : \"No holds yet.\"}{mayAddHold ? \" Draft from the booking or add one below.\" : \"\"}</>}");
+    // DFB-DIRECT-02 — RESTATED. The plain branch is now the shared sentence rather than an
+    // inline ternary; what this test protects is unchanged, that the pending branch and the
+    // plain branch are the two arms of one conditional and cannot both render.
+    expect(u).toContain(": holdsEmptyStateText({ holdsReadOnly, mayAddHold, canDraftFromBooking })}");
+    expect(holdsEmptyStateText({ holdsReadOnly: false, mayAddHold: true, canDraftFromBooking: true }))
+      .toBe("No holds yet. Draft from the booking or add one below.");
   });
 
   it("EXECUTED: an already_has_holds answer cannot produce the impossible state either", () => {
@@ -226,7 +234,12 @@ describe("PFR-E1-C §4 — the pending/amber slice is not disturbed", () => {
   });
 
   it("the Draft button still steps aside while a confirmed draft is on its way", () => {
-    expect(UI()).toContain("{holds.length === 0 && mayAddHold && !holdsDraftPending && <button onClick={draftHolds}");
+    // DFB-DIRECT-02 — RESTATED. `!holdsDraftPending` moved into canOfferDraftFromBooking, so the
+    // claim is proved by calling it and the pin keeps the part only source can show: the button
+    // is rendered from that one decision.
+    expect(UI()).toContain("{canDraftFromBooking && <button onClick={draftHolds}");
+    expect(canOfferDraftFromBooking({ bookingNamesHotel: true, mayAddHold: true, visibleHolds: 0, draftPending: true }))
+      .toBe(false);
   });
 });
 

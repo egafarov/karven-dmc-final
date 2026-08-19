@@ -61,7 +61,11 @@ describe("ADDENDUM 1 — an empty holds table cannot under-span its own headers"
   });
 
   it("EXECUTED: the reservation detail table obeys the same rule", () => {
-    const t = tableOwning(U(), "No hotel holds were recorded.");
+    // DFB-DIRECT-02 — the marker moved, the rule did not. The empty row's words used to be typed
+    // into this JSX; they are now built by the shared `holdsEmptyStateText`, so the row is located
+    // by the call that renders it. Anything unique to that row would do; what must not happen is
+    // the guard quietly failing to FIND the row, which is why `found` is asserted first.
+    const t = tableOwning(U(), "holdsEmptyStateText({ holdsReadOnly, mayAddHold, canDraftFromBooking })");
     expect(t.found, "the detail table's empty state was not located").toBe(true);
     expect(t.headers).toBeGreaterThan(1);
     expect(t.spans).toEqual([t.headers]);

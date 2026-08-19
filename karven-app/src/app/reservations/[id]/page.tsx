@@ -10,6 +10,7 @@ import type { CatalogOptional, CatalogOptionalCost } from "@/lib/reservation/opt
 import { attentionFlags } from "@/lib/reservation/cockpit";
 import { holdDeadlineAlert, holdAlertText } from "@/lib/reservation/holdAlerts";
 import { deriveOptionRelease } from "@/lib/reservation/holds";
+import { bookingNamesHotel } from "@/lib/reservation/holdsDraftOffer";
 import { operationalToday } from "@/lib/time/operationalDay";
 import {
   routeFromProgram, routeFromStays, serviceConfirmSummary, archiveCountdown,
@@ -213,6 +214,10 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   const canDeleteAny = ["admin", "master"].includes(role);
 
   const snap = r.snapshot as Record<string, unknown> | null;
+  // DFB-DIRECT-02 — the one question `Draft from booking` depends on, answered on the server
+  // because the snapshot never leaves it. A direct reservation's snapshot carries no `stays`,
+  // so the seeder could only ever refuse; the screen stops offering the press.
+  const snapshotNamesHotel = bookingNamesHotel(snap);
   const fx = (snap?.fx as Record<string, number>) ?? { USD: 1 };
   const cancelled = r.status === "cancelled";
   const revenueUSD = cancelled ? 0
@@ -418,6 +423,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       moneyEditable={moneyEditable}
       amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
       holds={holds ?? []}
+      bookingNamesHotel={snapshotNamesHotel}
       optionals={optionals ?? []}
       optionalCatalog={catalogUnavailable ? [] : optionalCatalogRows}
       optionalCatalogCosts={catalogUnavailable ? [] : optionalCatalogCosts}
