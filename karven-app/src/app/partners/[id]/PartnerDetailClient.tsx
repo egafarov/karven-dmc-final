@@ -48,8 +48,9 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
   });
   const [contact, setContact] = useState({ name: "", role: "reservations" as ContactRole, email: "", phone: "", channel: "" as "" | Channel, language: "", isDecisionMaker: false, isEmergency: false });
   // The default-brand picker was UNCONTROLLED (`defaultValue`), so a pick that the server refused
-  // stayed on screen looking chosen. It is state now: the operator's pick is PRESERVED so they can
-  // retry it, and only a confirmed save is allowed to refresh the page underneath it.
+  // stayed on screen looking chosen. It is state now — and, unlike every other field on this
+  // screen, it is ROLLED BACK when the write does not land. See the `onChange` below for why this
+  // one control is the exception to "preserve the operator's input".
   const [brandId, setBrandId] = useState<string>((p.default_brand_id as string) ?? "");
 
   /** PARTNER-WRITE-01 — every write on this screen goes through here, so no handler decides for
@@ -59,19 +60,27 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
    *    resolved + unrecognised → an action that stopped answering is NOT a success; amber.
    *    rejected → no usable answer at all; amber, and the operator is told to go and look.
    *  `after` runs ONLY on a confirmed save. That is the whole of requirement 6: nothing is
-   *  cleared, closed or committed on the strength of an answer we did not get. */
+   *  cleared, closed or committed on the strength of an answer we did not get.
+   *
+   *  `rollback` is its mirror image, added by the MINOR-1 addendum: it runs on EVERY outcome that
+   *  is not a confirmed save — a refusal, a lost answer, an unrecognised one — for the one kind of
+   *  control that displays a STORED FACT rather than a draft. Exactly one control on this screen
+   *  is like that; everything else keeps what the operator typed. */
   async function run(
     subject: PartnerWriteSubject,
     call: () => Promise<PartnerWriteResult>,
     after?: () => void,
+    rollback?: () => void,
   ): Promise<void> {
     setBusy(true); setMsg(null);
     try {
       const shown = partnerWriteScreenMessage(await call(), subject);
       setMsg(shown);
       if (shown.tone === "ok") { after?.(); router.refresh(); }
+      else rollback?.();
     } catch {
       setMsg(partnerUnconfirmedMessage(subject));
+      rollback?.();
     } finally { setBusy(false); }
   }
 
@@ -124,11 +133,21 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           {props.brands.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Default document brand</span>
+              {/* MINOR-1 — this select DISPLAYS A STORED FACT: whichever brand this partner's
+                  documents will actually carry. Every other control on this screen holds a draft,
+                  so keeping the operator's input there is right; keeping it HERE would be a lie —
+                  the box would go on showing a brand the database refused, and a select fires no
+                  `change` when the same option is picked again, so "just choose it once more"
+                  is not even a retry the operator can perform. Confirmed save keeps the new
+                  brand and reads the page back; a refusal, a lost answer and an unrecognised one
+                  all roll the box back to `previous`, which is the server-backed value this
+                  render was given. The message above says which of the three it was. */}
               <select value={brandId} disabled={busy}
                 onChange={(e) => {
+                  const previous = (p.default_brand_id as string) ?? "";
                   const next = e.target.value;
                   setBrandId(next);
-                  void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null));
+                  void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null), undefined, () => setBrandId(previous));
                 }}
                 className={inp + " w-60"}>
                 <option value="">Tenant default</option>

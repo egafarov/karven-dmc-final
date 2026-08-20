@@ -660,7 +660,12 @@ describe("SET-WRITE-01 addendum — the two writes left out, and the true reason
     expect(p, "the raw catch is gone")
       .not.toContain('.catch((err) => setMsg(err instanceof Error ? err.message : "Error"))');
     expect(p, "the select routes its outcome through the screen's shared run()")
-      .toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null))");
+      .toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null),");
+    // PARTNER-WRITE-01 MINOR-1 — and it hands that wrapper a ROLLBACK, so a pick the server
+    // refused does not go on sitting in the box as though it were stored. What this settings
+    // file owns is only that the call is wrapped at all; the rollback itself is proved in
+    // partnerWriteOutcomePartnerWrite01.test.tsx.
+    expect(p, "…with a rollback for the refused case").toContain("() => setBrandId(previous));");
   });
 
   it("the partner screen's raw catches are GONE, and cannot come back unseen", () => {

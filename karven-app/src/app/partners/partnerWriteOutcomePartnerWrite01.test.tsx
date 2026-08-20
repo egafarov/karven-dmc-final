@@ -28,8 +28,11 @@ import {
   partnerWriteTone, partnerWriteMessage, partnerSavedMessage, partnerUnconfirmedMessage,
   isPartnerWriteResult, partnerWriteScreenMessage,
 } from "../../lib/partner/writeOutcome";
-import { DB_REFUSAL_TEXT, isDatabaseInternalMessage } from "../../lib/ui/saveOutcome";
+import {
+  DB_REFUSAL_TEXT, isDatabaseInternalMessage, refuse, classifySaveError, refusalMessage,
+} from "../../lib/ui/saveOutcome";
 import { validatePaymentPolicy } from "../../lib/partner/payment";
+import { canUsePartnerCatalogue, PARTNER_CATALOGUE_ROLES } from "../../lib/partner/catalogueAccess";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -373,20 +376,36 @@ describe("§3 — the tone follows the KIND, and never the words", () => {
  *  the expression under test is the one that ships. */
 const GATE = 'if (shown.tone === "ok") { after?.(); router.refresh(); }';
 
-/** A faithful stand-in for the shipped handler: same translator, same guard, same ordering. */
+/** A faithful stand-in for the shipped handler: same translator, same guard, same ordering —
+ *  including the MINOR-1 rollback, which runs on every outcome that is NOT a confirmed save. */
 async function runLike(
   answer: () => Promise<unknown>, subject: PartnerWriteSubject,
-): Promise<{ tone: string; cleared: boolean; refreshed: boolean; text: string }> {
+): Promise<{ tone: string; cleared: boolean; refreshed: boolean; rolledBack: boolean; text: string }> {
   let cleared = false;
   let refreshed = false;
+  let rolledBack = false;
   let shown;
   try {
     shown = partnerWriteScreenMessage(await answer(), subject);
     if (shown.tone === "ok") { cleared = true; refreshed = true; }
+    else rolledBack = true;
   } catch {
     shown = partnerUnconfirmedMessage(subject);
+    rolledBack = true;
   }
-  return { tone: shown.tone, cleared, refreshed, text: shown.text };
+  return { tone: shown.tone, cleared, refreshed, rolledBack, text: shown.text };
+}
+
+/** The default-brand picker, modelled end to end: the optimistic write, the call, and the undo.
+ *  What the operator SEES is `shown`. */
+async function brandPickLike(
+  answer: () => Promise<unknown>, previous: string, next: string,
+): Promise<{ shown: string; tone: string }> {
+  let shown = previous;
+  shown = next;                                   // optimistic: the select repaints immediately
+  const r = await runLike(answer, PARTNER_WRITE_SUBJECTS.setDefaultBrand);
+  if (r.rolledBack) shown = previous;
+  return { shown, tone: r.tone };
 }
 
 describe("§4 — only a CONFIRMED save may clear a form, close a box, or refresh the page", () => {
@@ -401,10 +420,14 @@ describe("§4 — only a CONFIRMED save may clear a form, close a box, or refres
   });
 
   it("the catch clears NOTHING — a lost answer is the case the old code got most wrong", () => {
-    const CATCH = "} catch {\n      setMsg(partnerUnconfirmedMessage(subject));\n    } finally { setBusy(false); }";
+    // RESTATED by the MINOR-1 addendum: the catch now also ROLLS BACK. That is the opposite of
+    // clearing — it puts a displayed stored fact back to what the server last said — and it is
+    // the only thing the catch is allowed to do besides showing the amber sentence.
+    const CATCH = "} catch {\n      setMsg(partnerUnconfirmedMessage(subject));\n      rollback?.();\n    } finally { setBusy(false); }";
     for (const f of [CLIENT, GEO] as const) {
       const s = code(...f);
       expect(s, `${f.join("/")} catch body`).toContain(CATCH);
+      expect(count(s, "rollback?.()"), `${f.join("/")} rolls back on exactly two paths`).toBe(2);
       // `after` may be reached from exactly ONE place: inside the confirmed-save gate.
       expect(count(s, "after?.()"), `${f.join("/")} calls after() once`).toBe(1);
       expect(s.indexOf("after?.()"), "…and that place is the gate").toBe(s.indexOf(GATE) + GATE.indexOf("after?.()"));
@@ -500,16 +523,41 @@ describe("§4 — only a CONFIRMED save may clear a form, close a box, or refres
       expect(`catch clears ${clear}: ${tail.includes(clear)}`).toBe(`catch clears ${clear}: false`);
   });
 
-  it("the brand picker is CONTROLLED, so a refused pick stays visible and retryable", () => {
+  it("the brand picker is CONTROLLED, and a pick that did not land is ROLLED BACK", () => {
+    // HISTORICAL PIN, INVERTED — MINOR-1. The first version of this slice kept a refused pick on
+    // screen and called it "preserved input". The owner refused that reading, and rightly: this
+    // select is not a draft, it reports which brand the partner's documents actually carry. A box
+    // still showing a refused brand is a false statement about stored data, and because a select
+    // fires no `change` when the same option is re-picked, it is not even retryable.
     const c = code(...CLIENT);
     expect(c, "uncontrolled defaultValue is what made a refused pick look chosen")
       .not.toContain('defaultValue={(p.default_brand_id as string) ?? ""}');
     expect(c).toContain('const [brandId, setBrandId] = useState<string>((p.default_brand_id as string) ?? "");');
     expect(c).toContain("<select value={brandId} disabled={busy}");
-    // The pick is preserved on every outcome — it is the operator's input, not a saved fact.
     const handler = c.slice(c.indexOf("onChange={(e) => {"), c.indexOf("className={inp + \" w-60\"}"));
+    expect(handler, "the rollback target is the SERVER-backed value, read before the optimistic write")
+      .toContain('const previous = (p.default_brand_id as string) ?? "";');
+    expect(handler.indexOf("const previous"), "…read BEFORE the pick is applied")
+      .toBeLessThan(handler.indexOf("setBrandId(next);"));
     expect(handler).toContain("setBrandId(next);");
-    expect(handler, "nothing reverts it behind the operator's back").not.toContain("setBrandId(p.default_brand_id");
+    expect(handler, "…and handed to run() as the rollback")
+      .toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null), undefined, () => setBrandId(previous));");
+    expect(handler, "the brand pick has no `after` — a confirmed save simply keeps what is shown")
+      .toContain(", undefined, ");
+  });
+
+  it("it is the ONLY control that rolls back — every other field still keeps what was typed", () => {
+    const c = code(...CLIENT);
+    // Exactly one optimistic write and exactly one undo of it, both inside the same handler.
+    expect(count(c, "setBrandId("), "the optimistic write and its single undo").toBe(2);
+    expect(count(c, "setBrandId(next);")).toBe(1);
+    expect(count(c, "() => setBrandId(previous))"), "one rollback on the whole screen").toBe(1);
+    // No OTHER handler passes a fourth argument, so nothing else can be reverted behind the
+    // operator's back — the profile, contact, pax-tier, geography and payment fields all keep
+    // whatever was typed, exactly as §4 proves.
+    expect(count(c, ", undefined, "), "only the brand pick passes a rollback").toBe(1);
+    expect(code(...GEO), "the geography card passes no rollback at all").not.toContain(", undefined,");
+    expect(code(...PAY), "the payment card does not even use the wrapper").not.toContain("run(");
   });
 });
 
@@ -520,7 +568,7 @@ describe("§5 — setPartnerDefaultBrand, the debt PR #159's review named", () =
     const c = code(...CLIENT);
     expect(c).not.toContain('.catch((err) => setMsg(err instanceof Error ? err.message : "Error"))');
     expect(c).not.toContain('setMsg("Brand updated ✓")');
-    expect(c).toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null));");
+    expect(c).toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null), undefined, () => setBrandId(previous));");
   });
 
   it("the action ANSWERS, and its role gate still runs before the write", () => {
@@ -731,5 +779,255 @@ describe("§7 — nothing outside the partner detail screen moved", () => {
     expect(allowed, "nothing was added to the allowlist").not.toContain('"default_brand_id"');
     const page = code("app", "partners", "[id]", "page.tsx");
     expect(page, "the loader is not part of this slice").not.toContain("PartnerWriteResult");
+  });
+});
+
+/* ═══════════ ADDENDUM — the three MINORs the review raised on PR #161 ═══════════ */
+
+/* ─────────── MINOR-1 — a default-brand pick that did not land reverts visually ─────────── */
+
+const BRAND_OLD = "3f8a1c2e-1111-4b6d-8a1e-0c2d4e6f8a90";
+const BRAND_NEW = "9c1d2e3f-2222-4a5b-9c8d-1e2f3a4b5c6d";
+
+describe("MINOR-1 — the brand select reports a STORED FACT, so a refused pick must revert", () => {
+  it("EXECUTED: a known refusal reverts the select to the previous default", async () => {
+    for (const kind of ["not_permitted", "not_found", "not_saved", "invalid"] as const) {
+      const r = await brandPickLike(async () => SAMPLES[kind], BRAND_OLD, BRAND_NEW);
+      expect(r.tone, kind).toBe("err");
+      expect(r.shown, `${kind} must not leave the refused brand on screen`).toBe(BRAND_OLD);
+    }
+  });
+
+  it("EXECUTED: a lost answer reverts the select to the previous default", async () => {
+    const r = await brandPickLike(
+      async () => { throw new Error("Application error: a server-side exception has occurred (digest: 4410238)"); },
+      BRAND_OLD, BRAND_NEW,
+    );
+    expect(r.tone, "amber — we do not know").toBe("warn");
+    expect(r.shown, "…and the box must not claim the new brand is stored").toBe(BRAND_OLD);
+  });
+
+  it("EXECUTED: a junk answer reverts the select to the previous default", async () => {
+    for (const junk of [undefined, null, "saved", 0, { kind: "ok" }, { ok: true }, []]) {
+      const r = await brandPickLike(async () => junk, BRAND_OLD, BRAND_NEW);
+      expect(r.tone, String(junk)).toBe("warn");
+      expect(r.shown, `junk ${String(junk)} must revert`).toBe(BRAND_OLD);
+    }
+  });
+
+  it("EXECUTED: a confirmed save KEEPS the new brand — otherwise the rule would be vacuous", async () => {
+    const r = await brandPickLike(async () => ({ kind: "saved" }), BRAND_OLD, BRAND_NEW);
+    expect(r.tone).toBe("ok");
+    expect(r.shown).toBe(BRAND_NEW);
+    // …and clearing to the tenant default is a real save too, not a rollback.
+    const cleared = await brandPickLike(async () => ({ kind: "saved" }), BRAND_OLD, "");
+    expect(cleared.shown).toBe("");
+  });
+
+  it("EXECUTED: no optimistic state survives a refusal — the pair always cancels out", async () => {
+    // The property, stated once over every non-ok outcome the union can produce: whatever the
+    // operator picked, what remains on screen is what the SERVER last said.
+    const nonOk: unknown[] = [
+      SAMPLES.not_permitted, SAMPLES.invalid, SAMPLES.not_found, SAMPLES.not_saved,
+      SAMPLES.noted, undefined, null, "saved", { kind: "ok" },
+    ];
+    for (const a of nonOk) {
+      const r = await brandPickLike(async () => a, BRAND_OLD, BRAND_NEW);
+      expect(r.tone, JSON.stringify(a) ?? String(a)).not.toBe("ok");
+      expect(r.shown).toBe(BRAND_OLD);
+    }
+  });
+
+  it("the shipped wrapper really has the rollback leg, on both non-ok paths", () => {
+    for (const f of [CLIENT, GEO] as const) {
+      const s = code(...f);
+      expect(s, `${f.join("/")} rolls back when the answer is a refusal`).toContain("else rollback?.();");
+      expect(s, `${f.join("/")} rolls back when there is no answer`)
+        .toContain("setMsg(partnerUnconfirmedMessage(subject));\n      rollback?.();");
+      // The rollback must NOT be reachable from the confirmed-save branch.
+      expect(s.indexOf("else rollback?.();"), "it is the ELSE of the gate")
+        .toBeGreaterThan(s.indexOf(GATE));
+    }
+  });
+
+  // The claim this file made before the review — that a refused pick was "preserved input" and
+  // therefore fine to leave on screen — is inverted in §4 above, with the reason written next to
+  // it, rather than quietly deleted. It is not re-asserted here: a test that greps its own source
+  // for a forbidden phrase can never pass, because the phrase is in the assertion.
+});
+
+/* ─────────── MINOR-2 — the permission gates are pinned by EXPRESSION ─────────── */
+
+/** The exact gate every partner-detail write must run, character for character. A count of
+ *  `canUsePartnerCatalogue(role)` calls was not enough: the review proved that
+ *  `if (!canUsePartnerCatalogue(role) && role !== "supervisor") return { kind: "not_permitted" };`
+ *  keeps the count identical while handing Supervisor the whole catalogue. */
+const BARE_GATE = 'if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };';
+
+/** Every write reachable from the detail screen that answers with the union, and the file it
+ *  lives in. `savePartnerPaxTiers` is gated too but still throws — pinned separately below. */
+const GATED_RETURNING: readonly (readonly [string, readonly string[]])[] = [
+  ["updatePartner", ACTIONS], ["savePartnerGeography", ACTIONS], ["requestCity", ACTIONS],
+  ["addContact", ACTIONS], ["setContactActive", ACTIONS], ["setPartnerDefaultBrand", BRANDS],
+];
+
+describe("MINOR-2 — the gate EXPRESSION is pinned, not merely counted", () => {
+  it("every returning partner-detail write runs the bare gate, verbatim", () => {
+    for (const [name, file] of GATED_RETURNING) {
+      const body = actionBody(code(...file), name);
+      expect(body, `${name} must run the bare catalogue gate`).toContain(BARE_GATE);
+      expect(count(body, BARE_GATE), `${name} runs it exactly once`).toBe(1);
+    }
+  });
+
+  it("…and it is the FIRST thing each of them does after reading the context", () => {
+    for (const [name, file] of GATED_RETURNING) {
+      const body = actionBody(code(...file), name);
+      const ctx = Math.max(body.indexOf("await context();"), body.indexOf("await actionContext();"));
+      expect(ctx, `${name} reads a context`).toBeGreaterThan(-1);
+      const gate = body.indexOf(BARE_GATE);
+      expect(gate, `${name} gates after the context`).toBeGreaterThan(ctx);
+      // Nothing may be read or written between the context and the gate.
+      const between = body.slice(ctx, gate);
+      for (const io of [".from(", ".rpc(", ".insert(", ".update(", ".delete("])
+        expect(`${name} does ${io} before its gate: ${between.includes(io)}`)
+          .toBe(`${name} does ${io} before its gate: false`);
+    }
+  });
+
+  it("no partner write gate compares a role STRING — the predicate is the only authority", () => {
+    // This is the assertion the review's mutant defeats. A `role !==` or `role ===` anywhere in
+    // the partner action file is either a second role rule (which can drift from the predicate)
+    // or an escape hatch bolted onto the gate.
+    for (const file of [ACTIONS, BRANDS] as const) {
+      const s = code(...file);
+      for (const cmp of ["role !==", "role ===", "role !=", "role =="])
+        expect(`${file.join("/")} contains ${cmp}: ${s.includes(cmp)}`)
+          .toBe(`${file.join("/")} contains ${cmp}: false`);
+    }
+    // …and no partner gate is widened by an extra term either. (Deliberately NOT a ban on the
+    // role WORDS: `"regular"` is also a partner TIER and `"other"` a contact role in this file,
+    // and brandActions' own settings gate legitimately names admin/master. The shape is what
+    // must not drift, and the shape is `if (!predicate(role)) return …` with nothing appended.)
+    for (const [name, file] of GATED_RETURNING) {
+      const body = actionBody(code(...file), name);
+      expect(body, `${name} gate has an extra AND`).not.toMatch(/canUsePartnerCatalogue\(role\)\s*&&/);
+      expect(body, `${name} gate has an escape hatch`).not.toMatch(/canUsePartnerCatalogue\(role\)\s*\|\|/);
+    }
+  });
+
+  it("the tighter payment gate is bare too, and is the only OTHER gate in the file", () => {
+    const a = code(...ACTIONS);
+    expect(a).toContain('if (!canSeePartnerPaymentTerms(role)) return { kind: "not_permitted" };');
+    // Three uses, and each is a different question: may this role EDIT the policy, may it keep a
+    // credit_limit it patched, and may a CREATED partner carry the one it was given.
+    expect(count(a, "canSeePartnerPaymentTerms(role)"), "the policy gate, the patch drop and the create drop").toBe(3);
+    expect(a).toContain('if ("credit_limit" in clean && !canSeePartnerPaymentTerms(role)) delete clean.credit_limit;');
+    expect(a).toContain("credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,");
+  });
+
+  it("the pax-tier gate is bare as well — it throws, but it asks the same question", () => {
+    const body = actionBody(code(...ACTIONS), "savePartnerPaxTiers");
+    expect(body).toContain("if (!canUsePartnerCatalogue(role))");
+    expect(body, "no second condition may be bolted onto it").not.toMatch(/canUsePartnerCatalogue\(role\)\s*&&/);
+    expect(body, "…nor an alternative").not.toMatch(/canUsePartnerCatalogue\(role\)\s*\|\|/);
+  });
+
+  it("EXECUTED: the predicate itself still admits exactly two roles", () => {
+    for (const r of ["admin", "master"]) expect(canUsePartnerCatalogue(r), r).toBe(true);
+    for (const r of ["supervisor", "finance", "regular", "Admin", "MASTER", "", null, undefined, 7])
+      expect(canUsePartnerCatalogue(r as unknown), String(r)).toBe(false);
+    expect([...PARTNER_CATALOGUE_ROLES]).toEqual(["admin", "master"]);
+  });
+});
+
+/* ─────────── MINOR-3 — the pax-tier refusals are MARKED, so the red branch is alive ─────────── */
+
+/** The two sentences `savePartnerPaxTiers` authors when it DECIDES against a write. */
+const PAX_ROLE_REFUSAL = "Partner default tiers are managed by Admin or the office-tree Master only.";
+const PAX_OFFICE_REFUSAL = "You may only manage default tiers for partners inside your office tree.";
+/** The two it throws that are NOT decisions, and must stay unmarked. */
+const PAX_NOT_FOUND = "Partner not found or not permitted.";
+
+/** The partner card's pax-tier boundary adapter, modelled: same classification, same two branches. */
+const paxOutcome = (e: unknown): { tone: string; text: string } =>
+  classifySaveError(e) === "refused"
+    ? { text: refusalMessage(e), tone: "err" }
+    : partnerUnconfirmedMessage(PARTNER_WRITE_SUBJECTS.savePaxTiers);
+
+describe("MINOR-3 — an authored pax-tier refusal renders RED, not amber", () => {
+  it("both authored refusals are wrapped in refuse(), and the driver's sentence is not", () => {
+    const body = actionBody(code(...ACTIONS), "savePartnerPaxTiers");
+    expect(body).toContain(`throw new Error(refuse("${PAX_ROLE_REFUSAL}"));`);
+    expect(body).toContain(`throw new Error(refuse("${PAX_OFFICE_REFUSAL}"));`);
+    expect(count(body, "refuse("), "exactly the two decisions").toBe(2);
+    // A driver error is NOT a decision — marking it would print Postgres in red.
+    expect(body).toContain("throw new Error(error.message);");
+    expect(body, "the driver's sentence must never be marked").not.toContain("refuse(error.message)");
+    // …and a zero-row answer stays unmarked on purpose (documented in the action).
+    expect(body).toContain(`if (!data?.length) throw new Error("${PAX_NOT_FOUND}");`);
+    expect(body, "…deliberately not marked").not.toContain(`refuse("${PAX_NOT_FOUND}")`);
+    expect(code(...ACTIONS)).toContain('import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";');
+  });
+
+  it("the signature is UNCHANGED — QuoteClient still depends on the throwing contract", () => {
+    expect(declaredReturns(code(...ACTIONS)).savePartnerPaxTiers).toBe("Promise<void>");
+    const q = code("app", "quote", "QuoteClient.tsx");
+    expect(q).toContain("await savePartnerPaxTiers(partnerId, structuredClone(tiers));");
+    expect(q).toContain('const refused = classifySaveError(e) === "refused";');
+    expect(q, "the quotation screen's handler shape is untouched")
+      .toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
+    expect(q).toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+  });
+
+  it("EXECUTED: classifySaveError now answers 'refused' for BOTH authored sentences", () => {
+    for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL]) {
+      const thrown = new Error(refuse(sentence));
+      expect(classifySaveError(thrown), sentence.slice(0, 30)).toBe("refused");
+      expect(refusalMessage(thrown), "…and the operator reads the sentence itself").toBe(sentence);
+      assertClean(refusalMessage(thrown), sentence.slice(0, 20));
+    }
+    // NON-VACUITY: without the marker — the state before this addendum — both classified as
+    // "unconfirmed", which is why the card's red branch was dead code.
+    for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL])
+      expect(classifySaveError(new Error(sentence)), "unmarked is not a refusal").toBe("unconfirmed");
+  });
+
+  it("EXECUTED: the partner card paints those two RED, and everything else amber", () => {
+    for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL]) {
+      const shown = paxOutcome(new Error(refuse(sentence)));
+      expect(shown.tone, sentence.slice(0, 30)).toBe("err");
+      expect(shown.text).toBe(sentence);
+    }
+    // Everything that is NOT a decision stays amber and says nothing about the database.
+    for (const lost of [
+      new Error(PAX_NOT_FOUND),
+      new Error('new row violates row-level security policy for table "partner"'),
+      new Error("Application error: a server-side exception has occurred (digest: 9911002)"),
+      new Error(""), "boom", undefined, null,
+    ]) {
+      const shown = paxOutcome(lost);
+      expect(shown.tone, String(lost)).toBe("warn");
+      expect(shown).toEqual(partnerUnconfirmedMessage(PARTNER_WRITE_SUBJECTS.savePaxTiers));
+      assertClean(shown.text, "pax amber");
+    }
+  });
+
+  it("EXECUTED: a marked sentence that is secretly driver text still cannot be printed", () => {
+    // `refuse()` marks whatever it is given. If a future edit marked a Postgres sentence, the
+    // browser-side reader replaces it — the marker decides the TONE, never the words.
+    const poisoned = new Error(refuse('permission denied for table "partner"'));
+    expect(classifySaveError(poisoned)).toBe("refused");
+    const shown = paxOutcome(poisoned);
+    expect(shown.tone).toBe("err");
+    expect(shown.text).toBe(DB_REFUSAL_TEXT);
+    assertClean(shown.text, "poisoned refusal");
+  });
+
+  it("the card's red branch is the one modelled here, character for character", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain('classifySaveError(e) === "refused"');
+    expect(c).toContain("? { text: refusalMessage(e), tone: \"err\" }");
+    expect(c).toContain(": partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));");
   });
 });

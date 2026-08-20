@@ -10,7 +10,7 @@ import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
-import { isDatabaseInternalMessage } from "@/lib/ui/saveOutcome";
+import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";
 import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
 // PARTNER-WRITE-01 — the SIX writes reachable from /partners/[id] answer instead of throwing.
 // A returned value proves the request reached the server AND that the server decided; a thrown
@@ -246,7 +246,10 @@ export async function savePartnerGeography(
  *  Country rules: the partner must already have a SAVED country and the request must
  *  match it exactly — the UI says "Save the Partner Country first, then request a
  *  missing City." A pending request is never canonical. */
-export type CityRequestResult = "exists" | "already_pending" | "requested";
+/** The three answers the 0069 `request_city` RPC can give. PARTNER-WRITE-01 turned them into a
+ *  `PartnerWriteResult` at the boundary, so nothing outside this file reads them any more — the
+ *  `export` is dropped, the type stays, because the cast below still needs a name for them. */
+type CityRequestResult = "exists" | "already_pending" | "requested";
 
 export async function requestCity(input: { countryCode: string; name: string; partnerId: string }): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
@@ -335,17 +338,37 @@ export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | 
   // the shared predicate instead of repeating the two literals, so the catalogue role set can
   // never drift apart across the nine actions in this file. The message stays as it was: it is
   // more specific than the generic catalogue refusal and names what the reader was trying to do.
+  // PARTNER-WRITE-01 ADDENDUM (MINOR-3) — the sentence is MARKED as a decided refusal. It keeps
+  // throwing, because QuoteClient's PFR-AH4 handler reads a rejection and classifying a returned
+  // value there would be a contract change on a screen this slice does not own. The marker is
+  // what lets BOTH callers tell "the server said no" apart from "the answer was lost": without
+  // it, `classifySaveError` answered `unconfirmed` for every rejection, so the partner card's red
+  // branch was dead code and a role refusal was painted amber — "this may already be saved, go
+  // and look" — over a write the server had refused before touching the row.
+  //
+  // A-008 CAVEAT, stated because it matters: in a PRODUCTION build the thrown sentence itself is
+  // replaced by a digest, marker and all. `refusalMessage` handles that — an unrecognised body
+  // falls back to the neutral authored sentence — so the worst case is the same amber-vs-red
+  // question this addendum is narrowing, never leaked framework text. The cure for that half is
+  // a RETURNED outcome, which is exactly what the six actions above now do; this one cannot join
+  // them without breaking its other caller.
   if (!canUsePartnerCatalogue(role))
-    throw new Error("Partner default tiers are managed by Admin or the office-tree Master only.");
+    throw new Error(refuse("Partner default tiers are managed by Admin or the office-tree Master only."));
   const clean = validatePartnerPaxTiersInput(tiers);
   const { data, error } = await supabase.from("partner")
     .update({ default_pax_tiers: clean, updated_at: new Date().toISOString() })
     .eq("id", partnerId).select("id");
   if (error) {
+    // A NAMED condition raised by the 0067 guard is a DECISION, so it is marked. Anything else is
+    // the driver talking: it stays UNMARKED on purpose, so it classifies as "we do not know" and
+    // its text is never shown — `refusalMessage` only reads a body that carries the marker.
     if (error.message.includes("PARTNER_PAX_TIERS_FORBIDDEN"))
-      throw new Error("You may only manage default tiers for partners inside your office tree.");
+      throw new Error(refuse("You may only manage default tiers for partners inside your office tree."));
     throw new Error(error.message);
   }
+  // DELIBERATELY UNMARKED. Zero rows back from an UPDATE does not distinguish "the row is not
+  // yours" from "the row is not there any more", and the write may have been applied and then
+  // become invisible. Amber — go and look — is the honest answer, and it is the cheap mistake.
   if (!data?.length) throw new Error("Partner not found or not permitted.");
   revalidatePath(`/partners/${partnerId}`);
   revalidatePath("/partners");

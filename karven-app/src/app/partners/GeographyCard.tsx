@@ -53,19 +53,27 @@ export default function GeographyCard(props: {
 
   /** PARTNER-WRITE-01 — the one place this card decides what an outcome looks like. `after` runs
    *  ONLY on a confirmed save, so nothing the operator typed is cleared and no form is closed on
-   *  the strength of an answer that never came back. */
+   *  the strength of an answer that never came back.
+   *
+   *  The MINOR-1 addendum gave the partner screen's copy of this wrapper a `rollback` for the one
+   *  control that shows a STORED FACT instead of a draft. This card has no such control — country,
+   *  city and languages are all a draft until Save is pressed — so it passes none, and the two
+   *  wrappers stay the same shape rather than drifting into two dialects of one idea. */
   async function run(
     subject: PartnerWriteSubject,
     call: () => Promise<PartnerWriteResult>,
     after?: () => void,
+    rollback?: () => void,
   ): Promise<void> {
     setBusy(true); setMsg(null);
     try {
       const shown = partnerWriteScreenMessage(await call(), subject);
       setMsg(shown);
       if (shown.tone === "ok") { after?.(); router.refresh(); }
+      else rollback?.();
     } catch {
       setMsg(partnerUnconfirmedMessage(subject));
+      rollback?.();
     } finally { setBusy(false); }
   }
 
