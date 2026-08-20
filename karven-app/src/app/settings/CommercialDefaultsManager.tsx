@@ -9,6 +9,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveCommercialDefaults } from "./actions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage } from "@/lib/settings/writeOutcome";
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
+
+// SET-WRITE-01 — the action ANSWERS what it decided; the catch is only for the answer that
+// never arrived, and it deliberately does not read the error at all. There is nothing an Error
+// object can tell this screen that the server has not already said in an authored sentence, and
+// everything it CAN tell it — PostgREST text, a masked framework digest — is unsafe.
+const SUBJECT = SETTINGS_WRITE_SUBJECTS.saveCommercialDefaults;
+const RESTORED: ScreenMessage = { text: "Restored built-in defaults — press Save to apply.", tone: "ok" };
 import { DEFAULT_TIERS, DEFAULT_LEADERS, TIERS_MAX } from "@/lib/settings/config";
 import type { Tier } from "@/lib/pricing/engine";
 
@@ -24,10 +34,10 @@ export default function CommercialDefaultsManager({ leaders, tiers, canEdit }: {
   const [ldr, setLdr] = useState(String(leaders));
   const [rows, setRows] = useState<Row[]>(() => toRows(tiers));
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
 
   const set = (i: number, patch: Partial<Row>) => setRows((p) => p.map((r, k) => (k === i ? { ...r, ...patch } : r)));
-  const reset = () => { setLdr(String(DEFAULT_LEADERS)); setRows(toRows(DEFAULT_TIERS)); setMsg("Restored built-in defaults — press Save to apply."); };
+  const reset = () => { setLdr(String(DEFAULT_LEADERS)); setRows(toRows(DEFAULT_TIERS)); setMsg(RESTORED); };
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -37,10 +47,9 @@ export default function CommercialDefaultsManager({ leaders, tiers, canEdit }: {
         pct: parseFloat(r.pct), pp: parseFloat(r.pp) || 0,
         ...(r.note.trim() ? { note: r.note.trim() } : {}),
       }));
-      await saveCommercialDefaults({ leaders: parseInt(ldr, 10), tiers: tiersOut });
-      setMsg("Saved ✓ — new quotations will start from this ladder (saved quotes and templates are unchanged).");
+      setMsg(settingsWriteScreenMessage(await saveCommercialDefaults({ leaders: parseInt(ldr, 10), tiers: tiersOut }), SUBJECT));
       router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch { setMsg(settingsUnconfirmedMessage(SUBJECT)); } finally { setBusy(false); }
   }
 
   return (
@@ -103,7 +112,7 @@ export default function CommercialDefaultsManager({ leaders, tiers, canEdit }: {
           </div>
         </div>
       </fieldset>
-      {msg && <p className={`mt-2 text-sm ${msg.startsWith("Saved") || msg.startsWith("Restored") ? "text-emerald-700" : "text-red-600"}`}>{msg}</p>}
+      <ScreenMessageBox message={msg} className="mt-2" />
     </section>
   );
 }

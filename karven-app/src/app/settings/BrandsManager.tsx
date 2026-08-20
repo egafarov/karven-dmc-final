@@ -3,6 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createBrand, updateBrand, setDefaultBrand, deleteBrand, type BrandInput } from "./brandActions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage, type SettingsWriteResult, type SettingsWriteSubject } from "@/lib/settings/writeOutcome";
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
+// SET-WRITE-01 — every row action here now SAYS what happened. It used to say nothing at all
+// when a write worked, and print the database's own sentence when it did not — and in a
+// production build that sentence was a bare framework digest. The form is only cleared when the
+// server actually confirmed the write, so a refusal no longer costs the operator their typing.
 
 export type BrandRow = BrandInput & { id: string; is_default: boolean };
 
@@ -63,14 +70,18 @@ function BrandForm({ initial, onSubmit, submitLabel, busy }: { initial: BrandInp
 export default function BrandsManager({ brands, canEdit }: { brands: BrandRow[]; canEdit: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const run = (fn: () => Promise<void>) => async () => {
+  const run = (subject: SettingsWriteSubject, fn: () => Promise<SettingsWriteResult>) => async () => {
     setBusy(true); setMsg(null);
-    try { await fn(); setAdding(false); setOpenId(null); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Error"); }
+    try {
+      const shown = settingsWriteScreenMessage(await fn(), subject);
+      setMsg(shown);
+      if (shown.tone === "ok") { setAdding(false); setOpenId(null); }
+      router.refresh();
+    } catch { setMsg(settingsUnconfirmedMessage(subject)); }
     finally { setBusy(false); }
   };
 
@@ -81,12 +92,12 @@ export default function BrandsManager({ brands, canEdit }: { brands: BrandRow[];
         {canEdit && !adding && <button onClick={() => { setAdding(true); setOpenId(null); }} className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:border-[#16a9c7]">+ New brand</button>}
       </div>
       <p className="mb-3 text-xs text-slate-500">Each document uses, in order: the reservation&apos;s brand override → the partner&apos;s default brand → the tenant default brand below.</p>
-      {msg && <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{msg}</div>}
+      <ScreenMessageBox message={msg} className="mb-3" />
 
       {adding && (
         <div className="mb-4 rounded-xl border border-dashed border-slate-300 p-3">
           <div className="mb-2 text-xs font-semibold uppercase text-slate-500">New brand</div>
-          <BrandForm initial={{ name: "" }} submitLabel="Create brand" busy={busy} onSubmit={(v) => run(() => createBrand(v))()} />
+          <BrandForm initial={{ name: "" }} submitLabel="Create brand" busy={busy} onSubmit={(v) => run(SETTINGS_WRITE_SUBJECTS.createBrand, () => createBrand(v))()} />
           <button onClick={() => setAdding(false)} className="mt-2 text-xs text-slate-500 hover:text-slate-700">Cancel</button>
         </div>
       )}
@@ -101,15 +112,15 @@ export default function BrandsManager({ brands, canEdit }: { brands: BrandRow[];
               </div>
               {canEdit && (
                 <div className="flex items-center gap-2 text-xs">
-                  {!b.is_default && <button onClick={run(() => setDefaultBrand(b.id))} disabled={busy} className="font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">Set default</button>}
+                  {!b.is_default && <button onClick={run(SETTINGS_WRITE_SUBJECTS.setDefaultBrand, () => setDefaultBrand(b.id))} disabled={busy} className="font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">Set default</button>}
                   <button onClick={() => setOpenId(openId === b.id ? null : b.id)} className="font-semibold text-slate-600 hover:underline">{openId === b.id ? "Close" : "Edit"}</button>
-                  {!b.is_default && <button onClick={run(() => deleteBrand(b.id))} disabled={busy} className="text-slate-500 hover:text-red-600 disabled:opacity-50">Delete</button>}
+                  {!b.is_default && <button onClick={run(SETTINGS_WRITE_SUBJECTS.deleteBrand, () => deleteBrand(b.id))} disabled={busy} className="text-slate-500 hover:text-red-600 disabled:opacity-50">Delete</button>}
                 </div>
               )}
             </div>
             {openId === b.id && canEdit && (
               <div className="border-t border-slate-100 p-3">
-                <BrandForm initial={b} submitLabel="Save brand" busy={busy} onSubmit={(v) => run(() => updateBrand(b.id, v))()} />
+                <BrandForm initial={b} submitLabel="Save brand" busy={busy} onSubmit={(v) => run(SETTINGS_WRITE_SUBJECTS.updateBrand, () => updateBrand(b.id, v))()} />
               </div>
             )}
           </div>
