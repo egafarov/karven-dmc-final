@@ -61,17 +61,44 @@ const S = (
   what: string, who: string, saved: string, duplicates = false,
 ): TeamWriteSubject => ({ what, who, saved, duplicates });
 
-/** The Team screen's administrative authority, said the way an operator says it. It is the set
- *  `requireAdmin()` has always enforced — this slice widened nothing. */
+/** The Team screen's administrative authority for the OLDER controls — create a user, change a
+ *  role, change an office, block or restore a login. It is the set `requireAdmin()` has always
+ *  enforced, and neither this slice nor its addendum touched it. */
 const TEAM_ADMIN = "an Admin or Master";
+
+/* ── WHO MAY MAINTAIN A PERSON ────────────────────────────────────────────────────────────────
+ * TEAM-UX-01 ADDENDUM — owner decision: correcting somebody's DISPLAY NAME and setting somebody's
+ * PASSWORD are ADMIN ONLY. A Master keeps every older Team control unchanged; what a Master no
+ * longer has is the ability to rename a colleague and to take over their login.
+ *
+ * The rule lives HERE, in the pure module, because two places must agree about it: the server
+ * actions, which DECIDE, and the Team screen, which decides what to OFFER. A screen that hides a
+ * button the server would still honour is not a permission, and a server that refuses a button
+ * the screen still shows is not a product — so both import this one function and neither
+ * restates the rule in its own words. */
+export const USER_MAINTENANCE_ROLES: readonly string[] = ["admin"] as const;
+
+/** True only for a role allowed to rename a person or set their password. Total by construction:
+ *  anything that is not one of those exact strings — `undefined`, `null`, `"Admin"`, `"master"`,
+ *  an object — is false, so a missing or malformed role can never read as permission. */
+export function canMaintainUser(role: unknown): boolean {
+  return typeof role === "string" && USER_MAINTENANCE_ROLES.includes(role);
+}
+
+/** How that narrower authority reads to an operator. Deliberately a DIFFERENT sentence from
+ *  TEAM_ADMIN: a Master refused here must be told "an Admin", because being told "an Admin or
+ *  Master" while holding Master reads as a malfunction rather than as a rule. */
+const TEAM_ADMIN_ONLY = "an Admin";
 
 /** Every write reachable from the Team screen, keyed by its handler. The two new ones answer
  *  with this union; the three older ones still throw, and the screen classifies their rejection
  *  through the same vocabulary so that no driver sentence can reach an administrator. */
 export const TEAM_WRITE_SUBJECTS = {
-  saveName: S("this person's display name", TEAM_ADMIN,
+  // ADDENDUM — these two are the Admin-only pair. Their `who` is TEAM_ADMIN_ONLY, which is what
+  // makes the refusal a Master reads say "Only an Admin may change this person's display name."
+  saveName: S("this person's display name", TEAM_ADMIN_ONLY,
     "Name saved — it is what the team list, the dashboard greeting and the partner screens will show."),
-  setPassword: S("this person's password", TEAM_ADMIN,
+  setPassword: S("this person's password", TEAM_ADMIN_ONLY,
     "Password set. Give it to them outside KARVEN — it is never shown again anywhere."),
   createUser: S("the team list", TEAM_ADMIN,
     "User created.", true),

@@ -31,6 +31,14 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
   const [editing, setEditing] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [pw, setPw] = useState({ a: "", b: "" });
+  // TEAM-UX-01 ADDENDUM — Admin only. Decided on the SERVER, by `canMaintainUser` in
+  // lib/users/teamWriteOutcome, and carried here as a fact rather than recomputed from a role
+  // string in the browser: a value a client works out for itself is a value a client can be
+  // made to work out differently. It is NOT `result.isAdmin`, which is the wider Admin-or-Master
+  // set that may reach this screen at all. A Master keeps every older control below and is
+  // simply not offered the two maintenance ones — and the server refuses them independently,
+  // so hiding the button is the courtesy, not the protection.
+  const canMaintain = result.canMaintain;
 
   /** For the three OLDER actions, which still throw. An authored refusal the server marked is
    *  shown in red; anything else is the honest amber. `e.message` never reaches the screen. */
@@ -80,6 +88,16 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
           <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">Only Admin/Master can manage users.</div>
         )}
 
+        {/* ADDENDUM — a Master who used to expect an Edit button should be told where it went,
+            once, in a quiet note, rather than by earning a refusal through clicking. */}
+        {result.isAdmin && !canMaintain && (
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-[13px] leading-relaxed text-slate-600">
+            Roles, offices, access and new accounts below are yours to manage as usual. Correcting
+            someone&apos;s display name and setting a new password for an existing account are
+            Admin-only — ask an Admin for those two.
+          </div>
+        )}
+
         {result.isAdmin && !result.serviceKey && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
             <p className="font-bold">Service role key not configured.</p>
@@ -122,11 +140,17 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                         {/* P1-B1 — auth-ban based status (D2); role/office stay editable while inactive (D6) */}
                         <td><span className={`rounded px-2 py-0.5 text-xs font-bold ${u.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{u.active ? "Active" : "Inactive"}</span></td>
                         <td className="whitespace-nowrap text-right">
+                          {/* ADDENDUM — offered to an Admin only. A Master still reaches this
+                              screen and keeps the role, office and Deactivate controls beside
+                              this cell; the Edit opener is simply not rendered for them, so
+                              there is no button here that would answer with a refusal. */}
+                          {canMaintain && (
                           <button type="button" disabled={busy} onClick={() => (editing === u.id ? closeEdit() : openEdit(u))}
                             aria-expanded={editing === u.id} aria-label={`Edit ${u.email ?? "this user"}`}
                             className="mr-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] hover:text-[#0c6f84] disabled:opacity-50">
                             {editing === u.id ? "Close" : "Edit"}
                           </button>
+                          )}
                           <button disabled={busy}
                             onClick={() => { if (window.confirm(u.active ? `Deactivate ${u.email ?? "this user"}? They will not be able to log in until reactivated. Nothing is deleted.` : `Reactivate ${u.email ?? "this user"}?`)) wrap(TEAM_WRITE_SUBJECTS.setActive, () => setUserActive(u.id, !u.active)); }}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-50 ${u.active ? "border-slate-300 bg-white text-slate-600 hover:border-red-400 hover:text-red-600" : "border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"}`}>
@@ -134,7 +158,11 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                           </button>
                         </td>
                       </tr>
-                      {editing === u.id && (
+                      {/* ADDENDUM — the SECOND guard, and not a redundant one: `editing` is a
+                          plain string in component state, so gating only the opener would leave
+                          a stale id able to draw a password field. The panel itself asks the
+                          same question the opener asked. */}
+                      {canMaintain && editing === u.id && (
                         <tr className="border-t border-slate-100 bg-slate-50/70">
                           <td colSpan={6} className="px-3 py-4">
                             <div className="grid gap-5 sm:grid-cols-2">

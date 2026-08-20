@@ -10,24 +10,34 @@ import { refuse } from "@/lib/ui/saveOutcome";
 // marked so the screen can tell a decision apart from a lost answer without ever printing the
 // driver's text. See lib/users/teamWriteOutcome.ts for why the vocabulary lives there.
 import {
-  type TeamWriteResult, parseDisplayName, checkNewPassword,
+  type TeamWriteResult, parseDisplayName, checkNewPassword, canMaintainUser,
 } from "@/lib/users/teamWriteOutcome";
 
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
 
+/** The OLDER Team controls — create a user, change a role, change an office, block or restore a
+ *  login. Admin and Master, exactly as it has always been. The addendum below narrowed the two
+ *  NEW maintenance writes and deliberately left this untouched. */
 async function requireAdmin() {
   const ctx = await actionContext();
   if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));
   return ctx;
 }
 
-/** TEAM-UX-01 — the SAME authority as `requireAdmin()`, said as an ANSWER instead of a throw.
- *  Admin and Master, exactly as this screen has always enforced: `createUser` already lets both
- *  set a password for a new account, so restricting a RESET to Admin alone would close nothing
- *  while leaving that path open. This slice widened no permission and narrowed none. */
-async function adminContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {
+/** TEAM-UX-01 ADDENDUM — the gate for USER MAINTENANCE: correcting a display name and setting a
+ *  password. ADMIN ONLY, by owner decision, and NARROWER than `requireAdmin()` above.
+ *
+ *  It does not restate the rule — it asks `canMaintainUser`, the one predicate in the pure module
+ *  that the Team screen also asks when it decides whether to offer the panel at all. That is the
+ *  whole point of putting it there: a hidden button is a courtesy, not a permission, so the
+ *  courtesy and the permission are computed from the SAME function rather than from two lists
+ *  that can drift apart. This gate is what actually holds when the action is called directly.
+ *
+ *  It runs FIRST, before any read and before any write, so a refused caller causes no query at
+ *  all — a Master cannot use a refusal's timing to learn whether an account exists. */
+async function maintenanceContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {
   const ctx = await actionContext();
-  return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };
+  return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };
 }
 
 export interface CreateUserInput { email: string; password: string; fullName?: string; role: string; officeId: string }
@@ -120,7 +130,7 @@ async function targetInTenant(
  *  successful save corrects. The alternative order could report "nothing was changed" over a
  *  name that visibly did change, and a false statement about stored data is the worse failure. */
 export async function setUserFullName(userId: string, fullName: string): Promise<TeamWriteResult> {
-  const gate = await adminContext();
+  const gate = await maintenanceContext();
   if (!gate.ok) return { kind: "not_permitted" };
   const parsed = parseDisplayName(fullName);
   if (!parsed.ok) return { kind: "invalid", message: parsed.message };
@@ -157,7 +167,7 @@ export async function setUserFullName(userId: string, fullName: string): Promise
  *  The existing password is never shown, never fetched and cannot be recovered; the screen says
  *  so, because an administrator who expects to read it will otherwise go looking. */
 export async function setUserPassword(userId: string, password: string, confirm: string): Promise<TeamWriteResult> {
-  const gate = await adminContext();
+  const gate = await maintenanceContext();
   if (!gate.ok) return { kind: "not_permitted" };
   const checked = checkNewPassword(password, confirm);
   if (!checked.ok) return { kind: "invalid", message: checked.message };

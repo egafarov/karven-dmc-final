@@ -8,6 +8,7 @@
 //   §5 the existing role / office / deactivate controls are untouched
 //   §6 no raw `err.message` / `error.message` can reach the Team screen from ANY control
 //   §7 the auth-admin API is isolated server-side
+//   §8 ADDENDUM — the two maintenance writes are ADMIN ONLY, and a Master keeps everything else
 //
 // ABOUT PASSWORDS IN THIS FILE. Every password-shaped literal below is an obvious placeholder,
 // never a credential: they exist only so the RULES can be executed. The strongest claims here are
@@ -28,6 +29,7 @@ import {
   PASSWORD_REQUIRED, PASSWORD_MISMATCH, PASSWORD_TOO_SHORT, PASSWORD_MIN_LEN,
   teamWriteTone, teamWriteMessage, teamUnconfirmedMessage, isTeamWriteResult, teamWriteScreenMessage,
   parseDisplayName, checkNewPassword,
+  canMaintainUser, USER_MAINTENANCE_ROLES,
 } from "../../lib/users/teamWriteOutcome";
 import { DB_REFUSAL_TEXT } from "../../lib/ui/saveOutcome";
 
@@ -91,7 +93,10 @@ describe("§1 — the maintenance panel is only reachable by an administrator", 
   it("the loader hands a non-administrator no users at all, so there are no rows to edit", () => {
     const l = code(...LIST);
     expect(l).toContain('const isAdmin = ["admin", "master"].includes(me?.role ?? "");');
-    expect(l).toContain("if (!isAdmin) return { isAdmin: false, serviceKey: false, users: [] };");
+    // ADDENDUM — the refused exit now also carries `canMaintain: false`. The earlier pin, which
+    // read `{ isAdmin: false, serviceKey: false, users: [] }`, is RESTATED rather than deleted:
+    // what it protected — a non-administrator is handed no users at all — is unchanged.
+    expect(l).toContain("if (!isAdmin) return { isAdmin: false, serviceKey: false, canMaintain: false, users: [] };");
     // …and an unauthenticated caller gets the same empty answer before any admin client is made.
     const guard = l.indexOf("if (!user) return { isAdmin: false");
     expect(guard, "the signed-out guard exists").toBeGreaterThan(-1);
@@ -111,7 +116,11 @@ describe("§1 — the maintenance panel is only reachable by an administrator", 
   it("the panel opens for ONE row at a time, and never sits open by default", () => {
     const c = code(...CLIENT);
     expect(c).toContain("const [editing, setEditing] = useState<string | null>(null);");
-    expect(c).toContain("{editing === u.id && (");
+    // ADDENDUM — the panel row asks `canMaintain` as well. The earlier pin `{editing === u.id && (`
+    // is INVERTED, not dropped: gating only the opener would leave a stale id able to draw a
+    // password field for somebody who may not set one.
+    expect(c).toContain("{canMaintain && editing === u.id && (");
+    expect(c, "the ungated form is gone").not.toContain("{editing === u.id && (");
     expect(c, "the password fields are cleared whenever the panel opens or closes")
       .toContain('const openEdit = (u: UserRow) => { setEditing(u.id); setNameDraft(u.full_name ?? ""); setPw({ a: "", b: "" }); setMsg(null); };');
     expect(c).toContain('const closeEdit = () => { setEditing(null); setPw({ a: "", b: "" }); };');
@@ -131,8 +140,11 @@ describe("§1 — the maintenance panel is only reachable by an administrator", 
 /* ─────────── §2 ONLY AN ADMINISTRATOR CAN CALL THE ACTIONS ─────────── */
 
 /** The gate every new Team write must run, character for character. Pinned as an EXPRESSION —
- *  counting `adminContext()` calls would survive an extra `|| role === "supervisor"` term. */
-const GATE = "const gate = await adminContext();\n  if (!gate.ok) return { kind: \"not_permitted\" };";
+ *  counting gate calls would survive an extra `|| role === "supervisor"` term.
+ *  ADDENDUM — the helper was renamed from `adminContext` to `maintenanceContext` when the two
+ *  new writes became Admin-only, because it is no longer the same authority as `requireAdmin()`
+ *  and a name that says "admin" over a narrower rule is how the two quietly drift back together. */
+const GATE = "const gate = await maintenanceContext();\n  if (!gate.ok) return { kind: \"not_permitted\" };";
 const NEW_WRITES = ["setUserFullName", "setUserPassword"] as const;
 
 describe("§2 — a non-administrator cannot make either action do anything", () => {
@@ -149,16 +161,25 @@ describe("§2 — a non-administrator cannot make either action do anything", ()
     }
   });
 
-  it("the gate is the SAME authority the screen has always enforced — widened by nothing", () => {
+  it("ADDENDUM — the maintenance gate is ADMIN ONLY, strictly narrower than requireAdmin()", () => {
     const a = code(...ACTIONS);
-    // One role set, written once for the throwing guard and once for the answering one.
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the same literal, both gates").toBe(2);
-    expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
-    for (const widened of ['"supervisor"', '"finance"'])
-      expect(`the gate names ${widened}: ${a.includes(`includes(ctx.role) || ctx.role === ${widened}`)}`)
-        .toBe(`the gate names ${widened}: false`);
+    // INVERTED PIN. Until the addendum this test asserted the two gates named the SAME set, and
+    // counted the Admin-or-Master literal TWICE. The owner decided the two new maintenance
+    // writes are Admin-only, so that assumption is dead. It is restated, not deleted: the wide
+    // literal must now survive in exactly ONE place — the older controls' guard.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "only the older guard names Master").toBe(1);
+    expect(a, "…and that one place is requireAdmin(), which this addendum must not touch")
+      .toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
+    // The answering gate restates no role set at all — it asks the one shared predicate.
+    expect(a).toContain("return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };");
+    expect(a, "the old Admin-or-Master answering gate is gone")
+      .not.toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
+    for (const widened of ['"master"', '"supervisor"', '"finance"'])
+      expect(`the maintenance gate names ${widened}: ${a.includes(`canMaintainUser(ctx.role) || ctx.role === ${widened}`)}`)
+        .toBe(`the maintenance gate names ${widened}: false`);
     // …and no gate grew a second term.
     expect(a, "no escape hatch on the answering gate").not.toMatch(/gate\.ok\s*\|\|/);
+    expect(a, "no escape hatch on the maintenance gate").not.toMatch(/canMaintainUser\(ctx\.role\)\s*\|\|/);
     expect(a, "no escape hatch on the throwing gate").not.toMatch(/includes\(ctx\.role\)\s*\|\|/);
   });
 
@@ -588,5 +609,156 @@ describe("§7 — the service-role client cannot leave the server", () => {
       expect(`teamWriteOutcome contains ${banned}: ${w.includes(banned)}`)
         .toBe(`teamWriteOutcome contains ${banned}: false`);
     expect(raw(...OUTCOME)).toContain('from "../ui/saveOutcome"');
+  });
+});
+
+/* ─────────── §8 ADDENDUM — THE TWO MAINTENANCE WRITES ARE ADMIN ONLY ───────────
+ * Owner decision, after PR #162 was opened: correcting somebody's DISPLAY NAME and setting
+ * somebody's PASSWORD are Admin-only. A Master keeps every older Team control exactly as it was.
+ *
+ * There are two distinct claims to prove, and confusing them is the classic way this goes wrong:
+ *   · the SCREEN must not OFFER a Master the panel  — a courtesy, so nobody clicks into a refusal;
+ *   · the SERVER must REFUSE a Master regardless    — the actual permission, which holds when the
+ *     action is called directly and the screen is not involved at all.
+ * Each is pinned separately below, and the mutation gate includes the mutant where only the
+ * first one survives. */
+
+describe("§8 — only an Admin may rename a person or set their password", () => {
+  it("EXECUTED: 'admin' and nothing else — no other role, no casing, no non-string", () => {
+    expect(canMaintainUser("admin"), "non-vacuity: somebody can").toBe(true);
+    for (const role of ["master", "supervisor", "regular", "finance", "",
+      "Admin", "ADMIN", " admin", "admin ", "administrator", "admin,master"])
+      expect(canMaintainUser(role), role || "(empty string)").toBe(false);
+    for (const junk of [undefined, null, 0, 1, true, false, {}, [], ["admin"], { role: "admin" }])
+      expect(canMaintainUser(junk as unknown), String(junk)).toBe(false);
+    expect([...USER_MAINTENANCE_ROLES], "one role, and it is named once").toEqual(["admin"]);
+  });
+
+  it("the rule has ONE home: the screen's offer and the server's decision ask the same function", () => {
+    const a = code(...ACTIONS), l = code(...LIST), o = code(...OUTCOME);
+    expect(o).toContain("export function canMaintainUser(role: unknown): boolean {");
+    expect(o).toContain("return typeof role === \"string\" && USER_MAINTENANCE_ROLES.includes(role);");
+    // Both sides IMPORT it. Neither restates the role list in its own words, which is the only
+    // way "what is offered" and "what is honoured" can be kept from drifting apart.
+    expect(a).toContain("canMaintainUser,");
+    expect(l).toContain('import { canMaintainUser } from "./teamWriteOutcome";');
+    for (const [name, src] of [["actions.ts", a], ["list.ts", l], ["UsersClient.tsx", code(...CLIENT)]] as const)
+      expect(`${name} restates the maintenance role list: ${src.includes('["admin"]')}`)
+        .toBe(`${name} restates the maintenance role list: false`);
+  });
+
+  it("every exit of the loader states `canMaintain` explicitly, from the actor's OWN role", () => {
+    const l = code(...LIST);
+    expect(l).toContain('const canMaintain = canMaintainUser(me?.role ?? "");');
+    expect(l).toContain("if (!user) return { isAdmin: false, serviceKey: false, canMaintain: false, users: [] };");
+    expect(l).toContain("if (!isAdmin) return { isAdmin: false, serviceKey: false, canMaintain: false, users: [] };");
+    expect(l).toContain("if (!hasServiceKey()) return { isAdmin: true, serviceKey: false, canMaintain, users: [] };");
+    expect(l).toContain("return { isAdmin: true, serviceKey: true, canMaintain, users };");
+    // Non-vacuity: those four ARE every exit, so none can quietly omit the field.
+    expect(count(l, "return { isAdmin"), "four exits, each pinned above").toBe(4);
+    // It is never an alias for the wider Admin-or-Master fact that guards the screen itself.
+    expect(l, "not copied from isAdmin").not.toContain("canMaintain: isAdmin");
+    expect(l, "…nor assigned from it").not.toMatch(/canMaintain\s*=\s*isAdmin\b/);
+    expect(l, "the wider fact is still computed the way it always was")
+      .toContain('const isAdmin = ["admin", "master"].includes(me?.role ?? "");');
+  });
+
+  it("the screen offers the opener AND the panel only when the server said `canMaintain`", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain("const canMaintain = result.canMaintain;");
+    expect(c, "the browser is told the answer, it does not work one out")
+      .not.toMatch(/canMaintain\s*=\s*[^;]*\brole\b/);
+    // The opener is wrapped, and the panel is wrapped independently of it.
+    const opener = c.indexOf("{canMaintain && (");
+    expect(opener, "the Edit opener is gated").toBeGreaterThan(-1);
+    expect(c.indexOf("<button type=\"button\" disabled={busy} onClick={() => (editing === u.id ? closeEdit() : openEdit(u))}"),
+      "…and the opener is what sits inside that guard").toBeGreaterThan(opener);
+    expect(c).toContain("{canMaintain && editing === u.id && (");
+  });
+
+  it("a Master keeps every OLDER control — the new guard was not wrapped around any of them", () => {
+    const c = code(...CLIENT);
+    const row = c.slice(c.indexOf("{result.users.map((u) => ("), c.indexOf("{result.users.length === 0"));
+    expect(row, "non-vacuity: the row was located").toContain("Deactivate");
+    // Exactly TWO guards inside a row — the opener and the panel. A third would mean the new
+    // Admin-only rule had been wrapped around a control a Master is entitled to keep.
+    expect(count(row, "canMaintain"), "the opener and the panel, and nothing else").toBe(2);
+    for (const old of [
+      'setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? "")',
+      'setUserRoleOffice(u.id, u.role ?? "regular", e.target.value)',
+      "setUserActive(u.id, !u.active)",
+    ]) expect(row, `${old} is still on every row`).toContain(old);
+    // The create-a-user form sits outside the row and was not gated either.
+    expect(c).toContain("await createUser(f);");
+    expect(c.indexOf("await createUser(f);") < c.indexOf("{result.users.map((u) => (") ||
+      c.indexOf("await createUser(f);") > c.indexOf("{result.users.length === 0"),
+      "the create form is not inside the per-row guard").toBe(true);
+  });
+
+  it("EXECUTED: a Master who calls either action directly is refused, and told 'an Admin'", () => {
+    for (const s of [TEAM_WRITE_SUBJECTS.saveName, TEAM_WRITE_SUBJECTS.setPassword]) {
+      const m = teamWriteScreenMessage({ kind: "not_permitted" }, s);
+      expect(m.tone, "a decision, not a lost answer").toBe("err");
+      expect(m.text).toContain("Only an Admin may change");
+      expect(m.text, "…and it must not say 'or Master' to somebody holding Master")
+        .not.toContain("Master");
+      expect(m.text).toContain("Nothing was changed.");
+      assertClean(m.text, "master refused");
+    }
+  });
+
+  it("EXECUTED: the OLDER controls still say 'an Admin or Master' — their authority is unchanged", () => {
+    for (const p of ["createUser", "setRoleOffice", "setActive"] as const) {
+      expect(TEAM_WRITE_SUBJECTS[p].who, p).toBe("an Admin or Master");
+      expect(teamWriteMessage({ kind: "not_permitted" }, TEAM_WRITE_SUBJECTS[p]).text)
+        .toContain("Only an Admin or Master may change");
+    }
+    for (const p of ["saveName", "setPassword"] as const)
+      expect(TEAM_WRITE_SUBJECTS[p].who, p).toBe("an Admin");
+    // Everything else about the two subjects — what they change, what a save promises — is what
+    // it was before the addendum. Only the authority sentence moved.
+    expect(TEAM_WRITE_SUBJECTS.saveName.what).toBe("this person's display name");
+    expect(TEAM_WRITE_SUBJECTS.setPassword.what).toBe("this person's password");
+    expect(TEAM_WRITE_SUBJECTS.setPassword.saved).toContain("outside KARVEN");
+  });
+
+  it("a refused caller causes NO read and NO write — the gate is the first statement of the body", () => {
+    const a = code(...ACTIONS);
+    for (const name of NEW_WRITES) {
+      const body = actionBody(a, name);
+      const SIG = "): Promise<TeamWriteResult> {";
+      const open = body.indexOf(SIG);
+      expect(open, `${name}'s body was located`).toBeGreaterThan(-1);
+      expect(body.slice(open + SIG.length).trim().startsWith("const gate = await maintenanceContext();"),
+        `${name} gates before anything else`).toBe(true);
+    }
+    // …and the helper it calls does exactly one thing before deciding.
+    expect(a).toContain("async function maintenanceContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {");
+    expect(a, "the older throwing guard is untouched").toContain("async function requireAdmin() {");
+  });
+
+  it("EXECUTED: the Admin-only refusal still carries no password, for anything that could be typed", () => {
+    const m = teamWriteMessage({ kind: "not_permitted" }, TEAM_WRITE_SUBJECTS.setPassword);
+    for (const p of PLACEHOLDER_TABLE) expect(m.text.includes(p), "the refusal leaked it").toBe(false);
+    assertClean(m.text, "admin-only password refusal");
+    const body = actionBody(code(...ACTIONS), "setUserPassword");
+    // The gate decides BEFORE the value is even judged, so a refused Master's input is never
+    // read, compared, measured or described — and the count that guarantees "one destination"
+    // is unchanged by the addendum: parameter, rule, and the single call.
+    expect(body.indexOf("maintenanceContext()")).toBeLessThan(body.indexOf("checkNewPassword("));
+    expect(count(body, "password"), "the gate added no new place the value can go").toBe(3);
+    for (const sink of ["console.", "logger", "Sentry", "captureException", "process.stdout"])
+      expect(`the gated action uses ${sink}: ${body.includes(sink)}`).toBe(`the gated action uses ${sink}: false`);
+  });
+
+  it("a Master is told once, quietly, which two things are Admin-only", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain("{result.isAdmin && !canMaintain && (");
+    expect(c, "it names the two, so nobody hunts for a button that is not there")
+      .toContain("Admin-only");
+    // Not an alarm: a Master lost nothing they had a right to, so this is a slate note, not amber.
+    const at = c.indexOf("{result.isAdmin && !canMaintain && (");
+    expect(c.slice(at, at + 200), "the note is not styled as a warning").not.toContain("amber");
+    expect(c.slice(at, at + 400), "…and it says what a Master still may do").toContain("yours to manage");
   });
 });
