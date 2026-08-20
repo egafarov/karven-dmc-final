@@ -14,6 +14,12 @@ import GeographyCard, { type CityOpt, type PendingCityReq, type ReviewNote } fro
 import PaymentCard from "../PaymentCard";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { type ScreenMessage, classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
+import {
+  type PartnerWriteResult, type PartnerWriteSubject, PARTNER_WRITE_SUBJECTS,
+  partnerWriteScreenMessage, partnerUnconfirmedMessage, partnerSavedMessage,
+} from "@/lib/partner/writeOutcome";
 import type { Tier as PaxTier, VehKey } from "@/lib/pricing/engine";
 import { VEH_CAP } from "@/lib/pricing/engine";
 import {
@@ -29,7 +35,10 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
   const router = useRouter();
   const p = props.partner;
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // PARTNER-WRITE-01 — the sentence and its colour are ONE value. They were two before: `msg` was
+  // a bare string and the box that rendered it was always neutral slate, so a refusal, a lost
+  // answer and a save all looked identical.
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [form, setForm] = useState({
     name: String(p.name ?? ""), tier: (p.tier as Tier) ?? "regular",
     status: (p.status as PartnerStatus) ?? "active", currency: String(p.currency ?? "USD"),
@@ -38,27 +47,53 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
     default_commission_pct: Number(p.default_commission_pct ?? 0), notes: String(p.notes ?? ""),
   });
   const [contact, setContact] = useState({ name: "", role: "reservations" as ContactRole, email: "", phone: "", channel: "" as "" | Channel, language: "", isDecisionMaker: false, isEmergency: false });
+  // The default-brand picker was UNCONTROLLED (`defaultValue`), so a pick that the server refused
+  // stayed on screen looking chosen. It is state now: the operator's pick is PRESERVED so they can
+  // retry it, and only a confirmed save is allowed to refresh the page underneath it.
+  const [brandId, setBrandId] = useState<string>((p.default_brand_id as string) ?? "");
 
-  async function save() {
+  /** PARTNER-WRITE-01 — every write on this screen goes through here, so no handler decides for
+   *  itself what a refusal looks like. Three outcomes, and only ONE of them is allowed to clear a
+   *  form or refresh the page:
+   *    resolved + recognised → the server DECIDED; its sentence and tone are shown.
+   *    resolved + unrecognised → an action that stopped answering is NOT a success; amber.
+   *    rejected → no usable answer at all; amber, and the operator is told to go and look.
+   *  `after` runs ONLY on a confirmed save. That is the whole of requirement 6: nothing is
+   *  cleared, closed or committed on the strength of an answer we did not get. */
+  async function run(
+    subject: PartnerWriteSubject,
+    call: () => Promise<PartnerWriteResult>,
+    after?: () => void,
+  ): Promise<void> {
     setBusy(true); setMsg(null);
     try {
-      const patch: Record<string, unknown> = { ...form };
-      // credit_limit is gated to Admin/Master/Finance: include it ONLY when the field is shown, so a
-      // non-privileged save never sends it (the server also drops it + the loader strips it — defense in depth).
-      if (props.canSeePayment) patch.credit_limit = form.credit_limit === "" ? null : Number(form.credit_limit);
-      else delete patch.credit_limit;
-      await updatePartner(p.id, patch);
-      setMsg("Saved ✓"); router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+      const shown = partnerWriteScreenMessage(await call(), subject);
+      setMsg(shown);
+      if (shown.tone === "ok") { after?.(); router.refresh(); }
+    } catch {
+      setMsg(partnerUnconfirmedMessage(subject));
+    } finally { setBusy(false); }
   }
-  async function submitContact() {
-    setBusy(true); setMsg(null);
-    try {
-      await addContact({ partnerId: p.id, ...contact, channel: contact.channel || null });
-      setContact({ name: "", role: "reservations", email: "", phone: "", channel: "", language: "", isDecisionMaker: false, isEmergency: false });
-      router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
-  }
+
+  const save = () => run(PARTNER_WRITE_SUBJECTS.saveProfile, () => {
+    const patch: Record<string, unknown> = { ...form };
+    // credit_limit is gated to Admin/Master/Finance: include it ONLY when the field is shown, so a
+    // non-privileged save never sends it (the server also drops it + the loader strips it — defense in depth).
+    if (props.canSeePayment) patch.credit_limit = form.credit_limit === "" ? null : Number(form.credit_limit);
+    else delete patch.credit_limit;
+    return updatePartner(p.id, patch);
+  });
+  // The profile form is NEVER cleared — the values on screen are the partner's current values,
+  // not a draft — so `save` passes no `after` at all.
+
+  const submitContact = () => run(
+    PARTNER_WRITE_SUBJECTS.addContact,
+    () => addContact({ partnerId: p.id, ...contact, channel: contact.channel || null }),
+    // Cleared ONLY on a confirmed save. Before this slice the form was emptied first and the
+    // catch could not put the typed name, email and phone back — a refused contact had to be
+    // retyped from memory.
+    () => setContact({ name: "", role: "reservations", email: "", phone: "", channel: "", language: "", isDecisionMaker: false, isEmergency: false }),
+  );
 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
@@ -68,7 +103,7 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           title={<>{form.name} <span className="font-mono text-sm text-slate-400">{p.code}</span></>}
         />
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        <ScreenMessageBox message={msg} />
 
         {/* PROFILE + TERMS */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -89,8 +124,12 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
           {props.brands.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Default document brand</span>
-              <select defaultValue={(p.default_brand_id as string) ?? ""} disabled={busy}
-                onChange={(e) => { setBusy(true); setMsg(null); setPartnerDefaultBrand(p.id, e.target.value || null).then(() => { setMsg("Brand updated ✓"); router.refresh(); }).catch((err) => setMsg(err instanceof Error ? err.message : "Error")).finally(() => setBusy(false)); }}
+              <select value={brandId} disabled={busy}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setBrandId(next);
+                  void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null));
+                }}
                 className={inp + " w-60"}>
                 <option value="">Tenant default</option>
                 {props.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -149,7 +188,10 @@ export default function PartnerDetailClient(props: { partner: Partner; contacts:
                     <td className="text-xs">{String(c.phone ?? "—")}</td>
                     <td className="text-xs">{String(c.channel ?? "—")}</td>
                     <td>{c.is_decision_maker ? <span title="Decision maker">★</span> : null}{c.is_emergency ? <span title="Emergency">🚨</span> : null}</td>
-                    <td className="text-right">{c.active && <button onClick={() => setContactActive(c.id, p.id, false).then(() => router.refresh())} className="text-xs text-slate-400 hover:text-red-600">deactivate</button>}</td>
+                    {/* PARTNER-WRITE-01 — this one had NO catch at all. A refused or lost
+                        deactivation resolved into an unhandled rejection, the row stayed on
+                        screen exactly as it was, and the operator was told nothing whatsoever. */}
+                    <td className="text-right">{c.active && <button onClick={() => void run(PARTNER_WRITE_SUBJECTS.deactivateContact, () => setContactActive(c.id, p.id, false))} className="text-xs text-slate-400 hover:text-red-600">deactivate</button>}</td>
                   </tr>
                 ))}
                 {props.contacts.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">No contacts.</td></tr>}
@@ -210,12 +252,13 @@ function F({ label, children, className = "" }: { label: string; children: React
 
 /* ---- S3: partner pax-tier default setup (LEG-008/009/010) ---- */
 const PAX_VEHS: VehKey[] = ["sedan", "sprinter", "midi", "bus"];
+const SUBJECT_PAX_TIERS = PARTNER_WRITE_SUBJECTS.savePaxTiers;
 
 function PaxTiersCard(props: { partnerId: string; stored: unknown; globalTiers: PaxTier[]; canManage: boolean; role: string; onSaved: () => void }) {
   const storedSetup = parsePartnerPaxTiers(props.stored);
   const [rows, setRows] = useState<PaxTier[] | null>(() => (storedSetup ? structuredClone(storedSetup) : null));
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const isCustom = rows !== null;
@@ -224,14 +267,26 @@ function PaxTiersCard(props: { partnerId: string; stored: unknown; globalTiers: 
   const op = (fn: (s: { tiers: readonly PaxTier[]; overrides: Record<string, number> }) => { tiers: readonly PaxTier[] }) =>
     setRows((r) => (r ? (fn({ tiers: r, overrides: {} }).tiers as PaxTier[]) : r));
   const edit = (i: number, patch: Partial<PaxTier>) => setRows((r) => (r ? r.map((x, k) => (k === i ? { ...x, ...patch } : x)) : r));
+  /** PARTNER-WRITE-01 — the ONE write on this screen whose action is NOT adapted server-side.
+   *  `savePartnerPaxTiers` is shared with QuoteClient, whose PFR-AH4 handler classifies a THROW;
+   *  making it return would silently turn a refusal into a success on the quotation screen. So it
+   *  is adapted HERE, at the partner-detail boundary, with the same classification QuoteClient
+   *  uses — an authored refusal when the server marked one, otherwise the honest amber that says
+   *  we do not know. Either way `e.message` never reaches the screen, and neither the draft rows
+   *  nor the confirm chips are cleared unless the save is CONFIRMED. */
   async function persist(next: PaxTier[] | null, done: string) {
     setBusy(true); setMsg(null);
     try {
       await savePartnerPaxTiers(props.partnerId, next);
-      setMsg(done); setConfirmReplace(false); setConfirmRemove(false);
+      setMsg(partnerSavedMessage(SUBJECT_PAX_TIERS, done));
+      setConfirmReplace(false); setConfirmRemove(false);
       if (next === null) setRows(null);
       props.onSaved();
-    } catch (e) { setMsg(`Failed: ${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) {
+      setMsg(classifySaveError(e) === "refused"
+        ? { text: refusalMessage(e), tone: "err" }
+        : partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));
+    }
     finally { setBusy(false); }
   }
   return (
@@ -303,7 +358,10 @@ function PaxTiersCard(props: { partnerId: string; stored: unknown; globalTiers: 
             )}
             {!storedSetup && <button type="button" onClick={() => { setRows(null); setMsg(null); }} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">Discard draft</button>}
           </>)}
-          {msg && <span className={`text-xs ${msg.startsWith("Failed") ? "text-red-600" : "text-emerald-700"}`}>{msg}</span>}
+          {/* PARTNER-WRITE-01 — the colour was chosen by asking whether the SENTENCE began with
+              "Failed", so any message that did not (a Postgres one, a digest one) rendered in the
+              green of a save that worked. It comes from the outcome now. */}
+          <ScreenMessageBox message={msg} className="w-full" />
         </div>
       )}
     </section>
