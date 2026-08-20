@@ -10,7 +10,26 @@ import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
+import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";
 import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
+// PARTNER-WRITE-01 — the SIX writes reachable from /partners/[id] answer instead of throwing.
+// A returned value proves the request reached the server AND that the server decided; a thrown
+// one proves neither, because a production build replaces the sentence with a digest. The three
+// actions BELOW that are not on the detail screen keep their contracts on purpose:
+//   createPartner already answers, with SaveResult, and belongs to the /partners LIST screen.
+//   approveCityRequest / rejectCityRequest are pressed on the LIST screen's review panel, which
+//   this slice does not own; changing them would alter a screen no test here covers.
+//   savePartnerPaxTiers is SHARED with QuoteClient, whose PFR-AH4 handler reads a THROW and
+//   classifies it. Changing its contract would silently turn a refusal into a success there, so
+//   it is adapted at the partner-detail boundary instead and its signature is untouched.
+import {
+  type PartnerWriteResult,
+  PARTNER_COUNTRY_REQUIRED, PARTNER_COUNTRY_UNKNOWN, PARTNER_CITY_UNKNOWN,
+  PARTNER_CITY_COUNTRY_MISMATCH, PARTNER_CITY_NEEDS_COUNTRY, PARTNER_PAYMENT_ONE_UNIT,
+  PARTNER_CONTACT_NAME_REQUIRED, PARTNER_LANGUAGE_UNKNOWN,
+  CITY_REQUEST_COUNTRY_FIRST, CITY_REQUEST_COUNTRY_MISMATCH, CITY_REQUEST_NAME_INVALID,
+  CITY_REQUEST_EXISTS, CITY_REQUEST_ALREADY_PENDING,
+} from "@/lib/partner/writeOutcome";
 import {
   insertWithFreeCode,
   PARTNER_CODE_TAKEN, PARTNER_CODE_EXHAUSTED, PARTNER_CREATE_REFUSED, PARTNER_CREATE_UNCONFIRMED,
@@ -97,14 +116,16 @@ export async function createPartner(input: CreatePartnerInput): Promise<SaveResu
   throw new Error(PARTNER_CREATE_UNCONFIRMED);
 }
 
-export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<void> {
+export async function updatePartner(id: string, patch: Record<string, unknown>): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
   // PCL-01 — before the allowlist is even applied. Every partner edit on the detail screen
   // funnels through here, including the geography and payment saves below, so this one line is
   // the choke point for "may this person change a partner at all". The finer-grained gates that
   // follow (credit_limit, payment terms) stay untouched: they answer a different question —
   // which FIELDS a permitted editor may change — and are still needed for Admin/Master.
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
+  // PARTNER-WRITE-01 — the gate is unchanged; only its ANSWER is. It still runs first, before the
+  // allowlist, and it still writes nothing.
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
   const allowed = ["name", "country_code", "city_id", "tier", "status", "currency",
     "segment_focus", "credit_limit", "default_commission_pct", "notes", "active",
     "payment_term_code", "payment_method", "prepayment_days_before_arrival", "credit_days"];
@@ -125,16 +146,23 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
   if (PAY_KEYS.some((k) => k in clean)) {
     // Owner decision (2026-07-22): only Admin/Master/Finance may view or edit partner payment
     // terms. Supervisor/Regular are rejected server-side (the card is also hidden for them).
-    if (!canSeePartnerPaymentTerms(role))
-      throw new Error("You may not view or edit partner payment terms.");
-    if (!PAY_KEYS.every((k) => k in clean))
-      throw new Error("Payment policy is saved as one unit — send term, method and day fields together.");
-    const policy = validatePaymentPolicy({
-      termCode: (clean.payment_term_code as string | null) ?? null,
-      method: (clean.payment_method as string | null) ?? null,
-      prepaymentDays: (clean.prepayment_days_before_arrival as number | string | null) ?? null,
-      creditDays: (clean.credit_days as number | string | null) ?? null,
-    });
+    if (!canSeePartnerPaymentTerms(role)) return { kind: "not_permitted" };
+    if (!PAY_KEYS.every((k) => k in clean)) return { kind: "invalid", message: PARTNER_PAYMENT_ONE_UNIT };
+    // validatePaymentPolicy authors its own operator sentences (mirror of the 0070 CHECKs) and
+    // THROWS them. They are ours, not a driver's, so they are relayed as `invalid` rather than
+    // replaced — the whole value of that module is that it says which field contradicts which.
+    let policy: ReturnType<typeof validatePaymentPolicy>;
+    try {
+      policy = validatePaymentPolicy({
+        termCode: (clean.payment_term_code as string | null) ?? null,
+        method: (clean.payment_method as string | null) ?? null,
+        prepaymentDays: (clean.prepayment_days_before_arrival as number | string | null) ?? null,
+        creditDays: (clean.credit_days as number | string | null) ?? null,
+      });
+    } catch (e) {
+      const m = e instanceof Error ? (e.message ?? "").trim() : "";
+      return { kind: "invalid", message: m && !isDatabaseInternalMessage(m) ? m : PARTNER_PAYMENT_ONE_UNIT };
+    }
     clean.payment_term_code = policy.payment_term_code;
     clean.payment_method = policy.payment_method;
     clean.prepayment_days_before_arrival = policy.prepayment_days_before_arrival;
@@ -145,33 +173,38 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
   // these checks produce clear messages and forbid ANY silent behavior.
   if ("country_code" in clean) {
     const cc = typeof clean.country_code === "string" ? clean.country_code.trim().toUpperCase() : clean.country_code;
-    if (!cc) throw new Error("Country is required and cannot be cleared.");
-    if (!isValidCountryCode(cc as string)) throw new Error("Unknown country — pick one from the list.");
+    if (!cc) return { kind: "invalid", message: PARTNER_COUNTRY_REQUIRED };
+    if (!isValidCountryCode(cc as string)) return { kind: "invalid", message: PARTNER_COUNTRY_UNKNOWN };
     clean.country_code = cc;
   }
   if ("country_code" in clean || ("city_id" in clean && clean.city_id != null)) {
     const { data: cur, error: e0 } = await supabase.from("partner")
       .select("id, country_code, city_id").eq("id", id).single();
-    if (e0) throw new Error(e0.message);
+    // A READ that failed before the write. Nothing was attempted, which is exactly what
+    // `not_saved` says — and the driver's sentence, which named the table, is not shown.
+    if (e0 || !cur) return { kind: "not_saved" };
     const nextCountry = ("country_code" in clean ? clean.country_code : cur.country_code) as string | null;
     const nextCity = ("city_id" in clean ? clean.city_id : cur.city_id) as string | null;
     if (nextCity != null) {
-      if (!nextCountry) throw new Error("Pick a country before picking a city.");
+      if (!nextCountry) return { kind: "invalid", message: PARTNER_CITY_NEEDS_COUNTRY };
       const { data: city, error: e1 } = await supabase.from("city")
         .select("id, country_code").eq("id", nextCity).maybeSingle();
-      if (e1) throw new Error(e1.message);
-      if (!city) throw new Error("City not found in the catalogue.");
-      if (city.country_code !== nextCountry) {
-        throw new Error("The selected city belongs to another country — changing the country clears the city (confirm in the form).");
-      }
+      if (e1) return { kind: "not_saved" };
+      if (!city) return { kind: "invalid", message: PARTNER_CITY_UNKNOWN };
+      if (city.country_code !== nextCountry) return { kind: "invalid", message: PARTNER_CITY_COUNTRY_MISMATCH };
     }
   }
 
   const { data, error } = await supabase.from("partner").update(clean).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  // The database DECIDED. Its text named a table, a column and a policy, and an operator can do
+  // nothing with any of it — the authored neutral sentence says the one thing that matters:
+  // nothing was written. A LOST answer never reaches here; it rejects, and the browser reads
+  // that as amber "we do not know".
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath(`/partners/${id}`);
   revalidatePath("/partners");
+  return { kind: "saved" };
 }
 
 /** S1 / LEG-001 — one-click geography save: country/city patch + controlled language set.
@@ -181,23 +214,30 @@ export async function updatePartner(id: string, patch: Record<string, unknown>):
 export async function savePartnerGeography(
   partnerId: string,
   input: { countryCode: string; cityId: string | null; languageCodes: string[] },
-): Promise<void> {
+): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
   // PCL-01 — guarded here as well as inside updatePartner. This action ALSO calls the
   // set_partner_languages RPC, which updatePartner never reaches, so relying on the delegation
   // would leave the language half of a geography save ungated.
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
+  // PARTNER-WRITE-01 — the rejected codes are NOT echoed back. They are the operator's own typed
+  // input, but echoing a list into a message is how a sentence starts carrying data; the form
+  // still shows exactly which chips are selected, which is where the fix is made.
   const unknown = (input.languageCodes ?? []).filter((c) => !isValidLanguageCode(c));
-  if (unknown.length) throw new Error(`Unknown language code(s): ${unknown.join(", ")}`);
+  if (unknown.length) return { kind: "invalid", message: PARTNER_LANGUAGE_UNKNOWN };
   const codes = normalizeLanguageCodes(input.languageCodes);
-  await updatePartner(partnerId, { country_code: input.countryCode, city_id: input.cityId });
+  // The country/city half is decided by updatePartner. Anything other than `saved` is its
+  // decision, relayed unchanged — this action must not upgrade a refusal into a success just
+  // because its own second half would have worked.
+  const patched = await updatePartner(partnerId, { country_code: input.countryCode, city_id: input.cityId });
+  if (patched.kind !== "saved") return patched;
   const { error } = await supabase.rpc("set_partner_languages", { p_partner_id: partnerId, p_codes: codes });
   if (error) {
-    if (error.message.includes("PARTNER_LANGUAGES_FORBIDDEN"))
-      throw new Error("You may not edit this partner's languages.");
-    throw new Error(error.message);
+    if (error.message.includes("PARTNER_LANGUAGES_FORBIDDEN")) return { kind: "not_permitted" };
+    return { kind: "not_saved" };
   }
   revalidatePath(`/partners/${partnerId}`);
+  return { kind: "saved" };
 }
 
 /** S1 / LEG-001 (FINAL, RPC-only) — employee requests a missing city through the 0069
@@ -206,33 +246,45 @@ export async function savePartnerGeography(
  *  Country rules: the partner must already have a SAVED country and the request must
  *  match it exactly — the UI says "Save the Partner Country first, then request a
  *  missing City." A pending request is never canonical. */
-export type CityRequestResult = "exists" | "already_pending" | "requested";
+/** The three answers the 0069 `request_city` RPC can give. PARTNER-WRITE-01 turned them into a
+ *  `PartnerWriteResult` at the boundary, so nothing outside this file reads them any more — the
+ *  `export` is dropped, the type stays, because the cast below still needs a name for them. */
+type CityRequestResult = "exists" | "already_pending" | "requested";
 
-export async function requestCity(input: { countryCode: string; name: string; partnerId: string }): Promise<CityRequestResult> {
+export async function requestCity(input: { countryCode: string; name: string; partnerId: string }): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
   // PCL-01 — a city request names a PARTNER, and this UI lives on the partner detail screen that
   // is now Admin/Master only. The 0069 RPC still carries its own older role check ('admin',
   // 'master','finance') and is deliberately NOT rewritten by this slice: it is a write path that
   // returns no catalogue data, and reopening a DEFINER function to change one literal is a larger
   // risk than the gate it would close. This line closes it from the application side instead.
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
   const { data, error } = await supabase.rpc("request_city", {
     p_partner_id: input.partnerId,
     p_country_code: input.countryCode,
     p_name: input.name,
   });
   if (error) {
-    if (error.message.includes("PARTNER_COUNTRY_REQUIRED")) throw new Error("Save the Partner Country first, then request a missing City.");
-    if (error.message.includes("CITY_REQUEST_COUNTRY_MISMATCH")) throw new Error("The requested country must match the partner's saved country.");
-    if (error.message.includes("CITY_REQUEST_NAME_INVALID")) throw new Error("City name is required (max 120 characters).");
-    if (error.message.includes("CITY_REQUEST_FORBIDDEN")) throw new Error("You may not request cities for this partner.");
-    if (error.message.includes("PARTNER_NOT_FOUND")) throw new Error("Partner not found.");
-    throw new Error(error.message);
+    // The 0069 RPC raises NAMED conditions, and those are decisions. Each one keeps the authored
+    // sentence it already had; the difference is that the sentence now RETURNS, so a production
+    // build cannot replace it with a digest. Anything the RPC did not name is a database answer
+    // whose text is never shown.
+    if (error.message.includes("PARTNER_COUNTRY_REQUIRED")) return { kind: "invalid", message: CITY_REQUEST_COUNTRY_FIRST };
+    if (error.message.includes("CITY_REQUEST_COUNTRY_MISMATCH")) return { kind: "invalid", message: CITY_REQUEST_COUNTRY_MISMATCH };
+    if (error.message.includes("CITY_REQUEST_NAME_INVALID")) return { kind: "invalid", message: CITY_REQUEST_NAME_INVALID };
+    if (error.message.includes("CITY_REQUEST_FORBIDDEN")) return { kind: "not_permitted" };
+    if (error.message.includes("PARTNER_NOT_FOUND")) return { kind: "not_found" };
+    return { kind: "not_saved" };
   }
-  const kind = ((data as { kind?: string } | null)?.kind ?? "requested") as CityRequestResult;
+  const answered = ((data as { kind?: string } | null)?.kind ?? "requested") as CityRequestResult;
   revalidatePath(`/partners/${input.partnerId}`);
   revalidatePath("/partners");
-  return kind;
+  // Two of the three answers wrote NOTHING and are still not failures — `noted` exists for
+  // exactly this. Painting them green would claim a request that was never filed; painting them
+  // red would claim a refusal the database never made.
+  if (answered === "exists") return { kind: "noted", message: CITY_REQUEST_EXISTS };
+  if (answered === "already_pending") return { kind: "noted", message: CITY_REQUEST_ALREADY_PENDING };
+  return { kind: "saved" };
 }
 
 /** Admin (tenant-global) / Master (own office tree) approve: links or creates the
@@ -286,17 +338,37 @@ export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | 
   // the shared predicate instead of repeating the two literals, so the catalogue role set can
   // never drift apart across the nine actions in this file. The message stays as it was: it is
   // more specific than the generic catalogue refusal and names what the reader was trying to do.
+  // PARTNER-WRITE-01 ADDENDUM (MINOR-3) — the sentence is MARKED as a decided refusal. It keeps
+  // throwing, because QuoteClient's PFR-AH4 handler reads a rejection and classifying a returned
+  // value there would be a contract change on a screen this slice does not own. The marker is
+  // what lets BOTH callers tell "the server said no" apart from "the answer was lost": without
+  // it, `classifySaveError` answered `unconfirmed` for every rejection, so the partner card's red
+  // branch was dead code and a role refusal was painted amber — "this may already be saved, go
+  // and look" — over a write the server had refused before touching the row.
+  //
+  // A-008 CAVEAT, stated because it matters: in a PRODUCTION build the thrown sentence itself is
+  // replaced by a digest, marker and all. `refusalMessage` handles that — an unrecognised body
+  // falls back to the neutral authored sentence — so the worst case is the same amber-vs-red
+  // question this addendum is narrowing, never leaked framework text. The cure for that half is
+  // a RETURNED outcome, which is exactly what the six actions above now do; this one cannot join
+  // them without breaking its other caller.
   if (!canUsePartnerCatalogue(role))
-    throw new Error("Partner default tiers are managed by Admin or the office-tree Master only.");
+    throw new Error(refuse("Partner default tiers are managed by Admin or the office-tree Master only."));
   const clean = validatePartnerPaxTiersInput(tiers);
   const { data, error } = await supabase.from("partner")
     .update({ default_pax_tiers: clean, updated_at: new Date().toISOString() })
     .eq("id", partnerId).select("id");
   if (error) {
+    // A NAMED condition raised by the 0067 guard is a DECISION, so it is marked. Anything else is
+    // the driver talking: it stays UNMARKED on purpose, so it classifies as "we do not know" and
+    // its text is never shown — `refusalMessage` only reads a body that carries the marker.
     if (error.message.includes("PARTNER_PAX_TIERS_FORBIDDEN"))
-      throw new Error("You may only manage default tiers for partners inside your office tree.");
+      throw new Error(refuse("You may only manage default tiers for partners inside your office tree."));
     throw new Error(error.message);
   }
+  // DELIBERATELY UNMARKED. Zero rows back from an UPDATE does not distinguish "the row is not
+  // yours" from "the row is not there any more", and the write may have been applied and then
+  // become invisible. Amber — go and look — is the honest answer, and it is the cheap mistake.
   if (!data?.length) throw new Error("Partner not found or not permitted.");
   revalidatePath(`/partners/${partnerId}`);
   revalidatePath("/partners");
@@ -306,13 +378,13 @@ export interface AddContactInput {
   partnerId: string; name: string; role?: ContactRole; email?: string; phone?: string;
   channel?: Channel | null; language?: string; isDecisionMaker?: boolean; isEmergency?: boolean; notes?: string;
 }
-export async function addContact(input: AddContactInput): Promise<void> {
+export async function addContact(input: AddContactInput): Promise<PartnerWriteResult> {
   const { supabase, userId, tenantId, officeId, role } = await context();
   // PCL-01 — contacts are catalogue detail (names, direct emails and phones of the partner's
   // decision makers). Same gate as the partner row itself, and 0079 tightens partner_contact's
   // own policies to match.
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
-  if (!input.name?.trim()) throw new Error("Contact name is required.");
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
+  if (!input.name?.trim()) return { kind: "invalid", message: PARTNER_CONTACT_NAME_REQUIRED };
   const { error } = await supabase.from("partner_contact").insert({
     tenant_id: tenantId, office_id: officeId, partner_id: input.partnerId, name: input.name.trim(),
     role: input.role ?? "other", email: input.email || null, phone: input.phone || null,
@@ -320,16 +392,18 @@ export async function addContact(input: AddContactInput): Promise<void> {
     is_decision_maker: !!input.isDecisionMaker, is_emergency: !!input.isEmergency, notes: input.notes || null,
     created_by: userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) return { kind: "not_saved" };
   revalidatePath(`/partners/${input.partnerId}`);
+  return { kind: "saved" };
 }
 
 /** Never hard-delete — deactivate. */
-export async function setContactActive(id: string, partnerId: string, active: boolean): Promise<void> {
+export async function setContactActive(id: string, partnerId: string, active: boolean): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
   const { data, error } = await supabase.from("partner_contact").update({ active }).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath(`/partners/${partnerId}`);
+  return { kind: "saved" };
 }

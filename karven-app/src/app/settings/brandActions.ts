@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 
 import { isValidStampUrl } from "@/lib/settings/brand";
-import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
+// PARTNER-WRITE-01 — the authored refusal sentence is no longer imported here: the partner
+// screen's `not_permitted` answer carries its own, built from that write's subject, so the
+// operator is told what could not be changed rather than a generic catalogue sentence. The GATE
+// itself is unchanged and still asks the same shared predicate.
+import { canUsePartnerCatalogue } from "@/lib/partner/catalogueAccess";
 // SET-WRITE-01 — the four BRAND actions reached from /settings answer instead of throwing.
 //
 // The two below them are NOT settings writes and are deliberately left as they are. They are not
@@ -12,14 +16,16 @@ import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/pa
 //   setReservationBrand is called from the reservation detail screen, which routes it through
 //   that screen's shared `wrap` — three tones, and a `landed` answer the caller can read. What
 //   that wrapper still does with a thrown message belongs to that screen's own slice, not here.
-//   setPartnerDefaultBrand is called from PartnerDetailClient, which has NO wrapper at all: the
-//   select handler ends `.catch((err) => setMsg(err.message))`, so it still shows raw text — and
-//   in a production build, a bare framework digest. That is OPEN DEBT this slice did not fix. It
-//   is out of scope because cleaning it means changing the partner screen, which no test in this
-//   PR covers; settingsWriteOutcomeSetWrite01.test.tsx pins the debt so it cannot be forgotten.
+//   setPartnerDefaultBrand WAS the open debt this note recorded: it is called from
+//   PartnerDetailClient, which had no wrapper at all and ended `.catch((err) => setMsg(
+//   err.message))`. PARTNER-WRITE-01 closed it. The action lives in this file for historical
+//   reasons but it writes a PARTNER row and is reached from ONE screen, so it answers with that
+//   screen's vocabulary (`PartnerWriteResult`), not with the settings one — and no settings
+//   screen calls it, so nothing on /settings changed.
 import {
   type SettingsWriteResult, LOGO_URL_INVALID, STAMP_URL_INVALID, BRAND_DEFAULT_UNDELETABLE,
 } from "@/lib/settings/writeOutcome";
+import type { PartnerWriteResult } from "@/lib/partner/writeOutcome";
 
 export interface BrandInput {
   name?: string; tagline?: string; contact_email?: string; contact_phone?: string;
@@ -110,18 +116,20 @@ export async function deleteBrand(id: string): Promise<SettingsWriteResult> {
 }
 
 /** Partner's default brand for its documents (null = use the tenant default). */
-export async function setPartnerDefaultBrand(partnerId: string, brandId: string | null): Promise<void> {
+export async function setPartnerDefaultBrand(partnerId: string, brandId: string | null): Promise<PartnerWriteResult> {
   const { supabase, role } = await actionContext();
   // PCL-01 — this is a partner-row UPDATE, reached only from the partner detail screen, which is
   // now Admin/Master. Guarded here too because `UPDATE … RETURNING id` needs the row to be
   // visible under partner_select as well as writable under partner_write: after 0079 a
   // non-catalogue role would have got the bare "Not found or not permitted." below, which is
   // both true and useless. An authored sentence before the write says the same thing usefully.
-  if (!canUsePartnerCatalogue(role)) throw new Error(PARTNER_CATALOGUE_WRITE_DENIED);
+  // PARTNER-WRITE-01 — the gate is unchanged and still runs BEFORE the update; only its answer is.
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
   const { data, error } = await supabase.from("partner").update({ default_brand_id: brandId }).eq("id", partnerId).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Not found or not permitted.");
+  if (error) return { kind: "not_saved" };
+  if (!data?.length) return { kind: "not_found" };
   revalidatePath(`/partners/${partnerId}`);
+  return { kind: "saved" };
 }
 
 /** Per-reservation brand override (null = fall back to partner default → tenant default). */

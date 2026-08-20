@@ -69,9 +69,10 @@ const CLIENT_FILES = [
  *  was true of one of them and wishful about the other; the pins below hold the difference. */
 const NOT_SETTINGS_WRITES: Readonly<Record<string, string>> = {
   setPartnerDefaultBrand:
-    "called from /partners/[id], which has NO wrapper — its select handler still ends "
-    + ".catch(err => setMsg(err.message)). Open debt, pinned below; cleaning it means changing "
-    + "the partner screen, which no test in this PR covers",
+    "called from /partners/[id] and from nowhere else. It writes a PARTNER row, so PARTNER-WRITE-01 "
+    + "gave it that screen's vocabulary: it answers Promise<PartnerWriteResult> and the select "
+    + "handler routes it through the partner screen's own run(). The debt this entry used to "
+    + "record is PAID; it stays out of the settings inventory because it is not a settings write",
   setReservationBrand:
     "called from /reservations/[id], which routes it through that screen's shared wrap() — three "
     + "tones and a landed answer. What that wrapper does with a thrown message is that screen's "
@@ -328,9 +329,18 @@ describe("SET-WRITE-01 — the inventory and the code are the same set", () => {
     for (const w of settings) expect(w.returns, w.name).toBe("Promise<SettingsWriteResult>");
   });
 
-  it("the only writes still returning void are the two that are not settings writes", () => {
+  it("no settings write returns void, and the two exclusions are accounted for one by one", () => {
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. When this was written both excluded writes
+    // returned `Promise<void>`. One of them no longer does: setPartnerDefaultBrand answers with
+    // the PARTNER screen's union now. The claim this test owns is unchanged — no SETTINGS write
+    // returns void — and it is stated more precisely: the only remaining void is the reservation
+    // one, and the partner one is proved to answer rather than merely proved not to be listed.
     const voids = writes.filter((w) => w.returns === "Promise<void>").map((w) => w.name).sort();
-    expect(voids).toEqual(Object.keys(NOT_SETTINGS_WRITES).sort());
+    expect(voids, "only the reservation brand write still throws its outcome").toEqual(["setReservationBrand"]);
+    const partnerBrand = writes.find((w) => w.name === "setPartnerDefaultBrand");
+    expect(partnerBrand?.returns, "cleaned by PARTNER-WRITE-01").toBe("Promise<PartnerWriteResult>");
+    for (const w of writes.filter((x) => !(x.name in NOT_SETTINGS_WRITES)))
+      expect(w.returns, w.name).toBe("Promise<SettingsWriteResult>");
     for (const [, why] of Object.entries(NOT_SETTINGS_WRITES)) expect(why.length).toBeGreaterThan(30);
   });
 
@@ -453,12 +463,19 @@ describe("SET-WRITE-01 — nothing else about /settings moved", () => {
     expect(code("app", "settings", "actions.ts")).toContain("const tiers = coerceConfigTiers(input.tiers);");
   });
 
-  it("the two non-settings brand writes were left exactly as they were", () => {
+  it("this slice did not reach into the reservation write, and the partner one was cleaned by its own", () => {
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. Both excluded writes threw when this was
+    // written. The reservation one still does, and that is what this pin now owns: this slice
+    // must not reach into the reservation screen's transport. The partner one was cleaned by its
+    // own slice, so it is asserted from the other side — it must NOT throw any more.
     const d = code("app", "settings", "brandActions.ts");
-    for (const name of Object.keys(NOT_SETTINGS_WRITES)) {
-      const body = actionBody(d, name);
-      expect(body, `${name} must keep its own transport`).toContain("throw new Error");
-    }
+    expect(actionBody(d, "setReservationBrand"), "the reservation write keeps its own transport")
+      .toContain("throw new Error");
+    const partner = actionBody(d, "setPartnerDefaultBrand");
+    expect(partner, "PARTNER-WRITE-01 removed every throw from the partner brand write").not.toContain("throw");
+    expect(partner, "…and it never reads the driver's sentence").not.toContain("error.message");
+    expect(partner).toContain('return { kind: "not_permitted" };');
+    expect(partner).toContain('return { kind: "saved" };');
   });
 
   it("the shared box is presentational — it cannot drift at hydration", () => {
@@ -623,7 +640,9 @@ const RESERVATION_CLIENT = ["app", "reservations", "[id]", "ReservationDetailCli
 
 describe("SET-WRITE-01 addendum — the two writes left out, and the true reason for each", () => {
   it("non-vacuity: both screens exist and really do call these actions", () => {
-    expect(code(...PARTNER_CLIENT)).toContain("setPartnerDefaultBrand(p.id, e.target.value || null)");
+    // RESTATED — PARTNER-WRITE-01 made the partner select CONTROLLED, so the pick is read from
+    // state before the call instead of off the event inside it. Same call, same screen.
+    expect(code(...PARTNER_CLIENT)).toContain("setPartnerDefaultBrand(p.id, next || null)");
     expect(code(...RESERVATION_CLIENT)).toContain("setReservationBrand(r.id, e.target.value || null)");
   });
 
@@ -633,25 +652,41 @@ describe("SET-WRITE-01 addendum — the two writes left out, and the true reason
     expect(r).toContain("async function wrap(fn: () => Promise<unknown>): Promise<boolean> {");
   });
 
-  it("setPartnerDefaultBrand does NOT — the partner screen still reads the error object", () => {
+  it("setPartnerDefaultBrand now goes through the partner screen's own wrapper", () => {
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01 paid the debt this test was written to hold.
+    // It was authored to FAIL the day somebody fixed it, and it did; the claim is inverted rather
+    // than deleted, so a regression that put the raw catch back would fail here again.
     const p = code(...PARTNER_CLIENT);
-    expect(p, "no wrapper: the outcome is handled inline on the select")
-      .toContain('.catch((err) => setMsg(err instanceof Error ? err.message : "Error"))');
-    expect(p, "and it is not routed through any shared handler either").not.toContain("wrap(() => setPartnerDefaultBrand");
+    expect(p, "the raw catch is gone")
+      .not.toContain('.catch((err) => setMsg(err instanceof Error ? err.message : "Error"))');
+    expect(p, "the select routes its outcome through the screen's shared run()")
+      .toContain("void run(PARTNER_WRITE_SUBJECTS.setDefaultBrand, () => setPartnerDefaultBrand(p.id, next || null),");
+    // PARTNER-WRITE-01 MINOR-1 — and it hands that wrapper a ROLLBACK, so a pick the server
+    // refused does not go on sitting in the box as though it were stored. What this settings
+    // file owns is only that the call is wrapped at all; the rollback itself is proved in
+    // partnerWriteOutcomePartnerWrite01.test.tsx.
+    expect(p, "…with a rollback for the refused case").toContain("() => setBrandId(previous));");
   });
 
-  it("the partner screen's raw catches are pinned as KNOWN, separate debt", () => {
-    // Deliberately fails when the debt is paid. That is the signal to rewrite the scope note in
-    // brandActions.ts and the reason in NOT_SETTINGS_WRITES — not a reason to delete this test.
+  it("the partner screen's raw catches are GONE, and cannot come back unseen", () => {
+    // HISTORICAL GUARD, RESTATED — this was authored to fail the day the debt was paid, and
+    // PARTNER-WRITE-01 paid it. The two scope notes it pointed at have been rewritten (see the
+    // entry in NOT_SETTINGS_WRITES above and the header of brandActions.ts), so the counter is
+    // inverted: ZERO raw reads, forever. Deleting it would let the raw catch come back unseen.
     const p = code(...PARTNER_CLIENT);
     const rawReads = count(p, "e.message") + count(p, "err.message");
-    expect(rawReads, "PartnerDetailClient was cleaned — update the two scope notes").toBeGreaterThan(0);
+    expect(rawReads, "a raw driver sentence is back on the partner screen").toBe(0);
   });
 
   it("the scope note in brandActions.ts no longer implies the partner screen is safe", () => {
     const d = raw("app", "settings", "brandActions.ts");   // the note IS a comment: read raw
     expect(d).toContain("PartnerDetailClient");
-    expect(d).toContain("OPEN DEBT");
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. The note used to have to say OPEN DEBT
+    // because the partner screen was not safe. It is now, so the note must say WHICH slice
+    // closed it and must NOT still be advertising a debt that no longer exists — a stale
+    // "OPEN DEBT" is exactly the kind of wrong claim this describe block was written to stop.
+    expect(d, "the debt is paid; the note must not still claim it is open").not.toContain("OPEN DEBT");
+    expect(d, "the note must name the slice that closed it").toContain("PARTNER-WRITE-01");
     for (const claim of [
       "which have their own outcome handling",
       "the partner and reservation screens, which have their own",
@@ -662,8 +697,12 @@ describe("SET-WRITE-01 addendum — the two writes left out, and the true reason
   });
 
   it("the registry reason for each excluded write says what is actually true", () => {
-    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/NO wrapper/);
-    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/Open debt/i);
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. The reason for the partner exclusion is no
+    // longer "it is unfixed"; it is "it is not a settings write". Both facts still have to be
+    // stated, and the entry must not go on claiming a debt that has been paid.
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/PartnerWriteResult/);
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).toMatch(/PARTNER-WRITE-01/);
+    expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).not.toMatch(/NO wrapper/);
     expect(NOT_SETTINGS_WRITES.setReservationBrand).toMatch(/shared wrap\(\)/);
     expect(NOT_SETTINGS_WRITES.setPartnerDefaultBrand).not.toBe(NOT_SETTINGS_WRITES.setReservationBrand);
     for (const why of Object.values(NOT_SETTINGS_WRITES)) expect(why.length).toBeGreaterThan(60);

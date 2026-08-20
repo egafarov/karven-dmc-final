@@ -12,6 +12,13 @@ import { COUNTRIES, countryName, searchCountries } from "@/lib/geo/countries";
 import { languageName, searchLanguages } from "@/lib/geo/languages";
 import { geoNormalize } from "@/lib/geo/normalize";
 import { savePartnerGeography, requestCity } from "./actions";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import type { ScreenMessage } from "@/lib/ui/saveOutcome";
+import {
+  type PartnerWriteResult, type PartnerWriteSubject, PARTNER_WRITE_SUBJECTS,
+  partnerWriteScreenMessage, partnerWriteMessage, partnerUnconfirmedMessage,
+  PARTNER_COUNTRY_REQUIRED, CITY_REQUEST_COUNTRY_FIRST,
+} from "@/lib/partner/writeOutcome";
 
 export interface CityOpt { id: string; countryCode: string; name: string }
 export interface PendingCityReq { id: string; countryCode: string; requestedName: string }
@@ -28,7 +35,11 @@ export default function GeographyCard(props: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // PARTNER-WRITE-01 — text and tone as ONE value. The colour used to be decided by asking
+  // whether the sentence contained "✓" or the word "pending", so a PostgREST refusal that
+  // happened to mention neither rendered green, and one that happened to mention "pending"
+  // rendered green as a success.
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [country, setCountry] = useState<string | null>(props.countryCode);
   const [city, setCity] = useState<string | null>(props.cityId);
   const [langs, setLangs] = useState<string[]>(props.languageCodes);
@@ -40,20 +51,48 @@ export default function GeographyCard(props: {
   const cityById = new Map(props.cities.map((c) => [c.id, c]));
   const pendingHere = props.pendingRequests.filter((r) => country === null || r.countryCode === country);
 
+  /** PARTNER-WRITE-01 — the one place this card decides what an outcome looks like. `after` runs
+   *  ONLY on a confirmed save, so nothing the operator typed is cleared and no form is closed on
+   *  the strength of an answer that never came back.
+   *
+   *  The MINOR-1 addendum gave the partner screen's copy of this wrapper a `rollback` for the one
+   *  control that shows a STORED FACT instead of a draft. This card has no such control — country,
+   *  city and languages are all a draft until Save is pressed — so it passes none, and the two
+   *  wrappers stay the same shape rather than drifting into two dialects of one idea. */
+  async function run(
+    subject: PartnerWriteSubject,
+    call: () => Promise<PartnerWriteResult>,
+    after?: () => void,
+    rollback?: () => void,
+  ): Promise<void> {
+    setBusy(true); setMsg(null);
+    try {
+      const shown = partnerWriteScreenMessage(await call(), subject);
+      setMsg(shown);
+      if (shown.tone === "ok") { after?.(); router.refresh(); }
+      else rollback?.();
+    } catch {
+      setMsg(partnerUnconfirmedMessage(subject));
+      rollback?.();
+    } finally { setBusy(false); }
+  }
+
+  /** A rule this card enforces itself, before any request leaves the browser. It is a DECISION —
+   *  red, and it says how to fix it — so it wears the same clothes as a server refusal. */
+  const localInvalid = (subject: PartnerWriteSubject, message: string) =>
+    setMsg(partnerWriteMessage({ kind: "invalid", message }, subject));
+
   function onCountryPick(next: string | null) {
     if (next === country) return;
-    if (next === null) { setMsg("Country is required and cannot be cleared."); return; }
+    if (next === null) { localInvalid(PARTNER_WRITE_SUBJECTS.saveGeography, PARTNER_COUNTRY_REQUIRED); return; }
     if (city !== null) { setConfirmCountry(next); return; } // explicit confirmation first
     setCountry(next);
   }
 
   async function save() {
-    if (!country) { setMsg("Country is required."); return; }
-    setBusy(true); setMsg(null);
-    try {
-      await savePartnerGeography(props.partnerId, { countryCode: country, cityId: city, languageCodes: langs });
-      setMsg("Geography saved ✓"); router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    if (!country) { localInvalid(PARTNER_WRITE_SUBJECTS.saveGeography, PARTNER_COUNTRY_REQUIRED); return; }
+    await run(PARTNER_WRITE_SUBJECTS.saveGeography,
+      () => savePartnerGeography(props.partnerId, { countryCode: country, cityId: city, languageCodes: langs }));
   }
 
   // FINAL / Blocker A: requests are RPC-only and require the partner's SAVED country —
@@ -61,16 +100,16 @@ export default function GeographyCard(props: {
   const canRequestCity = props.countryCode !== null && country === props.countryCode;
 
   async function submitRequest() {
-    if (!canRequestCity || !props.countryCode) { setMsg("Save the Partner Country first, then request a missing City."); return; }
-    setBusy(true); setMsg(null);
-    try {
-      const kind = await requestCity({ countryCode: props.countryCode, name: reqName, partnerId: props.partnerId });
-      setReqOpen(false); setReqName("");
-      setMsg(kind === "exists" ? "This city already exists in the catalogue — pick it from the City list."
-        : kind === "already_pending" ? "This city has already been requested — pending approval."
-        : "City request submitted — pending approval.");
-      router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    const country0 = props.countryCode;
+    if (!canRequestCity || !country0) { localInvalid(PARTNER_WRITE_SUBJECTS.requestCity, CITY_REQUEST_COUNTRY_FIRST); return; }
+    await run(PARTNER_WRITE_SUBJECTS.requestCity,
+      () => requestCity({ countryCode: country0, name: reqName, partnerId: props.partnerId }),
+      // Closed and cleared ONLY when a request was actually FILED. Before this slice the box was
+      // closed and the typed city name discarded BEFORE the answer arrived, so a refused request
+      // left the operator with nothing to correct. "That city already exists" is `noted`, not
+      // `saved` — amber, box stays open, because the operator's next move is to pick it from the
+      // City list above rather than to type it again.
+      () => { setReqOpen(false); setReqName(""); });
   }
 
   return (
@@ -156,7 +195,7 @@ export default function GeographyCard(props: {
         {!canRequestCity && !reqOpen && (
           <span className="text-xs text-slate-500">Save the Partner Country first, then request a missing City.</span>
         )}
-        {msg && <span className={`text-xs ${msg.includes("✓") || msg.includes("pending") ? "text-emerald-700" : "text-red-600"}`}>{msg}</span>}
+        <ScreenMessageBox message={msg} className="w-full" />
       </div>
 
       {reqOpen && (

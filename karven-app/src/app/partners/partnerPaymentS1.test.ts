@@ -6,6 +6,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+// PARTNER-WRITE-01 — relative, because the `@/` alias is not resolvable under vitest.
+import { PARTNER_PAYMENT_ONE_UNIT } from "../../lib/partner/writeOutcome";
 
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const m70 = readFileSync(join(process.cwd(), "supabase", "migrations", "0070_partner_payment_return_home.sql"), "utf8");
@@ -103,7 +105,11 @@ describe("0070 — partner capture v2 (strict superset) + ACLs", () => {
 describe("actions — one-unit payment policy + conversion snapshot + return-home-only writes", () => {
   it("updatePartner validates the FULL payment tuple as one unit; payment_terms is gone", () => {
     expect(partnerActions).toContain("validatePaymentPolicy({");
-    expect(partnerActions).toContain("Payment policy is saved as one unit");
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01 moved this sentence out of a `throw` and into
+    // lib/partner/writeOutcome, because a thrown sentence is replaced by a digest in a production
+    // build. The rule is unchanged: patch all four payment fields or none.
+    expect(partnerActions).toContain('return { kind: "invalid", message: PARTNER_PAYMENT_ONE_UNIT };');
+    expect(PARTNER_PAYMENT_ONE_UNIT).toContain("Payment policy is saved as one unit");
     const allowed = partnerActions.slice(partnerActions.indexOf("const allowed"), partnerActions.indexOf("];", partnerActions.indexOf("const allowed")));
     expect(allowed).toContain('"payment_term_code"');
     expect(allowed).not.toContain('"payment_terms"');

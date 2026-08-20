@@ -6,6 +6,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+// PARTNER-WRITE-01 — the authored sentences moved from thrown strings into this module. Imported
+// with a RELATIVE path: the `@/` alias is not resolvable under vitest.
+import {
+  CITY_REQUEST_COUNTRY_FIRST, CITY_REQUEST_EXISTS, CITY_REQUEST_ALREADY_PENDING,
+  PARTNER_LANGUAGE_UNKNOWN,
+} from "../../lib/partner/writeOutcome";
 
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const m69 = readFileSync(join(process.cwd(), "supabase", "migrations", "0069_partner_geography_reference.sql"), "utf8");
@@ -114,7 +120,13 @@ describe("actions.ts — controlled geography surface", () => {
   it("requestCity goes through the request_city RPC (no direct table insert anywhere)", () => {
     expect(partnerActions).toContain('supabase.rpc("request_city"');
     expect(partnerActions).not.toContain('from("city_request").insert');
-    expect(partnerActions).toContain("Save the Partner Country first, then request a missing City.");
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01 moved this sentence out of the action and
+    // into lib/partner/writeOutcome, because a THROWN sentence is replaced by a digest in a
+    // production build and never reaches the operator at all. The claim is unchanged and now
+    // reaches further: the action still answers the PARTNER_COUNTRY_REQUIRED condition with that
+    // exact wording, and the wording is proved here rather than assumed.
+    expect(partnerActions).toContain("CITY_REQUEST_COUNTRY_FIRST");
+    expect(CITY_REQUEST_COUNTRY_FIRST).toBe("Save the Partner Country first, then request a missing City.");
   });
   it("createPartner requires a valid Country; updatePartner allowlist is geography-controlled", () => {
     expect(partnerActions).toContain('if (!countryCode) throw new Error("Country is required.")');
@@ -128,7 +140,11 @@ describe("actions.ts — controlled geography surface", () => {
   });
   it("languages are replaced ONLY via the set_partner_languages RPC with loud unknown-code rejection", () => {
     expect(partnerActions).toContain('supabase.rpc("set_partner_languages"');
-    expect(partnerActions).toContain("Unknown language code(s)");
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. The rejection is still LOUD, and it is now
+    // also readable: the old sentence interpolated the offending codes into a thrown string, so
+    // in production the operator got a digest instead. It is an authored `invalid` answer now.
+    expect(partnerActions).toContain('return { kind: "invalid", message: PARTNER_LANGUAGE_UNKNOWN };');
+    expect(PARTNER_LANGUAGE_UNKNOWN).toMatch(/language codes are not on the approved list/);
     expect(partnerActions).not.toContain('from("partner_language").insert');
   });
 });
@@ -141,9 +157,19 @@ describe("UI — geography card, create form, approval panel", () => {
   });
   it("city requests are gated on the SAVED partner country with the pinned hint", () => {
     expect(geoCard).toContain("const canRequestCity = props.countryCode !== null && country === props.countryCode;");
+    // The visible hint beside the disabled button is unchanged and still lives on the card.
     expect(geoCard).toContain("Save the Partner Country first, then request a missing City.");
-    expect(geoCard).toContain('kind === "exists"');
-    expect(geoCard).toContain('kind === "already_pending"');
+    // HISTORICAL GUARD, RESTATED — PARTNER-WRITE-01. The card used to branch on the raw
+    // `"exists"` / `"already_pending"` strings and author its own three sentences beside the
+    // three the ACTION could throw, which is how the same decision came to exist in two places
+    // with two wordings. The action decides now and hands back one message with its tone; the
+    // card's job is to render it and to keep the request box OPEN unless a request was filed.
+    expect(geoCard, "the card no longer re-decides the RPC's three answers").not.toContain('kind === "exists"');
+    expect(geoCard, "…nor the pending one").not.toContain('kind === "already_pending"');
+    expect(partnerActions, "the action owns 'that city already exists'").toContain('return { kind: "noted", message: CITY_REQUEST_EXISTS };');
+    expect(partnerActions, "…and 'already requested'").toContain('return { kind: "noted", message: CITY_REQUEST_ALREADY_PENDING };');
+    expect(CITY_REQUEST_EXISTS).toMatch(/already in the approved catalogue/);
+    expect(CITY_REQUEST_ALREADY_PENDING).toMatch(/still pending approval/);
   });
   it("create form requires Country via the searchable select", () => {
     expect(partnersClient).toContain("SearchableSelect");

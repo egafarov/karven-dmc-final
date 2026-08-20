@@ -11,6 +11,13 @@ import { inp } from "@/components/ui";
 import { PAYMENT_TERM_CODES, PAYMENT_TERM_LABEL, PAYMENT_TERM_HINT, PAYMENT_METHOD_MAX_LEN, type PaymentTermCode } from "@/lib/partner/payment";
 import { updatePartner } from "./actions";
 import type { ReviewNote } from "./GeographyCard";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import type { ScreenMessage } from "@/lib/ui/saveOutcome";
+import {
+  PARTNER_WRITE_SUBJECTS, partnerWriteScreenMessage, partnerUnconfirmedMessage,
+} from "@/lib/partner/writeOutcome";
+
+const SUBJECT = PARTNER_WRITE_SUBJECTS.savePaymentPolicy;
 
 export default function PaymentCard(props: {
   partnerId: string;
@@ -22,7 +29,11 @@ export default function PaymentCard(props: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // PARTNER-WRITE-01 — text and tone as ONE value. The colour was chosen by asking whether the
+  // sentence contained "✓", so every refusal that did not — including a bare production digest —
+  // still rendered red by luck rather than by rule, and a database sentence containing a tick
+  // would have rendered green.
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [term, setTerm] = useState<"" | PaymentTermCode>((props.termCode as PaymentTermCode | null) ?? "");
   const [method, setMethod] = useState(props.method ?? "");
   const [prepay, setPrepay] = useState(props.prepaymentDays == null ? "" : String(props.prepaymentDays));
@@ -36,17 +47,21 @@ export default function PaymentCard(props: {
     if (next === "upon_arrival" && method.trim() === "") setMethod("Cash");
   }
 
+  /** PARTNER-WRITE-01 — the four fields on this card are the operator's typed policy, and NOTHING
+   *  clears them: a refusal leaves the form exactly as it was so the contradiction the server
+   *  named can be corrected in place. Only a confirmed save reads the page back. */
   async function save() {
     setBusy(true); setMsg(null);
     try {
-      await updatePartner(props.partnerId, {
+      const shown = partnerWriteScreenMessage(await updatePartner(props.partnerId, {
         payment_term_code: term === "" ? null : term,
         payment_method: method.trim() === "" ? null : method.trim(),
         prepayment_days_before_arrival: prepay === "" ? null : Number(prepay),
         credit_days: credit === "" ? null : Number(credit),
-      });
-      setMsg("Payment policy saved ✓"); router.refresh();
-    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+      }), SUBJECT);
+      setMsg(shown);
+      if (shown.tone === "ok") router.refresh();
+    } catch { setMsg(partnerUnconfirmedMessage(SUBJECT)); } finally { setBusy(false); }
   }
 
   const showPrepay = term === "full_prepayment" || term === "split_50_50";
@@ -100,7 +115,7 @@ export default function PaymentCard(props: {
           className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
           {busy ? "Saving…" : "Save payment policy"}
         </button>
-        {msg && <span className={`text-xs ${msg.includes("✓") ? "text-emerald-700" : "text-red-600"}`}>{msg}</span>}
+        <ScreenMessageBox message={msg} className="w-full" />
       </div>
     </section>
   );
