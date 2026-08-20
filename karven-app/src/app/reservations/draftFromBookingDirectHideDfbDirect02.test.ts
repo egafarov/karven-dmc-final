@@ -78,10 +78,21 @@ describe("DFB-DIRECT-02 §1 — what an operator now sees", () => {
     expect(s.emptyRow).toBe("No holds yet. Draft from the booking or add one below.");
   });
 
-  it("a quote-based booking whose stays name no hotel is treated as what it is", () => {
-    // Not a direct reservation, but the seeder would still answer no_hotel, so the same rule
-    // applies. The gate asks the seeder's question, never "is this reservation direct?".
-    const s = screen({ snapshot: { stays: [{ hotelName: "", nights: 2 }] } });
+  // HISTORICAL GUARD, RESTATED — MANUAL-HOTEL-HOLD-01 deliberately changes the old assumption.
+  // This case used to assert that a stay with a blank name hid the button, because the seeder
+  // would have answered `no_hotel`. Both halves changed together: the seeder now writes a row
+  // for that stay (fallback name `Hotel`, the same word the cost line and the voucher already
+  // print), so the button must be offered. The claim the guard actually exists to make — the
+  // gate asks the SEEDER's question and never "is this reservation direct?" — is unchanged, and
+  // is now literally true: both run the same imported `isDraftableStay`.
+  it("a quote-based booking whose stay has a blank name IS draftable (MANUAL-HOTEL-HOLD-01)", () => {
+    const s = screen({ snapshot: { stays: [{ hotelId: "__manual__", hotelName: "", nights: 2 }] } });
+    expect(s.draftButton).toBe(true);
+    expect(s.emptyRow).toBe("No holds yet. Draft from the booking or add one below.");
+  });
+
+  it("…and a quote-based booking with no stays at all is still treated as what it is", () => {
+    const s = screen({ snapshot: { stays: [] } });
     expect(s.draftButton).toBe(false);
     expect(s.emptyRow).toBe("No holds yet. Add one below.");
   });
@@ -162,10 +173,17 @@ describe("DFB-DIRECT-02 §3 — seeding semantics are untouched", () => {
   };
 
   it("the gate asks EXACTLY the question the seeder asks", () => {
-    // The alignment is the correctness of this slice. If the seeder ever stopped filtering on
-    // `st.hotelName`, the button could be hidden on a booking it would happily seed, or offered
-    // on one it would refuse — and both are the defect again, in one direction or the other.
-    expect(seeder()).toContain(".filter(({ st }) => st.hotelName)");
+    // The alignment is the correctness of this slice. HISTORICAL GUARD, RESTATED: this used to
+    // pin the literal `.filter(({ st }) => st.hotelName)` and rely on holdsDraftOffer restating
+    // the same expression in its own words. MANUAL-HOTEL-HOLD-01 removed the restatement — both
+    // sides now IMPORT one predicate — so the pin moved from "the two texts match" to "there is
+    // only one text", which is the stronger claim and the one that cannot drift.
+    expect(seeder()).toContain(".filter(({ st }) => isDraftableStay(st))");
+    expect(SEEDER, "imported, not re-implemented")
+      .toContain('import { isDraftableStay } from "@/lib/reservation/holdsDraftOffer";');
+    expect(seeder(), "the seeder must not grow a second, private rule").not.toContain("=> st.hotelName)");
+    expect(seeder(), "the name is still written through the hold table's own fallback")
+      .toContain("hotel_name: parseHotelName(st.hotelName),");
     expect(seeder()).toContain('if (rows.length === 0) return { kind: "no_hotel" };');
   });
 

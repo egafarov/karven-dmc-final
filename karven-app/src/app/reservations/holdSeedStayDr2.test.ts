@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedStayDates, parseIsoDay, parseNights, addDays, NO_SEEDED_STAY } from "../../lib/reservation/holdSeedStay";
 import { compareHoldsByStay, sortHoldsByStay } from "../../lib/reservation/holdStay";
+import { isDraftableStay } from "../../lib/reservation/holdsDraftOffer";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -31,6 +32,82 @@ const HOLD = () => code(RAW("app/reservations/holdActions.ts"));
 const SEED = () => RAW("lib/reservation/holdSeedStay.ts");
 const STAY = () => code(RAW("lib/reservation/holdStay.ts"));
 const QUOTE = () => RAW("app/quote/QuoteClient.tsx");
+
+/* ── SEEDER-CHAIN-GUARD (MANUAL-HOTEL-HOLD-01 addendum) ─────────────────────────────────────────
+   DR-2's alignment used to be pinned by comparing `indexOf` of two literals. That pin cannot see a
+   filter inserted BEFORE the index-capturing map: both literals are still present, still in the
+   same relative order, so the mutant that re-introduces the alignment bug survives it. What
+   follows reads the chain STRUCTURALLY instead. It is depth- and quote-aware, so a `.filter(`
+   nested inside a callback is not mistaken for a link of the chain, and it never looks at
+   whitespace, so a multiline chain reads exactly like a one-line one. ─────────────────────────── */
+type ChainOp = { op: string; arg: string };
+
+/** Index of the bracket that closes the one at `open`, string-aware. -1 if unbalanced. */
+const closerOf = (s: string, open: number): number => {
+  let d = 0;
+  let q = "";
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") { d--; if (d === 0) return i; }
+  }
+  return -1;
+};
+
+/** `const rows = stays … ;` — the declaration through to the first `;` at bracket depth 0. */
+const rowsChain = (src: string): string => {
+  const at = src.indexOf("const rows = stays");
+  expect(at, "the seeder's rows chain was located").toBeGreaterThan(-1);
+  let d = 0;
+  let q = "";
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") d--;
+    else if (c === ";" && d === 0) return src.slice(at, i + 1);
+  }
+  throw new Error("the rows chain is unterminated");
+};
+
+/** The chain's OWN links, in order: every `.name(` sitting at bracket depth 0. */
+const chainOps = (chain: string): ChainOp[] => {
+  const ops: ChainOp[] = [];
+  let d = 0;
+  let q = "";
+  for (let i = 0; i < chain.length; i++) {
+    const c = chain[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") { d++; continue; }
+    if (c === ")" || c === "]" || c === "}") { d--; continue; }
+    if (d !== 0 || c !== ".") continue;
+    const m = /^\.([A-Za-z_$][\w$]*)\(/.exec(chain.slice(i));
+    if (!m) continue;
+    const open = i + m[0].length - 1;
+    const close = closerOf(chain, open);
+    ops.push({ op: m[1], arg: close === -1 ? "" : chain.slice(open + 1, close) });
+  }
+  return ops;
+};
+
+/** Every way this chain can break DR-2's alignment. An empty list is the shipped shape. */
+const chainViolations = (chain: string): string[] => {
+  const ops = chainOps(chain);
+  if (ops.length === 0) return ["no chained call at all"];
+  const bad: string[] = [];
+  if (ops[0].op !== "map") bad.push(`first link is .${ops[0].op}(), not .map()`);
+  else if (!/\bst\s*,\s*index\b/.test(ops[0].arg)) bad.push("the first .map() does not capture the index");
+  const filters = ops.filter((o) => o.op === "filter");
+  if (filters.length !== 1) bad.push(`${filters.length} filter links, expected exactly 1`);
+  const fi = ops.findIndex((o) => o.op === "filter");
+  if (fi === 0) bad.push("the filter runs BEFORE the index-capturing map");
+  if (fi > 0 && !/\{\s*st\s*\}/.test(ops[fi].arg)) bad.push("the filter does not read the PAIRED { st }");
+  return bad;
+};
 
 /* ─────────── 1. the shape the derivation is built on is really there ─────────── */
 
@@ -159,31 +236,79 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
     expect(h, "the stay type had to admit nights").toContain("type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };");
   });
 
-  it("THE ALIGNMENT RULE: the index is captured BEFORE the hotel-name filter", () => {
-    // If the index were taken after the filter, a stay with no hotel name would shift every later
-    // hold onto the previous stay's dates. Wrong dates on a hotel hold are worse than none.
+  // HISTORICAL GUARD, RESTATED — MANUAL-HOTEL-HOLD-01 replaced the hotel-name filter with the
+  // shared `isDraftableStay`, so the needle moved. The CLAIM is unchanged, and DR-2's reason for
+  // it survives intact: any stay the filter drops must not be allowed to shift the check-ins of
+  // the stays after it. Fewer stays are dropped now, which makes the rule easier to satisfy and
+  // not one bit less necessary.
+  it("THE ALIGNMENT RULE: the index is captured BEFORE the draftable filter", () => {
     const h = HOLD();
-    const body = h.slice(h.indexOf("const rows = stays"), h.indexOf("if (rows.length === 0)"));
-    expect(body).toContain(".map((st, index) => ({ st, index }))");
-    expect(body).toContain(".filter(({ st }) => st.hotelName)");
-    expect(body.indexOf(".map((st, index)"), "pair first, filter second")
-      .toBeLessThan(body.indexOf(".filter(({ st })"));
-    expect(body, "an index taken from the filtered list is the defect this replaces")
-      .not.toMatch(/\.filter\(\(st\) => st\.hotelName\)\.map\(\(st, ?\w+\)/);
+    const chain = rowsChain(h);
+    expect(chain).toContain(".map((st, index) => ({ st, index }))");
+    expect(chain).toContain(".filter(({ st }) => isDraftableStay(st))");
+    // STRUCTURAL, not positional: these are the chain's own links, in the order it runs them.
+    // A filter inserted anywhere ahead of the pairing map changes this list, whichever literals
+    // survive further down.
+    expect(chainOps(chain).map((o) => o.op), "pair → drop → build").toEqual(["map", "filter", "map"]);
+    expect(chainViolations(chain), "the shipped chain keeps DR-2's alignment").toEqual([]);
+    expect(h, "an index taken from the filtered list is the defect this replaces")
+      .not.toMatch(/\.filter\(\(st\) => \w+\(st\)\)\.map\(\(st, ?\w+\)/);
   });
 
-  it("EXECUTED: the pairing rule, run over the real shape, survives a nameless stay", () => {
+  // NON-VACUITY for the reader above. A guard that cannot fail is not a guard, so the same
+  // function is run over the shapes it exists to refuse — including the Revisor's M10, which the
+  // literal-order pin this replaced could not see — and over two CORRECT chains written
+  // differently, to prove it is not simply refusing everything it does not recognise.
+  it("non-vacuity: the same reader refuses filter-first chains and accepts reformatted correct ones", () => {
+    const M10 = [
+      "const rows = stays",
+      "  .filter((st) => isDraftableStay(st))",
+      "  .map((st, index) => ({ st, index }))",
+      "  .filter(({ st }) => isDraftableStay(st))",
+      "  .map(({ st, index }) => ({ hotel_name: st.hotelName, ...seedStayDates(snap.checkIns, index, st.nights) }));",
+    ].join("\n");
+    expect(chainViolations(rowsChain(M10)), "M10 must be refused").not.toEqual([]);
+    expect(M10.indexOf(".map((st, index) => ({ st, index }))"), "…and the OLD literal pin would have PASSED it")
+      .toBeLessThan(M10.indexOf(".filter(({ st }) => isDraftableStay(st))"));
+
+    // The plain filter-then-index defect, written on one line.
+    expect(chainViolations(rowsChain("const rows = stays.filter((st) => isDraftableStay(st)).map((st, index) => ({ a: index }));")))
+      .not.toEqual([]);
+    // A map that pairs but drops the index is not the alignment rule either.
+    expect(chainViolations(rowsChain("const rows = stays.map((st) => ({ st })).filter(({ st }) => isDraftableStay(st)).map(({ st }) => st);")))
+      .not.toEqual([]);
+    // A filter that reads a RAW stay after the pairing map cannot be the paired one.
+    expect(chainViolations(rowsChain("const rows = stays.map((st, index) => ({ st, index })).filter((p) => isDraftableStay(p.st)).map((p) => p);")))
+      .not.toEqual([]);
+
+    // …and the reader is not whitespace-fragile: the correct chain, unspaced and on one line.
+    expect(chainViolations(rowsChain("const rows = stays.map((st,index)=>({st,index})).filter(({st})=>isDraftableStay(st)).map(({st,index})=>({a:index}));")))
+      .toEqual([]);
+    // …nor does a `.filter(` nested INSIDE a callback count as a link of the chain.
+    expect(chainViolations(rowsChain([
+      "const rows = stays",
+      "  .map((st, index) => ({ st, index }))",
+      "  .filter(({ st }) => isDraftableStay(st))",
+      "  .map(({ st, index }) => ({ tags: (st.tags ?? []).filter((t) => t), i: index }));",
+    ].join("\n")))).toEqual([]);
+  });
+
+  it("EXECUTED: the pairing rule, run over the real shape, survives a dropped entry", () => {
     // The seeder's own logic, executed here because holdActions cannot be imported into vitest
-    // (it is "use server" and pulls @/... paths). Same two steps, same order.
-    const stays = [
+    // (it is "use server" and pulls @/... paths). Same two steps, same order, same predicate.
+    // MANUAL-HOTEL-HOLD-01 — the dropped entry used to be a stay with a blank NAME. That stay is
+    // now kept (it is a hotel slot), so the middle row here is an entry that declares no hotel
+    // field at all, which is what the shipped filter still drops. The property under test is
+    // unchanged: whatever is dropped must not move the check-ins of what follows it.
+    const stays: { hotelName?: string; nights: number }[] = [
       { hotelName: "Baku", nights: 2 },
-      { hotelName: "", nights: 1 },          // dropped by the filter — must NOT shift the rest
+      { nights: 1 },                         // dropped by the filter — must NOT shift the rest
       { hotelName: "Sheki", nights: 3 },
     ];
     const checkIns = ["2026-09-10", "2026-09-12", "2026-09-13"];
     const right = stays
       .map((st, index) => ({ st, index }))
-      .filter(({ st }) => st.hotelName)
+      .filter(({ st }) => isDraftableStay(st))
       .map(({ st, index }) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
     expect(right).toEqual([
       { hotel: "Baku", check_in: "2026-09-10", check_out: "2026-09-12" },
@@ -191,10 +316,30 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
     ]);
     // …and the filter-then-index order really would have got Sheki wrong, so this is not vacuous.
     const wrong = stays
-      .filter((st) => st.hotelName)
+      .filter((st) => isDraftableStay(st))
       .map((st, index) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
     expect(wrong[1]).toEqual({ hotel: "Sheki", check_in: "2026-09-12", check_out: "2026-09-15" });
     expect(wrong[1]).not.toEqual(right[1]);
+  });
+
+  it("EXECUTED: a blank MANUAL stay is no longer dropped, and does not shift anything either", () => {
+    // The regression itself, at the pairing level: the middle stay is the blank manual one, it
+    // keeps its own check-in, and Sheki keeps index 2.
+    const stays = [
+      { hotelId: "h1", hotelName: "Baku", nights: 2 },
+      { hotelId: "__manual__", hotelName: "", nights: 1 },
+      { hotelId: "h3", hotelName: "Sheki", nights: 3 },
+    ];
+    const checkIns = ["2026-09-10", "2026-09-12", "2026-09-13"];
+    const rows = stays
+      .map((st, index) => ({ st, index }))
+      .filter(({ st }) => isDraftableStay(st))
+      .map(({ st, index }) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
+    expect(rows).toEqual([
+      { hotel: "Baku", check_in: "2026-09-10", check_out: "2026-09-12" },
+      { hotel: "", check_in: "2026-09-12", check_out: "2026-09-13" },
+      { hotel: "Sheki", check_in: "2026-09-13", check_out: "2026-09-16" },
+    ]);
   });
 
   it("EXECUTED: one bad stay blanks only its own row", () => {

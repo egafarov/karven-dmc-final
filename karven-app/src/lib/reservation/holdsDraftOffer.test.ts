@@ -38,16 +38,36 @@ describe("bookingNamesHotel — the seeder's own question", () => {
     expect(bookingNamesHotel(quoteSnapshot(null, "", "Sheki Palace"))).toBe(true);
   });
 
-  it("stays that name nothing answer false, so the button goes for those too", () => {
+  // HISTORICAL GUARD, RESTATED — MANUAL-HOTEL-HOLD-01 deliberately changes the old assumption.
+  // DFB-DIRECT-02 asserted here that a booking whose stays name NO hotel answers false, and it
+  // was right about the question being asked at the time ("does the snapshot NAME a hotel?").
+  // The overnight regression showed that question was the wrong one: a Manual stay with a blank
+  // name is still a hotel slot with nights, priced into the quote and printed as `Hotel` on the
+  // cost lines, the voucher and the guide sheet. Skipping its hold row is a silent data loss on
+  // the one surface where the placeholder has a job. The claim below is therefore INVERTED on
+  // purpose, and the case DFB-DIRECT-02 actually protected — a booking with no stays at all —
+  // is kept and strengthened in the two assertions that follow it.
+  it("a stay with no name is still a STAY, so the button is offered (MANUAL-HOTEL-HOLD-01)", () => {
+    expect(bookingNamesHotel(quoteSnapshot(null, undefined, ""))).toBe(true);
+    expect(bookingNamesHotel(quoteSnapshot(""))).toBe(true);
+  });
+
+  it("…but a booking with NO stays still answers false — DFB-DIRECT-02 is untouched", () => {
     expect(bookingNamesHotel(quoteSnapshot())).toBe(false);
-    expect(bookingNamesHotel(quoteSnapshot(null, undefined, ""))).toBe(false);
+    expect(bookingNamesHotel({ stays: [] })).toBe(false);
+    expect(bookingNamesHotel(DIRECT_SNAPSHOT)).toBe(false);
+  });
+
+  it("…and a stay object that declares no hotel field at all is not a hotel stay", () => {
+    expect(bookingNamesHotel({ stays: [{ nights: 2 }] })).toBe(false);
+    expect(bookingNamesHotel({ stays: [{}, { board: "BB" }] })).toBe(false);
   });
 
   it("a whitespace-only name counts, because the seeder keeps it", () => {
-    // Deliberate, and the one place trimming would be wrong: holdActions filters on
-    // `st.hotelName` truthiness, so "   " produces a real hold row. Hiding the button on that
-    // booking would be the same lie in the other direction — an action the system CAN do,
-    // withheld.
+    // Deliberate, and the one place trimming would be wrong: the seeder writes a row for it.
+    // MANUAL-HOTEL-HOLD-01 note: this used to be the ONLY blank-ish name that survived. Now
+    // every stay survives, so this case is no longer special — it is kept because it was the
+    // original evidence that the gate must not be stricter than the seeder.
     expect(bookingNamesHotel(quoteSnapshot("   "))).toBe(true);
   });
 

@@ -20,7 +20,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedStayDates } from "../../lib/reservation/holdSeedStay";
-import { HOLD_DEFAULT_STATUS } from "../../lib/reservation/holdGuards";
+import { HOLD_DEFAULT_STATUS, HOLD_NO_NAME_PLACEHOLDER } from "../../lib/reservation/holdGuards";
+import { isDraftableStay } from "../../lib/reservation/holdsDraftOffer";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -106,9 +107,12 @@ type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };
 const buildRows = (stays: Stay[], checkIns: unknown, release: string | null) =>
   stays
     .map((st, index) => ({ st, index }))
-    .filter(({ st }) => st.hotelName)
+    // MANUAL-HOTEL-HOLD-01 — the model follows the seeder: it keeps every STAY, not every named
+    // one, and it writes the hold table's own fallback for a blank name exactly as parseHotelName
+    // does. Both lines are pinned against the shipped source in §3a below.
+    .filter(({ st }) => isDraftableStay(st))
     .map(({ st, index }) => ({
-      hotel_name: String(st.hotelName).trim(),
+      hotel_name: String(st.hotelName ?? "").trim() || HOLD_NO_NAME_PLACEHOLDER,
       rooms: 0, rooms_released: 0, release_date: release,
       ...seedStayDates(checkIns, index, st.nights),
       status: HOLD_DEFAULT_STATUS, confirmed: false,
@@ -161,11 +165,16 @@ describe("PFR-AH §3 — three quoted stays become three draft hold rows", () =>
 
 describe("PFR-AH §3a — the model above is BOUND to the shipped seeder", () => {
   const s = () => seeder();
-  it("index is captured BEFORE the hotel-name filter, so dates cannot shift a row", () => {
+  // HISTORICAL GUARD, RESTATED — the needle changed, the CLAIM did not. MANUAL-HOTEL-HOLD-01
+  // replaced the hotel-name filter with the shared `isDraftableStay`, so the ordering this test
+  // protects is pinned against the new expression. The rule matters at least as much now: the
+  // filter keeps MORE stays than before, and a check-in list mis-aligned by one is still the
+  // worst thing that can happen to a seeded hold.
+  it("index is captured BEFORE the draftable filter, so dates cannot shift a row", () => {
     const b = s();
     expect(b).toContain(".map((st, index) => ({ st, index }))");
     expect(b.indexOf(".map((st, index) => ({ st, index }))"))
-      .toBeLessThan(b.indexOf(".filter(({ st }) => st.hotelName)"));
+      .toBeLessThan(b.indexOf(".filter(({ st }) => isDraftableStay(st))"));
   });
   it("the row literals are exactly the ones modelled", () => {
     const b = s();
