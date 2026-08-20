@@ -17,25 +17,54 @@
 // WHAT THIS MODULE DOES NOT DO. It does not change hold seeding, and it does not widen where
 // a hotel may come from. Notes, cost lines, held-room text and supplier assignments are NOT
 // consulted here — inferring a hotel from any of them is a separate product question. The
-// only question asked is the seeder's own: does the snapshot name a hotel?
+// only question asked is the seeder's own, and after MANUAL-HOTEL-HOLD-01 that question is
+// "does the snapshot contain a hotel STAY?" rather than "does it NAME a hotel" — see
+// isDraftableStay below, which is now the single rule both this module and the seeder run.
 //
 // PURE. No React, no imports, no I/O. Executed directly in holdsDraftOffer.test.ts and pinned
 // into the screen by draftFromBookingDirectHideDfbDirect02.test.ts.
 
-/** The stay shape the seeder reads. Structural on purpose — this module imports nothing. */
-interface SeedStayLike {
-  hotelName?: unknown;
+/**
+ * MANUAL-HOTEL-HOLD-01 — IS THIS SNAPSHOT ENTRY A HOTEL STAY THE SEEDER CAN DRAFT?
+ *
+ * THE DEFECT THIS REPLACES. Both this module and `createDefaultHolds` asked whether the stay had
+ * a truthy `hotelName`. A Manual / off-catalogue stay whose name the operator had not typed yet
+ * is `{ hotelId: "__manual__", hotelName: "", nights: 3 }` — a real hotel slot, with real nights,
+ * priced into the quote — and it failed that test. Converting the quote wrote no hold row for it
+ * and said nothing; the screen then hid `Draft from booking` for the same reason. Every OTHER
+ * surface already renders that stay: the cost line as `Hotel` (hotelCostDescription), the voucher
+ * and the guide sheet as `Hotel` (stayHotelLabel), the readview as `Hotel TBD`. Only operations
+ * lost the row, and lost it silently — which is the one place a placeholder actually matters,
+ * because a hold is the thing somebody has to go and confirm.
+ *
+ * THE RULE NOW. A stay is draftable when it IS a stay: an object that declares a hotel field.
+ * Not when it names one. The name is a label and the hold table already has an authored fallback
+ * for a missing one (`HOLD_NO_NAME_PLACEHOLDER` = "Hotel", applied by `parseHotelName`), so the
+ * row is written with the same word the documents already print.
+ *
+ * WHAT IS STILL FALSE. Anything that is not an object; an object with no hotel field at all; and
+ * — one level up, in `bookingNamesHotel` — a snapshot with no `stays` array, which is exactly the
+ * direct reservation DFB-DIRECT-02 was about. Nothing is inferred from notes, cost lines, held
+ * rooms, supplier assignments, service lines or any prose: this reads `stays` and nothing else.
+ *
+ * ONE function, TWO callers: `bookingNamesHotel` below (the screen's gate) and the seeder's own
+ * filter in holdActions.ts. They were a restatement of each other before and drifted only because
+ * nothing stopped them; now they cannot disagree, because there is only one rule.
+ */
+export function isDraftableStay(stay: unknown): boolean {
+  if (!stay || typeof stay !== "object" || Array.isArray(stay)) return false;
+  return "hotelName" in stay || "hotelId" in stay;
 }
 
 /**
- * Does the frozen booking snapshot NAME a hotel the seeder could turn into a hold row?
+ * Does the frozen booking snapshot contain a hotel stay the seeder could turn into a hold row?
  *
- * This is `createDefaultHolds`' own filter restated, and the alignment is the whole point: the
- * seeder keeps `stays.filter(({ st }) => st.hotelName)` and answers `no_hotel` when nothing
- * survives it. The test asserts that the two agree on the awkward inputs too, including a
- * whitespace-only name — which the seeder DOES keep, so this must keep it as well. Trimming
- * here would hide the button on a booking the seeder would happily seed, which is the same
- * class of lie as offering it on one it cannot.
+ * The NAME of this function is now narrower than what it answers — after MANUAL-HOTEL-HOLD-01 a
+ * booking with an unnamed manual stay answers true, and it names nothing. It is kept because it
+ * is also the screen's prop name, threaded through page.tsx, ReservationDetailClient and the
+ * input key of `canOfferDraftFromBooking`; renaming is a six-file cosmetic change with no
+ * behavioural gain, and is deliberately left as a separate slice rather than smuggled into a
+ * production-safety fix. This paragraph is pinned by a test so the mismatch cannot go quiet.
  *
  * Anything that is not an object with an array of stays answers false, which is exactly the
  * direct-reservation snapshot, a legacy snapshot with no stays, and a null one.
@@ -44,9 +73,7 @@ export function bookingNamesHotel(snapshot: unknown): boolean {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return false;
   const stays = (snapshot as { stays?: unknown }).stays;
   if (!Array.isArray(stays)) return false;
-  return (stays as unknown[]).some(
-    (s) => Boolean(s) && typeof s === "object" && Boolean((s as SeedStayLike).hotelName),
-  );
+  return (stays as unknown[]).some(isDraftableStay);
 }
 
 /**

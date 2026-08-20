@@ -44,6 +44,9 @@ import {
   HOLD_DEFAULT_STATUS, parseHotelName, parseRooms, parseRoomsReleased, parseRoomType,
   parseHoldStatus, parseHoldDate, parseStayDates, resolveCreateReleaseDate, createReleaseAnchor,
 } from "@/lib/reservation/holdGuards";
+// MANUAL-HOTEL-HOLD-01 — the seeder and the screen's `Draft from booking` gate now run the SAME
+// rule, imported rather than restated, so a stay the button offers is always a stay this can seed.
+import { isDraftableStay } from "@/lib/reservation/holdsDraftOffer";
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 const uuidOrNull = (x: unknown): string | null => {
@@ -413,13 +416,21 @@ export async function createDefaultHolds(reservationId: string): Promise<DraftHo
   // second argument here would silently move every seeded deadline, so the call stays byte-for-byte
   // what it was and a guard pins it.
   const suggested = resolveCreateReleaseDate(null, null, r.start_date as string | null, todayIso());
-  // The index is captured BEFORE the hotel-name filter, and that ordering is the whole correctness
-  // of this change: snapshot.checkIns is aligned with the FULL stays array, so a stay with no hotel
-  // name - dropped by the filter - would shift every later hold onto the previous stay's dates.
-  // Wrong dates on a hotel hold are worse than no dates, which is why the pairing happens first.
+  // The index is captured BEFORE the filter, and that ordering is the whole correctness of DR-2:
+  // snapshot.checkIns is aligned with the FULL stays array, so any dropped stay would shift every
+  // later hold onto the previous stay's dates. Wrong dates on a hotel hold are worse than no
+  // dates, which is why the pairing happens first. MANUAL-HOTEL-HOLD-01 made the filter keep MORE
+  // stays, not fewer, so this ordering matters at least as much as it did — and it is unchanged.
   const rows = stays
     .map((st, index) => ({ st, index }))
-    .filter(({ st }) => st.hotelName)
+    // MANUAL-HOTEL-HOLD-01 — the filter asks whether this IS a hotel stay, not whether it NAMES
+    // one. `st.hotelName` truthiness dropped a Manual stay whose name had not been typed yet —
+    // a real slot with real nights, priced into the quote, and rendered as `Hotel` by the cost
+    // lines, the voucher and the guide sheet — so operations lost the one row somebody has to go
+    // and confirm, with no warning. `parseHotelName` below already writes the same authored
+    // fallback, so nothing else in this row had to change. The rule is shared with the screen's
+    // gate so the two can never disagree about what is draftable.
+    .filter(({ st }) => isDraftableStay(st))
     .map(({ st, index }) => ({
       tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
       supplier_id: uuidOrNull(st.hotelId), hotel_name: parseHotelName(st.hotelName),

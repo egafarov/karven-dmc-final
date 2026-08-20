@@ -101,6 +101,13 @@ const SNAPSHOT_READERS: Readonly<Record<string, string>> = Object.freeze({
     "range shaping — carries hotelId as an opaque key, looks nothing up",
   "lib/reservation/header.ts":
     "routeFromStays — reads hotelId only as a key into a map the caller already filtered",
+  // MANUAL-HOTEL-HOLD-01 added this one. It is the SAFEST possible entry in this list: the field
+  // is never read, only its PRESENCE is tested (an `in` check), so the sentinel's value
+  // cannot reach a supplier lookup from here even in principle. Listed anyway, because the rule
+  // this file enforces is that every mention is declared — an undeclared safe reader and an
+  // undeclared unsafe one look identical from outside.
+  "lib/reservation/holdsDraftOffer.ts":
+    "isDraftableStay — tests only that the KEY exists; the value is never read or looked up",
 });
 // NOT listed, deliberately: lib/reservation/holdSeedStay.ts names `{ hotelId, hotelName, … }`
 // in its header prose and never reads the field. Comment-stripping is what tells the two apart,

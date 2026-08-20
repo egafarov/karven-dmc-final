@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedStayDates, parseIsoDay, parseNights, addDays, NO_SEEDED_STAY } from "../../lib/reservation/holdSeedStay";
 import { compareHoldsByStay, sortHoldsByStay } from "../../lib/reservation/holdStay";
+import { isDraftableStay } from "../../lib/reservation/holdsDraftOffer";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -159,31 +160,38 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
     expect(h, "the stay type had to admit nights").toContain("type Stay = { hotelId?: string; hotelName?: string; nights?: unknown };");
   });
 
-  it("THE ALIGNMENT RULE: the index is captured BEFORE the hotel-name filter", () => {
-    // If the index were taken after the filter, a stay with no hotel name would shift every later
-    // hold onto the previous stay's dates. Wrong dates on a hotel hold are worse than none.
+  // HISTORICAL GUARD, RESTATED — MANUAL-HOTEL-HOLD-01 replaced the hotel-name filter with the
+  // shared `isDraftableStay`, so the needle moved. The CLAIM is unchanged, and DR-2's reason for
+  // it survives intact: any stay the filter drops must not be allowed to shift the check-ins of
+  // the stays after it. Fewer stays are dropped now, which makes the rule easier to satisfy and
+  // not one bit less necessary.
+  it("THE ALIGNMENT RULE: the index is captured BEFORE the draftable filter", () => {
     const h = HOLD();
     const body = h.slice(h.indexOf("const rows = stays"), h.indexOf("if (rows.length === 0)"));
     expect(body).toContain(".map((st, index) => ({ st, index }))");
-    expect(body).toContain(".filter(({ st }) => st.hotelName)");
+    expect(body).toContain(".filter(({ st }) => isDraftableStay(st))");
     expect(body.indexOf(".map((st, index)"), "pair first, filter second")
       .toBeLessThan(body.indexOf(".filter(({ st })"));
     expect(body, "an index taken from the filtered list is the defect this replaces")
-      .not.toMatch(/\.filter\(\(st\) => st\.hotelName\)\.map\(\(st, ?\w+\)/);
+      .not.toMatch(/\.filter\(\(st\) => \w+\(st\)\)\.map\(\(st, ?\w+\)/);
   });
 
-  it("EXECUTED: the pairing rule, run over the real shape, survives a nameless stay", () => {
+  it("EXECUTED: the pairing rule, run over the real shape, survives a dropped entry", () => {
     // The seeder's own logic, executed here because holdActions cannot be imported into vitest
-    // (it is "use server" and pulls @/... paths). Same two steps, same order.
-    const stays = [
+    // (it is "use server" and pulls @/... paths). Same two steps, same order, same predicate.
+    // MANUAL-HOTEL-HOLD-01 — the dropped entry used to be a stay with a blank NAME. That stay is
+    // now kept (it is a hotel slot), so the middle row here is an entry that declares no hotel
+    // field at all, which is what the shipped filter still drops. The property under test is
+    // unchanged: whatever is dropped must not move the check-ins of what follows it.
+    const stays: { hotelName?: string; nights: number }[] = [
       { hotelName: "Baku", nights: 2 },
-      { hotelName: "", nights: 1 },          // dropped by the filter — must NOT shift the rest
+      { nights: 1 },                         // dropped by the filter — must NOT shift the rest
       { hotelName: "Sheki", nights: 3 },
     ];
     const checkIns = ["2026-09-10", "2026-09-12", "2026-09-13"];
     const right = stays
       .map((st, index) => ({ st, index }))
-      .filter(({ st }) => st.hotelName)
+      .filter(({ st }) => isDraftableStay(st))
       .map(({ st, index }) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
     expect(right).toEqual([
       { hotel: "Baku", check_in: "2026-09-10", check_out: "2026-09-12" },
@@ -191,10 +199,30 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
     ]);
     // …and the filter-then-index order really would have got Sheki wrong, so this is not vacuous.
     const wrong = stays
-      .filter((st) => st.hotelName)
+      .filter((st) => isDraftableStay(st))
       .map((st, index) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
     expect(wrong[1]).toEqual({ hotel: "Sheki", check_in: "2026-09-12", check_out: "2026-09-15" });
     expect(wrong[1]).not.toEqual(right[1]);
+  });
+
+  it("EXECUTED: a blank MANUAL stay is no longer dropped, and does not shift anything either", () => {
+    // The regression itself, at the pairing level: the middle stay is the blank manual one, it
+    // keeps its own check-in, and Sheki keeps index 2.
+    const stays = [
+      { hotelId: "h1", hotelName: "Baku", nights: 2 },
+      { hotelId: "__manual__", hotelName: "", nights: 1 },
+      { hotelId: "h3", hotelName: "Sheki", nights: 3 },
+    ];
+    const checkIns = ["2026-09-10", "2026-09-12", "2026-09-13"];
+    const rows = stays
+      .map((st, index) => ({ st, index }))
+      .filter(({ st }) => isDraftableStay(st))
+      .map(({ st, index }) => ({ hotel: st.hotelName, ...seedStayDates(checkIns, index, st.nights) }));
+    expect(rows).toEqual([
+      { hotel: "Baku", check_in: "2026-09-10", check_out: "2026-09-12" },
+      { hotel: "", check_in: "2026-09-12", check_out: "2026-09-13" },
+      { hotel: "Sheki", check_in: "2026-09-13", check_out: "2026-09-16" },
+    ]);
   });
 
   it("EXECUTED: one bad stay blanks only its own row", () => {
