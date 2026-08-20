@@ -11,7 +11,10 @@
 // THREE ANSWERS, and they are genuinely three, not two and a shrug:
 //   seeded            — rows were inserted. `count` is how many, and it is always ≥ 1.
 //   already_has_holds — the idempotency guard fired. Nothing was written, and that is correct.
-//   no_hotel          — the snapshot named no hotel, so there was nothing to build.
+//   no_hotel          — the snapshot has no hotel STAY to draft, so there was nothing to build.
+//                       MANUAL-HOTEL-HOLD-01 narrowed what reaches this: a Manual stay whose name
+//                       has not been typed yet is still a hotel slot and is now drafted, so this
+//                       answer means the booking has no hotel slot at all — not merely no name.
 //
 // WHY A DISCRIMINATED UNION AND NOT A SECOND BOOLEAN. Two flags allow four states, two of which are
 // nonsense ("seeded AND already had holds"). A union makes the impossible ones unrepresentable, and

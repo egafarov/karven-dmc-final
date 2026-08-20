@@ -33,6 +33,82 @@ const SEED = () => RAW("lib/reservation/holdSeedStay.ts");
 const STAY = () => code(RAW("lib/reservation/holdStay.ts"));
 const QUOTE = () => RAW("app/quote/QuoteClient.tsx");
 
+/* ── SEEDER-CHAIN-GUARD (MANUAL-HOTEL-HOLD-01 addendum) ─────────────────────────────────────────
+   DR-2's alignment used to be pinned by comparing `indexOf` of two literals. That pin cannot see a
+   filter inserted BEFORE the index-capturing map: both literals are still present, still in the
+   same relative order, so the mutant that re-introduces the alignment bug survives it. What
+   follows reads the chain STRUCTURALLY instead. It is depth- and quote-aware, so a `.filter(`
+   nested inside a callback is not mistaken for a link of the chain, and it never looks at
+   whitespace, so a multiline chain reads exactly like a one-line one. ─────────────────────────── */
+type ChainOp = { op: string; arg: string };
+
+/** Index of the bracket that closes the one at `open`, string-aware. -1 if unbalanced. */
+const closerOf = (s: string, open: number): number => {
+  let d = 0;
+  let q = "";
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") { d--; if (d === 0) return i; }
+  }
+  return -1;
+};
+
+/** `const rows = stays … ;` — the declaration through to the first `;` at bracket depth 0. */
+const rowsChain = (src: string): string => {
+  const at = src.indexOf("const rows = stays");
+  expect(at, "the seeder's rows chain was located").toBeGreaterThan(-1);
+  let d = 0;
+  let q = "";
+  for (let i = at; i < src.length; i++) {
+    const c = src[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") d--;
+    else if (c === ";" && d === 0) return src.slice(at, i + 1);
+  }
+  throw new Error("the rows chain is unterminated");
+};
+
+/** The chain's OWN links, in order: every `.name(` sitting at bracket depth 0. */
+const chainOps = (chain: string): ChainOp[] => {
+  const ops: ChainOp[] = [];
+  let d = 0;
+  let q = "";
+  for (let i = 0; i < chain.length; i++) {
+    const c = chain[i];
+    if (q) { if (c === "\\") i++; else if (c === q) q = ""; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "(" || c === "[" || c === "{") { d++; continue; }
+    if (c === ")" || c === "]" || c === "}") { d--; continue; }
+    if (d !== 0 || c !== ".") continue;
+    const m = /^\.([A-Za-z_$][\w$]*)\(/.exec(chain.slice(i));
+    if (!m) continue;
+    const open = i + m[0].length - 1;
+    const close = closerOf(chain, open);
+    ops.push({ op: m[1], arg: close === -1 ? "" : chain.slice(open + 1, close) });
+  }
+  return ops;
+};
+
+/** Every way this chain can break DR-2's alignment. An empty list is the shipped shape. */
+const chainViolations = (chain: string): string[] => {
+  const ops = chainOps(chain);
+  if (ops.length === 0) return ["no chained call at all"];
+  const bad: string[] = [];
+  if (ops[0].op !== "map") bad.push(`first link is .${ops[0].op}(), not .map()`);
+  else if (!/\bst\s*,\s*index\b/.test(ops[0].arg)) bad.push("the first .map() does not capture the index");
+  const filters = ops.filter((o) => o.op === "filter");
+  if (filters.length !== 1) bad.push(`${filters.length} filter links, expected exactly 1`);
+  const fi = ops.findIndex((o) => o.op === "filter");
+  if (fi === 0) bad.push("the filter runs BEFORE the index-capturing map");
+  if (fi > 0 && !/\{\s*st\s*\}/.test(ops[fi].arg)) bad.push("the filter does not read the PAIRED { st }");
+  return bad;
+};
+
 /* ─────────── 1. the shape the derivation is built on is really there ─────────── */
 
 describe("PROOF 1 — the snapshot shape was read, not assumed", () => {
@@ -167,13 +243,54 @@ describe("PROOF 3 — createDefaultHolds seeds the dates onto the right row", ()
   // not one bit less necessary.
   it("THE ALIGNMENT RULE: the index is captured BEFORE the draftable filter", () => {
     const h = HOLD();
-    const body = h.slice(h.indexOf("const rows = stays"), h.indexOf("if (rows.length === 0)"));
-    expect(body).toContain(".map((st, index) => ({ st, index }))");
-    expect(body).toContain(".filter(({ st }) => isDraftableStay(st))");
-    expect(body.indexOf(".map((st, index)"), "pair first, filter second")
-      .toBeLessThan(body.indexOf(".filter(({ st })"));
-    expect(body, "an index taken from the filtered list is the defect this replaces")
+    const chain = rowsChain(h);
+    expect(chain).toContain(".map((st, index) => ({ st, index }))");
+    expect(chain).toContain(".filter(({ st }) => isDraftableStay(st))");
+    // STRUCTURAL, not positional: these are the chain's own links, in the order it runs them.
+    // A filter inserted anywhere ahead of the pairing map changes this list, whichever literals
+    // survive further down.
+    expect(chainOps(chain).map((o) => o.op), "pair → drop → build").toEqual(["map", "filter", "map"]);
+    expect(chainViolations(chain), "the shipped chain keeps DR-2's alignment").toEqual([]);
+    expect(h, "an index taken from the filtered list is the defect this replaces")
       .not.toMatch(/\.filter\(\(st\) => \w+\(st\)\)\.map\(\(st, ?\w+\)/);
+  });
+
+  // NON-VACUITY for the reader above. A guard that cannot fail is not a guard, so the same
+  // function is run over the shapes it exists to refuse — including the Revisor's M10, which the
+  // literal-order pin this replaced could not see — and over two CORRECT chains written
+  // differently, to prove it is not simply refusing everything it does not recognise.
+  it("non-vacuity: the same reader refuses filter-first chains and accepts reformatted correct ones", () => {
+    const M10 = [
+      "const rows = stays",
+      "  .filter((st) => isDraftableStay(st))",
+      "  .map((st, index) => ({ st, index }))",
+      "  .filter(({ st }) => isDraftableStay(st))",
+      "  .map(({ st, index }) => ({ hotel_name: st.hotelName, ...seedStayDates(snap.checkIns, index, st.nights) }));",
+    ].join("\n");
+    expect(chainViolations(rowsChain(M10)), "M10 must be refused").not.toEqual([]);
+    expect(M10.indexOf(".map((st, index) => ({ st, index }))"), "…and the OLD literal pin would have PASSED it")
+      .toBeLessThan(M10.indexOf(".filter(({ st }) => isDraftableStay(st))"));
+
+    // The plain filter-then-index defect, written on one line.
+    expect(chainViolations(rowsChain("const rows = stays.filter((st) => isDraftableStay(st)).map((st, index) => ({ a: index }));")))
+      .not.toEqual([]);
+    // A map that pairs but drops the index is not the alignment rule either.
+    expect(chainViolations(rowsChain("const rows = stays.map((st) => ({ st })).filter(({ st }) => isDraftableStay(st)).map(({ st }) => st);")))
+      .not.toEqual([]);
+    // A filter that reads a RAW stay after the pairing map cannot be the paired one.
+    expect(chainViolations(rowsChain("const rows = stays.map((st, index) => ({ st, index })).filter((p) => isDraftableStay(p.st)).map((p) => p);")))
+      .not.toEqual([]);
+
+    // …and the reader is not whitespace-fragile: the correct chain, unspaced and on one line.
+    expect(chainViolations(rowsChain("const rows = stays.map((st,index)=>({st,index})).filter(({st})=>isDraftableStay(st)).map(({st,index})=>({a:index}));")))
+      .toEqual([]);
+    // …nor does a `.filter(` nested INSIDE a callback count as a link of the chain.
+    expect(chainViolations(rowsChain([
+      "const rows = stays",
+      "  .map((st, index) => ({ st, index }))",
+      "  .filter(({ st }) => isDraftableStay(st))",
+      "  .map(({ st, index }) => ({ tags: (st.tags ?? []).filter((t) => t), i: index }));",
+    ].join("\n")))).toEqual([]);
   });
 
   it("EXECUTED: the pairing rule, run over the real shape, survives a dropped entry", () => {
