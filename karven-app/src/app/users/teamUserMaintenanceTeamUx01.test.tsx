@@ -1,0 +1,592 @@
+// TEAM-UX-01 — Admin maintenance of a team member's display name and password.
+//
+// WHAT THIS FILE PROVES, in the order the brief asks for it:
+//   §1 only an administrator can SEE the controls
+//   §2 …and only an administrator can CALL the actions
+//   §3 the display-name save: right person, refusal preserves the typed value, no raw text
+//   §4 the password reset: both fields, match, minimum length, and NOTHING that carries the value
+//   §5 the existing role / office / deactivate controls are untouched
+//   §6 no raw `err.message` / `error.message` can reach the Team screen from ANY control
+//   §7 the auth-admin API is isolated server-side
+//
+// ABOUT PASSWORDS IN THIS FILE. Every password-shaped literal below is an obvious placeholder,
+// never a credential: they exist only so the RULES can be executed. The strongest claims here are
+// the ones that hold for ANY input — that no result, message or rendered sentence can contain the
+// value it was given — so they are written as properties over a table of placeholders rather than
+// as one hand-picked example.
+//
+// The screen is a client component (hooks), so it is pinned as SOURCE; the rules live in a pure
+// module and are EXECUTED. Imports are relative: `@/` does not resolve under vitest.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type TeamWriteResult, type TeamWriteSubject,
+  TEAM_WRITE_KINDS, TEAM_WRITE_SUBJECTS, TEAM_WRITE_PATHS, TEAM_NOT_FOUND_TEXT,
+  TEAM_INVALID_MESSAGES, NAME_REQUIRED, NAME_TOO_LONG, NAME_MAX_LEN,
+  PASSWORD_REQUIRED, PASSWORD_MISMATCH, PASSWORD_TOO_SHORT, PASSWORD_MIN_LEN,
+  teamWriteTone, teamWriteMessage, teamUnconfirmedMessage, isTeamWriteResult, teamWriteScreenMessage,
+  parseDisplayName, checkNewPassword,
+} from "../../lib/users/teamWriteOutcome";
+import { DB_REFUSAL_TEXT } from "../../lib/ui/saveOutcome";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, "..", "..");
+const raw = (...p: string[]): string => readFileSync(join(SRC, ...p), "utf8").replace(/\r\n/g, "\n");
+/** Comment-stripped: a claim about shipped code must never be satisfied by prose about it. */
+const strip = (s: string): string =>
+  s.replace(/(^|[\s;{(=,])\/\/[^\n]*|\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\}/gm, (m, lead) => (lead ?? ""));
+const code = (...p: string[]): string => strip(raw(...p));
+const count = (h: string, n: string): number => h.split(n).length - 1;
+
+const ACTIONS = ["app", "users", "actions.ts"] as const;
+const CLIENT = ["app", "users", "UsersClient.tsx"] as const;
+const LIST = ["lib", "users", "list.ts"] as const;
+const ADMIN_CLIENT = ["lib", "supabase", "admin.ts"] as const;
+const OUTCOME = ["lib", "users", "teamWriteOutcome.ts"] as const;
+
+/** The body of one exported async function, bounded by the next export. */
+const actionBody = (src: string, name: string): string => {
+  const at = src.indexOf(`export async function ${name}(`);
+  expect(at, `${name} exists`).toBeGreaterThan(-1);
+  const next = src.indexOf("\nexport ", at + 10);
+  return src.slice(at, next === -1 ? src.length : next);
+};
+
+/** Obvious non-credentials. Named so nobody can mistake one for a real password. */
+const PLACEHOLDER_OK = "placeholder-aaaa";        // 16 characters — comfortably over the floor
+const PLACEHOLDER_OTHER = "placeholder-bbbb";     // different, for the mismatch case
+const PLACEHOLDER_SHORT = "short12";              // 7 characters — one below the floor
+const PLACEHOLDER_TABLE: readonly string[] = [
+  PLACEHOLDER_OK, PLACEHOLDER_OTHER, PLACEHOLDER_SHORT, "x", "12345678",
+  "placeholder with spaces", "placeholder-with-punctuation!?", "placeholder-unicode-ß-ø",
+];
+
+const SAMPLES: Readonly<Record<string, TeamWriteResult>> = {
+  saved: { kind: "saved" },
+  not_permitted: { kind: "not_permitted" },
+  invalid: { kind: "invalid", message: NAME_REQUIRED },
+  not_found: { kind: "not_found" },
+  not_saved: { kind: "not_saved" },
+};
+const ALL_SUBJECTS: readonly TeamWriteSubject[] =
+  TEAM_WRITE_PATHS.map((p) => TEAM_WRITE_SUBJECTS[p]);
+
+/** Fragments an operator can do nothing with. */
+const BANNED = [
+  "digest", "Application error", "PGRST", "42501", "permission denied", "row-level security",
+  "violates", "constraint", "TypeError", "Failed to fetch", "[object Object]", "undefined",
+  "service_role", "SUPABASE_", "GoTrue", "AuthApiError",
+] as const;
+const assertClean = (text: string, why: string): void => {
+  const low = text.toLowerCase();
+  for (const b of BANNED)
+    expect(`${why} contains ${b}: ${low.includes(b.toLowerCase())}`).toBe(`${why} contains ${b}: false`);
+};
+
+/* ─────────── §1 ONLY AN ADMINISTRATOR CAN SEE THE CONTROLS ─────────── */
+
+describe("§1 — the maintenance panel is only reachable by an administrator", () => {
+  it("the loader hands a non-administrator no users at all, so there are no rows to edit", () => {
+    const l = code(...LIST);
+    expect(l).toContain('const isAdmin = ["admin", "master"].includes(me?.role ?? "");');
+    expect(l).toContain("if (!isAdmin) return { isAdmin: false, serviceKey: false, users: [] };");
+    // …and an unauthenticated caller gets the same empty answer before any admin client is made.
+    const guard = l.indexOf("if (!user) return { isAdmin: false");
+    expect(guard, "the signed-out guard exists").toBeGreaterThan(-1);
+    expect(guard, "…and runs before the service-role client").toBeLessThan(l.indexOf("createAdminClient()"));
+  });
+
+  it("the whole team table — and therefore the Edit button — sits inside the admin branch", () => {
+    const c = code(...CLIENT);
+    const gate = c.indexOf("{result.isAdmin && result.serviceKey && (");
+    expect(gate, "the admin branch exists").toBeGreaterThan(-1);
+    for (const marker of ["Edit ${u.email", "Save name", "Set password", "Reset password", "New password"])
+      expect(c.indexOf(marker), `${marker} is inside the admin branch`).toBeGreaterThan(gate);
+    // The non-admin path renders the refusal panel and nothing else that writes.
+    expect(c).toContain("Only Admin/Master can manage users.");
+  });
+
+  it("the panel opens for ONE row at a time, and never sits open by default", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain("const [editing, setEditing] = useState<string | null>(null);");
+    expect(c).toContain("{editing === u.id && (");
+    expect(c, "the password fields are cleared whenever the panel opens or closes")
+      .toContain('const openEdit = (u: UserRow) => { setEditing(u.id); setNameDraft(u.full_name ?? ""); setPw({ a: "", b: "" }); setMsg(null); };');
+    expect(c).toContain('const closeEdit = () => { setEditing(null); setPw({ a: "", b: "" }); };');
+  });
+
+  it("the helper text the brief requires is on the screen, in the operator's words", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain("The current password is never shown");
+    expect(c).toContain("Share the new password outside KARVEN");
+    expect(c, "the two buttons are separate, and it says why")
+      .toContain("saving the name never touches the password");
+    expect(c).toContain("Save name");
+    expect(c).toContain("Set password");
+  });
+});
+
+/* ─────────── §2 ONLY AN ADMINISTRATOR CAN CALL THE ACTIONS ─────────── */
+
+/** The gate every new Team write must run, character for character. Pinned as an EXPRESSION —
+ *  counting `adminContext()` calls would survive an extra `|| role === "supervisor"` term. */
+const GATE = "const gate = await adminContext();\n  if (!gate.ok) return { kind: \"not_permitted\" };";
+const NEW_WRITES = ["setUserFullName", "setUserPassword"] as const;
+
+describe("§2 — a non-administrator cannot make either action do anything", () => {
+  it("both new actions gate FIRST, before any client, read or write", () => {
+    const a = code(...ACTIONS);
+    for (const name of NEW_WRITES) {
+      const body = actionBody(a, name);
+      expect(body, `${name} runs the bare gate`).toContain(GATE);
+      const gate = body.indexOf(GATE);
+      for (const io of ["createAdminClient()", ".from(", "auth.admin", "revalidatePath"]) {
+        const at = body.indexOf(io);
+        if (at > -1) expect(at, `${name} does ${io} before its gate`).toBeGreaterThan(gate);
+      }
+    }
+  });
+
+  it("the gate is the SAME authority the screen has always enforced — widened by nothing", () => {
+    const a = code(...ACTIONS);
+    // One role set, written once for the throwing guard and once for the answering one.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the same literal, both gates").toBe(2);
+    expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
+    for (const widened of ['"supervisor"', '"finance"'])
+      expect(`the gate names ${widened}: ${a.includes(`includes(ctx.role) || ctx.role === ${widened}`)}`)
+        .toBe(`the gate names ${widened}: false`);
+    // …and no gate grew a second term.
+    expect(a, "no escape hatch on the answering gate").not.toMatch(/gate\.ok\s*\|\|/);
+    expect(a, "no escape hatch on the throwing gate").not.toMatch(/includes\(ctx\.role\)\s*\|\|/);
+  });
+
+  it("both actions then check that the target is in the ACTOR's own tenant", () => {
+    const a = code(...ACTIONS);
+    expect(a).toContain('const { data } = await admin.from("profile").select("id, tenant_id").eq("id", userId).maybeSingle();');
+    expect(a).toContain("return !!data && data.tenant_id === tenantId;");
+    for (const name of NEW_WRITES) {
+      const body = actionBody(a, name);
+      expect(body, `${name} checks the tenant`)
+        .toContain('if (!(await targetInTenant(admin, userId, gate.ctx.tenantId))) return { kind: "not_found" };');
+      // …and it does so BEFORE the write.
+      expect(body.indexOf("targetInTenant("), `${name} checks before writing`)
+        .toBeLessThan(Math.max(body.indexOf("updateUserById"), body.indexOf(".update(")));
+    }
+  });
+
+  it("EXECUTED: a refused caller is told so in an authored red sentence, and nothing else", () => {
+    for (const subject of ALL_SUBJECTS) {
+      const m = teamWriteMessage({ kind: "not_permitted" }, subject);
+      expect(m.tone).toBe("err");
+      expect(m.text).toBe(`Only ${subject.who} may change ${subject.what}. Nothing was changed.`);
+      expect(m.text).toContain("Nothing was changed.");
+      assertClean(m.text, "not_permitted");
+    }
+  });
+});
+
+/* ─────────── §3 THE DISPLAY-NAME SAVE ─────────── */
+
+/** The shipped handler's rule, executed: `after` runs only on a confirmed save. */
+async function runLike(
+  answer: () => Promise<unknown>, subject: TeamWriteSubject,
+): Promise<{ tone: string; text: string; cleared: boolean }> {
+  let cleared = false;
+  let shown;
+  try {
+    shown = teamWriteScreenMessage(await answer(), subject);
+    if (shown.tone === "ok") cleared = true;
+  } catch {
+    shown = teamUnconfirmedMessage(subject);
+  }
+  return { tone: shown.tone, text: shown.text, cleared };
+}
+
+describe("§3 — saving a display name", () => {
+  it("EXECUTED: the rule itself — trimmed, required, capped", () => {
+    expect(parseDisplayName("  Elvin Quliyev  ")).toEqual({ ok: true, name: "Elvin Quliyev" });
+    expect(parseDisplayName("A")).toEqual({ ok: true, name: "A" });
+    expect(parseDisplayName("x".repeat(NAME_MAX_LEN)).ok).toBe(true);
+    for (const empty of ["", "   ", "\t\n", null, undefined, 7, {}, []])
+      expect(parseDisplayName(empty as unknown), String(empty)).toEqual({ ok: false, message: NAME_REQUIRED });
+    expect(parseDisplayName("x".repeat(NAME_MAX_LEN + 1))).toEqual({ ok: false, message: NAME_TOO_LONG });
+    expect(NAME_MAX_LEN, "the sentence and the cap must agree").toBe(120);
+    expect(NAME_TOO_LONG).toContain("120");
+  });
+
+  it("the action writes the name to the RIGHT person, and to both places it is stored", () => {
+    const body = actionBody(code(...ACTIONS), "setUserFullName");
+    // Auth metadata first, then the profile row the screen actually reads — the order is the
+    // whole reason a half-failure cannot report "nothing was changed" over a visible change.
+    expect(body).toContain('await admin.auth.admin.updateUserById(userId, { user_metadata: { full_name: parsed.name } });');
+    expect(body).toContain('.update({ full_name: parsed.name }).eq("id", userId).eq("tenant_id", gate.ctx.tenantId).select("id");');
+    expect(body.indexOf("updateUserById"), "metadata first").toBeLessThan(body.indexOf(".update({ full_name"));
+    // The identifier written is the one that was asked for — never the actor's own.
+    expect(body, "it must not silently target the caller").not.toContain("gate.ctx.userId");
+    expect(count(body, '.eq("id", userId)'), "the row is chosen by the given id").toBe(1);
+    expect(body).toContain('if (!data?.length) return { kind: "not_found" };');
+    expect(body).toContain('revalidatePath("/users");');
+  });
+
+  it("EXECUTED: success, refusal, lost answer and junk each get the right tone", async () => {
+    const s = TEAM_WRITE_SUBJECTS.saveName;
+    expect((await runLike(async () => ({ kind: "saved" }), s)).tone).toBe("ok");
+    for (const kind of ["not_permitted", "invalid", "not_found", "not_saved"] as const)
+      expect((await runLike(async () => SAMPLES[kind], s)).tone, kind).toBe("err");
+    const lost = await runLike(async () => { throw new Error("Application error: a server-side exception has occurred (digest: 5512901)"); }, s);
+    expect(lost.tone, "a lost answer is amber, never a refusal").toBe("warn");
+    assertClean(lost.text, "lost name save");
+    for (const junk of [undefined, null, "saved", 0, { kind: "ok" }, { ok: true }, []])
+      expect((await runLike(async () => junk, s)).tone, String(junk)).toBe("warn");
+  });
+
+  it("the typed name is NEVER cleared — not on a refusal, not on a lost answer, not ever", () => {
+    const c = code(...CLIENT);
+    // `run` clears only through `after`, and the name save passes none at all.
+    expect(c).toContain("run(TEAM_WRITE_SUBJECTS.saveName, () => setUserFullName(u.id, nameDraft))");
+    expect(c, "no reset is threaded into the name save").not.toContain("setUserFullName(u.id, nameDraft), () =>");
+    expect(count(c, "setNameDraft("), "one control writes it, and only openEdit seeds it").toBe(2);
+    expect(c).toContain("onChange={(e) => setNameDraft(e.target.value)}");
+    expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
+  });
+
+  it("EXECUTED: every sentence this path can show is authored — none carries driver text", () => {
+    for (const kind of TEAM_WRITE_KINDS)
+      assertClean(teamWriteMessage(SAMPLES[kind], TEAM_WRITE_SUBJECTS.saveName).text, kind);
+    assertClean(teamUnconfirmedMessage(TEAM_WRITE_SUBJECTS.saveName).text, "unconfirmed");
+    expect(teamWriteMessage({ kind: "not_saved" }, TEAM_WRITE_SUBJECTS.saveName).text).toBe(DB_REFUSAL_TEXT);
+    expect(teamWriteMessage({ kind: "not_found" }, TEAM_WRITE_SUBJECTS.saveName).text).toBe(TEAM_NOT_FOUND_TEXT);
+  });
+});
+
+/* ─────────── §4 THE PASSWORD RESET ─────────── */
+
+describe("§4 — setting a password: the rules, and the value that must not travel", () => {
+  it("EXECUTED: both fields are required, before anything else is judged", () => {
+    for (const [a, b] of [["", ""], [PLACEHOLDER_OK, ""], ["", PLACEHOLDER_OK], ["   ", ""]] as const)
+      expect(checkNewPassword(a, b), `${a === "" ? "empty" : "one"} field`).toEqual({ ok: false, message: PASSWORD_REQUIRED });
+    for (const bad of [null, undefined, 0, {}, []])
+      expect(checkNewPassword(bad as unknown, PLACEHOLDER_OK)).toEqual({ ok: false, message: PASSWORD_REQUIRED });
+  });
+
+  it("EXECUTED: the two must match — and 'missing' is decided BEFORE 'mismatch'", () => {
+    expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OTHER)).toEqual({ ok: false, message: PASSWORD_MISMATCH });
+    expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OK + "x")).toEqual({ ok: false, message: PASSWORD_MISMATCH });
+    // An administrator who filled only one box is told to fill both, not that they "do not match".
+    expect(checkNewPassword(PLACEHOLDER_OK, "").message).toBe(PASSWORD_REQUIRED);
+  });
+
+  it("EXECUTED: the minimum length is enforced, and only after the pair agrees", () => {
+    expect(PASSWORD_MIN_LEN, "the brief's floor").toBe(8);
+    expect(PASSWORD_TOO_SHORT).toContain("8");
+    expect(checkNewPassword(PLACEHOLDER_SHORT, PLACEHOLDER_SHORT)).toEqual({ ok: false, message: PASSWORD_TOO_SHORT });
+    expect(checkNewPassword("12345678", "12345678"), "exactly at the floor is allowed").toEqual({ ok: true });
+    expect(checkNewPassword("1234567", "1234567"), "one below is not").toEqual({ ok: false, message: PASSWORD_TOO_SHORT });
+    // A short pair that ALSO disagrees is reported as a mismatch — fix the typo first.
+    expect(checkNewPassword("short1", "short2").message).toBe(PASSWORD_MISMATCH);
+    expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OK)).toEqual({ ok: true });
+  });
+
+  it("EXECUTED: NO verdict, message or rendered sentence can carry the value it was given", () => {
+    // The property, over the whole placeholder table and every pairing of it: whatever goes in,
+    // nothing that comes out contains it. This is what makes "the password is never echoed" a
+    // fact about the code rather than a promise about a habit.
+    let checked = 0;
+    for (const a of PLACEHOLDER_TABLE) {
+      for (const b of PLACEHOLDER_TABLE) {
+        const verdict = checkNewPassword(a, b);
+        const serialized = JSON.stringify(verdict);
+        expect(serialized.includes(a), `verdict leaked "${a.slice(0, 4)}…"`).toBe(false);
+        expect(serialized.includes(b), `verdict leaked "${b.slice(0, 4)}…"`).toBe(false);
+        if (!verdict.ok) {
+          const shown = teamWriteMessage({ kind: "invalid", message: verdict.message }, TEAM_WRITE_SUBJECTS.setPassword);
+          expect(shown.tone).toBe("err");
+          expect(shown.text.includes(a), "the screen sentence leaked it").toBe(false);
+          expect(shown.text.includes(b)).toBe(false);
+          assertClean(shown.text, "password invalid");
+          expect(TEAM_INVALID_MESSAGES, "…and it is one of the authored sentences").toContain(verdict.message);
+        }
+        checked++;
+      }
+    }
+    expect(checked, "the whole table, squared").toBe(PLACEHOLDER_TABLE.length ** 2);
+    // …and the SUCCESS sentence names no value either.
+    const ok = teamWriteMessage({ kind: "saved" }, TEAM_WRITE_SUBJECTS.setPassword);
+    expect(ok.tone).toBe("ok");
+    for (const p of PLACEHOLDER_TABLE) expect(ok.text.includes(p), "success leaked it").toBe(false);
+    expect(ok.text).toContain("outside KARVEN");
+    assertClean(ok.text, "password saved");
+  });
+
+  it("the RESULT TYPE has no field that could ever carry a password", () => {
+    // Structural, not a spot check: the union's only string payload is `invalid.message`, and
+    // every sentence that may go there is in the authored list, which the test above walks.
+    const o = code(...OUTCOME);
+    const union = o.slice(o.indexOf("export type TeamWriteResult ="), o.indexOf("export type TeamWriteKind"));
+    expect(union, "non-vacuity: the union was located").toContain('{ kind: "saved" }');
+    expect(union, "the RESULT can carry no credential — there is no field for one")
+      .not.toContain("password");
+    expect(union, "its only string payload is the authored invalid sentence")
+      .toContain('| { kind: "invalid"; message: string }');
+    expect((union.match(/kind: "/g) ?? []).length, "five decisions, and nothing else").toBe(5);
+    for (const kind of TEAM_WRITE_KINDS) {
+      const r = SAMPLES[kind];
+      expect(Object.keys(r).filter((k) => k !== "kind" && k !== "message"), kind).toEqual([]);
+    }
+  });
+});
+
+describe("§4b — the action itself never returns, logs or echoes the password", () => {
+  it("the value reaches exactly ONE destination and appears nowhere else", () => {
+    const body = actionBody(code(...ACTIONS), "setUserPassword");
+    // THREE mentions of the value, each accounted for: the parameter it arrives in, the rule
+    // that judges it, and the single call that stores it. A fourth would be a new place the
+    // value can go, and this count is what makes adding one impossible to miss.
+    expect(count(body, "password"), "parameter, rule, and the one call").toBe(3);
+    expect(body).toContain("export async function setUserPassword(userId: string, password: string, confirm: string): Promise<TeamWriteResult> {");
+    expect(body).toContain("const checked = checkNewPassword(password, confirm);");
+    expect(body).toContain("const { error } = await admin.auth.admin.updateUserById(userId, { password });");
+    // It is written to the id that was asked for, never the caller's own.
+    expect(body, "it must not silently target the caller").not.toContain("gate.ctx.userId");
+  });
+
+  it("every RETURN in that action is a bare kind — none of them carries a value", () => {
+    const body = actionBody(code(...ACTIONS), "setUserPassword");
+    const returns = (body.match(/return \{[^}]*\}/g) ?? []).map((r) => r.trim());
+    expect(returns.length, "five decisions, no more").toBeGreaterThan(0);
+    for (const r of returns) {
+      expect(r.includes("password"), `a return carries the value: ${r}`).toBe(false);
+      expect(r.includes("confirm"), `a return carries the repeat: ${r}`).toBe(false);
+    }
+    expect(body).toContain('return { kind: "saved" };');
+    expect(count(body, 'return { kind: "saved" };'), "it confirms once").toBe(1);
+    expect(body).toContain('return { kind: "invalid", message: checked.message };');
+    expect(body, "GoTrue's own text is never relayed").not.toContain("error.message");
+  });
+
+  it("nothing in the Team action file logs anything, ever", () => {
+    const a = code(...ACTIONS);
+    for (const sink of ["console.", "logger", "Sentry", "captureException", "process.stdout"])
+      expect(`actions.ts uses ${sink}: ${a.includes(sink)}`).toBe(`actions.ts uses ${sink}: false`);
+  });
+
+  it("there is deliberately no revalidate on the password path", () => {
+    // Nothing on the screen shows a password, so a refresh would show nothing new — and coupling
+    // a committed credential change to a heavy route render is how a success comes back looking
+    // like a failure (A-008). The NAME path does refresh, because the screen shows the name.
+    const pwBody = actionBody(code(...ACTIONS), "setUserPassword");
+    const nameBody = actionBody(code(...ACTIONS), "setUserFullName");
+    expect(pwBody, "no route refresh on the credential path").not.toContain("revalidatePath");
+    expect(nameBody, "…but the visible name is read back").toContain('revalidatePath("/users");');
+  });
+
+  it("the screen never renders the typed password, and clears it only on a confirmed save", () => {
+    const c = code(...CLIENT);
+    // Both boxes are real password inputs — the value is not on screen to be shoulder-read.
+    expect(count(c, 'type="password"'), "two masked fields").toBe(2);
+    expect(count(c, 'autoComplete="new-password"'), "and neither offers to remember it").toBe(2);
+    expect(c).toContain("run(TEAM_WRITE_SUBJECTS.setPassword, () => setUserPassword(u.id, pw.a, pw.b), () => setPw({ a: \"\", b: \"\" }))");
+    // Cleared through `after`, which only a confirmed save reaches.
+    expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
+    expect(c, "the catch clears nothing").toContain("} catch {\n      setMsg(teamUnconfirmedMessage(subject));\n    } finally { setBusy(false); }");
+    // The two `value={pw.a}` / `value={pw.b}` bindings are the masked inputs themselves and are
+    // the ONLY places the state is read. It is never rendered as text, never put into a message,
+    // a title, an aria-label, a confirm dialog or a URL.
+    expect(count(c, "pw.a"), "one binding, one change handler, one call argument").toBe(3);
+    expect(count(c, "pw.b"), "the same for the repeat field").toBe(3);
+    for (const leak of [">{pw.", "setMsg({ text: pw", "confirm(pw", "title={pw", "aria-label={pw",
+      "JSON.stringify(pw", "console.log(pw", "?pw="])
+      expect(`the screen renders ${leak}: ${c.includes(leak)}`).toBe(`the screen renders ${leak}: false`);
+  });
+});
+
+/* ─────────── §5 THE EXISTING CONTROLS ARE UNTOUCHED ─────────── */
+
+describe("§5 — role, office, deactivation and create still do exactly what they did", () => {
+  it("the role/office write is byte-for-byte what it was", () => {
+    const body = actionBody(code(...ACTIONS), "setUserRoleOffice");
+    expect(body).toContain("export async function setUserRoleOffice(userId: string, role: string, officeId: string): Promise<void> {");
+    expect(body).toContain('.update({ role, office_id: officeId }).eq("id", userId).eq("tenant_id", ctx.tenantId);');
+    expect(body).toContain("if (!ROLES.includes(role))");
+    expect(body).toContain('if (userId === ctx.userId && role !== "admin" && role !== "master")');
+    expect(body).toContain('revalidatePath("/users");');
+  });
+});
+
+describe("§5b — the deactivation and create paths", () => {
+  it("the deactivation write, its guards and its ban durations are unchanged", () => {
+    const body = actionBody(code(...ACTIONS), "setUserActive");
+    expect(body).toContain("export async function setUserActive(userId: string, active: boolean): Promise<void> {");
+    expect(body).toContain("const err = deactivationError(ctx.userId, userId, users);");
+    expect(body).toContain("await admin.auth.admin.updateUserById(userId, { ban_duration: active ? UNBAN_DURATION : BAN_DURATION });");
+    expect(body).toContain('revalidatePath("/users");');
+  });
+
+  it("createUser keeps its own six-character floor — this slice did not touch it", () => {
+    const body = actionBody(code(...ACTIONS), "createUser");
+    expect(body).toContain("if (!input.password || input.password.length < 6)");
+    expect(body).toContain("Password must be at least 6 characters.");
+    expect(body).toContain("email_confirm: true");
+    expect(PASSWORD_MIN_LEN, "the new rule is the stricter one, on purpose").toBeGreaterThan(6);
+  });
+
+  it("the three older actions still THROW; the two new ones ANSWER", () => {
+    const a = code(...ACTIONS);
+    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<void> {");
+    for (const name of ["createUser", "setUserActive", "setUserRoleOffice"] as const)
+      expect(actionBody(a, name), `${name} still throws`).toContain("throw new Error(");
+    for (const name of NEW_WRITES)
+      expect(actionBody(a, name), `${name} answers`).toContain("): Promise<TeamWriteResult> {");
+  });
+});
+
+describe("§5c — the screen calls them with exactly the arguments it always did", () => {
+  it("role, office and deactivate call sites are unchanged", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain('setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? "")');
+    expect(c).toContain('setUserRoleOffice(u.id, u.role ?? "regular", e.target.value)');
+    expect(c).toContain("setUserActive(u.id, !u.active)");
+    expect(c, "the deactivate confirmation is unchanged")
+      .toContain("They will not be able to log in until reactivated. Nothing is deleted.");
+    expect(c, "…and it is still behind window.confirm").toContain("window.confirm(u.active");
+    expect(c).toContain("await createUser(f);");
+    expect(c).toContain('defaultValue={u.role ?? "regular"}');
+    expect(c).toContain('defaultValue={u.office_id ?? ""}');
+  });
+
+  it("the Active/Inactive derivation and the capability matrix are untouched", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain('{u.active ? "Active" : "Inactive"}');
+    expect(c).toContain("{CAPABILITIES.map((c) => (");
+    expect(code(...LIST)).toContain("active: isActiveFromBan(u.banned)");
+  });
+});
+
+/* ─────────── §6 NO RAW DRIVER TEXT CAN REACH THE TEAM SCREEN ─────────── */
+
+describe("§6 — the screen cannot print a driver's sentence from any control", () => {
+  it("the raw catch is gone, and nothing on the screen reads an error object", () => {
+    const c = code(...CLIENT);
+    expect(c, "the old catch printed whatever the server threw")
+      .not.toContain("setMsg(e instanceof Error ? e.message : String(e));");
+    for (const banned of ["e.message", "err.message", "error.message", "String(e)", "String(err)"])
+      expect(`UsersClient contains ${banned}: ${c.includes(banned)}`).toBe(`UsersClient contains ${banned}: false`);
+  });
+
+  it("every message the screen shows comes from the shared three-tone box", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain("<ScreenMessageBox message={msg} />");
+    expect(c).toContain("const [msg, setMsg] = useState<ScreenMessage | null>(null);");
+    expect(c, "the tone is never sniffed out of the sentence").not.toMatch(/msg\.(startsWith|includes)\(/);
+  });
+
+  it("a rejection from an older action is CLASSIFIED, never printed", () => {
+    const c = code(...CLIENT);
+    expect(c).toContain('classifySaveError(e) === "refused"');
+    expect(c).toContain("? { text: refusalMessage(e), tone: \"err\" }");
+    expect(c).toContain(": teamUnconfirmedMessage(subject));");
+    expect(count(c, "catch (e)"), "one bound catch on the whole screen").toBe(1);
+  });
+});
+
+describe("§6b — the older actions' authored sentences are marked; the driver's are not", () => {
+  it("marked: the sentences WE wrote", () => {
+    const a = code(...ACTIONS);
+    for (const authored of [
+      'refuse("Only Admin/Master can manage users.")',
+      'refuse("Email is required.")',
+      'refuse("Password must be at least 6 characters.")',
+      'refuse("Invalid role.")',
+      'refuse("Selected office is not in your tenant.")',
+      'refuse("User not found in your tenant.")',
+      'refuse("You cannot remove your own admin access.")',
+      "refuse(err)",
+    ]) expect(a, authored).toContain(authored);
+  });
+
+  it("unmarked: everything a driver wrote, so its text can never be shown", () => {
+    const a = code(...ACTIONS);
+    expect(a, "the driver's own sentence is never marked").not.toContain("refuse(error.message)");
+    expect(a).not.toContain("refuse(pe.message)");
+    expect(count(a, "throw new Error(error.message);"), "thrown unmarked, as a lost answer").toBe(3);
+  });
+
+  it("EXECUTED: every kind × every subject renders a sentence an operator can act on", () => {
+    let checked = 0;
+    for (const subject of ALL_SUBJECTS) {
+      for (const kind of TEAM_WRITE_KINDS) {
+        const m = teamWriteMessage(SAMPLES[kind], subject);
+        assertClean(m.text, `${subject.what} / ${kind}`);
+        expect(m.tone, kind).toBe(kind === "saved" ? "ok" : "err");
+        checked++;
+      }
+      assertClean(teamUnconfirmedMessage(subject).text, `${subject.what} / unconfirmed`);
+      expect(teamUnconfirmedMessage(subject).tone).toBe("warn");
+    }
+    expect(checked, "5 subjects × 5 kinds").toBe(25);
+  });
+
+  it("EXECUTED: junk, silence and a wrong shape all read as 'we do not know'", () => {
+    const s = TEAM_WRITE_SUBJECTS.setPassword;
+    for (const j of [undefined, null, "", "saved", 0, 1, true, [], {}, { kind: "ok" },
+      { kind: "invalid" }, { kind: "invalid", message: "  " }, new Error("boom")]) {
+      expect(isTeamWriteResult(j), String(j)).toBe(false);
+      expect(teamWriteScreenMessage(j, s)).toEqual(teamUnconfirmedMessage(s));
+    }
+    for (const kind of TEAM_WRITE_KINDS) expect(isTeamWriteResult(SAMPLES[kind]), kind).toBe(true);
+    expect(teamWriteTone({ kind: "saved" })).toBe("ok");
+  });
+});
+
+/* ─────────── §7 THE AUTH-ADMIN API IS ISOLATED SERVER-SIDE ─────────── */
+
+describe("§7 — the service-role client cannot leave the server", () => {
+  it("the admin client is `server-only` and reads the key from the server environment alone", () => {
+    const s = code(...ADMIN_CLIENT);
+    expect(raw(...ADMIN_CLIENT).startsWith('import "server-only";'), "the very first line").toBe(true);
+    expect(s).toContain("process.env.SUPABASE_SERVICE_ROLE_KEY");
+    expect(s, "the secret is never public-prefixed").not.toContain("NEXT_PUBLIC_SUPABASE_SERVICE");
+  });
+
+  it("nothing outside that one module READS the service-role key", () => {
+    // The Team screen NAMES the variable, in the panel that tells an administrator which key to
+    // add to `.env.local` when it is missing. Naming it is help text; READING it is the thing
+    // that must stay in one server-only module, so that is what this pins.
+    for (const f of [ACTIONS, CLIENT, LIST, OUTCOME] as const)
+      expect(`${f.join("/")} reads the key: ${code(...f).includes("process.env.SUPABASE_SERVICE_ROLE_KEY")}`)
+        .toBe(`${f.join("/")} reads the key: false`);
+    expect(count(code(...ADMIN_CLIENT), "process.env.SUPABASE_SERVICE_ROLE_KEY"), "read in one place, twice")
+      .toBe(2);
+  });
+
+  it("the actions file is a server module, and the screen imports no admin client at all", () => {
+    expect(raw(...ACTIONS).startsWith('"use server";'), "the very first line").toBe(true);
+    const c = code(...CLIENT);
+    // NOT a ban on the words "server-only": the missing-key panel explains to an administrator
+    // that the key is a server-only secret, and that sentence is help, not an import.
+    for (const banned of ["createAdminClient", "@supabase/supabase-js", "auth.admin", 'from "server-only"'])
+      expect(`UsersClient imports ${banned}: ${c.includes(banned)}`).toBe(`UsersClient imports ${banned}: false`);
+    expect(c.startsWith('"use client";'), "…and it really is the browser half").toBe(true);
+  });
+
+  it("every auth-admin call in the app lives behind a server action or the server loader", () => {
+    // Non-vacuity: the calls exist, and they are all in the two server modules.
+    const a = code(...ACTIONS);
+    for (const call of ["auth.admin.createUser", "auth.admin.updateUserById", "auth.admin.listUsers"])
+      expect(a + code(...LIST), call).toContain(call);
+    expect(count(a, "auth.admin.updateUserById"), "ban, name metadata and password").toBe(3);
+  });
+
+  it("the outcome module is PURE — no React, no DB, no server runtime, no logging", () => {
+    // Comment-stripped: the module's own notes EXPLAIN why a rule must not live inside a
+    // `"use server"` file, and a claim about code must not be defeated by prose about it.
+    const w = code(...OUTCOME);
+    for (const banned of ["use server", "use client", "supabase", "createClient", "useState",
+      "revalidatePath", "fetch(", "console.", "process.env"])
+      expect(`teamWriteOutcome contains ${banned}: ${w.includes(banned)}`)
+        .toBe(`teamWriteOutcome contains ${banned}: false`);
+    expect(raw(...OUTCOME)).toContain('from "../ui/saveOutcome"');
+  });
+});

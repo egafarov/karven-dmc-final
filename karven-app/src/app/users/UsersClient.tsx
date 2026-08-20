@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
-import type { UsersResult } from "@/lib/users/list";
-import { createUser, setUserRoleOffice, setUserActive } from "./actions";
+import type { UsersResult, UserRow } from "@/lib/users/list";
+import { createUser, setUserRoleOffice, setUserActive, setUserFullName, setUserPassword } from "./actions";
 import { CAPABILITIES, ALL_ROLES, roleHas } from "@/lib/auth/capabilities";
 import { inp } from "@/components/ui";
+import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
+import { type ScreenMessage, classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
+import {
+  type TeamWriteResult, type TeamWriteSubject, TEAM_WRITE_SUBJECTS,
+  teamWriteScreenMessage, teamUnconfirmedMessage, PASSWORD_MIN_LEN, NAME_MAX_LEN,
+} from "@/lib/users/teamWriteOutcome";
 
 type Office = { id: string; code: string; name: string };
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
@@ -15,15 +21,49 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
   const router = useRouter();
   const officeCode = Object.fromEntries(offices.map((o) => [o.id, o.code]));
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  // TEAM-UX-01 — the sentence and its colour are ONE value. `msg` was a bare string in a neutral
+  // slate box, so a refusal, a lost answer and a save all looked the same; worse, the box printed
+  // whatever `e.message` held, which in a production build is Next's digest and nothing else.
+  const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const [f, setF] = useState({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });
+  // TEAM-UX-01 — the per-row maintenance panel. One row at a time, opened explicitly, so a
+  // password field is never sitting open on a screen the administrator is not looking at.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [pw, setPw] = useState({ a: "", b: "" });
 
-  async function wrap(fn: () => Promise<unknown>, ok?: string) {
+  /** For the three OLDER actions, which still throw. An authored refusal the server marked is
+   *  shown in red; anything else is the honest amber. `e.message` never reaches the screen. */
+  async function wrap(subject: TeamWriteSubject, fn: () => Promise<unknown>, note?: string) {
     setBusy(true); setMsg(null);
-    try { await fn(); if (ok) setMsg(ok); router.refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    try {
+      await fn();
+      setMsg({ text: note ?? subject.saved, tone: "ok" });
+      router.refresh();
+    } catch (e) {
+      setMsg(classifySaveError(e) === "refused"
+        ? { text: refusalMessage(e), tone: "err" }
+        : teamUnconfirmedMessage(subject));
+    } finally { setBusy(false); }
   }
-  const create = () => wrap(async () => { await createUser(f); setF({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }); }, "User created ✓");
+
+  /** For the two NEW actions, which ANSWER. `after` runs only on a confirmed save, so nothing an
+   *  administrator typed is cleared on the strength of an answer that never came back. */
+  async function run(subject: TeamWriteSubject, call: () => Promise<TeamWriteResult>, after?: () => void) {
+    setBusy(true); setMsg(null);
+    try {
+      const shown = teamWriteScreenMessage(await call(), subject);
+      setMsg(shown);
+      if (shown.tone === "ok") { after?.(); router.refresh(); }
+    } catch {
+      setMsg(teamUnconfirmedMessage(subject));
+    } finally { setBusy(false); }
+  }
+
+  const create = () => wrap(TEAM_WRITE_SUBJECTS.createUser, async () => { await createUser(f); setF({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }); });
+
+  const openEdit = (u: UserRow) => { setEditing(u.id); setNameDraft(u.full_name ?? ""); setPw({ a: "", b: "" }); setMsg(null); };
+  const closeEdit = () => { setEditing(null); setPw({ a: "", b: "" }); };
 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
@@ -34,7 +74,7 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
           description="Admin/Master only. Roles drive data access; office sets visibility."
         />
 
-        {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        <ScreenMessageBox message={msg} />
 
         {!result.isAdmin && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">Only Admin/Master can manage users.</div>
@@ -70,21 +110,88 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                   <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600"><th className="py-2" scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Office</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
                   <tbody>
                     {result.users.map((u) => (
-                      <tr key={u.id} className={`border-t border-slate-100 ${u.active ? "text-slate-800" : "text-slate-400"}`}>
+                      <Fragment key={u.id}>
+                      <tr className={`border-t border-slate-100 ${u.active ? "text-slate-800" : "text-slate-400"}`}>
                         <td className="py-2">{u.email ?? "—"}</td>
                         <td>{u.full_name ?? "—"}</td>
-                        <td><select defaultValue={u.role ?? "regular"} disabled={busy} onChange={(e) => wrap(() => setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? ""), "Updated ✓")} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
-                        <td><select defaultValue={u.office_id ?? ""} disabled={busy} onChange={(e) => wrap(() => setUserRoleOffice(u.id, u.role ?? "regular", e.target.value), "Updated ✓")} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></td>
+                        {/* TEAM-UX-01 — role and office are UNTOUCHED: same action, same
+                            arguments, same defaultValue selects. Only the message they produce
+                            comes from the shared vocabulary now instead of "Updated ✓". */}
+                        <td><select defaultValue={u.role ?? "regular"} disabled={busy} onChange={(e) => wrap(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? ""))} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
+                        <td><select defaultValue={u.office_id ?? ""} disabled={busy} onChange={(e) => wrap(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, u.role ?? "regular", e.target.value))} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></td>
                         {/* P1-B1 — auth-ban based status (D2); role/office stay editable while inactive (D6) */}
                         <td><span className={`rounded px-2 py-0.5 text-xs font-bold ${u.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{u.active ? "Active" : "Inactive"}</span></td>
-                        <td className="text-right">
+                        <td className="whitespace-nowrap text-right">
+                          <button type="button" disabled={busy} onClick={() => (editing === u.id ? closeEdit() : openEdit(u))}
+                            aria-expanded={editing === u.id} aria-label={`Edit ${u.email ?? "this user"}`}
+                            className="mr-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] hover:text-[#0c6f84] disabled:opacity-50">
+                            {editing === u.id ? "Close" : "Edit"}
+                          </button>
                           <button disabled={busy}
-                            onClick={() => { if (window.confirm(u.active ? `Deactivate ${u.email ?? "this user"}? They will not be able to log in until reactivated. Nothing is deleted.` : `Reactivate ${u.email ?? "this user"}?`)) wrap(() => setUserActive(u.id, !u.active), u.active ? "User deactivated ✓" : "User reactivated ✓"); }}
+                            onClick={() => { if (window.confirm(u.active ? `Deactivate ${u.email ?? "this user"}? They will not be able to log in until reactivated. Nothing is deleted.` : `Reactivate ${u.email ?? "this user"}?`)) wrap(TEAM_WRITE_SUBJECTS.setActive, () => setUserActive(u.id, !u.active)); }}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-50 ${u.active ? "border-slate-300 bg-white text-slate-600 hover:border-red-400 hover:text-red-600" : "border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"}`}>
                             {u.active ? "Deactivate" : "Reactivate"}
                           </button>
                         </td>
                       </tr>
+                      {editing === u.id && (
+                        <tr className="border-t border-slate-100 bg-slate-50/70">
+                          <td colSpan={6} className="px-3 py-4">
+                            <div className="grid gap-5 sm:grid-cols-2">
+                              {/* ── DISPLAY NAME ─────────────────────────────────────────── */}
+                              <div>
+                                <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-[#1b2c46]">Display name</h3>
+                                <p className="mb-2 text-[11px] leading-snug text-slate-500">Shown in the team list, the dashboard greeting and on partner screens. Changing it does not affect their login.</p>
+                                <div className="flex flex-wrap items-end gap-2">
+                                  <L label="Full name">
+                                    <input value={nameDraft} maxLength={NAME_MAX_LEN} disabled={busy}
+                                      onChange={(e) => setNameDraft(e.target.value)}
+                                      aria-label="Display name" className={inp + " w-56"} />
+                                  </L>
+                                  {/* Nothing clears `nameDraft` — a refusal leaves what was typed
+                                      exactly where it is, so the correction can be made in place. */}
+                                  <button type="button" disabled={busy}
+                                    onClick={() => run(TEAM_WRITE_SUBJECTS.saveName, () => setUserFullName(u.id, nameDraft))}
+                                    className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">
+                                    {busy ? "Saving…" : "Save name"}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* ── PASSWORD ─────────────────────────────────────────────── */}
+                              <div className="sm:border-l sm:border-slate-200 sm:pl-5">
+                                <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-[#1b2c46]">Reset password</h3>
+                                <p className="mb-2 text-[11px] leading-snug text-slate-500">
+                                  The current password is never shown — KARVEN cannot read it. Share the new password outside KARVEN;
+                                  it is not displayed again after you set it. This is a separate button on purpose: saving the name never touches the password.
+                                </p>
+                                <div className="flex flex-wrap items-end gap-2">
+                                  <L label="New password">
+                                    <input type="password" autoComplete="new-password" value={pw.a} disabled={busy}
+                                      onChange={(e) => setPw({ ...pw, a: e.target.value })}
+                                      aria-label="New password" className={inp + " w-40"} />
+                                  </L>
+                                  <L label="Repeat">
+                                    <input type="password" autoComplete="new-password" value={pw.b} disabled={busy}
+                                      onChange={(e) => setPw({ ...pw, b: e.target.value })}
+                                      aria-label="Repeat new password" className={inp + " w-40"} />
+                                  </L>
+                                  {/* Cleared ONLY on a confirmed save — a mismatch or a refusal
+                                      leaves both fields so the typo can be fixed, and a lost
+                                      answer leaves them because we do not know what happened. */}
+                                  <button type="button" disabled={busy || !pw.a || !pw.b}
+                                    onClick={() => run(TEAM_WRITE_SUBJECTS.setPassword, () => setUserPassword(u.id, pw.a, pw.b), () => setPw({ a: "", b: "" }))}
+                                    className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                                    {busy ? "Working…" : "Set password"}
+                                  </button>
+                                </div>
+                                <p className="mt-1 text-[11px] text-slate-400">At least {PASSWORD_MIN_LEN} characters. Type it twice.</p>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     ))}
                     {result.users.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-400">No users.</td></tr>}
                   </tbody>
