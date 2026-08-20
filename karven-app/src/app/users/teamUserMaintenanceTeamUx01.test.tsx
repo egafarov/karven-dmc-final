@@ -296,7 +296,7 @@ describe("§4 — setting a password: the rules, and the value that must not tra
     expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OTHER)).toEqual({ ok: false, message: PASSWORD_MISMATCH });
     expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OK + "x")).toEqual({ ok: false, message: PASSWORD_MISMATCH });
     // An administrator who filled only one box is told to fill both, not that they "do not match".
-    expect(checkNewPassword(PLACEHOLDER_OK, "").message).toBe(PASSWORD_REQUIRED);
+    expect(checkNewPassword(PLACEHOLDER_OK, "")).toEqual({ ok: false, message: PASSWORD_REQUIRED });
   });
 
   it("EXECUTED: the minimum length is enforced, and only after the pair agrees", () => {
@@ -306,7 +306,7 @@ describe("§4 — setting a password: the rules, and the value that must not tra
     expect(checkNewPassword("12345678", "12345678"), "exactly at the floor is allowed").toEqual({ ok: true });
     expect(checkNewPassword("1234567", "1234567"), "one below is not").toEqual({ ok: false, message: PASSWORD_TOO_SHORT });
     // A short pair that ALSO disagrees is reported as a mismatch — fix the typo first.
-    expect(checkNewPassword("short1", "short2").message).toBe(PASSWORD_MISMATCH);
+    expect(checkNewPassword("short1", "short2")).toEqual({ ok: false, message: PASSWORD_MISMATCH });
     expect(checkNewPassword(PLACEHOLDER_OK, PLACEHOLDER_OK)).toEqual({ ok: true });
   });
 
