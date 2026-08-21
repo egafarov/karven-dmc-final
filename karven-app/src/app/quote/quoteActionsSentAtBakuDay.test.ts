@@ -223,10 +223,19 @@ describe("quote and template save semantics are neither loosened nor tightened",
     expect(disabledExpr).toBe("disabled={saving || tiersReadOnly}");
   });
 
-  it("the save/refusal vocabulary in this action file is unchanged", () => {
+  it("A-008 QUOTE-02 INVERTED — the marked-refusal vocabulary has left this action file", () => {
     const a = ACTIONS();
-    expect(a, "marked refusals still marked").toContain("throw new Error(refuse(safeDatabaseMessage(error.message)));");
-    expect(a).toContain('from "@/lib/ui/saveOutcome"');
+    // A-008 QUOTE-02 INVERTED. This pin read "marked refusals still marked", and it was right for
+    // the date sweep that wrote it — that slice changed clocks, not transports. It is false now, on
+    // purpose, and by the widest margin of any pin in the project: QUOTE-01 converted the two
+    // quotation saves, QUOTE-02 the two template saves, and with them the LAST user of
+    // `refuse` / `asRefusal` / `safeDatabaseMessage` in this file. Marking never worked on a thrown
+    // server-action message — Next replaces it in a production build with generic page text plus a
+    // digest — so what this pin was protecting had never actually reached an operator.
+    expect(a, "the marked-refusal vocabulary is gone from this file entirely")
+      .not.toMatch(/\brefuse\(|asRefusal|safeDatabaseMessage/);
+    // What it was really guarding — that the file speaks ONE outcome vocabulary — is asserted here.
+    expect(a).toContain('from "@/lib/ui/saveResult"');
     expect(a, "revalidatePath deliberately kept, per W3-002-A").toContain('revalidatePath("/quotations")');
   });
 

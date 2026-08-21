@@ -241,13 +241,15 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
       const next = quoteActions.indexOf("\nexport async function ", from + 1);
       return quoteActions.slice(from, next < 0 ? quoteActions.length : next);
     };
-    for (const fn of ["saveQuotation", "saveQuotationVersion"])
+    for (const fn of ["saveQuotation", "saveQuotationVersion", "saveTemplate", "recalcTemplate"])
       expect(saveBody(fn), `${fn}: the marked insert-refusal is gone`)
         .not.toContain("throw new Error(refuse(safeDatabaseMessage(error.message)));");
-    expect(saveBody("saveTemplate"), "…and saveTemplate still has it, untouched")
-      .toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
-    // …and the TEMPLATE paths, which this slice did not own, still import and use the old three.
-    expect(quoteActions).toContain('import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
+    // A-008 QUOTE-02 INVERTED — this used to add "…and saveTemplate still has it, untouched", and
+    // to require the old import. QUOTE-02 converted the template paths, so the whole vocabulary is
+    // gone from the file. Stated as the stronger fact rather than dropped.
+    expect(quoteActions, "the marked-refusal import is gone")
+      .not.toContain('import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
+    expect(quoteActions).not.toMatch(/\brefuse\(|asRefusal|safeDatabaseMessage/);
   });
 
   it("A-008 QUOTE-01 INVERTED — the shared preamble RETURNS both of its decisions", () => {
@@ -261,16 +263,26 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
     expect(quoteActions, "the Finance gate is asked, not thrown").toContain("const author = checkQuotationAuthor(ctx.role);");
     // both save paths go through it
     expect((quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g) ?? []).length).toBe(2);
-    // `asRefusal` survives for the two TEMPLATE paths only
-    expect((quoteActions.match(/throw asRefusal\(e\);/g) ?? []).length, "templates only").toBe(2);
+    // A-008 QUOTE-02 INVERTED — `asRefusal` survived for the two TEMPLATE paths; they now have
+    // their own returning preamble, so it survives nowhere in this file.
+    expect(quoteActions).not.toContain("throw asRefusal(e);");
+    expect(quoteActions).toContain("async function templateSaveContext(): Promise<{ ok: true; ctx: QuoteCtx } | TemplateSaveRefusal> {");
+    expect(quoteActions).toContain('return deny("NOT_PERMITTED", templateContextRefusalText(e));');
   });
 
-  it("template saves are marked too, and a history-insert failure is deliberately NOT a refusal", () => {
-    expect(quoteActions).toContain('throw new Error(refuse("Template name is required."));');
-    expect(quoteActions).toContain('throw new Error(refuse("Template not found or not permitted."));');
-    // e2 happens AFTER the template row is already updated — marking it would claim, falsely,
-    // that nothing was written.
-    expect(quoteActions).toContain("if (e2) throw new Error(safeDatabaseMessage(e2.message));");
+  it("A-008 QUOTE-02 — template saves ANSWER, and the history-insert failure is STILL not a refusal", () => {
+    // The second half of this pin is the one that matters, and it is unchanged in substance: `e2`
+    // runs AFTER the template row is updated, so calling it a refusal would claim, falsely, that
+    // nothing was written — and send the operator to recalculate a third time. QUOTE-02 converted
+    // the two refusals above it and deliberately left this one an unmarked throw, which the
+    // builder still reads as amber. What changed is only that its Error no longer carries the
+    // driver's own sentence.
+    expect(quoteActions).toContain("const named = checkTemplateName(input.name);");
+    expect(quoteActions).toContain("if (named) return named;");
+    expect(quoteActions).toContain('return deny("NOT_PERMITTED", TEMPLATE_NOT_FOUND_OR_PERMITTED);');
+    expect(quoteActions).toContain("if (e2) throw templateHistoryUnconfirmed();");
+    expect(quoteActions, "and it is never classified by code")
+      .not.toMatch(/classifyTemplateSaveError\(e2\)/);
   });
 
   it("a template failure names Templates, never the quotations list", () => {

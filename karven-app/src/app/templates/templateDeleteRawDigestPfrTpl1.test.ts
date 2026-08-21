@@ -208,21 +208,30 @@ describe("§2 the screen renders the ANSWER, and never the error", () => {
 });
 
 describe("§3 the neighbours are untouched, and named rather than quietly left", () => {
-  it("saveTemplate and recalcTemplate still report the way they always did", () => {
-    // Asserted POSITIVELY so that converting them later breaks this pin instead of leaving a
-    // stale claim behind. They are NOT the same debt: both already throw through `refuse()` and
-    // `safeDatabaseMessage()`, so their text is marked as a decision and stripped of database
-    // internals, and the builder that calls them decodes both. `deleteTemplate` did neither —
-    // which is why it, and not they, is what this slice owns.
+  it("A-008 QUOTE-02 INVERTED — saveTemplate and recalcTemplate ANSWER now, as this pin asked", () => {
+    // This pin was written POSITIVELY so that converting them later would break it instead of
+    // leaving a stale claim behind. That is exactly what happened, so it is inverted rather than
+    // deleted. PFR-TPL1's reasoning — "they already mark and sanitise, so they are not the same
+    // debt" — was half right: marking made their text a decision on the SERVER, and A-008 then
+    // proved the marker never survives the trip. They answer now.
     const save = body(ACT(), "export async function saveTemplate(");
     const recalc = body(ACT(), "export async function recalcTemplate(");
-    expect(save).toContain("throw new Error(refuse(");
-    expect(save).toContain("safeDatabaseMessage(error.message)");
-    expect(recalc).toContain("safeDatabaseMessage(e0.message)");
-    expect(recalc).toContain("safeDatabaseMessage(e2.message)");
-    // Neither of them was converted by this slice, and neither leaked a bare driver sentence.
-    for (const b of [save, recalc])
+    // `body()` here starts at the opening brace, so the RETURN TYPE is asserted on the whole file.
+    expect(ACT()).toContain("export async function saveTemplate(input: SaveTemplateInput): Promise<SaveResult<string>> {");
+    expect(ACT()).toContain("): Promise<SaveResult<number>> {");
+    for (const [name, b] of [["saveTemplate", save], ["recalcTemplate", recalc]] as const) {
+      expect(b, `${name} marks nothing`).not.toMatch(/\brefuse\(/);
+      expect(b, `${name} shows no driver text`).not.toContain("safeDatabaseMessage(");
+      expect(b, `${name} returns its context refusal`).toContain("if (!pre.ok) return pre;");
+      expect(b, `${name} returns its success`).toContain("return saved(");
       expect(b, "no bare .message throw").not.toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
+    }
+    // THE ONE THING THAT MUST NOT HAVE BECOME A DECISION. `recalcTemplate`'s history insert runs
+    // AFTER the template row is updated, so a refusal there would be a lie in the expensive
+    // direction. It is still an unmarked throw, and it is still the ONLY one on that path besides
+    // the lost answer.
+    expect(recalc, "the after-write case stays amber").toContain("throw templateHistoryUnconfirmed();");
+    expect((recalc.match(/throw /g) ?? []).length, "exactly two unmarked throws: lost answer + after-write").toBe(2);
   });
 
   it("the templates LIST itself is unchanged — same query, same order, same navigation", () => {
@@ -252,7 +261,12 @@ describe("§4 PR #142's debt list is now empty", () => {
     // "Template not found or not permitted.", which is a different, marked, sanitised sentence and
     // is deliberately left alone.
     expect(ACT()).not.toContain('throw new Error("Not found or not permitted.")');
-    expect(ACT(), "recalcTemplate's own marked sentence stays").toContain('refuse("Template not found or not permitted.")');
+    // A-008 QUOTE-02 RESTATED — `recalcTemplate`'s own sentence is unchanged word for word; it
+    // moved to lib/template/templateSaveOutcome and is RETURNED rather than thrown marked.
+    expect(ACT(), "recalcTemplate's own sentence stays, as a returned decision")
+      .toContain('return deny("NOT_PERMITTED", TEMPLATE_NOT_FOUND_OR_PERMITTED);');
+    expect(RAW("lib/template/templateSaveOutcome.ts"), "…and it still says exactly what it said")
+      .toContain('export const TEMPLATE_NOT_FOUND_OR_PERMITTED = "Template not found or not permitted.";');
   });
 
   it("and no action in the file still throws a bare driver message", () => {
