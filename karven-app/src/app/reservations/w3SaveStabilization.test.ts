@@ -212,30 +212,57 @@ describe("W3-002-A — the quotation builder stops calling a landed save a failu
   });
 
   it("the OTHER caller of saveQuotation cannot print the internal marker", () => {
-    // /quote/multi calls the same action, so it sees the same marked refusals.
-    expect(multiQuote).toContain('import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";');
+    // /quote/multi calls the same action, so it sees the same refusals the builder does.
+    // A-008 QUOTE-01 RESTATED — the import line gained `asRefusal`, because the action now RETURNS
+    // its refusal and this screen re-throws it locally. Pinned member by member instead of as one
+    // string, so the guarantee (the tone comes from the shared vocabulary, never from the text)
+    // survives the next member somebody adds.
+    for (const named of ["classifySaveError", "refusalMessage", "UNCONFIRMED_QUOTATION_SAVE"])
+      expect(multiQuote, `${named} comes from the shared vocabulary`)
+        .toMatch(new RegExp(`import \\{[^}]*\\b${named}\\b[^}]*\\} from "@/lib/ui/saveOutcome";`));
     expect(multiQuote).toContain('const refused = classifySaveError(e) === "refused";');
     expect(multiQuote).toContain("setMsg(refused ? refusalMessage(e) : UNCONFIRMED_QUOTATION_SAVE);");
     expect(multiQuote).not.toContain('setMsg(e instanceof Error ? e.message : "Error")');
   });
 
-  it("quote refusals are marked server-side so they can still be shown red", () => {
+  it("A-008 QUOTE-01 INVERTED — quote save refusals are RETURNED, not marked server-side", () => {
+    // W3-002-A marked them so the builder could show a decision red. The intent was right and the
+    // transport was not: Next replaces a THROWN server-action message in a production build with
+    // generic page text plus a digest, so the marker never arrived and every one of these was
+    // painted amber instead. The old claim is replaced by its opposite rather than deleted.
+    expect(quoteActions).toContain('import { type SaveResult, saved, deny } from "@/lib/ui/saveResult";');
+    expect(quoteActions).toContain('return deny("NOT_PERMITTED", QUOTATION_PARTNER_OTHER_OFFICE);');
+    expect(quoteActions).toContain("const decided = classifyQuotationSaveError(error);");
+    // Scoped to the two quotation saves on purpose: `saveTemplate` still carries that exact line,
+    // byte for byte, because it is QUOTE-02's and this slice did not touch it. A file-wide ban
+    // would have been a claim about the templates that is not true yet.
+    const saveBody = (fn: string) => {
+      const from = quoteActions.indexOf(`export async function ${fn}(`);
+      const next = quoteActions.indexOf("\nexport async function ", from + 1);
+      return quoteActions.slice(from, next < 0 ? quoteActions.length : next);
+    };
+    for (const fn of ["saveQuotation", "saveQuotationVersion"])
+      expect(saveBody(fn), `${fn}: the marked insert-refusal is gone`)
+        .not.toContain("throw new Error(refuse(safeDatabaseMessage(error.message)));");
+    expect(saveBody("saveTemplate"), "…and saveTemplate still has it, untouched")
+      .toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
+    // …and the TEMPLATE paths, which this slice did not own, still import and use the old three.
     expect(quoteActions).toContain('import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";');
-    expect(quoteActions).toContain('throw new Error(refuse("Finance is read-only for quotation authoring."));');
-    expect(quoteActions).toContain('throw new Error(refuse("That partner belongs to another office."));');
-    expect(quoteActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
   });
 
-  it("the shared save preamble marks actionContext AND the sale-range approval guard", () => {
+  it("A-008 QUOTE-01 INVERTED — the shared preamble RETURNS both of its decisions", () => {
     // `assertCanApproveSaleRanges` is reachable from the normal UI: the payload carries saleRanges
     // for any role, so a Supervisor pressing "Save new version" on an approved quotation hits it.
     // Unmarked it read as amber "may already be saved" — false, and it hid the actual reason.
-    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown) {");
-    expect(quoteActions).toContain("const ctx = await actionContext().catch((e) => { throw asRefusal(e); });");
+    // Marking it did not fix that; RETURNING it does.
+    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown): Promise<{ ok: true; ctx: QuoteCtx } | QuotationSaveRefusal> {");
+    expect(quoteActions).toContain('return deny("NOT_PERMITTED", quotationContextRefusalText(e));');
     expect(quoteActions).toContain("assertCanApproveSaleRanges(ctx.role, snapshot);");
-    expect(quoteActions).toContain("throw asRefusal(e);");
+    expect(quoteActions, "the Finance gate is asked, not thrown").toContain("const author = checkQuotationAuthor(ctx.role);");
     // both save paths go through it
     expect((quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g) ?? []).length).toBe(2);
+    // `asRefusal` survives for the two TEMPLATE paths only
+    expect((quoteActions.match(/throw asRefusal\(e\);/g) ?? []).length, "templates only").toBe(2);
   });
 
   it("template saves are marked too, and a history-insert failure is deliberately NOT a refusal", () => {

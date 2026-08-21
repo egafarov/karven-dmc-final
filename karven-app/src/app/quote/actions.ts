@@ -58,6 +58,20 @@ import { createDefaultHolds } from "../reservations/holdActions";
 import { createDefaultCostLines } from "../reservations/costActions";
 import { normalizePaymentSnapshot } from "@/lib/partner/payment";
 import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAccess";
+// A-008 QUOTE-01 — the two quotation SAVE paths answer instead of throwing. Same cure the four
+// slices before it applied, and the same reason: a sentence THROWN from a server action is
+// replaced by Next in a production build with generic page text plus a `digest`, so `refuse()`'s
+// marker never arrived and the builder painted every refusal AMBER — "it may already be saved,
+// check the list" — over guards that ran before anything was read.
+// `saveTemplate` / `recalcTemplate` are deliberately NOT in this slice: different screen, different
+// table, and their own amber sentence. They keep the marked-throw transport for now.
+import { type SaveResult, saved, deny } from "@/lib/ui/saveResult";
+import {
+  type QuotationSaveRefusal,
+  QUOTATION_PARTNER_NOT_FOUND, QUOTATION_PARTNER_OTHER_OFFICE, QUOTATION_SOURCE_UNREADABLE,
+  QUOTATION_SAVE_LOST_ANSWER, checkQuotationAuthor, quotationContextRefusalText,
+  classifyQuotationSaveError,
+} from "@/lib/quote/quotationSaveOutcome";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
 import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration, resolveNewQuoteOrigin } from "@/lib/quote/persistDuration";
 
@@ -111,28 +125,46 @@ const cleanCountries = (v: unknown): string[] =>
 
 /** S3 / LEG-010: Finance is READ-ONLY for quotation authoring (incl. pax tiers & markup).
  *  The office SCOPE of quotation writes stays with the RLS parent policy (F1 can_manage:
- *  Admin global · Master tree · Supervisor tree · Regular exact office). */
-const assertQuotationAuthor = (role: string) => {
-  if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."));
-};
+ *  Admin global · Master tree · Supervisor tree · Regular exact office).
+ *
+ *  A-008 QUOTE-01 — the RULE is untouched; it moved to `lib/quote/quotationSaveOutcome` as
+ *  `checkQuotationAuthor`, where a test can run it over every role instead of matching the
+ *  characters that express it, and it RETURNS its refusal instead of throwing one. */
 
-/** W3-002-A — the two save paths' shared preamble, with every guard MARKED as a refusal.
+/** W3-002-A — the two save paths' shared preamble.
  *  `actionContext` ("Not signed in.", "…no office assigned…") and `assertCanApproveSaleRanges`
  *  ("Only an owner-office Admin or Master can approve and save commercial date ranges.") are
  *  deterministic server decisions that write nothing — but they live in shared modules used by
- *  every screen, so they are marked HERE rather than at their definitions. Unmarked, they came
- *  back to the builder as amber "the quotation may already be saved", which is false, hides the
- *  reason, and loops the operator through a list that will never contain the row. */
-async function quotationSaveContext(snapshot: unknown) {
-  const ctx = await actionContext().catch((e) => { throw asRefusal(e); });
+ *  every screen, so they are handled HERE rather than at their definitions, which is what keeps
+ *  this handling off every other screen in the app.
+ *
+ *  A-008 QUOTE-01 — W3-002-A marked them so the builder could tell a decision from a lost answer.
+ *  The intent was right and the transport was not: the marker does not survive a production build,
+ *  so those refusals reached the operator as amber "the quotation may already be saved" — false,
+ *  reason hidden, and it loops them through a list that will never contain the row. The decision is
+ *  RETURNED now. Same two guards, same order, same sentences. */
+type QuoteCtx = Awaited<ReturnType<typeof actionContext>>;
+async function quotationSaveContext(snapshot: unknown): Promise<{ ok: true; ctx: QuoteCtx } | QuotationSaveRefusal> {
+  let ctx: QuoteCtx;
   try {
-    assertQuotationAuthor(ctx.role);
+    ctx = await actionContext();
+  } catch (e) {
+    return deny("NOT_PERMITTED", quotationContextRefusalText(e));
+  }
+  const author = checkQuotationAuthor(ctx.role);
+  if (author) return author;
+  try {
     assertCanApproveSaleRanges(ctx.role, snapshot);
   } catch (e) {
-    throw asRefusal(e);
+    return deny("NOT_PERMITTED", quotationContextRefusalText(e));
   }
-  return ctx;
+  return { ok: true, ctx };
 }
+
+/** The write may or may not have landed. NOT marked, on purpose: unmarked reads as amber, and
+ *  amber — "check Quotations before you press Save again" — is the only honest thing to say when
+ *  the answer itself went missing on a table with no unique constraint. */
+const quotationLostAnswer = (): Error => new Error(QUOTATION_SAVE_LOST_ANSWER);
 
 /* ─────────────────────────────────────────────────────────────────────────────
    PFR-AH4 — the three helpers the quotations LIST actions share.
@@ -184,21 +216,23 @@ function safeRevalidate(...paths: readonly string[]): void {
   }
 }
 
-export async function saveQuotation(input: SaveQuotationInput): Promise<string> {
+export async function saveQuotation(input: SaveQuotationInput): Promise<SaveResult<string>> {
   // S3/LEG-010 (Finance read-only) + S3c-1 (owner-office approval of commercial date ranges)
-  // are both asserted inside quotationSaveContext, marked as refusals.
-  const { supabase, userId, tenantId, officeId, role } = await quotationSaveContext(input.snapshot);
+  // are both checked inside quotationSaveContext, which RETURNS their refusals (A-008 QUOTE-01).
+  const pre = await quotationSaveContext(input.snapshot);
+  if (!pre.ok) return pre;
+  const { supabase, userId, tenantId, officeId, role } = pre.ctx;
   // PCL-01 — LINKING IS READING. A role that may not open the catalogue may not attach a
   // partner_id to a quotation either: the id could only have come from a directory it is not
   // allowed to browse. Supervisor and Regular author against `partner_name` free text instead,
   // which this table has always supported (0009). The office check below is unchanged and now
   // runs only for callers whose partner_select still returns rows.
-  if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));
+  if (input.partnerId && !canLinkPartner(role)) return deny("NOT_PERMITTED", PARTNER_LINK_DENIED);
   // A partner may only be linked if it belongs to this office (no cross-office attach).
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
-    if (!p) throw new Error(refuse("Partner not found or not visible."));
-    if (p.office_id !== officeId) throw new Error(refuse("That partner belongs to another office."));
+    if (!p) return deny("READ_FAILED", QUOTATION_PARTNER_NOT_FOUND);
+    if (p.office_id !== officeId) return deny("NOT_PERMITTED", QUOTATION_PARTNER_OTHER_OFFICE);
   }
   const numbering = await tenantNumbering(supabase); // P1-A3
   // CORE-2B B1.3 — programme is the authoritative source of tour duration: derive end_date +
@@ -229,32 +263,47 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<string> 
     sent_at: (input.status ?? "draft") === "sent" ? operationalToday() : null,
     created_by: userId,
   }).select("id, partner_id").single();
-  // An insert error means nothing was written: a refusal, marked so the builder shows it red
-  // instead of the amber "it may already be saved" — and sanitised, because a policy or
-  // constraint message tells an operator nothing they can act on.
-  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
+  // A-008 QUOTE-01 — REPLACES "an insert error means nothing was written". It does not. supabase-js
+  // returns a dropped socket in the SAME `error` field a constraint violation arrives in, and never
+  // retries, so the row MAY already exist. `quotation` has no unique constraint of any kind, so a
+  // false "nothing was written" here is exactly how a second quotation gets typed in.
+  //   code present → the database answered no → returned refusal, red, "nothing was written" true.
+  //   code absent  → we never heard back → thrown UNMARKED → amber, "go and check the list".
+  // The TEXT is never the driver's: see lib/quote/quotationSaveOutcome — every message the triggers
+  // on this table can raise is a SCREAMING_SNAKE token, and `safeDatabaseMessage` let one through.
+  if (error) {
+    const decided = classifyQuotationSaveError(error);
+    if (decided) return decided;
+    throw quotationLostAnswer();
+  }
   revalidatePath("/quotations");
   if (input.partnerId) revalidatePath(`/partners/${input.partnerId}`);
-  return data.id as string;
+  return saved(data.id as string);
 }
 
 /** Recalculate: save the edited calc as a NEW version in the same chain; keeps the old one.
  *  Office & tenant are INHERITED from the source quotation (not the actor) so co-work
  *  attribution is preserved. */
-export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<string> {
-  // Same marked preamble as saveQuotation — Finance read-only + owner-office sale-range approval.
-  const { supabase, userId, officeId, role } = await quotationSaveContext(input.snapshot);
+export async function saveQuotationVersion(parentId: string, input: SaveQuotationInput): Promise<SaveResult<string>> {
+  // Same preamble as saveQuotation — Finance read-only + owner-office sale-range approval, both
+  // RETURNED rather than thrown since A-008 QUOTE-01.
+  const pre = await quotationSaveContext(input.snapshot);
+  if (!pre.ok) return pre;
+  const { supabase, userId, officeId, role } = pre.ctx;
   // PCL-01 — same rule as saveQuotation: a new VERSION may not introduce a partner link the
   // author could not have chosen. Asserted before the source row is read so nothing is written.
-  if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));
+  if (input.partnerId && !canLinkPartner(role)) return deny("NOT_PERMITTED", PARTNER_LINK_DENIED);
   const { data: orig, error: e0 } = await supabase
     .from("quotation").select("id, parent_quotation_id, tenant_id, office_id, template_id, start_date, end_date, snapshot").eq("id", parentId).single();
-  if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
+  // A READ, and it runs before any insert — so "nothing was saved" is unconditionally true here and
+  // this is ALWAYS a refusal, code or no code. The sentence is authored rather than a sanitised
+  // driver message: a checked PostgREST sentence is still not one an operator can act on.
+  if (e0) return deny("READ_FAILED", QUOTATION_SOURCE_UNREADABLE);
   const rootId = (orig.parent_quotation_id as string | null) ?? (orig.id as string);
   if (input.partnerId) {
     const { data: p } = await supabase.from("partner").select("office_id").eq("id", input.partnerId).single();
-    if (!p) throw new Error(refuse("Partner not found or not visible."));
-    if (p.office_id !== orig.office_id) throw new Error(refuse("That partner belongs to another office."));
+    if (!p) return deny("READ_FAILED", QUOTATION_PARTNER_NOT_FOUND);
+    if (p.office_id !== orig.office_id) return deny("NOT_PERMITTED", QUOTATION_PARTNER_OTHER_OFFICE);
   }
   const { data: chain } = await supabase
     .from("quotation").select("version").or(`id.eq.${rootId},parent_quotation_id.eq.${rootId}`);
@@ -280,14 +329,20 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     sent_at: (input.status ?? "draft") === "sent" ? operationalToday() : null,
     created_by: userId,
   }).select("id").single();
-  // W3-002 — the version row is committed at this point. Only an insert error proves nothing was
-  // written, so only this path is MARKED as a refusal. The `revalidatePath` below deliberately
-  // stays (removing it is not provably safe for the quotations list in this slice): if it fails,
-  // the browser gets an unmarked error, reads it as UNCONFIRMED, and tells the operator to check
-  // the list instead of pressing Save again.
-  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
+  // A-008 QUOTE-01 — REPLACES "only an insert error proves nothing was written". W3-002 was right
+  // that the revalidate below must stay and that its failure must read UNCONFIRMED; it was wrong
+  // that the insert error itself proves a rollback. A codeless driver error is a dropped socket,
+  // and this is the very row W3-002 watched get duplicated in production when the operator was
+  // told it had failed. Coded → returned refusal (red). Codeless → thrown unmarked (amber).
+  // The `revalidatePath` below deliberately stays: if IT fails, the browser still gets an unmarked
+  // error, reads it as UNCONFIRMED, and is told to check the list instead of pressing Save again.
+  if (error) {
+    const decided = classifyQuotationSaveError(error);
+    if (decided) return decided;
+    throw quotationLostAnswer();
+  }
   revalidatePath("/quotations");
-  return data.id as string;
+  return saved(data.id as string);
 }
 
 /** PFR-AH4 — every answer is RETURNED. This action used to report all four of its outcomes by

@@ -116,8 +116,12 @@ describe("§0 the scans are not vacuous", () => {
  *  how: `returns` = answers over a union, `marked` = throws a refuse()-MARKED sentence that the
  *  caller classifies with classifySaveError. Nothing else is allowed. */
 const QUOTATION_ACTIONS = [
-  { fn: "saveQuotation", screen: "/quote", transport: "marked" },
-  { fn: "saveQuotationVersion", screen: "/quote", transport: "marked" },
+  // A-008 QUOTE-01 — the two quotation SAVE paths moved from `marked` to `returns`. `marked` was
+  // never actually safe: the marker does not survive Next's production masking, which is why every
+  // slice since PFR-AH2 has been converting these one screen at a time. The two TEMPLATE paths
+  // below still carry it, deliberately — they are QUOTE-02's, not this slice's.
+  { fn: "saveQuotation", screen: "/quote", transport: "returns" },
+  { fn: "saveQuotationVersion", screen: "/quote", transport: "returns" },
   { fn: "saveTemplate", screen: "/quote", transport: "marked" },
   { fn: "recalcTemplate", screen: "/quote", transport: "marked" },
   { fn: "setQuotationStatus", screen: "/quotations", transport: "returns" },
@@ -474,17 +478,48 @@ describe("§6 no quotation screen reads a message off an error", () => {
    7 · ALREADY SAFE — PINNED, NOT TOUCHED
    ────────────────────────────────────────────────────────────────────────── */
 describe("§7 the quote builder's saves were already safe, and this slice left them alone", () => {
-  it("all four save paths still raise MARKED refusals", () => {
+  it("A-008 QUOTE-01 INVERTED — the two QUOTATION saves answer now; the TEMPLATE saves still mark", () => {
+    // This test used to read "all four save paths still raise MARKED refusals", and it was the
+    // right pin for PFR-AH4, whose scope was the quotations LIST. It is false now, on purpose.
+    // Marking never worked on a thrown server-action message: Next replaces it in a production
+    // build with generic page text plus a digest, so `classifySaveError` found no marker and the
+    // builder painted amber — "it may already be saved" — over a Finance role refused before
+    // anything was read. The old claim is replaced by its opposite rather than quietly dropped.
     const a = A();
-    for (const fn of ["saveQuotation", "saveQuotationVersion", "saveTemplate", "recalcTemplate"]) {
+    for (const fn of ["saveQuotation", "saveQuotationVersion"]) {
+      const b = body(a, `export async function ${fn}(`);
+      expect(b, `${fn} no longer marks anything`).not.toMatch(/\brefuse\(/);
+      expect(b, `${fn} no longer sanitises driver text — it never shows any`).not.toContain("safeDatabaseMessage(");
+      expect(b, `${fn} answers`).toContain("return deny(");
+      expect(b, `${fn} keeps ONE unmarked exit, the lost answer`).toContain("throw quotationLostAnswer();");
+    }
+    // The two TEMPLATE paths are QUOTE-02's, and they are unchanged. Asserted positively so that
+    // converting them without updating this file is a decision somebody has to make here.
+    for (const fn of ["saveTemplate", "recalcTemplate"]) {
       const b = body(a, `export async function ${fn}(`);
       expect(b, `${fn} still marks its refusals`).toContain("refuse(");
       expect(b, `${fn} still sanitises database text`).toContain("safeDatabaseMessage(");
     }
-    // …and the shared guards (actionContext, the Finance gate, the sale-range approval) are still
-    // re-thrown MARKED at the save call site rather than at their definitions, which is what keeps
-    // the marker off every other screen in the app.
+    // …and the shared-guard wrapper survives for exactly those two, which is what keeps the marker
+    // off every other screen in the app.
     expect(a, "the shared-guard wrapper survives").toContain("throw asRefusal(e);");
+    expect((a.match(/throw asRefusal\(e\);/g) ?? []).length, "only the two template paths now").toBe(2);
+  });
+
+  it("A-008 QUOTE-01 — the save preamble RETURNS its two decisions, in the same order", () => {
+    // Sliced by hand rather than through `body()`: the preamble's return type now contains a `}`
+    // on the declaration line (`{ ok: true; ctx: QuoteCtx } | QuotationSaveRefusal`), and `body()`
+    // ends at the first `\n}` it finds, which would hand this test the type instead of the code.
+    const a = A();
+    const from = a.indexOf("async function quotationSaveContext(");
+    const pre = a.slice(from, a.indexOf("\n\n", from));
+    expect(from, "the preamble exists").toBeGreaterThan(-1);
+    expect(pre.length, "and the slice really contains its body").toBeGreaterThan(300);
+    expect(pre).toContain('return deny("NOT_PERMITTED", quotationContextRefusalText(e));');
+    expect(pre, "the Finance gate is still first, and still asked").toContain("const author = checkQuotationAuthor(ctx.role);");
+    expect(pre.indexOf("checkQuotationAuthor("), "…before the sale-range approval, as it always was")
+      .toBeLessThan(pre.indexOf("assertCanApproveSaleRanges("));
+    expect(pre, "and it never throws a decision").not.toMatch(/throw /);
   });
 
   it("and both callers still classify rather than print", () => {

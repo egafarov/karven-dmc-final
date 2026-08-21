@@ -30,7 +30,11 @@ import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { savePartnerPaxTiers } from "../partners/actions";
-import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE, UNCONFIRMED_PARTNER_TIERS, type ScreenTone } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, asRefusal, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE, UNCONFIRMED_PARTNER_TIERS, type ScreenTone } from "@/lib/ui/saveOutcome";
+// A-008 QUOTE-01 — the two quotation save actions RETURN their decided refusals now (a thrown
+// message is replaced by Next in production, marker and all). `isSaveResult` is the total guard:
+// an answer we do not recognise degrades to amber instead of being read as a save.
+import { isSaveResult } from "@/lib/ui/saveResult";
 import { PARTNER_FREE_TEXT_LABEL, PARTNER_FREE_TEXT_NOTE } from "@/lib/partner/catalogueAccess";
 import { builderDurationDecision, builderDurationWarnings } from "./builderDuration";
 import { hasStartDate, templateAutoName, START_DATE_REQUIRED } from "@/lib/quote/startDate";
@@ -597,7 +601,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         constructorId: isConstructor && loaded ? loaded.id : undefined, // CORE-2B B2: server verifies before trusting
       };
       if (loaded?.kind === "version") {
-        const id = await saveQuotationVersion(loaded.id, payload);
+        // A-008 QUOTE-01 — the save actions ANSWER now. The refusal is re-thrown HERE, in the
+        // browser, where it crosses no boundary and the marker survives, so the catch below is
+        // unchanged and paints it red with the authored words. An answer we do not recognise is
+        // NOT a decision: `if (!res.ok)` alone would read `undefined.ok`, and `res.ok === false`
+        // alone would read a malformed answer as SUCCESS and navigate away from an unsaved quote.
+        const res = await saveQuotationVersion(loaded.id, payload);
+        if (!isSaveResult(res)) throw new Error(UNCONFIRMED_QUOTATION_SAVE);
+        if (!res.ok) throw asRefusal(res.message);
+        const id = res.data;
         setSavedTone("ok");
         setSavedMsg(`Saved new version ✓ (id ${id.slice(0, 8)}…). Opening Quotations…`);
         // W3-002: this navigation happens ONLY after the server answered. An unconfirmed save must
@@ -605,7 +617,11 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         // what lets them check instead of guessing.
         router.push("/quotations");
       } else {
-        const id = await saveQuotation(payload);
+        // Same three lines, same reason — see the version branch above.
+        const res = await saveQuotation(payload);
+        if (!isSaveResult(res)) throw new Error(UNCONFIRMED_QUOTATION_SAVE);
+        if (!res.ok) throw asRefusal(res.message);
+        const id = res.data;
         setSavedId(id); // enables the Generate Sales Itinerary button (fresh saves only — Q3)
         setSavedTone("ok");
         setSavedMsg("Quotation saved ✓ — open it in Quotations, or generate its Sales Itinerary.");

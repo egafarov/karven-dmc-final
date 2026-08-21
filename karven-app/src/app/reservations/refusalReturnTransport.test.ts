@@ -313,14 +313,39 @@ describe("this slice touched nothing it was not asked to", () => {
     // that quietly grew. This list said "delete a line only when that module is genuinely
     // converted" — A-008 MONEY-01 did exactly that for costActions and A-008 MONEY-02 for
     // serviceLineActions, so both lines are gone from here and their inverted claims sit in the
-    // tests below. ONE remains.
-    for (const f of [
-      "app/quote/actions.ts",
-    ]) {
+    // tests below.
+    //
+    // A-008 QUOTE-01 — `app/quote/actions.ts` was the last entry, and it is now PARTLY converted:
+    // its two quotation SAVE paths answer, its two TEMPLATE paths do not. A file cannot be in a
+    // list that means "wholly unconverted" and be half-done, so the list is EMPTY and the residual
+    // debt is stated precisely in the test below instead of approximately here.
+    const STILL_UNCONVERTED = [] as const;
+    expect(STILL_UNCONVERTED, "no module is wholly unconverted any more").toHaveLength(0);
+    for (const f of STILL_UNCONVERTED) {
       const src = code(RAW(f));
       expect(src, `${f} was converted without updating this pin`).toMatch(/\brefuse\(|asRefusal/);
       expect(src, `${f} should not have adopted saveResult in this PR`).not.toContain("saveResult");
     }
+  });
+
+  it("A-008 QUOTE-01 — quote/actions.ts is HALF converted, and the halves are named", () => {
+    // The residual A-008 debt in this repo, stated exactly. `saveTemplate` and `recalcTemplate`
+    // still throw marked refusals; both quotation SAVE paths answer. Naming both halves is what
+    // stops the next reader concluding either "the file is done" or "the file is untouched".
+    const src = code(RAW("app/quote/actions.ts"));
+    const bodyOf = (fn: string) => {
+      const from = src.indexOf(`export async function ${fn}(`);
+      const next = src.indexOf("\nexport async function ", from + 1);
+      return src.slice(from, next < 0 ? src.length : next);
+    };
+    expect(src, "it adopted the shared result type").toContain('from "@/lib/ui/saveResult"');
+    for (const fn of ["saveQuotation", "saveQuotationVersion"]) {
+      expect(bodyOf(fn), `${fn} answers`).toContain("): Promise<SaveResult<string>> {");
+      expect(bodyOf(fn), `${fn} marks nothing`).not.toMatch(/\brefuse\(/);
+      expect(bodyOf(fn), `${fn} keeps its lost answer as a throw`).toContain("throw quotationLostAnswer();");
+    }
+    for (const fn of ["saveTemplate", "recalcTemplate"])
+      expect(bodyOf(fn), `${fn} is QUOTE-02's debt and still throws marked`).toMatch(/\brefuse\(/);
   });
 
   it("A-008 MONEY-01 INVERTED — costActions HAS been converted, and this records it", () => {
