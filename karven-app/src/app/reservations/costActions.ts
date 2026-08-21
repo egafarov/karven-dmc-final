@@ -49,7 +49,17 @@ import {
   type DraftCostScope, type DraftSnapshot, buildCostCandidates,
   withoutFilledCategories, draftDecisionKind, skippedCandidateCount,
 } from "@/lib/reservation/draftCostRows";
-import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";
+import { refuse, asRefusal } from "@/lib/ui/saveOutcome";
+// A-008 MONEY-01 — the refusal vocabulary and the code/no-code discriminator moved to a PURE
+// module so the tests CALL the rule instead of matching it as a string, and so a decided refusal
+// can be RETURNED. See lib/reservation/costWriteOutcome.ts for why both halves matter.
+import { type SaveResult, saved } from "@/lib/ui/saveResult";
+import {
+  type CostRefusal, type DriverError, deny,
+  classifyWriteError, classifyPreCheckError, contextRefusalText,
+  COST_NOT_FOUND, TOUR_STARTED_MONEY, ARCHIVED_ADJUSTMENT, CORRECTION_REASON_REQUIRED,
+  LINKED_SERVICE_LINE, COST_LOST_ANSWER,
+} from "@/lib/reservation/costWriteOutcome";
 
 /** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
  *  nothing, so those sentences must reach the screen MARKED — unmarked they would arrive as amber
@@ -58,6 +68,27 @@ import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/u
  *  `e.message` raw, so the marker must not leak into all of them. Same reasoning, same shape as
  *  serviceLineActions.saveContext. */
 const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });
+
+/* ── A-008 MONEY-01: THE ANSWERING SHAPE ──────────────────────────────────────────────────────
+ * Every helper below returns a refusal instead of throwing one, and every converted action
+ * propagates it. The pattern is uniform on purpose: `const x = await guard(); if (!x.ok) return x;`
+ * reads the same at all six call sites, so a missing propagation is visible by eye.
+ *
+ * `saveContext` above is UNCHANGED and still throws, because `createDefaultCostLines` and
+ * `setOptionReleaseDate` still use it. The converted six use `moneyContext` instead. */
+
+type Ctx = Awaited<ReturnType<typeof actionContext>>;
+
+/** Who is asking, or the authored reason we cannot say. Read on the SERVER, where the throw from
+ *  `actionContext` crosses no boundary and its words are still intact. */
+async function moneyContext(): Promise<{ ok: true; ctx: Ctx } | CostRefusal> {
+  try { return { ok: true, ctx: await actionContext() }; }
+  catch (e) { return deny("NOT_PERMITTED", contextRefusalText(e)); }
+}
+
+/** The lost answer: thrown, unmarked, on purpose. See costWriteOutcome for the full reasoning —
+ *  in one line, "we do not know" is not a decision and must never be reported as one. */
+const lostAnswer = (): Error => new Error(COST_LOST_ANSWER);
 
 /** Turn a driver error into the right OUTCOME. This is the load-bearing distinction of CC-26 and
  *  it is NOT "did we get an error object".
@@ -90,24 +121,20 @@ const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });
  *
  *  Allow-listing 23514 does NOT open the door the sign list already closes: a genuine CHECK
  *  violation still carries 'violates check constraint' / 'relation "', both of which
- *  safeDatabaseMessage redacts. Only our authored sentences survive the round trip. */
-const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
+ *  safeDatabaseMessage redacts. Only our authored sentences survive the round trip.
+ *
+ *  A-008 MONEY-01 — ALL OF THE ABOVE now lives in lib/reservation/costWriteOutcome, where a test
+ *  can CALL it instead of matching it as a string. The two wrappers below are what remains here:
+ *  the THROWING forms that `createDefaultCostLines` still needs, because that action keeps its own
+ *  `DraftCostLinesResult` contract and has a second caller outside this screen (quote/actions.ts),
+ *  which makes converting it a separate slice. They DELEGATE — there is exactly one copy of the
+ *  code/no-code discriminator in the repo, and a second copy of a money rule is how the wrong one
+ *  gets edited six months from now. */
 
-const authoredOrNeutral = (err: { message?: string | null; code?: string | null } | null | undefined): string =>
-  AUTHORED_DB_CODES.has(String(err?.code ?? "")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;
-
-/** The sentence on the UNMARKED (lost-answer) branch. It is deliberately NOT `DB_REFUSAL_TEXT`,
- *  which opens with "Nothing was written." — the exact promise this whole module exists to stop
- *  making, and the one claim that is false precisely here. The browser substitutes its own amber
- *  sentence and never prints this, so nobody reads it today; the Error OBJECT must still not carry
- *  a false claim, because the next thing to read it (a log line, an error boundary, a future
- *  caller that forgets to substitute) would reproduce the original duplicate-row bug verbatim. */
-const LOST_ANSWER_TEXT =
-  "KARVEN did not get an answer from the database. This change may or may not have been saved — reload the page and check before trying again.";
-
-function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {
-  const code = String(err?.code ?? "");
-  return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(LOST_ANSWER_TEXT);
+/** Coded → a decision, marked. Codeless → a lost answer, unmarked and amber. */
+function dbFailure(err: DriverError | null | undefined): Error {
+  const decided = classifyWriteError(err);
+  return decided ? new Error(refuse(decided.message)) : lostAnswer();
 }
 
 /** A read that runs BEFORE any write on the same path. Its failure means the write was never
@@ -115,53 +142,65 @@ function dbFailure(err: { message?: string | null; code?: string | null } | null
  *  no code. Routing these through dbFailure told the operator a delete "may already be gone" when
  *  the DELETE had never been issued, and an insert "may already be on the reservation" when nothing
  *  had been inserted. On a money screen a false maybe is not a harmless one. */
-const preCheckFailure = (err: { message?: string | null; code?: string | null } | null | undefined): Error =>
-  new Error(refuse(authoredOrNeutral(err)));
+const preCheckFailure = (err: DriverError | null | undefined): Error =>
+  new Error(refuse(classifyPreCheckError(err).message));
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
 const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
 const COMM_SOURCES = ["restaurant", "shop", "guide", "transport", "partner_penalty", "other"] as const;
 const COMM_STATUS = ["expected", "received", "cancelled"] as const;
 
-/** Decision: cost / selling-price lines are editable by ANY staff BEFORE the tour starts,
- *  but only by Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts. */
-async function assertCanEditMoney(
-  supabase: Awaited<ReturnType<typeof actionContext>>["supabase"], role: string, reservationId: string,
-): Promise<{ status: string; started: boolean; direct: boolean }> {
+/** Decision: cost / selling-price lines are editable by ANY staff BEFORE the tour starts, but
+ *  only by Finance/Master/Admin AFTER it starts. Rule logic lives in lib/reservation/phase.ts.
+ *
+ *  A-008 MONEY-01 — this was `assertCanEditMoney`, which THREW both refusals. All six of its
+ *  callers now need them RETURNED, and it had no caller left that wanted a throw, so it became
+ *  this: same reservation read, same `operationalToday()`, same `canEditMoney` with the same
+ *  arguments, same order, same two sentences. Only the transport moved. The throwing twin was
+ *  not kept beside it — two copies of a money rule is how the wrong one gets edited.
+ *
+ *  Both refusals are decisions taken BEFORE any write, so "nothing was written" is unconditionally
+ *  true for both, which is exactly what a returned refusal is allowed to promise.
+ *
+ *  PACK-D, unchanged: "has the tour started?" is a business-DAY question and the day is Baku's.
+ *  This once asked UTC, so for four hours each night it answered differently from the invoice
+ *  screen — the same reservation editable in one place and locked in another. */
+async function checkCanEditMoney(
+  supabase: Ctx["supabase"], role: string, reservationId: string,
+): Promise<{ ok: true; status: string; started: boolean; direct: boolean } | CostRefusal> {
   const { data: r } = await supabase.from("reservation").select("start_date, status, quotation_id").eq("id", reservationId).single();
-  // MARKED: both of these are decisions taken before any write. The rule itself is unchanged.
-  if (!r) throw new Error(refuse("Not found or not permitted."));
-  // PACK-D: "has the tour started?" is a business-DAY question, and the day is Baku's. This
-  // asked UTC, so for four hours each night this file answered it differently from the invoice
-  // screen (moved in PACK-A) and from every reservation screen - the same reservation could be
-  // editable in one place and locked in another. The RULE is untouched: same canEditMoney, same
-  // tourStarted, same arguments, same order. Only the day handed to them moved.
+  if (!r) return deny("NOT_PERMITTED", COST_NOT_FOUND);
   const today = operationalToday();
   if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))
-    // Names the SAME three roles the on-screen lock banner names, and says what to do. The banner
-    // used to list only Master and Admin while phase.PRIVILEGED has included finance all along —
-    // a Supervisor read it and escalated abroad instead of asking the Finance colleague next door.
-    throw new Error(refuse("The tour has started — only Finance, Master or Admin can change prices and costs now. Ask one of them to make this change."));
-  return { status: r.status as string, started: tourStarted(r.status as string, r.start_date as string | null, today), direct: isDirectReservation(r) };
+    return deny("NOT_PERMITTED", TOUR_STARTED_MONEY);
+  return {
+    ok: true,
+    status: r.status as string,
+    started: tourStarted(r.status as string, r.start_date as string | null, today),
+    direct: isDirectReservation(r),
+  };
+}
+
+/** A non-empty reason is required when adding adjustment entries to an ARCHIVED reservation — the
+ *  only financial change archived bookings allow (migration 0037). `null` means no objection.
+ *
+ *  A-008 MONEY-01 — was `assertAdjustmentReason`, which threw. Same condition, same sentence,
+ *  returned instead; and like the phase gate above, the throwing twin was not kept.
+ *
+ *  The sentence itself lives in costWriteOutcome and must not name a control that does not exist:
+ *  neither Add form on this screen carries a note field, so "fill the note" sent the operator
+ *  hunting for a box that is not there and then pressing Add again. It fires for EVERY role, so
+ *  it must not tell one of those roles to ask itself. */
+function checkAdjustmentReason(status: string, reason: string | null | undefined): CostRefusal | null {
+  return status === "archived" && !(reason && reason.trim())
+    ? deny("INVALID_INPUT", ARCHIVED_ADJUSTMENT)
+    : null;
 }
 
 /** Post-start (and non-archived) financial corrections require a reason, which is recorded in
  *  audit_log.reason via the correction RPC. Returns true when the RPC path was used. */
 function needsCorrectionReason(started: boolean, status: string): boolean {
   return started && status !== "archived";
-}
-
-/** A non-empty correction reason is required when adding adjustment entries to an archived
- *  reservation (the only financial change archived bookings allow — see migration 0037). */
-function assertAdjustmentReason(status: string, reason: string | null | undefined): void {
-  if (status === "archived" && !(reason && reason.trim()))
-    // The sentence must not name a control that does not exist. Neither Add form on this screen
-    // carries a note field, so "fill the note" sent the operator hunting for a box that is not
-    // there and then pressing Add again. Name the state and the person who can act instead.
-    // Fires for EVERY role, because no Add form on this screen sends a note — so it must not tell
-    // one of those roles to ask itself. Two short sentences, no subordinate clauses: this is the
-    // hardest sentence on the screen for a second-language reader.
-    throw new Error(refuse("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment."));
 }
 
 /** Auto-draft cost lines from the reservation's frozen snapshot (idempotent — only if none yet).
@@ -218,12 +257,16 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
 }
 
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
-export async function addCostLine(reservationId: string, input: CostLineInput): Promise<void> {
-  const { supabase, userId, role } = await saveContext();
-  const { status } = await assertCanEditMoney(supabase, role, reservationId);
-  assertAdjustmentReason(status, input.note);
+export async function addCostLine(reservationId: string, input: CostLineInput): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, userId, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
+  const adjustment = checkAdjustmentReason(money.status, input.note);
+  if (adjustment) return adjustment;
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
-  if (error) throw preCheckFailure(error);
+  if (error) return classifyPreCheckError(error);
   const { error: ei } = await supabase.from("reservation_cost").insert({
     tenant_id: r.tenant_id, office_id: input.officeId || r.office_id, reservation_id: reservationId,
     supplier_id: input.supplierId || null, category: oneOf(input.category, COST_CATS, "other"),
@@ -231,12 +274,19 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
     currency: cap(input.currency, 8) || "USD", status: oneOf(input.status, COST_STATUS, "pending"), cost_date: input.costDate || null, note: cap(input.note, 1000) || null,
     created_by: userId,
   });
-  if (ei) throw dbFailure(ei);
+  // The write itself: a coded answer is a decision we may return, a codeless one is a lost answer
+  // we must throw. The same two lines close every converted action below.
+  if (ei) { const decided = classifyWriteError(ei); if (decided) return decided; throw lostAnswer(); }
+  return saved(undefined);
 }
 
-export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<void> {
-  const { supabase, role } = await saveContext();
-  const { status, started } = await assertCanEditMoney(supabase, role, reservationId);
+export async function updateCostLine(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
+  const { status, started } = money;
   const clean: Record<string, unknown> = {};
   if ("supplier_id" in patch) clean.supplier_id = patch.supplier_id;
   if ("office_id" in patch) clean.office_id = patch.office_id;
@@ -250,25 +300,30 @@ export async function updateCostLine(id: string, reservationId: string, patch: R
   if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
   if ("variance_reason" in patch) clean.variance_reason = cap(patch.variance_reason, 40) || null;
   if (needsCorrectionReason(started, status)) {
-    if (!reason || !reason.trim()) throw new Error(refuse("The tour has started — a correction reason is required (it is recorded in the audit log)."));
+    if (!reason || !reason.trim()) return deny("INVALID_INPUT", CORRECTION_REASON_REQUIRED);
     const { error } = await supabase.rpc("correct_reservation_cost", { p_id: id, p_patch: clean, p_reason: reason.trim().slice(0, 500) });
     // A CODED RPC error means the transaction rolled back — nothing was written, so it is a
     // refusal and retrying after a correction is safe. A CODELESS one is a lost answer: the
-    // correction and its audit_log row may already be in, and dbFailure sends it to amber for
-    // exactly that reason. Claiming a rollback here unconditionally would invite a second
-    // correction and a second audit entry.
-    if (error) throw dbFailure(error);
+    // correction and its audit_log row may already be in, and it goes to amber for exactly that
+    // reason. Claiming a rollback here unconditionally would invite a second correction and a
+    // second audit entry.
+    if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
   } else {
     const { data, error } = await supabase.from("reservation_cost").update(clean).eq("id", id).select("id");
-    if (error) throw dbFailure(error);
+    if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
     // Zero rows from a successful UPDATE = RLS filtered it out. A decision, not a lost answer.
-    if (!data?.length) throw new Error(refuse("Not found or not permitted."));
+    if (!data?.length) return deny("NOT_PERMITTED", COST_NOT_FOUND);
   }
+  return saved(undefined);
 }
 
-export async function deleteCostLine(id: string, reservationId: string): Promise<void> {
-  const { supabase, role } = await saveContext();
-  const { direct } = await assertCanEditMoney(supabase, role, reservationId);
+export async function deleteCostLine(id: string, reservationId: string): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
+  const { direct } = money;
   // Direct-reservation service lines OWN their linked cost row (0073): it must be cancelled
   // through the service line, never hard-deleted underneath it (sell/cost would desync).
   // The DB also enforces this via cost_line_id ON DELETE RESTRICT — this check just gives a
@@ -281,35 +336,45 @@ export async function deleteCostLine(id: string, reservationId: string): Promise
     // safe — which is exactly what `refused` promises. preCheckFailure, NOT dbFailure: a codeless
     // failure here would otherwise have told the operator the line "may already be gone" when the
     // DELETE below had never been issued at all.
-    if (el) throw preCheckFailure(el);
+    if (el) return classifyPreCheckError(el);
     // Same verb and same WHERE as the tooltip on the disabled ✕ (ReservationDetailClient) — two
     // wordings for one rule is how an operator concludes they are two different rules.
-    if (linked?.length) throw new Error(refuse("This cost line is owned by a service line — go to the Services panel above and cancel the service line instead."));
+    if (linked?.length) return deny("NOT_PERMITTED", LINKED_SERVICE_LINE);
   }
   const { data, error } = await supabase.from("reservation_cost").delete().eq("id", id).select("id");
-  if (error) throw dbFailure(error);
-  if (!data?.length) throw new Error(refuse("Not found or not permitted."));
+  if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
+  if (!data?.length) return deny("NOT_PERMITTED", COST_NOT_FOUND);
+  return saved(undefined);
 }
 
 /* ---- commissions (operational income) ---- */
 export interface CommissionInput { source?: string; description: string; amount: number; currency?: string; status?: string; note?: string }
-export async function addCommission(reservationId: string, input: CommissionInput): Promise<void> {
-  const { supabase, userId, role } = await saveContext();
-  const { status } = await assertCanEditMoney(supabase, role, reservationId);
-  assertAdjustmentReason(status, input.note);
+export async function addCommission(reservationId: string, input: CommissionInput): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, userId, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
+  const adjustment = checkAdjustmentReason(money.status, input.note);
+  if (adjustment) return adjustment;
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
-  if (error) throw preCheckFailure(error);
+  if (error) return classifyPreCheckError(error);
   const { error: ei } = await supabase.from("reservation_commission").insert({
     tenant_id: r.tenant_id, office_id: r.office_id, reservation_id: reservationId,
     source: oneOf(input.source, COMM_SOURCES, "other"), description: cap(input.description, 300) || "Commission",
     amount: nonNeg(input.amount), currency: cap(input.currency, 8) || "USD", status: oneOf(input.status, COMM_STATUS, "expected"), note: cap(input.note, 1000) || null,
     created_by: userId,
   });
-  if (ei) throw dbFailure(ei);
+  if (ei) { const decided = classifyWriteError(ei); if (decided) return decided; throw lostAnswer(); }
+  return saved(undefined);
 }
-export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<void> {
-  const { supabase, role } = await saveContext();
-  const { status, started } = await assertCanEditMoney(supabase, role, reservationId);
+export async function updateCommission(id: string, reservationId: string, patch: Record<string, unknown>, reason?: string): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
+  const { status, started } = money;
   const clean: Record<string, unknown> = {};
   if ("source" in patch) clean.source = oneOf(patch.source, COMM_SOURCES, "other");
   if ("description" in patch) clean.description = cap(patch.description, 300) || "Commission";
@@ -318,21 +383,26 @@ export async function updateCommission(id: string, reservationId: string, patch:
   if ("status" in patch) clean.status = oneOf(patch.status, COMM_STATUS, "expected");
   if ("note" in patch) clean.note = cap(patch.note, 1000) || null;
   if (needsCorrectionReason(started, status)) {
-    if (!reason || !reason.trim()) throw new Error(refuse("The tour has started — a correction reason is required (it is recorded in the audit log)."));
+    if (!reason || !reason.trim()) return deny("INVALID_INPUT", CORRECTION_REASON_REQUIRED);
     const { error } = await supabase.rpc("correct_reservation_commission", { p_id: id, p_patch: clean, p_reason: reason.trim().slice(0, 500) });
-    if (error) throw dbFailure(error);
+    if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
   } else {
     const { data, error } = await supabase.from("reservation_commission").update(clean).eq("id", id).select("id");
-    if (error) throw dbFailure(error);
-    if (!data?.length) throw new Error(refuse("Not found or not permitted."));
+    if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
+    if (!data?.length) return deny("NOT_PERMITTED", COST_NOT_FOUND);
   }
+  return saved(undefined);
 }
-export async function deleteCommission(id: string, reservationId: string): Promise<void> {
-  const { supabase, role } = await saveContext();
-  await assertCanEditMoney(supabase, role, reservationId);
+export async function deleteCommission(id: string, reservationId: string): Promise<SaveResult> {
+  const gate = await moneyContext();
+  if (!gate.ok) return gate;
+  const { supabase, role } = gate.ctx;
+  const money = await checkCanEditMoney(supabase, role, reservationId);
+  if (!money.ok) return money;
   const { data, error } = await supabase.from("reservation_commission").delete().eq("id", id).select("id");
-  if (error) throw dbFailure(error);
-  if (!data?.length) throw new Error(refuse("Not found or not permitted."));
+  if (error) { const decided = classifyWriteError(error); if (decided) return decided; throw lostAnswer(); }
+  if (!data?.length) return deny("NOT_PERMITTED", COST_NOT_FOUND);
+  return saved(undefined);
 }
 
 /** Set (or clear) the option / waiting-confirmation release deadline.

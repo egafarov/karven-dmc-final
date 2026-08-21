@@ -57,7 +57,9 @@ describe("the scans are not vacuous", () => {
 
   it("the comment stripper leaves live code alone", () => {
     expect(read("app/reservations/paymentActions.ts")).toContain('.from("payment").insert({');
-    expect(read("app/reservations/costActions.ts")).toContain("async function assertCanEditMoney(");
+    // A-008 MONEY-01 RESTATED — `assertCanEditMoney` became `checkCanEditMoney` when its refusals
+    // started being returned. Same reservation read, same operationalToday(), same canEditMoney.
+    expect(read("app/reservations/costActions.ts")).toContain("async function checkCanEditMoney(");
   });
 
   it("...and it really does strip a clock hidden in a comment", () => {
@@ -259,7 +261,11 @@ describe("FULL INSTANTS and money payloads are untouched", () => {
 
   it("the refusal wording and the permission rules are unchanged", () => {
     const c = read("app/reservations/costActions.ts");
-    expect(c).toContain("The tour has started — only Finance, Master or Admin can change prices and costs now.");
+    // A-008 MONEY-01 RESTATED — the wording moved to the pure module and is asserted there; what
+    // costActions must still show is that the phase gate refuses with it.
+    expect(read("lib/reservation/costWriteOutcome.ts"))
+      .toContain("The tour has started — only Finance, Master or Admin can change prices and costs now.");
+    expect(c).toContain('return deny("NOT_PERMITTED", TOUR_STARTED_MONEY);');
     expect(c).toContain('from "@/lib/reservation/phase"');
     expect(read("app/reservations/serviceLineActions.ts"))
       .toContain("Tour has started — only Finance, Master or Admin can edit prices/costs.");
