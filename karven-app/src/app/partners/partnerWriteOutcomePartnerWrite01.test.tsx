@@ -27,6 +27,8 @@ import {
   PARTNER_INVALID_MESSAGES, PARTNER_NOTED_MESSAGES,
   partnerWriteTone, partnerWriteMessage, partnerSavedMessage, partnerUnconfirmedMessage,
   isPartnerWriteResult, partnerWriteScreenMessage,
+  // A-008 PARTNER-01 — the office-tree reason, now that a `not_permitted` can carry one.
+  PARTNER_PAX_TIERS_OTHER_OFFICE,
 } from "../../lib/partner/writeOutcome";
 import {
   DB_REFUSAL_TEXT, isDatabaseInternalMessage, refuse, classifySaveError, refusalMessage,
@@ -159,12 +161,23 @@ describe("§1 — the inventory of partner-detail writes is complete, and nothin
     }
   });
 
-  it("…and the one bound catch is the pax-tier boundary adapter, which classifies rather than prints", () => {
+  it("…and now there is not even ONE bound catch — A-008 PARTNER-01 removed the last one", () => {
+    // HISTORICAL PIN, INVERTED. PARTNER-WRITE-01 left exactly one bound catch on this screen: the
+    // pax-tier card held its error and asked `classifySaveError` whether the server had MARKED a
+    // refusal. That question has no answer in a production build — Next replaces a thrown
+    // server-action sentence with generic page text plus a digest, marker and all — so the card
+    // classified every refusal as "unconfirmed" and painted it amber, including a role gate that
+    // ran before any database call. The action RETURNS its decision now, and the card reads the
+    // union instead of the throw.
     const c = code(...CLIENT);
-    expect(count(c, "catch (e)"), "exactly one bound catch on the whole screen").toBe(1);
-    expect(c).toContain('classifySaveError(e) === "refused"');
-    expect(c).toContain("? { text: refusalMessage(e), tone: \"err\" }");
-    expect(c).toContain(": partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));");
+    expect(count(c, "catch (e)"), "no handler on this screen binds an error any more").toBe(0);
+    for (const gone of ["classifySaveError", "refusalMessage", "REFUSAL_MARKER"])
+      expect(`${gone} still on the screen: ${c.includes(gone)}`).toBe(`${gone} still on the screen: false`);
+    // What replaced it: a bare catch that says the one honest thing about a rejection.
+    expect(c).toContain("} catch {");
+    expect(c).toContain("setMsg(partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));");
+    // …and the RESOLVED path goes through the same total guard as every other write here.
+    expect(c).toContain("partnerWriteScreenMessage(await savePartnerPaxTiers(props.partnerId, next), SUBJECT_PAX_TIERS)");
   });
 
   it("the silent path is gone: deactivating a contact now reports its outcome", () => {
@@ -513,12 +526,22 @@ describe("§4 — only a CONFIRMED save may clear a form, close a box, or refres
   it("the pax-tier draft and its confirm chips survive anything but a confirmed save", () => {
     const c = code(...CLIENT);
     const body = c.slice(c.indexOf("async function persist("), c.indexOf("return (", c.indexOf("async function persist(")));
-    const ok = body.indexOf("await savePartnerPaxTiers(props.partnerId, next);");
+    // HISTORICAL PIN, RESTATED — A-008 PARTNER-01. The needle used to be the bare
+    // `await savePartnerPaxTiers(props.partnerId, next);`. The call is now the ARGUMENT to the
+    // shared translator, so the statement terminator moved; the RULE it protects did not.
+    const ok = body.indexOf("await savePartnerPaxTiers(props.partnerId, next)");
     expect(ok, "non-vacuity: the write was located").toBeGreaterThan(-1);
     for (const clear of ["setConfirmReplace(false)", "setConfirmRemove(false)", "setRows(null)", "props.onSaved()"])
       expect(body.indexOf(clear), `${clear} runs only after the write resolved`).toBeGreaterThan(ok);
-    // …and the catch clears nothing.
-    const tail = body.slice(body.indexOf("catch (e)"));
+    // The new early return is the sharper half of the same rule: anything that is not a CONFIRMED
+    // save leaves the draft, the chips and the page exactly as they were.
+    const guard = body.indexOf('if (answer.tone !== "ok") { setMsg(answer); return; }');
+    expect(guard, "a non-ok answer returns before anything is cleared").toBeGreaterThan(ok);
+    for (const clear of ["setConfirmReplace(false)", "setConfirmRemove(false)", "setRows(null)", "props.onSaved()"])
+      expect(body.indexOf(clear), `${clear} is behind the non-ok early return`).toBeGreaterThan(guard);
+    // …and the catch clears nothing. It is bare now, so the slice is taken from the keyword.
+    const tail = body.slice(body.indexOf("} catch {"));
+    expect(tail.length, "non-vacuity: the catch was located").toBeGreaterThan(0);
     for (const clear of ["setConfirmReplace", "setConfirmRemove", "setRows", "onSaved"])
       expect(`catch clears ${clear}: ${tail.includes(clear)}`).toBe(`catch clears ${clear}: false`);
   });
@@ -633,24 +656,45 @@ describe("§6 — the contracts that changed, and the one that deliberately did 
     expect(panel, "the review panel is not part of this slice").not.toContain("PartnerWriteResult");
   });
 
-  it("the SHARED action keeps its contract, and is adapted at the partner boundary instead", () => {
-    // savePartnerPaxTiers is pressed from BOTH the partner screen and the quotation builder.
-    // QuoteClient's PFR-AH4 handler classifies a THROW; making this action return would turn a
-    // refusal into a silent success there. So the contract is untouched and the partner screen
-    // adapts it locally — which is the only place this slice is allowed to change.
-    expect(declaredReturns(code(...ACTIONS)).savePartnerPaxTiers).toBe("Promise<void>");
+  it("the SHARED action answers too now — and BOTH of its screens were converted together", () => {
+    // HISTORICAL PIN, INVERTED — A-008 PARTNER-01. This test used to assert the opposite, and
+    // the reason it gave was sound at the time: `savePartnerPaxTiers` is pressed from BOTH the
+    // partner screen and the quotation builder, PARTNER-WRITE-01 owned only the first, and making
+    // the action return while the builder still awaited a throw would have turned a refusal into
+    // a silent success there.
+    //
+    // What that compromise could not fix is the production transport. The marker it relied on is
+    // destroyed by Next's server-action masking, so the builder classified every refusal as
+    // "unconfirmed" and painted it amber — over a role gate that ran before any database call.
+    // This slice owns both screens, so the action returns and both callers read the union. There
+    // are exactly TWO callers; the test below proves nothing else calls it.
+    expect(declaredReturns(code(...ACTIONS)).savePartnerPaxTiers).toBe("Promise<PartnerWriteResult>");
     const q = code("app", "quote", "QuoteClient.tsx");
-    expect(q, "the quotation screen still awaits a throwing action")
-      .toContain("await savePartnerPaxTiers(partnerId, structuredClone(tiers));");
-    expect(q, "…and still classifies its rejection exactly as before")
-      .toContain('const refused = classifySaveError(e) === "refused";');
-    expect(q, "the quotation screen learned nothing about the partner vocabulary")
-      .not.toContain("PartnerWriteResult");
-    expect(q).not.toContain("partnerWriteScreenMessage");
-    // The boundary adapter lives on the partner screen, and it is the ONLY one.
+    expect(q, "the builder no longer DISCARDS the answer — the call is no longer a bare statement")
+      .not.toMatch(/^\s*await savePartnerPaxTiers\(/m);
+    expect(q).toContain("const res = await savePartnerPaxTiers(partnerId, structuredClone(tiers));");
+    expect(q, "…and it guards the shape TOTALLY before reading it")
+      .toContain("if (!isPartnerWriteResult(res)) {");
+    expect(q, "a saved answer is the only one that reports success")
+      .toContain("} else if (res.kind === \"saved\") {");
+    // Scoped to THIS handler: the quotation and template handlers beside it still classify their
+    // own throws, and must — those are browser-side re-throws that cross no boundary.
+    const handler = q.slice(
+      q.indexOf("async function saveTiersAsPartnerDefault()"),
+      q.indexOf("const onPartnerPicked ="),
+    );
+    expect(handler.length, "non-vacuity: the handler was located").toBeGreaterThan(200);
+    expect(handler, "no rejection is classified for a marker any more").not.toContain("classifySaveError");
+    expect(handler, "…and no thrown sentence is read").not.toContain("refusalMessage");
+    // The builder DOES speak the partner vocabulary now — for this one handler, and only for it.
+    expect(handler).toContain("partnerWriteMessage(res, PARTNER_WRITE_SUBJECTS.savePaxTiers)");
+    expect(q, "it still does not borrow the partner SCREEN's translator")
+      .not.toContain("partnerWriteScreenMessage");
+    expect(q, "…nor its screen-specific amber, which names the wrong page from here")
+      .not.toContain("partnerUnconfirmedMessage");
+    // And no boundary adapter is left on the partner screen at all.
     const c = code(...CLIENT);
-    expect(c).toContain('classifySaveError(e) === "refused"');
-    expect(count(c, "classifySaveError("), "one boundary, not one per handler").toBe(1);
+    expect(count(c, "classifySaveError("), "no marker is classified anywhere on this screen").toBe(0);
   });
 
   it("every caller of every changed action is on the partner detail screen", () => {
@@ -750,10 +794,17 @@ describe("§7 — nothing outside the partner detail screen moved", () => {
     for (const banned of ["use server", "use client", "supabase", "createClient", "useState",
       "revalidatePath", "fetch(", "new Date(", "Math.random", "localStorage"])
       expect(`writeOutcome contains ${banned}: ${w.includes(banned)}`).toBe(`writeOutcome contains ${banned}: false`);
-    // It imports exactly one thing: the app-wide tone vocabulary.
+    // It imports exactly TWO things, and both are shared rules with one definition each.
+    // HISTORICAL PIN, WIDENED — A-008 PARTNER-01. This was "exactly one import: the app-wide tone
+    // vocabulary". The slice added the second: `databaseAnswered`, the answered-versus-lost rule
+    // that lib/reservation and lib/template already reach across for. It is IMPORTED rather than
+    // restated on purpose — a second copy is how two screens come to disagree about what a
+    // dropped socket means. The count is still pinned, so a third import needs a reason.
     const imports = (w.match(/^import [\s\S]*?from "([^"]+)";/gm) ?? []).join("\n");
     expect(imports).toContain('from "../ui/saveOutcome"');
-    expect(count(imports, "from \""), "one import, and it is the shared vocabulary").toBe(1);
+    expect(imports).toContain('from "../quote/convertOutcome"');
+    expect(count(imports, "from \""), "two imports, both shared rules").toBe(2);
+    expect(w, "and the rule itself is not restated here").not.toMatch(/function databaseAnswered/);
   });
 
   it("the partner union did not become a second copy of the settings one", () => {
@@ -865,10 +916,17 @@ describe("MINOR-1 — the brand select reports a STORED FACT, so a refused pick 
 const BARE_GATE = 'if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };';
 
 /** Every write reachable from the detail screen that answers with the union, and the file it
- *  lives in. `savePartnerPaxTiers` is gated too but still throws — pinned separately below. */
+ *  lives in.
+ *
+ *  HISTORICAL PIN, WIDENED — A-008 PARTNER-01. This list had SIX entries and a note saying
+ *  `savePartnerPaxTiers` "is gated too but still throws — pinned separately below". It returns
+ *  now, so it joins the list and is held to the same three rules as its siblings: the gate is the
+ *  bare shared predicate, it is the first thing after the context, and nothing is read or written
+ *  before it. */
 const GATED_RETURNING: readonly (readonly [string, readonly string[]])[] = [
   ["updatePartner", ACTIONS], ["savePartnerGeography", ACTIONS], ["requestCity", ACTIONS],
   ["addContact", ACTIONS], ["setContactActive", ACTIONS], ["setPartnerDefaultBrand", BRANDS],
+  ["savePartnerPaxTiers", ACTIONS],
 ];
 
 describe("MINOR-2 — the gate EXPRESSION is pinned, not merely counted", () => {
@@ -926,11 +984,19 @@ describe("MINOR-2 — the gate EXPRESSION is pinned, not merely counted", () => 
     expect(a).toContain("credit_limit: canSeePartnerPaymentTerms(role) ? (input.creditLimit ?? null) : null,");
   });
 
-  it("the pax-tier gate is bare as well — it throws, but it asks the same question", () => {
+  it("the pax-tier gate asks the same question, and now ANSWERS it the same way too", () => {
+    // HISTORICAL PIN, INVERTED — A-008 PARTNER-01. This was "it throws, but it asks the same
+    // question". It no longer throws, so it is in GATED_RETURNING above and covered by all three
+    // rules there. What stays here is the claim that matters most about a permission change:
+    // the QUESTION did not move. Same predicate, same roles, same position.
     const body = actionBody(code(...ACTIONS), "savePartnerPaxTiers");
-    expect(body).toContain("if (!canUsePartnerCatalogue(role))");
+    expect(body).toContain(BARE_GATE);
     expect(body, "no second condition may be bolted onto it").not.toMatch(/canUsePartnerCatalogue\(role\)\s*&&/);
     expect(body, "…nor an alternative").not.toMatch(/canUsePartnerCatalogue\(role\)\s*\|\|/);
+    // The 0067 guard is the DATABASE's half of the same rule, and this slice did not touch it.
+    // Its condition is still matched by NAME, never inferred from a SQLSTATE.
+    expect(code("lib", "partner", "writeOutcome.ts"))
+      .toContain('export const PARTNER_PAX_TIERS_FORBIDDEN_TOKEN = "PARTNER_PAX_TIERS_FORBIDDEN";');
   });
 
   it("EXECUTED: the predicate itself still admits exactly two roles", () => {
@@ -941,93 +1007,153 @@ describe("MINOR-2 — the gate EXPRESSION is pinned, not merely counted", () => 
   });
 });
 
-/* ─────────── MINOR-3 — the pax-tier refusals are MARKED, so the red branch is alive ─────────── */
+/* ─────────── MINOR-3, SUPERSEDED BY A-008 PARTNER-01 ─────────────────────────────────────────
+ *
+ * MINOR-3's diagnosis was right and its transport was not. It marked the two pax-tier refusals
+ * with `refuse()` so the card's red branch would stop being dead code — but a marker rides inside
+ * a THROWN message, and a production build replaces that message with generic page text plus a
+ * digest. The marker never arrived in production, so both decisions still classified as
+ * "unconfirmed" and were painted amber: "this may already be saved, go and check", said over a
+ * role gate that runs before any database call.
+ *
+ * PARTNER-01 replaced the throw with a returned decision. The two RULES survive unchanged and are
+ * re-aimed here at where their sentences live now. */
 
-/** The two sentences `savePartnerPaxTiers` authors when it DECIDES against a write. */
-const PAX_ROLE_REFUSAL = "Partner default tiers are managed by Admin or the office-tree Master only.";
-const PAX_OFFICE_REFUSAL = "You may only manage default tiers for partners inside your office tree.";
-/** The two it throws that are NOT decisions, and must stay unmarked. */
+/** The refusal the APPLICATION gate authors. Derived from the shared subject rather than written
+ *  out, so the partner card and the quotation builder cannot spell one rule two ways. */
+const PAX_ROLE_REFUSAL =
+  `Only ${PARTNER_WRITE_SUBJECTS.savePaxTiers.who} may change ${PARTNER_WRITE_SUBJECTS.savePaxTiers.what}. Nothing was changed.`;
+/** The refusal the 0067 COLUMN GUARD authors, carried as a `reason` — because the sentence above
+ *  would tell a Master that only a Master may do the thing they were just refused. */
+const PAX_OFFICE_REFUSAL = PARTNER_PAX_TIERS_OTHER_OFFICE;
+/** The sentence PARTNER-WRITE-01 threw for a zero-row answer. Gone from the action — the shape it
+ *  described is still amber, but it no longer travels as words. */
 const PAX_NOT_FOUND = "Partner not found or not permitted.";
 
-/** The partner card's pax-tier boundary adapter, modelled: same classification, same two branches. */
-const paxOutcome = (e: unknown): { tone: string; text: string } =>
-  classifySaveError(e) === "refused"
-    ? { text: refusalMessage(e), tone: "err" }
-    : partnerUnconfirmedMessage(PARTNER_WRITE_SUBJECTS.savePaxTiers);
+/** The partner card's pax-tier path, modelled: whatever came back in, one message out. */
+const paxOutcome = (v: unknown): ReturnType<typeof partnerWriteScreenMessage> =>
+  partnerWriteScreenMessage(v, PARTNER_WRITE_SUBJECTS.savePaxTiers);
 
-describe("MINOR-3 — an authored pax-tier refusal renders RED, not amber", () => {
-  it("both authored refusals are wrapped in refuse(), and the driver's sentence is not", () => {
-    const body = actionBody(code(...ACTIONS), "savePartnerPaxTiers");
-    expect(body).toContain(`throw new Error(refuse("${PAX_ROLE_REFUSAL}"));`);
-    expect(body).toContain(`throw new Error(refuse("${PAX_OFFICE_REFUSAL}"));`);
-    expect(count(body, "refuse("), "exactly the two decisions").toBe(2);
-    // A driver error is NOT a decision — marking it would print Postgres in red.
-    expect(body).toContain("throw new Error(error.message);");
-    expect(body, "the driver's sentence must never be marked").not.toContain("refuse(error.message)");
-    // …and a zero-row answer stays unmarked on purpose (documented in the action).
-    expect(body).toContain(`if (!data?.length) throw new Error("${PAX_NOT_FOUND}");`);
-    expect(body, "…deliberately not marked").not.toContain(`refuse("${PAX_NOT_FOUND}")`);
-    expect(code(...ACTIONS)).toContain('import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";');
+describe("A-008 PARTNER-01 — an authored pax-tier refusal renders RED, and actually arrives", () => {
+  it("HISTORICAL, INVERTED — neither refusal is thrown or marked any more; both are RETURNED", () => {
+    // A-008 PARTNER-01. MINOR-3's marking was correct about WHICH two sentences are decisions and
+    // wrong about how they travel. `refuse()` writes a marker into a THROWN message, and a
+    // production build replaces that whole message with generic page text plus a digest — so the
+    // marker never reached either browser and both decisions classified as "unconfirmed". The
+    // sentences are the same rules; the transport is not.
+    const a = code(...ACTIONS);
+    const body = actionBody(a, "savePartnerPaxTiers");
+    expect(body, "the role gate returns its decision").toContain('if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };');
+    expect(body, "…and so does the 0067 office-tree condition")
+      .toContain("const decided = classifyPaxTiersWriteError(error);");
+    expect(body).toContain("if (decided) return decided;");
+    expect(count(body, "refuse("), "no marker is constructed on this path any more").toBe(0);
+    // The driver's own sentence never travelled and still does not.
+    expect(body, "a driver message is never rethrown").not.toContain("throw new Error(error.message);");
+    expect(a, "…and the whole file has stopped importing the marker")
+      .not.toContain('import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";');
+    expect(a).toContain('import { isDatabaseInternalMessage } from "@/lib/ui/saveOutcome";');
+    expect(a, "no partner action constructs a marker at all").not.toContain("KARVEN_REFUSED");
+    // …and the zero-row answer is still amber, still a throw, still unmarked. PRESERVED on
+    // purpose: PARTNER-WRITE-01 chose "we do not know" over "not found" for this shape, and a
+    // transport slice does not get to change what an operator is told.
+    expect(body).toContain("if (!data?.length) throw new Error(PAX_TIERS_LOST_ANSWER);");
+    expect(a, "the sentence nobody reads is authored once, not inline twice")
+      .toContain("const PAX_TIERS_LOST_ANSWER =");
+    expect(count(body, "throw new Error(PAX_TIERS_LOST_ANSWER);"), "the lost answer and the zero-row answer").toBe(2);
   });
 
-  it("the signature is UNCHANGED — QuoteClient still depends on the throwing contract", () => {
-    expect(declaredReturns(code(...ACTIONS)).savePartnerPaxTiers).toBe("Promise<void>");
+  it("HISTORICAL, INVERTED — the signature CHANGED, and the quotation builder changed with it", () => {
+    // A-008 PARTNER-01. MINOR-3 pinned `Promise<void>` precisely because the builder could not be
+    // touched. It is touched now, in the same commit, which is the only safe way to move a shared
+    // contract.
+    expect(declaredReturns(code(...ACTIONS)).savePartnerPaxTiers).toBe("Promise<PartnerWriteResult>");
     const q = code("app", "quote", "QuoteClient.tsx");
-    expect(q).toContain("await savePartnerPaxTiers(partnerId, structuredClone(tiers));");
+    expect(q, "the answer is no longer discarded").not.toMatch(/^\s*await savePartnerPaxTiers\(/m);
+    expect(q).toContain("const res = await savePartnerPaxTiers(partnerId, structuredClone(tiers));");
+    expect(q, "the marker classification is gone from this handler")
+      .not.toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
+    expect(q, "…and so is the tone that followed it").not.toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+    // The builder still owns its OWN amber sentence — the partner screen's would send the reader
+    // to reload the wrong page.
+    expect(q).toContain("setPartnerTiersMsg(UNCONFIRMED_PARTNER_TIERS);");
+    expect(count(q, "setPartnerTiersMsg(UNCONFIRMED_PARTNER_TIERS);"), "the unrecognised shape and the rejection").toBe(2);
+    // …and the two save handlers it sits beside still classify THEIR throws, because those are
+    // browser-side re-throws that cross no boundary. Untouched by this slice.
     expect(q).toContain('const refused = classifySaveError(e) === "refused";');
-    expect(q, "the quotation screen's handler shape is untouched")
-      .toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
-    expect(q).toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+    expect(count(q, 'const refused = classifySaveError(e) === "refused";'), "quotation save and template save").toBe(2);
   });
 
-  it("EXECUTED: classifySaveError now answers 'refused' for BOTH authored sentences", () => {
-    for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL]) {
-      const thrown = new Error(refuse(sentence));
-      expect(classifySaveError(thrown), sentence.slice(0, 30)).toBe("refused");
-      expect(refusalMessage(thrown), "…and the operator reads the sentence itself").toBe(sentence);
-      assertClean(refusalMessage(thrown), sentence.slice(0, 20));
-    }
-    // NON-VACUITY: without the marker — the state before this addendum — both classified as
-    // "unconfirmed", which is why the card's red branch was dead code.
-    for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL])
-      expect(classifySaveError(new Error(sentence)), "unmarked is not a refusal").toBe("unconfirmed");
+  it("EXECUTED: both authored refusals render RED, each in its own words", () => {
+    const role = paxOutcome({ kind: "not_permitted" });
+    expect(role.tone).toBe("err");
+    expect(role.text).toBe(PAX_ROLE_REFUSAL);
+    assertClean(role.text, "pax role refusal");
+    const office = paxOutcome({ kind: "not_permitted", reason: PARTNER_PAX_TIERS_OTHER_OFFICE });
+    expect(office.tone).toBe("err");
+    expect(office.text).toBe(PAX_OFFICE_REFUSAL);
+    expect(office.text, "the office-tree reason is NOT the generic role sentence").not.toBe(role.text);
+    expect(office.text, "…and it does not tell a Master that only a Master may do this")
+      .not.toContain(PARTNER_WRITE_SUBJECTS.savePaxTiers.who);
+    assertClean(office.text, "pax office refusal");
+    // Both say the thing an operator most needs to hear about a refusal.
+    for (const m of [role.text, office.text]) expect(m).toContain("Nothing was changed.");
   });
 
-  it("EXECUTED: the partner card paints those two RED, and everything else amber", () => {
+  it("EXECUTED: and unlike the MARKED THROW, a returned decision survives the boundary", () => {
+    // NON-VACUITY, and the whole argument of A-008 in six lines. Marking worked in development
+    // and only there: production replaces the thrown sentence with something like this, and the
+    // marker goes with it.
+    const masked = new Error("An error occurred in the Server Components render. (digest: 3391002)");
+    expect(classifySaveError(masked), "the marker did not survive the trip").toBe("unconfirmed");
     for (const sentence of [PAX_ROLE_REFUSAL, PAX_OFFICE_REFUSAL]) {
-      const shown = paxOutcome(new Error(refuse(sentence)));
-      expect(shown.tone, sentence.slice(0, 30)).toBe("err");
-      expect(shown.text).toBe(sentence);
+      expect(classifySaveError(new Error(refuse(sentence))), "…it only ever survived in dev").toBe("refused");
+      expect(refusalMessage(new Error(refuse(sentence)))).toBe(sentence);
+      expect(classifySaveError(new Error(sentence)), "unmarked was never a refusal").toBe("unconfirmed");
     }
-    // Everything that is NOT a decision stays amber and says nothing about the database.
-    for (const lost of [
+    // A RETURNED value is ordinary serialized data. Next does not rewrite it, so the decision
+    // arrives whole — which is why the two above are now reached by kind, not by string.
+    expect(paxOutcome({ kind: "not_permitted" }).tone).toBe("err");
+    expect(paxOutcome({ kind: "not_permitted", reason: PARTNER_PAX_TIERS_OTHER_OFFICE }).tone).toBe("err");
+  });
+
+  it("EXECUTED: everything that is NOT a decision is still amber, and says nothing technical", () => {
+    for (const unrecognised of [
+      undefined, null, "boom", 7, {}, [], [{ kind: "saved" }],
+      { kind: "nope" }, { kind: "invalid" }, { kind: "noted" },
+      { kind: "not_permitted", reason: "   " }, { kind: "saved", note: "" },
+      // What a REJECTION used to carry, now that nothing reads a thrown message at all.
       new Error(PAX_NOT_FOUND),
       new Error('new row violates row-level security policy for table "partner"'),
       new Error("Application error: a server-side exception has occurred (digest: 9911002)"),
-      new Error(""), "boom", undefined, null,
     ]) {
-      const shown = paxOutcome(lost);
-      expect(shown.tone, String(lost)).toBe("warn");
+      const shown = paxOutcome(unrecognised);
+      expect(shown.tone, String(unrecognised)).toBe("warn");
       expect(shown).toEqual(partnerUnconfirmedMessage(PARTNER_WRITE_SUBJECTS.savePaxTiers));
       assertClean(shown.text, "pax amber");
     }
   });
 
-  it("EXECUTED: a marked sentence that is secretly driver text still cannot be printed", () => {
-    // `refuse()` marks whatever it is given. If a future edit marked a Postgres sentence, the
-    // browser-side reader replaces it — the marker decides the TONE, never the words.
-    const poisoned = new Error(refuse('permission denied for table "partner"'));
-    expect(classifySaveError(poisoned)).toBe("refused");
-    const shown = paxOutcome(poisoned);
-    expect(shown.tone).toBe("err");
-    expect(shown.text).toBe(DB_REFUSAL_TEXT);
-    assertClean(shown.text, "poisoned refusal");
+  it("EXECUTED: a decision whose sentence is secretly driver text still cannot be printed", () => {
+    // The union carries authored sentences by contract. `authoredOnly` is the last line of
+    // defence for the day a future action relays `error.message` into one of them.
+    const poisonedReason = paxOutcome({ kind: "not_permitted", reason: 'permission denied for table "partner"' });
+    expect(poisonedReason.tone).toBe("err");
+    expect(poisonedReason.text, "the reason falls back to the subject sentence").toBe(PAX_ROLE_REFUSAL);
+    assertClean(poisonedReason.text, "poisoned reason");
+    const poisonedInvalid = paxOutcome({
+      kind: "invalid", message: 'new row violates row-level security policy for table "partner"',
+    });
+    expect(poisonedInvalid.tone).toBe("err");
+    expect(poisonedInvalid.text).toBe(`${DB_REFUSAL_TEXT} Nothing was changed.`);
+    assertClean(poisonedInvalid.text, "poisoned invalid");
   });
 
-  it("the card's red branch is the one modelled here, character for character", () => {
+  it("the card's branches are the ones modelled here, character for character", () => {
     const c = code(...CLIENT);
-    expect(c).toContain('classifySaveError(e) === "refused"');
-    expect(c).toContain("? { text: refusalMessage(e), tone: \"err\" }");
-    expect(c).toContain(": partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));");
+    expect(c).toContain("const answer = partnerWriteScreenMessage(await savePartnerPaxTiers(props.partnerId, next), SUBJECT_PAX_TIERS);");
+    expect(c).toContain('if (answer.tone !== "ok") { setMsg(answer); return; }');
+    expect(c).toContain("setMsg(partnerSavedMessage(SUBJECT_PAX_TIERS, done));");
+    expect(c).toContain("setMsg(partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));");
   });
 });
