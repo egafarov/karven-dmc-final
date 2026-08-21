@@ -406,8 +406,17 @@ describe("§4b — the action itself never returns, logs or echoes the password"
   it("the screen never renders the typed password, and clears it only on a confirmed save", () => {
     const c = code(...CLIENT);
     // Both boxes are real password inputs — the value is not on screen to be shoulder-read.
-    expect(count(c, 'type="password"'), "two masked fields").toBe(2);
-    expect(count(c, 'autoComplete="new-password"'), "and neither offers to remember it").toBe(2);
+    // TEAM-PASS-01 RESTATED — these counts were 2 while the reset panel held the only masked
+    // fields on the screen. The Create-user password box has since been masked too, so the
+    // screen now has THREE. Counting is still the right shape of claim — it is what catches a
+    // fourth, unmasked-then-masked box appearing without anybody deciding to add one — but this
+    // test can no longer speak for the create field, which is pinned by name in
+    // createUserPasswordMaskTeamPass01.test.tsx. What it still proves is the RESET pair.
+    expect(count(c, 'type="password"'), "the reset pair plus the create box").toBe(3);
+    expect(count(c, 'autoComplete="new-password"'), "and none of them offers to remember it").toBe(3);
+    expect(c, "the reset pair specifically is still masked")
+      .toContain('<input type="password" autoComplete="new-password" value={pw.a}');
+    expect(c).toContain('<input type="password" autoComplete="new-password" value={pw.b}');
     expect(c).toContain("run(TEAM_WRITE_SUBJECTS.setPassword, () => setUserPassword(u.id, pw.a, pw.b), () => setPw({ a: \"\", b: \"\" }))");
     // Cleared through `after`, which only a confirmed save reaches.
     expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
