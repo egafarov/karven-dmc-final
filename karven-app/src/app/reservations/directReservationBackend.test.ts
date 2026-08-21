@@ -195,10 +195,12 @@ describe("service-line actions — atomic RPCs only", () => {
 describe("cost-line protection — a linked cost row cannot be hard-deleted", () => {
   it("deleteCostLine refuses when a service line owns the row", () => {
     expect(costActions).toContain('.from("reservation_service_line").select("id").eq("cost_line_id", id)');
-    expect(costActions).toContain("cancel the service line instead");
+    // A-008 MONEY-01 RESTATED — the sentence lives in lib/reservation/costWriteOutcome now; the
+    // refusal it names is still raised from here, and that is what this test is about.
+    expect(costActions).toContain('return deny("NOT_PERMITTED", LINKED_SERVICE_LINE);');
   });
   it("the guard runs ONLY for direct reservations — quote deletions issue zero extra queries", () => {
-    expect(costActions).toContain("const { direct } = await assertCanEditMoney(");
+    expect(costActions).toContain("const { direct } = money;");
     expect(costActions).toMatch(/if \(direct\) \{\s*\n\s*const \{ data: linked/);
     expect(costActions).toContain('select("start_date, status, quotation_id")');
   });

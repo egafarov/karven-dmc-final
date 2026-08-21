@@ -1,0 +1,167 @@
+// A-008 MONEY-01 — the cost-sheet's refusal vocabulary, and the rule that decides which refusal.
+//
+// WHY THIS FILE EXISTS AT ALL. Two separate reasons, and the second is the one that pays.
+//
+// 1. TRANSPORT. `saveResult.ts` established it: a DECIDED refusal must travel as a RETURN VALUE.
+//    A sentence thrown from a server action is replaced by Next in a production build with a
+//    generic message plus a digest, so the `KARVEN_REFUSED:` marker never survives, every decided
+//    refusal classifies `unconfirmed`, and the money screen paints it AMBER. Amber says "this MAY
+//    already be on the record — go and check", which over a permission check that ran before any
+//    insert is a false statement about money. costActions.ts was one of the modules that file
+//    named as still carrying the defect. This is that slice.
+//
+// 2. EXECUTABILITY. The load-bearing rule of CC-26 — that a driver error with a SQLSTATE is a
+//    DECISION and one without is a LOST ANSWER — lived inside a `"use server"` module, where no
+//    test can call it. It could only ever be matched as a string. It is a rule about money and it
+//    now lives here, where the tests CALL it.
+//
+// WHAT DELIBERATELY STILL THROWS, in the action rather than here: a lost answer. A driver error
+// with no code means the write may or may not have landed, and "we do not know" is not a decision.
+// Those keep throwing UNMARKED and keep reading amber, which is already the correct default for
+// them — masking is harmless precisely there.
+
+// Relative, not `@/`: this module is imported DIRECTLY by tests, and the alias does not resolve
+// under vitest. Same reason `teamWriteOutcome.ts` next door does it this way.
+import {
+  isDatabaseInternalMessage, safeDatabaseMessage, DB_REFUSAL_TEXT,
+} from "../ui/saveOutcome";
+import { type SaveResult, type SaveRefusalCode } from "../ui/saveResult";
+
+/** A refusal, narrowed out of the shared result so the helpers below can be typed honestly.
+ *  It is the SAME shape `saveResult.ts` defines — narrowed, not redefined — so a `CostRefusal`
+ *  is assignable to `SaveResult<T>` for any T and every converted action can simply return it. */
+export type CostRefusal = Extract<SaveResult<unknown>, { ok: false }>;
+
+/** Build one. The shared `refused()` is declared `SaveResult<never>`, whose ok-true arm is
+ *  uninhabitable in practice but is not eliminated by the compiler, so a guard that returns it
+ *  cannot be narrowed by its caller. This constructs the refusal arm directly and types it as
+ *  such — one line, so that `if (!x.ok) return x;` type-checks at every call site. */
+export function deny(code: SaveRefusalCode, message: string): CostRefusal {
+  return { ok: false, code, message };
+}
+
+/** The shape a driver hands back. Deliberately structural: `postgrest-js` returns an object, not
+ *  an Error, and this module must judge it without importing the driver. */
+export interface DriverError { message?: string | null; code?: string | null }
+
+/* ── THE AUTHORED SENTENCES ───────────────────────────────────────────────────────────────────
+ * Carried over WORD FOR WORD from costActions.ts. Every one was written against a real operator
+ * failure and several record a specific lesson; this slice changes how they travel, not what they
+ * say. Naming them here is what lets a test assert the exact sentence an operator will read. */
+
+/** RLS filtered the row out, or it is not there. Said the same way by five call sites on purpose:
+ *  an operator who sees two wordings for one condition concludes there are two conditions. */
+export const COST_NOT_FOUND = "Not found or not permitted.";
+
+/** Names the SAME three roles the on-screen lock banner names, and says what to do. The banner
+ *  used to list only Master and Admin while phase.PRIVILEGED has included finance all along — a
+ *  Supervisor read it and escalated abroad instead of asking the Finance colleague next door. */
+export const TOUR_STARTED_MONEY =
+  "The tour has started — only Finance, Master or Admin can change prices and costs now. Ask one of them to make this change.";
+
+/** Must not name a control that does not exist. Neither Add form on this screen carries a note
+ *  field, so "fill the note" sent the operator hunting for a box that is not there and then
+ *  pressing Add again. Two short sentences, no subordinate clauses: this is the hardest sentence
+ *  on the screen for a second-language reader. */
+export const ARCHIVED_ADJUSTMENT =
+  "This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment.";
+
+export const CORRECTION_REASON_REQUIRED =
+  "The tour has started — a correction reason is required (it is recorded in the audit log).";
+
+/** Same verb and same WHERE as the tooltip on the disabled ✕ in ReservationDetailClient — two
+ *  wordings for one rule is how an operator concludes they are two different rules. */
+export const LINKED_SERVICE_LINE =
+  "This cost line is owned by a service line — go to the Services panel above and cancel the service line instead.";
+
+/** The sentence for the LOST-ANSWER throw. Deliberately NOT `DB_REFUSAL_TEXT`, which opens with
+ *  "Nothing was written." — the exact promise this module exists to stop making, and the one claim
+ *  that is false precisely here. The browser substitutes its own amber sentence and never prints
+ *  this; the Error OBJECT must still not carry a false claim, because the next thing to read it
+ *  would reproduce the original duplicate-row bug verbatim. */
+export const COST_LOST_ANSWER =
+  "KARVEN did not get an answer from the database. This change may or may not have been saved — reload the page and check before trying again.";
+
+/** When `actionContext` refuses but says nothing an operator can use. */
+export const CONTEXT_REFUSED_FALLBACK =
+  "KARVEN could not confirm who you are signed in as. Sign in again and reopen this reservation.";
+
+/** Every sentence this module can put in front of an operator. */
+export const COST_REFUSAL_MESSAGES: readonly string[] = [
+  COST_NOT_FOUND, TOUR_STARTED_MONEY, ARCHIVED_ADJUSTMENT, CORRECTION_REASON_REQUIRED,
+  LINKED_SERVICE_LINE, CONTEXT_REFUSED_FALLBACK, DB_REFUSAL_TEXT,
+] as const;
+
+/* ── THE DISCRIMINATOR ────────────────────────────────────────────────────────────────────────
+ * The load-bearing rule, moved out of `"use server"` so it can be CALLED.
+ *
+ * supabase-js does not throw on transport failure — `shouldThrowOnError` is false by default, so
+ * postgrest-js RETURNS a dropped socket, an aborted request or a non-JSON 5xx from the gateway in
+ * the very same `error` field a constraint violation arrives in. Writes are never auto-retried, so
+ * the write MAY ALREADY HAVE COMMITTED when one of those appears. Treating every `error` as a
+ * refusal would promise "nothing was written" on exactly the failure amber was built for, and the
+ * operator, told to try again, would add a second cost line.
+ *
+ * The discriminator is the CODE. A real Postgres/PostgREST decision always carries one (23505,
+ * 42501, P0001, PGRST116…); the transport paths above carry none. */
+
+/** The codes under which KARVEN raises its OWN operator sentences — READ OUT OF THE MIGRATIONS,
+ *  not assumed, and there are two:
+ *    P0001  a bare `raise exception` — 0039's correction-reason and not-found sentences;
+ *    23514  `raise … using errcode = 'check_violation'` — how 0037's ARCHIVED FINANCIAL LOCK and
+ *           0073's service-line guards chose to raise.
+ *  Allowing only P0001 (the first version of this) silenced 0037 entirely: Finance correcting a
+ *  cost on an archived reservation was told "check the values and try again" — a loop no value
+ *  change can leave — instead of the one instruction that works. Trust the migrations, not the
+ *  shape they were expected to have.
+ *
+ *  The TEXT is deny-by-default underneath: a genuine CHECK violation still carries
+ *  'violates check constraint' / 'relation "', both of which safeDatabaseMessage redacts. A
+ *  message ALLOW-list could only ever name the leaks somebody already thought of — `numeric field
+ *  overflow` and `canceling statement due to statement timeout` are both reachable from this
+ *  screen and neither is in DB_INTERNAL_SIGNS. */
+export const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
+
+/** Our own raised sentence if the code says it is one, otherwise the neutral refusal text. Total:
+ *  a missing code, a missing message and a leaky message all land on `DB_REFUSAL_TEXT`. */
+export function authoredOrNeutral(err: DriverError | null | undefined): string {
+  return AUTHORED_DB_CODES.has(String(err?.code ?? ""))
+    ? safeDatabaseMessage(err?.message)
+    : DB_REFUSAL_TEXT;
+}
+
+/** Did the database DECIDE, or did we simply never hear back?
+ *
+ *  Returns a refusal when a SQLSTATE came back — the transaction rolled back, "nothing was
+ *  written" is true, and retrying after a correction is safe. Returns `null` when there is no
+ *  code, and null is the important half: it is the caller's instruction to THROW an unmarked
+ *  lost-answer error so the screen says amber. A classifier that answers for every input is not a
+ *  classifier, and here it would be a classifier that invents duplicate money rows. */
+export function classifyWriteError(err: DriverError | null | undefined): CostRefusal | null {
+  return String(err?.code ?? "")
+    ? deny("WRITE_REFUSED", authoredOrNeutral(err))
+    : null;
+}
+
+/** A read that runs BEFORE any write on the same path. Its failure means the write was never
+ *  attempted, so "nothing was written" is unconditionally true and it is ALWAYS a refusal — code
+ *  or no code. Routing these through the discriminator above told the operator a delete "may
+ *  already be gone" when the DELETE had never been issued, and an insert "may already be on the
+ *  reservation" when nothing had been inserted. On a money screen a false maybe is not harmless. */
+export function classifyPreCheckError(err: DriverError | null | undefined): CostRefusal {
+  return deny("READ_FAILED", authoredOrNeutral(err));
+}
+
+/** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
+ *  nothing, so its sentence is a decision and must reach the screen as one. Read here on the
+ *  SERVER, where the throw crosses no boundary and the words are still intact — and sanitised, so
+ *  that an unexpected failure inside the context builder cannot smuggle driver text onto a money
+ *  screen under the authority of a red refusal. */
+export function contextRefusalText(err: unknown): string {
+  // Only an Error is trusted to carry an authored sentence — `actionContext` throws nothing else.
+  // Stringifying whatever turns up would let `0`, `null` or an object become a red refusal that
+  // says "0" on a money screen.
+  if (!(err instanceof Error)) return CONTEXT_REFUSED_FALLBACK;
+  const text = err.message.trim();
+  return !text || isDatabaseInternalMessage(text) ? CONTEXT_REFUSED_FALLBACK : text;
+}

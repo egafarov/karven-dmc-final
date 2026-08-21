@@ -22,8 +22,16 @@ import {
   REFUSAL_MARKER, DB_REFUSAL_TEXT, classifySaveError, refusalMessage, isDatabaseInternalMessage,
 } from "../../lib/ui/saveOutcome";
 
+// A-008 MONEY-01 — the discriminator and the sentences moved to a PURE module, so several pins
+// below stopped being string matches and became calls. Both are imported: the source, for the
+// claims that are genuinely about how the code is written, and the functions, for the rest.
+import {
+  AUTHORED_DB_CODES, authoredOrNeutral, classifyWriteError, COST_LOST_ANSWER,
+} from "../../lib/reservation/costWriteOutcome";
+
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
 const actions = read("app", "reservations", "costActions.ts");
+const outcome = read("lib", "reservation", "costWriteOutcome.ts");
 const ui = read("app", "reservations", "[id]", "ReservationDetailClient.tsx");
 
 /** Pull an exported string constant out of the client source rather than importing it.
@@ -73,22 +81,49 @@ function allIndexes(hay: string, needle: string): number[] {
 
 describe("CC-26 · server first — refusals are MARKED, database text is sanitised", () => {
   it("imports the three-tone vocabulary rather than restating it", () => {
-    expect(actions).toContain('import { refuse, asRefusal, safeDatabaseMessage, DB_REFUSAL_TEXT } from "@/lib/ui/saveOutcome";');
+    // A-008 MONEY-01 RESTATED — the sanitiser and the neutral sentence are consumed by the PURE
+    // module now, so costActions imports only the two marker helpers its remaining throw needs.
+    // The claim is unchanged: this file restates no vocabulary of its own.
+    expect(actions).toContain('import { refuse, asRefusal } from "@/lib/ui/saveOutcome";');
+    expect(outcome, "relative, because the tests import it directly").toContain('} from "../ui/saveOutcome";');
+    expect(outcome).toContain("safeDatabaseMessage");
     expect(actions).not.toContain("KARVEN_REFUSED");
+    // The pure module NAMES the marker in its header, explaining why a thrown one does not
+    // survive production — that is prose about the defect, not a restatement of the vocabulary.
+    // What matters is that it never CONSTRUCTS one, so the check is on code, not on text.
+    expect(outcome.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ""), "…and never builds one")
+      .not.toContain("KARVEN_REFUSED");
   });
 
   it("actionContext refusals are marked at the call site, not at their definition", () => {
     expect(actions).toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
+    // A-008 MONEY-01 RESTATED — the six converted actions no longer THROW their context refusal;
+    // they RETURN it through `moneyContext`, which reads the same sentence on the SERVER (where it
+    // is still intact, having crossed no boundary) and hands it back as data. `saveContext` stays
+    // for `createDefaultCostLines`, the one money action this slice did not convert. The claim is
+    // unchanged: every money action refuses a missing context, and none of them invents one.
+    expect(actions).toContain("async function moneyContext(): Promise<{ ok: true; ctx: Ctx } | CostRefusal> {");
+    expect(actions).toContain('catch (e) { return deny("NOT_PERMITTED", contextRefusalText(e)); }');
     for (const fn of MONEY_ACTIONS)
-      expect(body(actions, fn), `${fn} must obtain its context through saveContext`).toContain("await saveContext()");
+      expect(body(actions, fn), `${fn} must obtain its context through a gate`)
+        .toMatch(/await saveContext\(\)|await moneyContext\(\)/);
   });
 
   it("a DATABASE error is only a refusal when it carries a CODE — the whole point of dbFailure", () => {
     // supabase-js returns a dropped socket / aborted request / non-JSON 5xx in the SAME `error`
     // field as a constraint violation, and never retries writes. Marking those as refusals would
     // promise "nothing was written" on the one failure that may well have committed.
-    expect(actions).toContain("function dbFailure(err: { message?: string | null; code?: string | null } | null | undefined): Error {");
-    expect(actions).toContain("return code ? new Error(refuse(authoredOrNeutral(err))) : new Error(LOST_ANSWER_TEXT);");
+    // A-008 MONEY-01 RESTATED — the rule is EXECUTED now, not matched. `dbFailure` survives as the
+    // throwing wrapper `createDefaultCostLines` still needs, and it delegates, so there is exactly
+    // one copy of the discriminator in the repo.
+    expect(actions).toContain("function dbFailure(err: DriverError | null | undefined): Error {");
+    expect(actions).toContain("return decided ? new Error(refuse(decided.message)) : lostAnswer();");
+    // CALLED: a code is a decision, no code is a lost answer. This is what the string used to say.
+    expect(classifyWriteError({ code: "23505", message: "duplicate key" })?.ok).toBe(false);
+    expect(classifyWriteError({ code: "P0001", message: "Reservation is archived." }))
+      .toEqual({ ok: false, code: "WRITE_REFUSED", message: "Reservation is archived." });
+    for (const lost of [{ message: "TypeError: fetch failed" }, { message: "", code: "" }, {}, null, undefined])
+      expect(classifyWriteError(lost), JSON.stringify(lost)).toBe(null);
     // and the comment must NOT re-assert the old, false rollback guarantee
     expect(actions).not.toContain("An RPC error means the transaction ROLLED BACK");
   });
@@ -98,9 +133,10 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // reads it today (the browser substitutes its own amber sentence), but an Error carrying the
     // one claim this module exists to avoid is a loaded gun: the next log line, error boundary or
     // caller that prints `e.message` reproduces the original duplicate-money bug exactly.
-    const m = actions.match(/const LOST_ANSWER_TEXT =\s*\n?\s*"([^"]+)"/);
-    expect(m, "LOST_ANSWER_TEXT must exist as a literal").toBeTruthy();
-    const text = m![1];
+    // A-008 MONEY-01 RESTATED — the constant moved to the pure module and is now IMPORTED here
+    // rather than scraped out of the source, which is a stronger form of the same claim.
+    const text = COST_LOST_ANSWER;
+    expect(outcome, "…and it is still a literal in one place").toContain("export const COST_LOST_ANSWER =");
     expect(text).not.toContain("Nothing was written");
     expect(text.toLowerCase()).toContain("may or may not");
     expect(DB_REFUSAL_TEXT, "…and DB_REFUSAL_TEXT is still the one that DOES promise it")
@@ -115,8 +151,13 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // `using errcode = 'check_violation'` → 23514; only 0039 raises bare P0001. An earlier version
     // allowed P0001 alone and so replaced 0037's "add an adjustment/correction entry instead of
     // editing" with "check the values and try again" — a loop no value change can leave.
-    expect(actions).toContain('const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);');
-    expect(actions).toContain("AUTHORED_DB_CODES.has(String(err?.code ?? \"\")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
+    // A-008 MONEY-01 RESTATED — asserted where the rule lives, and then EXECUTED.
+    expect(outcome).toContain('export const AUTHORED_DB_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);');
+    expect([...AUTHORED_DB_CODES].sort()).toEqual(["23514", "P0001"]);
+    expect(authoredOrNeutral({ code: "P0001", message: "Correction reason required." })).toBe("Correction reason required.");
+    expect(authoredOrNeutral({ code: "23514", message: "Reservation is archived." })).toBe("Reservation is archived.");
+    expect(authoredOrNeutral({ code: "42501", message: "permission denied for table x" })).toBe(DB_REFUSAL_TEXT);
+    expect(authoredOrNeutral({ code: "P0001", message: 'relation "reservation_cost" does not exist' })).toBe(DB_REFUSAL_TEXT);
     const m0037 = readFileSync(join(process.cwd(), "supabase", "migrations", "0037_archived_financial_lock.sql"), "utf8");
     expect(m0037, "0037 must still raise as check_violation — if it changes, the allow-list must too")
       .toContain("using errcode = 'check_violation'");
@@ -130,23 +171,37 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // Routing these through dbFailure told the operator a delete "may already be gone" when the
     // DELETE had never been issued, and an insert "may already be on the reservation" when nothing
     // had been inserted. A false maybe on a money screen is not a harmless one.
-    expect(actions).toContain("const preCheckFailure = (err: { message?: string | null; code?: string | null } | null | undefined): Error =>");
-    expect(actions).toContain("new Error(refuse(authoredOrNeutral(err)));");
+    // A-008 MONEY-01 RESTATED — the signature now names the shared `DriverError`, and the rule the
+    // wrapper applies moved to the pure module so a test can CALL it. The wrapper itself stays
+    // because `createDefaultCostLines` still throws.
+    expect(actions).toContain("const preCheckFailure = (err: DriverError | null | undefined): Error =>");
+    expect(actions).toContain("new Error(refuse(classifyPreCheckError(err).message));");
     // every read that runs before a write on its path
     // FIVE: createDefaultCostLines has two (the reservation read AND the idempotency probe),
     // plus addCostLine, deleteCostLine and addCommission.
-    expect(allIndexes(actions, "throw preCheckFailure(").length, "every pre-check read must use it").toBe(5);
+    // A-008 MONEY-01 RESTATED — 5 → 2 thrown + 3 returned. The count is the point and it is kept:
+    // FIVE pre-check reads are judged, every one of them as an unconditional refusal, and only the
+    // transport differs between the converted actions and the one still throwing.
+    expect(allIndexes(actions, "throw preCheckFailure(").length, "the unconverted action").toBe(2);
+    expect(allIndexes(actions, "return classifyPreCheckError(").length, "the converted ones").toBe(3);
     expect(body(actions, "deleteCostLine"), "the linked-service-line probe runs before the delete")
-      .toContain("if (el) throw preCheckFailure(el);");
+      .toContain("if (el) return classifyPreCheckError(el);");
   });
 
   it("NO cost/commission path throws a bare or raw-database error any more", () => {
     for (const fn of MONEY_ACTIONS) {
       const b = body(actions, fn);
-      const throws = b.match(/throw (?:new Error\([^)]*|dbFailure\([^)]*\)|preCheckFailure\([^)]*\))/g) ?? [];
-      expect(throws.length, `${fn} should still refuse things`).toBeGreaterThan(0);
+      // A-008 MONEY-01 RESTATED — every money action must still REFUSE, but the six converted ones
+      // now do it by RETURNING. So the claim splits in two, and both halves are stronger than the
+      // one they replace: a refusal must exist by one route or the other, and whatever a converted
+      // action still throws must be the LOST ANSWER and nothing else. A returned refusal needs no
+      // marker at all, which is the whole reason this slice exists.
+      const throws = b.match(/throw (?:new Error\([^)]*|dbFailure\([^)]*\)|preCheckFailure\([^)]*\)|lostAnswer\(\))/g) ?? [];
+      const returns = b.match(/return (?:deny\([^)]*\)|classifyPreCheckError\([^)]*\)|gate|money|adjustment|decided)\s*;/g) ?? [];
+      expect(throws.length + returns.length, `${fn} should still refuse things`).toBeGreaterThan(0);
       for (const t of throws)
-        expect(t, `${fn} has an unmarked throw: ${t}`).toMatch(/refuse\(|dbFailure\(|preCheckFailure\(/);
+        expect(t, `${fn} has an unmarked throw that is not the lost answer: ${t}`)
+          .toMatch(/refuse\(|dbFailure\(|preCheckFailure\(|lostAnswer\(\)/);
       // no path hands a driver message straight to the browser, under ANY variable name
       expect(b, `${fn} must not surface a raw driver message`).not.toMatch(/throw new Error\(\s*\w+\.message\s*\)/);
       // …and no path re-wraps a raw driver message either
@@ -157,18 +212,26 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
   it("the two SHARED guards are marked too — they are the phase gate and the archive rule", () => {
     // These are module-private, so the per-export scan above cannot see them. Unmark either and the
     // money gate or the archived-adjustment rule silently turns amber "may have completed".
-    expect(actions).toContain('throw new Error(refuse("Not found or not permitted."));');
+    // A-008 MONEY-01 RESTATED — returned, not thrown, and the sentence is now a named constant so
+    // the five sites that say it cannot drift apart. Same words, same condition.
+    expect(actions).toContain('return deny("NOT_PERMITTED", COST_NOT_FOUND);');
+    expect(actions, "the thrown form is gone from the converted paths")
+      .not.toContain('throw new Error(refuse("Not found or not permitted."));');
     // Names the SAME three roles as the on-screen lock banner, and says what to do. The banner
     // listed only Master/Admin while phase.PRIVILEGED has always included finance.
-    expect(actions).toContain('throw new Error(refuse("The tour has started — only Finance, Master or Admin can change prices and costs now. Ask one of them to make this change."));');
+    expect(actions).toContain('return deny("NOT_PERMITTED", TOUR_STARTED_MONEY);');
     expect(ui, "the lock banner must name the same three roles as the refusal")
       .toContain("Only <b>Finance</b>, <b>Master</b> or <b>Admin</b> can edit them now.");
     // The sentence must never name a control the screen does not have: neither Add form carries a
     // note field, so the old "(fill the note)" sent the operator hunting for a box that is not there.
     expect(actions).not.toContain("(fill the note)");
     // …and it must not tell a role to ask ITSELF: the guard fires for every role, Finance included.
-    expect(actions).toContain('throw new Error(refuse("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment."));');
-    expect(actions).toContain('throw new Error(refuse("The tour has started — a correction reason is required (it is recorded in the audit log)."));');
+    // A-008 MONEY-01 RESTATED — returned, and the sentence itself is asserted in the pure module.
+    expect(actions).toContain('? deny("INVALID_INPUT", ARCHIVED_ADJUSTMENT)');
+    expect(actions, "and the condition it guards is unchanged")
+      .toContain('return status === "archived" && !(reason && reason.trim())');
+    expect(outcome).toContain("This reservation is archived. Money can only be changed here with a written reason, and this form cannot record one — ask your Master or Admin to enter the adjustment.");
+    expect(actions).toContain('return deny("INVALID_INPUT", CORRECTION_REASON_REQUIRED);');
   });
 
   it("the idempotency probe on the cost-sheet draft FAILS CLOSED", () => {
@@ -207,14 +270,16 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     expect(actions).toContain("if (!canEditMoney(role, r.status as string, r.start_date as string | null, today))");
     // same verb and same WHERE as the tooltip on the disabled ✕ — two wordings for one rule is how
     // an operator concludes they are two different rules
-    expect(actions).toContain("This cost line is owned by a service line — go to the Services panel above and cancel the service line instead.");
-    expect(actions).toContain("const { direct } = await assertCanEditMoney(");
+    // A-008 MONEY-01 RESTATED — the sentence moved to the pure module (asserted verbatim there and
+    // in the MONEY-01 file); what this test still owns is that deleteCostLine refuses on it.
+    expect(actions).toContain('return deny("NOT_PERMITTED", LINKED_SERVICE_LINE);');
+    expect(actions).toContain("const { direct } = money;");
     expect(actions).toContain('supabase.rpc("correct_reservation_cost"');
     expect(actions).toContain('supabase.rpc("correct_reservation_commission"');
     expect(actions).toContain("p_reason: reason.trim().slice(0, 500)");
     expect(actions).toContain('return started && status !== "archived";');
     // zero-row (RLS-filtered) checks survive on every non-RPC mutation
-    expect(allIndexes(actions, 'if (!data?.length) throw new Error(refuse("Not found or not permitted."));').length)
+    expect(allIndexes(actions, 'if (!data?.length) return deny("NOT_PERMITTED", COST_NOT_FOUND);').length)
       .toBe(4);
     for (const forbidden of ["service_role", "serviceRole", "createAdminClient", "SUPABASE_SERVICE"])
       expect(actions.includes(forbidden), `${forbidden} must never appear here`).toBe(false);
@@ -502,7 +567,7 @@ describe("CC-26 · what the operator actually reads", () => {
       expect(isDatabaseInternalMessage(uncatalogued), `${uncatalogued} is NOT in the sign list`).toBe(false);
     }
     // …which is exactly why the sanitiser is only consulted for the two AUTHORED codes
-    expect(actions).toContain("AUTHORED_DB_CODES.has(String(err?.code ?? \"\")) ? safeDatabaseMessage(err?.message) : DB_REFUSAL_TEXT;");
+    expect(outcome).toContain('AUTHORED_DB_CODES.has(String(err?.code ?? ""))');
   });
 
   it("our OWN raised sentences survive — they say what to fix", () => {

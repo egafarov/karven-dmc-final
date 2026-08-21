@@ -247,8 +247,12 @@ describe("the lost answer still throws unmarked, and still lands amber", () => {
 describe("the two call sites re-throw the decision in the BROWSER", () => {
   it("both do it, and with the marker-applying helper", () => {
     const u = U();
+    // A-008 MONEY-01 RESTATED — 2 → 10. Transport fix 1 converted two call sites; MONEY-01 added
+    // the eight cost-and-commission ones. The claim this test owns is unchanged and now covers all
+    // of them: every returned refusal is re-thrown in the BROWSER, with the marker-applying helper,
+    // and nobody hand-rolls the marker. The count is what notices a ninth arriving unreviewed.
     expect((u.match(/if \(!res\.ok\) throw asRefusal\(res\.message\);/g) ?? []).length,
-      "exactly the two call sites in scope").toBe(2);
+      "transport fix 1's two, plus MONEY-01's eight").toBe(10);
     expect(u, "imported from the marker module, not hand-rolled").toContain("import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from \"@/lib/ui/saveOutcome\";");
   });
 
@@ -304,19 +308,39 @@ describe("this slice touched nothing it was not asked to", () => {
   });
 
   it("KNOWN AND DELIBERATE: the other thrown-marker modules are NOT converted here", () => {
-    // These three have the SAME transport defect — 39 more thrown-marker sites — and each gets its
-    // own focused slice. Pinned so that widening this PR is a decision someone has to make on
-    // purpose, in this file, rather than a diff that quietly grew. Delete a line here only when
-    // that module is genuinely converted.
+    // These had the SAME transport defect and each gets its own focused slice. Pinned so that
+    // widening a PR is a decision someone has to make on purpose, in this file, rather than a diff
+    // that quietly grew. This list said "delete a line only when that module is genuinely
+    // converted" — A-008 MONEY-01 did exactly that for costActions, so its line is gone from here
+    // and the inverted claim sits in the test below. TWO remain.
     for (const f of [
       "app/reservations/serviceLineActions.ts",
-      "app/reservations/costActions.ts",
       "app/quote/actions.ts",
     ]) {
       const src = code(RAW(f));
       expect(src, `${f} was converted without updating this pin`).toMatch(/\brefuse\(|asRefusal/);
       expect(src, `${f} should not have adopted saveResult in this PR`).not.toContain("saveResult");
     }
+  });
+
+  it("A-008 MONEY-01 INVERTED — costActions HAS been converted, and this records it", () => {
+    // The line above used to name costActions.ts. The money slice converted its six cost and
+    // commission mutations, so the old claim is false and is replaced by its opposite rather than
+    // quietly dropped: the module now carries the result type, and its six exported mutations
+    // ANSWER. What it still throws is the lost answer, which must never become a return.
+    const src = code(RAW("app/reservations/costActions.ts"));
+    expect(src, "it adopted the shared result type").toContain('from "@/lib/ui/saveResult"');
+    for (const fn of ["addCostLine", "updateCostLine", "deleteCostLine",
+      "addCommission", "updateCommission", "deleteCommission"]) {
+      const decl = src.indexOf(`export async function ${fn}(`);
+      expect(decl, `${fn} exists`).toBeGreaterThan(-1);
+      expect(src.slice(decl, src.indexOf("{", decl) + 1), `${fn} answers`)
+        .toContain("): Promise<SaveResult> {");
+    }
+    // `refuse` survives for the ONE action this slice did not convert — and only for it.
+    expect(src, "createDefaultCostLines still throws, so the marker is still needed")
+      .toMatch(/\brefuse\(/);
+    expect(src, "…and the lost answer is still a throw").toContain("throw lostAnswer();");
   });
 
   it("voidReservationPayment keeps its own tone — it is idempotent and out of scope", () => {
