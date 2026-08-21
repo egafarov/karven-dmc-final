@@ -10,7 +10,8 @@
 //   §1 the CREATE field specifically is masked and asks for no saved credential
 //   §2 the two RESET fields are untouched, and the three are told apart by NAME, not by counting
 //   §3 the typed value is not rendered, echoed or carried anywhere
-//   §4 creation semantics are unchanged — same state, handler, action, and six-character floor
+//   §4 creation semantics — INVERTED by TEAM-PASS-02, which converged this path onto the
+//      shared eight-character rule; what survives is that the action and its gate are untouched
 //   §5 neither permission boundary moved: Admin-only maintenance, Master keeps the old controls
 //
 // The screen is a client component (hooks), so it is pinned as SOURCE. Imports are relative:
@@ -81,8 +82,10 @@ describe("§1 — the Create-user password box", () => {
     // This is what would have caught the original defect, and what will catch the next one.
     const inputs = c.split("<input").slice(1).map((s) => "<input" + s.slice(0, s.indexOf(">") + 1));
     expect(inputs.length, "non-vacuity: the screen has inputs").toBeGreaterThan(4);
-    const passwordish = inputs.filter((t) => /value=\{(f\.password|pw\.[ab])\}/.test(t));
-    expect(passwordish.length, "three: the create box and the reset pair").toBe(3);
+    // TEAM-PASS-02 RESTATED — `f.confirm` joined the family, so the sweep is four now. The
+    // claim is unchanged in kind: whatever the set is, every member of it must be masked.
+    const passwordish = inputs.filter((t) => /value=\{(f\.password|f\.confirm|pw\.[ab])\}/.test(t));
+    expect(passwordish.length, "four: the create pair and the reset pair").toBe(4);
     for (const t of passwordish) {
       expect(t.includes('type="password"'), `unmasked password input: ${t.slice(0, 90)}`).toBe(true);
       expect(t.includes('autoComplete="new-password"'), `no new-password hint: ${t.slice(0, 90)}`).toBe(true);
@@ -120,12 +123,14 @@ describe("§2 — PR #162's reset fields still are what they were", () => {
 /* ─────────── §3 THE TYPED VALUE GOES NOWHERE ─────────── */
 
 describe("§3 — the create password is not rendered, echoed or carried", () => {
-  it("`f.password` is read in exactly the two places that must read it", () => {
+  it("`f.password` is read in exactly the three places that must read it", () => {
     const c = code(...CLIENT);
-    // The masked input's value, and the Create button's enabled test. The change handler writes
-    // it through the spread (`...f, password:`), and after that the value travels to the server
-    // inside `f` and is never named again.
-    expect(count(c, "f.password"), "the masked value binding and the disabled test").toBe(2);
+    // TEAM-PASS-02 RESTATED — three now, not two: the masked input's value, the Create button's
+    // enabled test, and the shared rule the handler asks before calling. The change handler
+    // writes it through the spread (`...f, password:`), and after that the value travels to the
+    // server inside `f` and is never named again. A FOURTH would be a new place it can go.
+    expect(count(c, "f.password"), "the value binding, the disabled test, and the rule").toBe(3);
+    expect(c).toContain("const checked = checkNewPassword(f.password, f.confirm);");
     expect(c).toContain("onChange={(e) => setF({ ...f, password: e.target.value })}");
     expect(c).toContain("disabled={busy || !f.email || !f.password}");
   });
@@ -146,7 +151,9 @@ describe("§3 — the create password is not rendered, echoed or carried", () =>
 
   it("the create form is cleared after a confirmed create, and the action logs nothing", () => {
     const c = code(...CLIENT);
-    expect(c).toContain('await createUser(f); setF({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
+    // TEAM-PASS-02 RESTATED — the clear now empties `confirm` too, and still only after the
+    // await resolves.
+    expect(c).toContain('await createUser(f); setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
     for (const sink of ["console.", "logger", "Sentry", "captureException"])
       expect(`actions.ts uses ${sink}: ${code(...ACTIONS).includes(sink)}`).toBe(`actions.ts uses ${sink}: false`);
   });
@@ -155,23 +162,32 @@ describe("§3 — the create password is not rendered, echoed or carried", () =>
 /* ─────────── §4 CREATION SEMANTICS ARE UNCHANGED ─────────── */
 
 describe("§4 — this slice changed how the box LOOKS, and nothing about what it DOES", () => {
-  it("the create action, its arguments and its six-character floor are byte-for-byte what they were", () => {
+  it("TEAM-PASS-02 INVERTED — the create action now shares the reset rule instead of keeping its own", () => {
+    // WHAT THIS TEST USED TO SAY: that `createUser` kept its own six-character floor and its own
+    // sentence, and that TEAM-PASS-01 had not quietly raised it. That was correct for TEAM-PASS-01,
+    // whose whole point was to change how the box LOOKS and nothing about what it DOES.
+    //
+    // TEAM-PASS-02 is the slice the owner authorised to change what it does. The two paths are
+    // converged, so the assumption is dead and the pin is inverted, not deleted — what survives
+    // is the part that still matters: the action, its gate and its creation call are untouched.
     const a = code(...ACTIONS);
     expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<void> {");
     expect(a).toContain("const ctx = await requireAdmin();");
-    expect(a).toContain("if (!input.password || input.password.length < 6)");
-    expect(a).toContain('refuse("Password must be at least 6 characters.")');
     expect(a).toContain("email_confirm: true");
-    // NOT raised to 8 in this slice. The reset rule is the stricter one and stays separate;
-    // moving this floor would change creation semantics, which this slice may not do.
-    expect(a, "the create floor was not quietly raised").not.toContain("input.password.length < 8");
-    expect(PASSWORD_MIN_LEN, "the reset floor is still the stricter, separate one").toBe(8);
+    expect(a, "the private floor is gone").not.toContain("input.password.length < 6");
+    expect(a, "…and so is its private sentence").not.toContain('refuse("Password must be at least 6 characters.")');
+    expect(a, "one rule, asked by both credential paths")
+      .toContain("const checked = checkNewPassword(input.password, input.confirm);");
+    expect(PASSWORD_MIN_LEN, "and the floor it enforces is eight, for both").toBe(8);
   });
 
   it("the rest of the create form is untouched — same fields, same state, same button", () => {
     const c = code(...CLIENT);
-    expect(c).toContain('const [f, setF] = useState({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
-    expect(c).toContain("const create = () => wrap(TEAM_WRITE_SUBJECTS.createUser,");
+    // TEAM-PASS-02 RESTATED — `confirm` joined the form state and the handler grew a guard
+    // clause. Every NON-password field is still exactly what it was, which is what this pin
+    // was protecting.
+    expect(c).toContain('const [f, setF] = useState({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
+    expect(c).toContain("void wrap(TEAM_WRITE_SUBJECTS.createUser,");
     for (const field of ["value={f.email}", "value={f.fullName}", "value={f.role}", "value={f.officeId}"])
       expect(c, `${field} is unchanged`).toContain(field);
     // The three siblings are NOT credentials and were deliberately not masked with it.

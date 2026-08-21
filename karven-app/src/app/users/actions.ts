@@ -12,6 +12,9 @@ import { refuse } from "@/lib/ui/saveOutcome";
 import {
   type TeamWriteResult, parseDisplayName, checkNewPassword, canMaintainUser,
 } from "@/lib/users/teamWriteOutcome";
+// TEAM-PASS-02 — `checkNewPassword` is now asked by BOTH credential paths on this screen:
+// setUserPassword (reset an existing account) and createUser (invent one for a new account).
+// One rule, one home, two callers — so the two can no longer drift to different floors.
 
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
 
@@ -40,14 +43,21 @@ async function maintenanceContext(): Promise<{ ok: true; ctx: Awaited<ReturnType
   return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };
 }
 
-export interface CreateUserInput { email: string; password: string; fullName?: string; role: string; officeId: string }
+export interface CreateUserInput { email: string; password: string; confirm: string; fullName?: string; role: string; officeId: string }
 export async function createUser(input: CreateUserInput): Promise<void> {
   const ctx = await requireAdmin();
-  // TEAM-UX-01 — the SIX-character floor here is UNCHANGED on purpose. It is `createUser`'s
-  // existing semantics, and this slice may not alter them; the new reset action applies the
-  // stricter eight-character rule to passwords set FOR somebody else.
+  // TEAM-PASS-02 — CONVERGED. The six-character floor and the single unconfirmed box that used
+  // to live here are gone. A password invented FOR SOMEBODY ELSE is the same kind of thing
+  // whether the account is new or existing, so this path now asks the SAME pure rule the reset
+  // panel asks — `checkNewPassword` in lib/users/teamWriteOutcome — instead of restating a
+  // weaker one of its own. Both fields are required, they must match, and the floor is eight.
+  //
+  // The screen checks this too, before it ever calls, so a typo costs no round trip. This copy
+  // is the one that actually holds: an action can be called without the screen, and a rule that
+  // lives only in a browser is not a rule.
   if (!input.email?.trim()) throw new Error(refuse("Email is required."));
-  if (!input.password || input.password.length < 6) throw new Error(refuse("Password must be at least 6 characters."));
+  const checked = checkNewPassword(input.password, input.confirm);
+  if (!checked.ok) throw new Error(refuse(checked.message));
   if (!ROLES.includes(input.role)) throw new Error(refuse("Invalid role."));
   const admin = createAdminClient();
   const { data: off } = await admin.from("office").select("id").eq("id", input.officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
