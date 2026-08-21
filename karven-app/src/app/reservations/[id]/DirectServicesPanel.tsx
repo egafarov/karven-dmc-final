@@ -23,7 +23,12 @@ import {
   COST_CURRENCIES, type ServiceLineDraft,
 } from "@/lib/reservation/directUi";
 import { mealTbaDraft, typicalMealOptionLabel, type TypicalMealOption } from "@/lib/reservation/typicalMealTba";
-import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, safeDatabaseMessage, asRefusal, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";
+// A-008 MONEY-02 — the two service-line actions now RETURN their decided refusals instead of
+// throwing them (a thrown message is replaced by Next in production, marker and all). Nothing
+// below this line changes tone logic: the returned refusal is re-thrown HERE, in the browser,
+// where it crosses no boundary, so the existing three-state catch reads it exactly as before.
+import { isSaveResult } from "@/lib/ui/saveResult";
 
 /** W3-004-A — three tones for one box.
  *  red ⛔   = the server refused; nothing was written; fix it and press again.
@@ -282,13 +287,19 @@ export default function DirectServicesPanel(props: {
     const isNew = editingId === "";
     setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
     try {
-      await upsertServiceLine(props.reservationId, isNew ? null : editingId, {
+      const res = await upsertServiceLine(props.reservationId, isNew ? null : editingId, {
         name: d.name, category: d.category, supplierId: d.supplierId || null,
         serviceDate: d.serviceDate || null,
         sellBasis: d.sellBasis, sellQty: d.sellQty, sellUnitPrice: d.sellUnitPrice,
         costBasis: d.costBasis, costQty: d.costQty, costUnitPrice: d.costUnitPrice,
         costCurrency: d.costCurrency, note: d.note || undefined,
       });
+      // An answer we do not recognise is NOT a decision. `if (!res.ok)` alone would read
+      // `undefined.ok` and crash; `if (res.ok === false)` alone would read a malformed answer as
+      // SUCCESS and clear the editor over a write that may never have happened. Amber is the only
+      // honest thing to say about a shape we do not understand.
+      if (!isSaveResult(res)) throw new Error(UNCONFIRMED_SERVICE_LINE);
+      if (!res.ok) throw asRefusal(res.message);
       // optional convenience — reuses the existing extra-services action; failure here
       // must not fail the already-saved line, so it only reports.
       let catalogProblem: string | null = null;
@@ -347,7 +358,13 @@ export default function DirectServicesPanel(props: {
     // mis-targeted row. Naming it costs nothing and is the only place left to catch the mistake.
     if (!window.confirm(`Cancel the service line "${props.lines.find((x) => x.id === id)?.name ?? "this service"}"? It cannot be reactivated — its supplier cost row is cancelled with it.`)) return;
     setBusy(true); setMsg(null); setOk(null); setMsgErr(false); setMsgWarn(false);
-    try { await cancelServiceLine(props.reservationId, id); setOkVerify(false); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh(); }
+    try {
+      const res = await cancelServiceLine(props.reservationId, id);
+      // Same total guard as save(): an unrecognised answer is amber, never a green "cancelled".
+      if (!isSaveResult(res)) throw new Error(UNCONFIRMED_SERVICE_LINE);
+      if (!res.ok) throw asRefusal(res.message);
+      setOkVerify(false); setOk("Service cancelled — it is kept in the cancelled list below."); router.refresh();
+    }
     catch (e) {
       // Same three-state rule as save(): a cancel that was never confirmed may already have gone
       // through, and pressing cancel again on a line that is already cancelled is not harmless —

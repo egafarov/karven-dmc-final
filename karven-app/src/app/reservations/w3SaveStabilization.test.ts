@@ -29,19 +29,32 @@ describe("W3-004-A — the heavy revalidate is gone from the service-line write 
   });
 
   it("the RPC calls themselves are untouched — this slice changes no SQL contract", () => {
-    expect(lineActions).toContain('supabase.rpc("upsert_reservation_service_line", rpcParams(reservationId, id, input))');
+    // A-008 MONEY-02 RESTATED. `rpcParams` can now REFUSE (a zero per-person quantity, an unknown
+    // category, a partial update payload), so it hands back a checked result instead of throwing,
+    // and the call site spreads its params. Same RPC, same arguments, same builder — what changed
+    // is that the builder's refusal is a value the action returns rather than an exception.
+    expect(lineActions).toContain("const built = rpcParams(reservationId, id, input);");
+    expect(lineActions).toContain("if (!built.ok) return built;");
+    expect(lineActions).toContain('supabase.rpc("upsert_reservation_service_line", built.params)');
     expect(lineActions).toContain('supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId })');
   });
 
-  it("the actions still return identifiers only — no payload was widened", () => {
-    expect(lineActions).toContain("export async function upsertServiceLine(reservationId: string, id: string | null, input: ServiceLineInput): Promise<string>");
-    expect(lineActions).toContain("return data as string;");
-    expect(lineActions).toContain("export async function cancelServiceLine(reservationId: string, id: string): Promise<void>");
-    // No exported action returns an object. (`rpcParams` does — it builds the RPC argument list —
-    // but it is a private helper, not a payload that crosses to the browser.)
-    const exported = [...lineActions.matchAll(/export async function \w+\([^)]*\):\s*Promise<([^>]*)>/g)].map((m) => m[1].trim());
-    expect(exported).toEqual(["string", "void", "ServiceLineRow[]"]);
-    for (const t of exported) expect(t).not.toMatch(/\{/);
+  it("A-008 MONEY-02 INVERTED — the write actions now RETURN their outcome, and this records it", () => {
+    // The claim here used to be "the actions still return identifiers only — no payload was
+    // widened", and it was true when a refusal travelled as a throw. It is false now, on purpose:
+    // a thrown server-action message is replaced by Next in a production build with a generic
+    // sentence plus a digest, so the authored refusal never reached the operator and the panel
+    // painted every one of them amber. The old claim is replaced by its opposite rather than
+    // quietly dropped. What is still true — the payload carries no extra DATA — is asserted below.
+    expect(lineActions).toContain("export async function upsertServiceLine(");
+    expect(lineActions).toContain("): Promise<SaveResult<string>> {");
+    expect(lineActions).toContain("return saved(data as string);");
+    expect(lineActions).toContain("export async function cancelServiceLine(reservationId: string, id: string): Promise<SaveResult> {");
+    expect(lineActions).toContain("return saved(undefined);");
+    // the READ is untouched — it is not a save path and has no outcome to describe
+    expect(lineActions).toContain("export async function listServiceLines(reservationId: string): Promise<ServiceLineRow[]>");
+    // and the success payload is still the identifier alone: no row, no snapshot, no money echo
+    expect(lineActions).not.toMatch(/return saved\(\{/);
   });
 
   it("the client still refreshes, so the screen is not left stale", () => {
@@ -49,29 +62,41 @@ describe("W3-004-A — the heavy revalidate is gone from the service-line write 
   });
 });
 
-describe("W3-004-A — deliberate refusals are marked, lost answers are not", () => {
-  it("every guard in the service-line actions is marked as a refusal", () => {
-    // A guard that forgets the marker degrades to amber "may have landed" — safe, but it stops
-    // telling the operator what to fix. Count them: every throw in this file must be marked.
-    const throws = lineActions.match(/throw new Error\(/g) ?? [];
-    const marked = lineActions.match(/throw new Error\(refuse\(/g) ?? [];
-    // `listServiceLines` is a READ, not a save path, and keeps its own plain throw.
-    expect(throws.length - marked.length).toBe(1);
-    expect(marked.length).toBeGreaterThanOrEqual(9);
+describe("A-008 MONEY-02 — decided refusals are RETURNED, lost answers are thrown unmarked", () => {
+  it("INVERTED — no guard in the service-line actions throws a marked refusal any more", () => {
+    // The claim here used to be "every throw in this file must be marked". Marking was right and
+    // the transport was not: Next replaces a THROWN server-action message in production with a
+    // generic sentence plus a digest, so the marker never survived the trip and every guard the
+    // operator hit was painted amber — "this may already be on the record" over checks that ran
+    // before the RPC was called. The opposite is now asserted: nothing here is marked at all.
+    expect(lineActions).not.toMatch(/\brefuse\(/);
+    expect(lineActions).not.toContain("asRefusal");
+    // Exactly one plain throw remains — the READ in `listServiceLines`. The two lost-answer
+    // throws go through `lostAnswer()`, which builds its Error away from the throw site.
+    expect((lineActions.match(/throw new Error\(/g) ?? []).length).toBe(1);
+    expect((lineActions.match(/throw lostAnswer\(\);/g) ?? []).length).toBe(2);
+    // and every guard now RETURNS its decision
+    expect((lineActions.match(/return deny\(/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 
-  it("guards raised by SHARED code are marked too — at the call site, not at their definition", () => {
+  it("guards raised by SHARED code are decided at the call site, not at their definition", () => {
     // actionContext's "Not signed in." / "…no office assigned…" write nothing, so amber
-    // "the save may have completed" would be false AND would hide a fixable cause. Marking it
-    // where it is defined would put the marker in front of every other screen in the app.
-    expect(lineActions).toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
+    // "the save may have completed" would be false AND would hide a fixable cause. Reading it
+    // where it is defined would put this handling in front of every other screen in the app.
+    expect(lineActions).toContain("return { ok: true, ctx: await actionContext() };");
+    expect(lineActions).toContain('return deny("NOT_PERMITTED", contextRefusalText(e));');
     // both WRITE paths go through it; `listServiceLines` is a read and keeps the plain call
     expect((lineActions.match(/await saveContext\(\)/g) ?? []).length).toBe(2);
     expect((lineActions.match(/await actionContext\(\);/g) ?? []).length).toBe(1);
   });
 
-  it("an RPC error is a refusal — the transaction rolled back, nothing was written", () => {
-    expect(lineActions).toContain("if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));");
+  it("a CODED rpc error is a refusal; a CODELESS one is a lost answer, and they part here", () => {
+    // The load-bearing half of this slice. Before it, EVERY rpc error was a refusal claiming the
+    // transaction rolled back — including a dropped socket, which postgrest-js returns in the very
+    // same field and never retries. `upsert_reservation_service_line` writes a service line AND its
+    // supplier cost row, so a false "nothing was written" is an invitation to enter both twice.
+    expect((lineActions.match(/const decided = classifyServiceLineRpcError\(error\);/g) ?? []).length).toBe(2);
+    expect((lineActions.match(/if \(decided\) return decided;/g) ?? []).length).toBe(2);
     // and the raw message never goes out bare
     expect(lineActions).not.toContain("throw new Error(error.message)");
   });
@@ -81,7 +106,16 @@ describe("W3-004-A — the panel has three tones, not two", () => {
   it("carries a refusal tone and an unconfirmed tone as state, never sniffed from the text", () => {
     expect(panel).toContain("const [msgErr, setMsgErr] = useState(false);");
     expect(panel).toContain("const [msgWarn, setMsgWarn] = useState(false);");
-    expect(panel).toContain('import { classifySaveError, refusalMessage, safeDatabaseMessage, UNCONFIRMED_SERVICE_LINE, SAVED_BUT_VERIFY_LIST } from "@/lib/ui/saveOutcome";');
+    // A-008 MONEY-02 RESTATED — the import gained `asRefusal`, so pinning the whole line as one
+    // string now fails for a reason that has nothing to do with the guarantee. The guarantee is
+    // that the tone comes from the shared vocabulary rather than from sniffing the message text,
+    // so each member is named individually and the source of all of them is pinned once.
+    for (const named of ["classifySaveError", "refusalMessage", "safeDatabaseMessage",
+                         "UNCONFIRMED_SERVICE_LINE", "SAVED_BUT_VERIFY_LIST"])
+      expect(panel, `${named} must come from the shared outcome vocabulary`)
+        .toMatch(new RegExp(`import \\{[^}]*\\b${named}\\b[^}]*\\} from "@/lib/ui/saveOutcome";`));
+    // …and the tone is still never inferred from the words: no message-text matching in the panel
+    expect(panel).not.toMatch(/\.(startsWith|includes|indexOf)\(\s*["'`]KARVEN_REFUSED/);
   });
 
   it("a refusal is red and does NOT refresh; an unconfirmed save is amber and DOES", () => {
