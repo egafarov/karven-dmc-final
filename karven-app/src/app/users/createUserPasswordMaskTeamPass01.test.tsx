@@ -151,9 +151,12 @@ describe("§3 — the create password is not rendered, echoed or carried", () =>
 
   it("the create form is cleared after a confirmed create, and the action logs nothing", () => {
     const c = code(...CLIENT);
-    // TEAM-PASS-02 RESTATED — the clear now empties `confirm` too, and still only after the
-    // await resolves.
-    expect(c).toContain('await createUser(f); setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
+    // TEAM-PASS-02 RESTATED — the clear now empties `confirm` too.
+    // TEAM-WRITE-02 RESTATED AGAIN — and it is no longer a statement after an await; it is the
+    // `after` callback passed to `run`, which only a confirmed save reaches. Same guarantee,
+    // enforced by the shared wrapper instead of by statement order.
+    expect(c).toContain('() => setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }));');
+    expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
     for (const sink of ["console.", "logger", "Sentry", "captureException"])
       expect(`actions.ts uses ${sink}: ${code(...ACTIONS).includes(sink)}`).toBe(`actions.ts uses ${sink}: false`);
   });
@@ -171,8 +174,13 @@ describe("§4 — this slice changed how the box LOOKS, and nothing about what i
     // converged, so the assumption is dead and the pin is inverted, not deleted — what survives
     // is the part that still matters: the action, its gate and its creation call are untouched.
     const a = code(...ACTIONS);
-    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<void> {");
-    expect(a).toContain("const ctx = await requireAdmin();");
+    // TEAM-WRITE-02 RESTATED — the signature and the gate both moved when createUser began
+    // answering: `Promise<void>` became `Promise<TeamWriteResult>`, and `requireAdmin()` became
+    // its answering twin `teamContext()`. Same authority, said as a return. `requireAdmin()`
+    // itself survives untouched for the two actions that still throw.
+    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<TeamWriteResult> {");
+    expect(a).toContain("const gate = await teamContext();");
+    expect(a, "requireAdmin still exists for the throwing pair").toContain("const ctx = await requireAdmin();");
     expect(a).toContain("email_confirm: true");
     expect(a, "the private floor is gone").not.toContain("input.password.length < 6");
     expect(a, "…and so is its private sentence").not.toContain('refuse("Password must be at least 6 characters.")');
@@ -187,7 +195,12 @@ describe("§4 — this slice changed how the box LOOKS, and nothing about what i
     // clause. Every NON-password field is still exactly what it was, which is what this pin
     // was protecting.
     expect(c).toContain('const [f, setF] = useState({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
-    expect(c).toContain("void wrap(TEAM_WRITE_SUBJECTS.createUser,");
+    // TEAM-WRITE-02 RESTATED — `wrap` became `run`, because createUser answers now instead of
+    // throwing. Same subject, same one-argument call; a different wrapper because a different
+    // contract needs one.
+    expect(c).toContain("void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),");
+    expect(c, "the throwing wrapper is no longer used for creation")
+      .not.toContain("wrap(TEAM_WRITE_SUBJECTS.createUser,");
     for (const field of ["value={f.email}", "value={f.fullName}", "value={f.role}", "value={f.officeId}"])
       expect(c, `${field} is unchanged`).toContain(field);
     // The three siblings are NOT credentials and were deliberately not masked with it.
@@ -218,8 +231,11 @@ describe("§5 — the boundaries PR #162 set are exactly where it left them", ()
   it("a Master keeps every older Team control, and the create form was not gated either", () => {
     const a = code(...ACTIONS), c = code(...CLIENT);
     // The wide literal still lives in exactly one place: the older controls' guard.
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "only the older guard names Master").toBe(1);
+    // TEAM-WRITE-02 RESTATED — 1 → 2: createUser's answering twin joined the throwing guard.
+    // Both are the SAME wide authority; neither is the narrow maintenance gate.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
     expect(a).toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
+    expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
     for (const p of ["createUser", "setRoleOffice", "setActive"] as const)
       expect(TEAM_WRITE_SUBJECTS[p].who, p).toBe("an Admin or Master");
     // Still exactly two Admin-only guards inside a row, and none around the create section.
