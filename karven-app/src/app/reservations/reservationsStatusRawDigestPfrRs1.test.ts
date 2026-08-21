@@ -431,7 +431,11 @@ describe("§4 reservation behaviour is preserved", () => {
   });
 
   it("the partner catalogue lockdown is untouched by this slice", () => {
-    expect(A()).toContain("if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));");
+    // A-008 QUOTE-01 RESTATED — PCL-01's guard is unchanged: same predicate, same shared sentence,
+    // same position before any write on both save paths. Only the transport moved, because a THROWN
+    // refusal never reached the operator it was authored for.
+    expect(A()).toContain('if (input.partnerId && !canLinkPartner(role)) return deny("NOT_PERMITTED", PARTNER_LINK_DENIED);');
+    expect((A().match(/!canLinkPartner\(role\)/g) ?? []).length, "both save paths still ask").toBe(2);
   });
 
   it("nothing invisible was smuggled into the files this slice added", () => {

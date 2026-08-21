@@ -607,10 +607,16 @@ describe("PCL-01 §8 — free-text company authoring", () => {
   });
 
   it("both quotation save paths refuse a partner link from a locked-out role, before any write", () => {
+    // A-008 QUOTE-01 RESTATED — the guard is unchanged: same predicate, same sentence, same
+    // position before any insert. What changed is the transport, because a THROWN refusal is
+    // replaced by Next in a production build with generic text plus a digest, so PCL-01's authored
+    // sentence never actually reached the operator it was written for. It is RETURNED now.
     for (const fn of ["saveQuotation", "saveQuotationVersion"]) {
       const body = quoteActions.slice(at(quoteActions, `export async function ${fn}(`));
-      const guard = at(body, "if (input.partnerId && !canLinkPartner(role)) throw new Error(refuse(PARTNER_LINK_DENIED));");
+      const guard = at(body, 'if (input.partnerId && !canLinkPartner(role)) return deny("NOT_PERMITTED", PARTNER_LINK_DENIED);');
       expect(guard).toBeLessThan(at(body, ".insert({"));
+      // and the refusal really is the PCL-01 sentence, not a neutral stand-in
+      expect(quoteActions, "PCL-01's own sentence still travels").toContain("PARTNER_LINK_DENIED");
     }
   });
 

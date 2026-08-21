@@ -6,7 +6,9 @@ import PageHeader from "@/components/nav/PageHeader";
 import { useRouter } from "next/navigation";
 import { combineQuote, type Segment } from "@/lib/pricing/multi";
 import { sell as engineSell, type PricingInput } from "@/lib/pricing/engine";
-import { classifySaveError, refusalMessage, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";
+import { classifySaveError, refusalMessage, asRefusal, UNCONFIRMED_QUOTATION_SAVE } from "@/lib/ui/saveOutcome";
+// A-008 QUOTE-01 — see the note in onSave: the action answers, this screen re-throws locally.
+import { isSaveResult } from "@/lib/ui/saveResult";
 import { saveQuotation } from "../actions";
 import { inp } from "@/components/ui";
 
@@ -86,7 +88,14 @@ export default function MultiQuoteClient() {
         results: combined.tiers.map((t) => ({ pax: t.pax, note: `${t.pax}+1`, sell: t.totalUSD, sellLocal: t.totalLocal })),
         singleSupp: combined.singleSuppLocal,
       };
-      const id = await saveQuotation({ title: title || "Multi-country quote", market: "group", snapshot });
+      // A-008 QUOTE-01 — `saveQuotation` ANSWERS now. The refusal is re-thrown HERE, in the browser,
+      // where it crosses no boundary and the marker survives, so the catch below is unchanged. The
+      // total guard matters more on this screen than on the builder: an unrecognised answer read as
+      // success would navigate to a sales itinerary for a quotation that may not exist.
+      const res = await saveQuotation({ title: title || "Multi-country quote", market: "group", snapshot });
+      if (!isSaveResult(res)) throw new Error(UNCONFIRMED_QUOTATION_SAVE);
+      if (!res.ok) throw asRefusal(res.message);
+      const id = res.data;
       setMsg("Saved ✓");
       router.push(`/quotations/${id}/sales-itinerary`);
     } catch (e) {

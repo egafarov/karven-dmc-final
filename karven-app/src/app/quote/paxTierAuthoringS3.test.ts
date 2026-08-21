@@ -7,6 +7,9 @@ import { join } from "node:path";
 // PCL-01 — the catalogue role rule moved into a pure module, so this guard can now EXECUTE it
 // rather than pin the characters that used to spell it out inline.
 import { canUsePartnerCatalogue } from "../../lib/partner/catalogueAccess";
+// A-008 QUOTE-01 — the Finance authoring gate moved into a pure module for the same reason, so
+// LEG-010 is now executed over every role instead of matched as a string inside "use server".
+import { checkQuotationAuthor, QUOTATION_FINANCE_READ_ONLY } from "../../lib/quote/quotationSaveOutcome";
 
 const ALL_ROLES = ["admin", "master", "supervisor", "regular", "finance"] as const;
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
@@ -25,12 +28,22 @@ describe("S3 roles — server actions", () => {
     // W3-002-A wrapped the guard in `refuse(...)` so the builder can show a real refusal in red
     // and a save whose answer never came back in amber. The rule is untouched: Finance still
     // cannot author, both save paths still assert it, and the sentence is still the same.
-    expect(quoteActions).toContain('if (role === "finance") throw new Error(refuse("Finance is read-only for quotation authoring."))');
+    // A-008 QUOTE-01 RESTATED. The RULE is untouched — `finance` and only `finance` is refused, in
+    // the same sentence — but it is no longer expressed as a throw inside "use server", so a test
+    // no longer has to match the characters that spell it. It is EXECUTED instead, over every role,
+    // which is a strictly stronger check than the string pin it replaces.
+    expect(checkQuotationAuthor("finance"))
+      .toEqual({ ok: false, code: "NOT_PERMITTED", message: "Finance is read-only for quotation authoring." });
+    for (const role of ALL_ROLES.filter((r) => r !== "finance"))
+      expect(checkQuotationAuthor(role), `${role} may author`).toBeNull();
+    expect(QUOTATION_FINANCE_READ_ONLY, "and the sentence itself is unchanged")
+      .toBe("Finance is read-only for quotation authoring.");
     // W3-002-A moved the assertion into ONE shared preamble that both save paths must call, so
     // the invariant is now "asserted once, reached twice" instead of "written out twice". Pinned
     // on both halves: the guard is inside the preamble, and both save paths go through it.
-    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown) {");
-    expect(quoteActions).toContain("assertQuotationAuthor(ctx.role);");
+    expect(quoteActions).toContain("async function quotationSaveContext(snapshot: unknown): Promise<{ ok: true; ctx: QuoteCtx } | QuotationSaveRefusal> {");
+    expect(quoteActions).toContain("const author = checkQuotationAuthor(ctx.role);");
+    expect(quoteActions).toContain("if (author) return author;");
     expect(quoteActions.match(/await quotationSaveContext\(input\.snapshot\)/g)?.length).toBe(2);
     // and no save path may quietly bypass it
     expect(quoteActions).not.toMatch(/export async function saveQuotation(Version)?\([^)]*\)[^{]*\{\s*(\/\/[^\n]*\n\s*)*const \{[^}]*\} = await actionContext\(\)/);
