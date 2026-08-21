@@ -79,11 +79,16 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
    *
    *  It returns EARLY. Nothing is called, nothing is written, and — this is the part that
    *  matters — nothing is cleared, so the administrator corrects one box instead of retyping
-   *  four. The form is emptied only inside `wrap`'s callback, AFTER `createUser` has resolved. */
+   *  four. The form is emptied only by `run`'s `after`, which a confirmed save alone reaches. */
   const create = () => {
     const checked = checkNewPassword(f.password, f.confirm);
     if (!checked.ok) { setMsg({ text: checked.message, tone: "err" }); return; }
-    void wrap(TEAM_WRITE_SUBJECTS.createUser, async () => { await createUser(f); setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }); });
+    // TEAM-WRITE-02 — `run`, not `wrap`. `createUser` answers now, so its refusals arrive as
+    // outcomes to be shown in red rather than as rejections to be shrugged at in amber. The
+    // clear is threaded as `after`, which `run` calls ONLY when the tone is ok — so a duplicate
+    // email leaves every field exactly as typed, ready for one edit and another press.
+    void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),
+      () => setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }));
   };
 
   const openEdit = (u: UserRow) => { setEditing(u.id); setNameDraft(u.full_name ?? ""); setPw({ a: "", b: "" }); setMsg(null); };

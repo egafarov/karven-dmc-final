@@ -11,6 +11,7 @@ import { refuse } from "@/lib/ui/saveOutcome";
 // driver's text. See lib/users/teamWriteOutcome.ts for why the vocabulary lives there.
 import {
   type TeamWriteResult, parseDisplayName, checkNewPassword, canMaintainUser,
+  classifyCreateUserAuthError, EMAIL_REQUIRED, ROLE_INVALID, OFFICE_NOT_IN_TENANT,
 } from "@/lib/users/teamWriteOutcome";
 // TEAM-PASS-02 — `checkNewPassword` is now asked by BOTH credential paths on this screen:
 // setUserPassword (reset an existing account) and createUser (invent one for a new account).
@@ -18,13 +19,23 @@ import {
 
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
 
-/** The OLDER Team controls — create a user, change a role, change an office, block or restore a
- *  login. Admin and Master, exactly as it has always been. The addendum below narrowed the two
- *  NEW maintenance writes and deliberately left this untouched. */
+/** The OLDER Team controls — change a role, change an office, block or restore a login. Admin
+ *  and Master, exactly as it has always been, and still THROWING because those two actions keep
+ *  their contracts. `createUser` used to use this and now uses the answering twin below. */
 async function requireAdmin() {
   const ctx = await actionContext();
   if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));
   return ctx;
+}
+
+/** TEAM-WRITE-02 — the SAME authority as `requireAdmin()`, said as an ANSWER instead of a throw,
+ *  for the action that now answers. Admin and Master: `createUser` is an older Team control and
+ *  this slice widens and narrows nothing. It is deliberately NOT `maintenanceContext()`, which
+ *  is the narrower Admin-only gate for renaming and resetting an existing person. Two gates,
+ *  because there are genuinely two authorities on this screen — and each is written once. */
+async function teamContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {
+  const ctx = await actionContext();
+  return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };
 }
 
 /** TEAM-UX-01 ADDENDUM — the gate for USER MAINTENANCE: correcting a display name and setting a
@@ -44,36 +55,62 @@ async function maintenanceContext(): Promise<{ ok: true; ctx: Awaited<ReturnType
 }
 
 export interface CreateUserInput { email: string; password: string; confirm: string; fullName?: string; role: string; officeId: string }
-export async function createUser(input: CreateUserInput): Promise<void> {
-  const ctx = await requireAdmin();
-  // TEAM-PASS-02 — CONVERGED. The six-character floor and the single unconfirmed box that used
-  // to live here are gone. A password invented FOR SOMEBODY ELSE is the same kind of thing
-  // whether the account is new or existing, so this path now asks the SAME pure rule the reset
-  // panel asks — `checkNewPassword` in lib/users/teamWriteOutcome — instead of restating a
-  // weaker one of its own. Both fields are required, they must match, and the floor is eight.
-  //
-  // The screen checks this too, before it ever calls, so a typo costs no round trip. This copy
-  // is the one that actually holds: an action can be called without the screen, and a rule that
-  // lives only in a browser is not a rule.
-  if (!input.email?.trim()) throw new Error(refuse("Email is required."));
+/** TEAM-WRITE-02 — `createUser` ANSWERS now.
+ *
+ *  OBS-1 from the production smoke: creating a user whose email already exists showed the amber
+ *  "KARVEN could not confirm whether the team list changed". Two separate faults produced that.
+ *
+ *  The first is A-008, and it applied to EVERY refusal this action wrote. A sentence THROWN from
+ *  a server action does not survive a production build: Next replaces it with generic text and a
+ *  digest, which destroys the `KARVEN_REFUSED:` marker along with the words. So "Email is
+ *  required." and the rest were already arriving as unclassifiable rejections and rendering
+ *  amber. Marking a sentence you then throw is not a fix; RETURNING it is. Every decision this
+ *  action can make is therefore now a returned outcome.
+ *
+ *  The second is that a duplicate email was never classified at all — the driver's error went
+ *  straight to a throw. It is classified now, by CODE (see teamWriteOutcome), never by prose.
+ *
+ *  What still throws: only what we genuinely cannot name. A thrown, unmarked failure is the
+ *  screen's signal to say "we could not confirm", which for an unknown driver fault is the only
+ *  true thing to say. 200 is not success and amber is not a refusal — both halves matter. */
+export async function createUser(input: CreateUserInput): Promise<TeamWriteResult> {
+  const gate = await teamContext();
+  if (!gate.ok) return { kind: "not_permitted" };
+  const ctx = gate.ctx;
+  // TEAM-PASS-02 — CONVERGED. A password invented FOR SOMEBODY ELSE is the same kind of thing
+  // whether the account is new or existing, so this path asks the SAME pure rule the reset panel
+  // asks — `checkNewPassword` — instead of restating a weaker one of its own. The screen checks
+  // it too, before it ever calls, so a typo costs no round trip; this copy is the one that holds.
+  if (!input.email?.trim()) return { kind: "invalid", message: EMAIL_REQUIRED };
   const checked = checkNewPassword(input.password, input.confirm);
-  if (!checked.ok) throw new Error(refuse(checked.message));
-  if (!ROLES.includes(input.role)) throw new Error(refuse("Invalid role."));
+  if (!checked.ok) return { kind: "invalid", message: checked.message };
+  if (!ROLES.includes(input.role)) return { kind: "invalid", message: ROLE_INVALID };
   const admin = createAdminClient();
   const { data: off } = await admin.from("office").select("id").eq("id", input.officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
-  if (!off) throw new Error(refuse("Selected office is not in your tenant."));
+  if (!off) return { kind: "invalid", message: OFFICE_NOT_IN_TENANT };
   const { data, error } = await admin.auth.admin.createUser({
     email: input.email.trim(), password: input.password, email_confirm: true,
     user_metadata: { full_name: input.fullName ?? "" },
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Named if we can name it — today that is "the email is taken" — and otherwise left
+    // deliberately unnamed. `classifyCreateUserAuthError` returns null rather than guessing, and
+    // an unmarked throw is how this action says "I do not know what just happened".
+    const named = classifyCreateUserAuthError(error);
+    if (named) return named;
+    throw new Error(error.message);
+  }
   const uid = data.user.id;
   // the handle_new_user trigger creates a base profile; set tenant/role/office explicitly.
   const { error: pe } = await admin.from("profile").upsert({
     id: uid, tenant_id: ctx.tenantId, office_id: input.officeId, role: input.role, full_name: input.fullName ?? null,
   }, { onConflict: "id" });
+  // The account EXISTS by now. If the profile write fails the outcome is genuinely unknown to an
+  // administrator — half-created, not created, needs looking at — so it throws unmarked and the
+  // screen says so. Calling that `not_saved` would be a confident lie about a real account.
   if (pe) throw new Error(pe.message);
   revalidatePath("/users");
+  return { kind: "saved" };
 }
 
 /** P1-B1 — deactivate/reactivate via Supabase Auth ban (owner D2). Login is blocked

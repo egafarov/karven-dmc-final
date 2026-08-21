@@ -193,17 +193,32 @@ export const PASSWORD_REQUIRED =
   "Type the new password in both fields.";
 export const PASSWORD_MISMATCH =
   "The two passwords do not match. Type the same password in both fields.";
-/** Deliberately stricter than `createUser`'s existing six-character floor, which this slice does
- *  NOT touch: a password an administrator sets FOR somebody else is handed over out of band and
- *  tends to be reused, so it gets the higher bar. */
+/** TEAM-PASS-02 — the ONE floor, for both credential paths on this screen. A password an
+ *  administrator sets FOR somebody else is handed over out of band and tends to be reused, so it
+ *  gets the higher bar whether the account is new or existing. */
 export const PASSWORD_MIN_LEN = 8;
 export const PASSWORD_TOO_SHORT =
   "The new password must be at least 8 characters.";
+
+/* ── TEAM-WRITE-02: THE CREATE-USER SENTENCES ─────────────────────────────────────────────── */
+
+export const EMAIL_REQUIRED =
+  "An email address is required.";
+export const ROLE_INVALID =
+  "That is not a role KARVEN recognises.";
+export const OFFICE_NOT_IN_TENANT =
+  "That office is not one of yours.";
+/** OBS-1. A duplicate email is a DEFINITE outcome, not a lost one: GoTrue refused, no account was
+ *  created, and pressing Create again will refuse identically. Saying "we could not confirm" sent
+ *  an administrator to reload and hunt for a row that does not exist. */
+export const EMAIL_ALREADY_EXISTS =
+  "A user with this email already exists. Nothing was created.";
 
 /** Every sentence a Team action may author into an `invalid` result. */
 export const TEAM_INVALID_MESSAGES: readonly string[] = [
   NAME_REQUIRED, NAME_TOO_LONG,
   PASSWORD_REQUIRED, PASSWORD_MISMATCH, PASSWORD_TOO_SHORT,
+  EMAIL_REQUIRED, ROLE_INVALID, OFFICE_NOT_IN_TENANT, EMAIL_ALREADY_EXISTS,
 ] as const;
 
 /* ── THE PURE RULES, EXTRACTED SO THEY CAN BE EXECUTED ────────────────────────────────────────
@@ -230,4 +245,47 @@ export function checkNewPassword(password: unknown, confirm: unknown): { ok: tru
   if (a !== b) return { ok: false, message: PASSWORD_MISMATCH };
   if (a.length < PASSWORD_MIN_LEN) return { ok: false, message: PASSWORD_TOO_SHORT };
   return { ok: true };
+}
+
+/* ── TEAM-WRITE-02: CLASSIFYING WHAT THE AUTH DRIVER REFUSED ──────────────────────────────────
+ * OBS-1 from the production smoke: creating a user with an email that already exists showed the
+ * amber "KARVEN could not confirm whether the team list changed". That was false. GoTrue knew
+ * exactly what happened, no account was created, and pressing Create again would refuse the same
+ * way — so the honest answer is a red refusal naming the reason, not a shrug.
+ *
+ * HOW IT IS CLASSIFIED, AND WHY THIS IS NOT A FRAGILE STRING MATCH.
+ * `@supabase/auth-js` (2.108.x here) puts a machine-readable `code` on every `AuthApiError`, from
+ * a closed `ErrorCode` union that includes `email_exists` and `user_already_exists`. That is a
+ * contract, not prose: it does not change with the server's locale, its wording, or a copy edit.
+ * So the classifier reads ONLY the code.
+ *
+ * It deliberately does NOT sniff `error.message`. An English substring match would be a lie
+ * dressed as a feature: it would break silently the day the sentence is reworded, and — far
+ * worse — a loose pattern would start claiming "this email already exists" about failures that
+ * are nothing of the kind. A wrong red is more damaging than an honest amber.
+ *
+ * Anything without a recognised code is therefore NOT classified here. The caller keeps throwing
+ * it unmarked, and the screen says "we could not confirm" — which is exactly what it is. */
+
+/** The GoTrue codes that mean "that email is already taken". Both are in the shipped
+ *  `ErrorCode` union; `email_exists` is what admin-create returns, `user_already_exists` is the
+ *  neighbouring identity-level refusal, and both mean the same thing to an administrator. */
+export const EMAIL_TAKEN_CODES: readonly string[] = ["email_exists", "user_already_exists"] as const;
+
+/** Total: any shape, any missing field, any non-string code is simply `false`. */
+export function isEmailTakenCode(code: unknown): boolean {
+  return typeof code === "string" && EMAIL_TAKEN_CODES.includes(code);
+}
+
+/** What a failed `auth.admin.createUser` MEANS, when it means something we can name.
+ *
+ *  Returns `null` for everything else, and `null` is the important half of this function: it is
+ *  the caller's instruction to keep the failure unclassified so the screen stays amber. A
+ *  classifier that answers for every input is not a classifier, it is a guess. */
+export function classifyCreateUserAuthError(error: unknown): TeamWriteResult | null {
+  if (!error || typeof error !== "object") return null;
+  const code = (error as { code?: unknown }).code;
+  return isEmailTakenCode(code)
+    ? { kind: "invalid", message: EMAIL_ALREADY_EXISTS }
+    : null;
 }

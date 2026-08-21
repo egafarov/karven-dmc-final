@@ -167,13 +167,26 @@ describe("§2 — a non-administrator cannot make either action do anything", ()
     // counted the Admin-or-Master literal TWICE. The owner decided the two new maintenance
     // writes are Admin-only, so that assumption is dead. It is restated, not deleted: the wide
     // literal must now survive in exactly ONE place — the older controls' guard.
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "only the older guard names Master").toBe(1);
-    expect(a, "…and that one place is requireAdmin(), which this addendum must not touch")
+    // TEAM-WRITE-02 RESTATED — 1 → 2. `createUser` began ANSWERING, so it needed the wide
+    // authority said as a return rather than a throw, and it got an answering twin next to
+    // `requireAdmin()`. TWO gates now name Admin-or-Master, and both are pinned by expression
+    // below. What this test protects is unchanged: neither of them is the MAINTENANCE gate, and
+    // the maintenance gate still names nobody but Admin.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
+    expect(a, "the throwing guard, for the two actions that still throw")
       .toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
+    expect(a, "…and the answering twin, for createUser")
+      .toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
     // The answering gate restates no role set at all — it asks the one shared predicate.
     expect(a).toContain("return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };");
-    expect(a, "the old Admin-or-Master answering gate is gone")
-      .not.toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
+    // TEAM-WRITE-02 INVERTED — this line used to say the wide answering gate did not exist at
+    // all, which was true while `maintenanceContext` was the only answering gate. It exists now,
+    // for `createUser`, so the real claim is the one that always mattered: the two MAINTENANCE
+    // writes reach for the NARROW gate, and never the wide one.
+    expect(count(a, "const gate = await maintenanceContext();"), "the two Admin-only writes").toBe(2);
+    expect(a, "neither maintenance write uses the wide gate").not.toContain("const gate = await teamContext();\n  if (!gate.ok) return { kind: \"not_permitted\" };\n  const parsed");
+    for (const name of NEW_WRITES)
+      expect(actionBody(a, name), `${name} does not use the wide gate`).not.toContain("teamContext()");
     for (const widened of ['"master"', '"supervisor"', '"finance"'])
       expect(`the maintenance gate names ${widened}: ${a.includes(`canMaintainUser(ctx.role) || ctx.role === ${widened}`)}`)
         .toBe(`the maintenance gate names ${widened}: false`);
@@ -469,18 +482,29 @@ describe("§5b — the deactivation and create paths", () => {
     expect(body, "…and so is its private sentence").not.toContain("Password must be at least 6 characters.");
     expect(body, "it asks the SAME rule the reset path asks")
       .toContain("const checked = checkNewPassword(input.password, input.confirm);");
-    expect(body).toContain("if (!checked.ok) throw new Error(refuse(checked.message));");
+    // TEAM-WRITE-02 RESTATED — it RETURNS the shared rule's sentence now instead of throwing it.
+    // A thrown sentence never reached production anyway: Next replaces it with a digest, marker
+    // and all (A-008). Same rule, same words, delivered by a route that survives a build.
+    expect(body).toContain('if (!checked.ok) return { kind: "invalid", message: checked.message };');
+    expect(body, "the throwing form is gone").not.toContain("throw new Error(refuse(checked.message));");
     expect(body, "creation itself is otherwise untouched").toContain("email_confirm: true");
     expect(PASSWORD_MIN_LEN, "one floor now, and it is the stricter one").toBe(8);
   });
 
-  it("the three older actions still THROW; the two new ones ANSWER", () => {
+  it("TEAM-WRITE-02 RESTATED — TWO older actions still throw; createUser joined the answerers", () => {
+    // This said THREE throw and TWO answer. `createUser` moved across, because OBS-1 proved the
+    // throwing contract could not deliver a refusal at all in production. The split it protects
+    // is unchanged in kind — every action is on one side or the other, and which side is pinned.
     const a = code(...ACTIONS);
-    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<void> {");
-    for (const name of ["createUser", "setUserActive", "setUserRoleOffice"] as const)
-      expect(actionBody(a, name), `${name} still throws`).toContain("throw new Error(");
-    for (const name of NEW_WRITES)
+    for (const name of ["createUser", ...NEW_WRITES] as const)
       expect(actionBody(a, name), `${name} answers`).toContain("): Promise<TeamWriteResult> {");
+    for (const name of ["setUserActive", "setUserRoleOffice"] as const) {
+      expect(actionBody(a, name), `${name} still throws`).toContain("throw new Error(");
+      expect(actionBody(a, name), `${name} keeps its void contract`).toContain("): Promise<void> {");
+    }
+    // createUser still throws for the ONE thing it cannot name — an unrecognised driver fault.
+    expect(actionBody(a, "createUser"), "an unknown failure is still a throw, so the screen says amber")
+      .toContain("throw new Error(error.message);");
   });
 });
 
@@ -493,7 +517,10 @@ describe("§5c — the screen calls them with exactly the arguments it always di
     expect(c, "the deactivate confirmation is unchanged")
       .toContain("They will not be able to log in until reactivated. Nothing is deleted.");
     expect(c, "…and it is still behind window.confirm").toContain("window.confirm(u.active");
-    expect(c).toContain("await createUser(f);");
+    // TEAM-WRITE-02 RESTATED — createUser is no longer awaited inside a `wrap` callback; it is
+    // passed to `run` as the call itself, because it answers. Still the same single argument.
+    expect(c).toContain("() => createUser(f),");
+    expect(c).toContain("void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),");
     expect(c).toContain('defaultValue={u.role ?? "regular"}');
     expect(c).toContain('defaultValue={u.office_id ?? ""}');
   });
@@ -538,11 +565,11 @@ describe("§6b — the older actions' authored sentences are marked; the driver'
     const a = code(...ACTIONS);
     for (const authored of [
       'refuse("Only Admin/Master can manage users.")',
-      'refuse("Email is required.")',
-      // TEAM-PASS-02 RESTATED — `createUser` no longer writes its own password sentence. It
-      // marks whatever the shared rule decided, which is one of the authored sentences that
-      // §4's property test already walks. Still marked, so still tellable from a lost answer.
-      "refuse(checked.message)",
+      // TEAM-WRITE-02 RESTATED — `refuse("Email is required.")` and `refuse(checked.message)`
+      // are gone from this list because `createUser` no longer THROWS its refusals; it returns
+      // them, which is the stronger route and needs no marker at all. What remains here is the
+      // set belonging to the two actions that still throw. Their sentences are pinned as
+      // returned outcomes instead, in the TEAM-WRITE-02 file.
       'refuse("Invalid role.")',
       'refuse("Selected office is not in your tenant.")',
       'refuse("User not found in your tenant.")',
@@ -713,9 +740,11 @@ describe("§8 — only an Admin may rename a person or set their password", () =
       "setUserActive(u.id, !u.active)",
     ]) expect(row, `${old} is still on every row`).toContain(old);
     // The create-a-user form sits outside the row and was not gated either.
-    expect(c).toContain("await createUser(f);");
-    expect(c.indexOf("await createUser(f);") < c.indexOf("{result.users.map((u) => (") ||
-      c.indexOf("await createUser(f);") > c.indexOf("{result.users.length === 0"),
+    // TEAM-WRITE-02 RESTATED — the call site is `() => createUser(f)` handed to `run`, not an
+    // awaited statement. Its POSITION is what this pin is about, and that is unchanged.
+    expect(c).toContain("() => createUser(f),");
+    expect(c.indexOf("() => createUser(f),") < c.indexOf("{result.users.map((u) => (") ||
+      c.indexOf("() => createUser(f),") > c.indexOf("{result.users.length === 0"),
       "the create form is not inside the per-row guard").toBe(true);
   });
 

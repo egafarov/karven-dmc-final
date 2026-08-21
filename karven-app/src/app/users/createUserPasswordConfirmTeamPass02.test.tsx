@@ -166,9 +166,13 @@ describe("§2 — the create path does not restate the reset path's arithmetic",
       .not.toMatch(/input\.password\s*!==\s*input\.confirm/);
   });
 
-  it("the action's refusal is MARKED and comes from the shared rule, never written locally", () => {
+  it("TEAM-WRITE-02 RESTATED — the action RETURNS the shared rule's sentence, never writes one", () => {
     const a = code(...ACTIONS);
-    expect(a).toContain("if (!checked.ok) throw new Error(refuse(checked.message));");
+    // This said the refusal was MARKED, because it was thrown and a thrown sentence needs a
+    // marker to be told from a lost answer. It is returned now, which needs no marker and, unlike
+    // a throw, actually survives a production build (A-008). Same sentence, better route.
+    expect(a).toContain('if (!checked.ok) return { kind: "invalid", message: checked.message };');
+    expect(a, "the marked throw is gone").not.toContain("throw new Error(refuse(checked.message));");
     // Whatever it relays is one of the authored sentences — never a driver's.
     expect(TEAM_INVALID_MESSAGES).toContain(PASSWORD_REQUIRED);
     expect(TEAM_INVALID_MESSAGES).toContain(PASSWORD_MISMATCH);
@@ -204,7 +208,8 @@ describe("§3 — a bad pair is refused locally, and costs the Admin nothing", (
     const body = c.slice(at, c.indexOf("const openEdit"));
     const judge = body.indexOf("const checked = checkNewPassword(f.password, f.confirm);");
     const guard = body.indexOf('if (!checked.ok) { setMsg({ text: checked.message, tone: "err" }); return; }');
-    const call = body.indexOf("void wrap(TEAM_WRITE_SUBJECTS.createUser,");
+    // TEAM-WRITE-02 RESTATED — `wrap` became `run` when createUser began answering.
+    const call = body.indexOf("void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),");
     expect(judge, "it judges").toBeGreaterThan(-1);
     expect(guard, "it guards").toBeGreaterThan(judge);
     expect(call, "…and only then does it call").toBeGreaterThan(guard);
@@ -244,11 +249,13 @@ describe("§4 — a good pair creates the user exactly as before, then empties t
 
   it("the call passes the whole form, unchanged, and the clear sits AFTER the await", () => {
     const c = code(...CLIENT);
-    expect(c, "the same action, the same single argument").toContain("await createUser(f);");
-    expect(c).toContain('await createUser(f); setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });');
-    const line = c.slice(c.indexOf("await createUser(f);"));
-    expect(line.indexOf("setF("), "the clear is after the await, so a throw skips it")
-      .toBeGreaterThan(line.indexOf("await createUser(f);"));
+    // TEAM-WRITE-02 RESTATED — the call is no longer awaited inside a callback; it IS the
+    // callback `run` awaits, and the clear is the `after` beside it. The guarantee this pin
+    // protects is stronger than before: it was statement order, and it is now the wrapper's
+    // own rule that `after` runs only when the tone is ok.
+    expect(c, "the same action, the same single argument").toContain("() => createUser(f),");
+    expect(c).toContain('void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),\n      () => setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }));');
+    expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
     // The non-password fields are untouched by this slice.
     for (const field of ["value={f.email}", "value={f.fullName}", "value={f.role}", "value={f.officeId}"])
       expect(c, `${field} unchanged`).toContain(field);
@@ -258,11 +265,14 @@ describe("§4 — a good pair creates the user exactly as before, then empties t
   it("the server still creates the account the same way, with the validated password", () => {
     const a = code(...ACTIONS);
     expect(a).toContain("export interface CreateUserInput { email: string; password: string; confirm: string; fullName?: string; role: string; officeId: string }");
-    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<void> {");
+    // TEAM-WRITE-02 RESTATED — same checks, same order, same creation call; each refusal is now
+    // RETURNED as an authored outcome instead of thrown as a marked sentence that a production
+    // build would have replaced with a digest before anybody read it.
+    expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<TeamWriteResult> {");
     expect(a).toContain("email: input.email.trim(), password: input.password, email_confirm: true,");
-    expect(a).toContain('if (!input.email?.trim()) throw new Error(refuse("Email is required."));');
-    expect(a).toContain('if (!ROLES.includes(input.role)) throw new Error(refuse("Invalid role."));');
-    expect(a).toContain('if (!off) throw new Error(refuse("Selected office is not in your tenant."));');
+    expect(a).toContain('if (!input.email?.trim()) return { kind: "invalid", message: EMAIL_REQUIRED };');
+    expect(a).toContain('if (!ROLES.includes(input.role)) return { kind: "invalid", message: ROLE_INVALID };');
+    expect(a).toContain('if (!off) return { kind: "invalid", message: OFFICE_NOT_IN_TENANT };');
     expect(a).toContain('revalidatePath("/users");');
     // The password written is the one that was checked — never the repeat, never a default.
     expect(a, "the repeat is a check, not a credential").not.toContain("password: input.confirm");
@@ -320,7 +330,14 @@ describe("§5 — neither create box's value is rendered, echoed, logged or carr
       expect(`actions.ts uses ${sink}: ${a.includes(sink)}`).toBe(`actions.ts uses ${sink}: false`);
     const at = a.indexOf("export async function createUser(");
     const body = a.slice(at, a.indexOf("\nexport ", at + 10));
-    expect(body, "it answers with nothing, so nothing can ride back out").toContain("Promise<void>");
+    // TEAM-WRITE-02 RESTATED — it answers with a TeamWriteResult now, not with nothing. That
+    // union has no field that could carry a credential (pinned in the TEAM-UX-01 file), so the
+    // guarantee is the same one, held by the type instead of by the absence of a return.
+    expect(body, "it answers with a bare outcome").toContain("Promise<TeamWriteResult>");
+    for (const r of body.match(/return \{[^}]*\}/g) ?? []) {
+      expect(r.includes("password"), `a return carries the value: ${r}`).toBe(false);
+      expect(r.includes("confirm"), `a return carries the repeat: ${r}`).toBe(false);
+    }
     expect(body, "the driver's own text is never marked").not.toContain("refuse(error.message)");
     // The value appears only where it is judged and where it is stored.
     expect(count(body, "input.password"), "the rule and the createUser call").toBe(2);
@@ -333,9 +350,14 @@ describe("§5 — neither create box's value is rendered, echoed, logged or carr
 describe("§6 — this slice changed a rule, not a permission", () => {
   it("a Master can still create users — creation is still Admin OR Master", () => {
     const a = code(...ACTIONS), c = code(...CLIENT);
+    // TEAM-WRITE-02 RESTATED — createUser's gate is now the ANSWERING twin of `requireAdmin()`,
+    // naming the identical set. Two gates carry the wide authority; both are pinned, and the
+    // count is what would notice a third appearing.
     expect(a).toContain("const ctx = await requireAdmin();");
     expect(a).toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "one guard, and it is the older one").toBe(1);
+    expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
+    expect(a).toContain("const gate = await teamContext();");
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
     expect(TEAM_WRITE_SUBJECTS.createUser.who).toBe("an Admin or Master");
     // The create section carries no Admin-only guard — a Master sees the whole form, both boxes.
     const createSection = c.slice(c.indexOf("Create user</h2>"), c.indexOf("Create</button>"));
