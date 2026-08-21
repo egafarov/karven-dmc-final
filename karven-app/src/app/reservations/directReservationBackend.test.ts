@@ -20,6 +20,8 @@ const directActions = read("./directActions.ts");
 const createOutcome = read("../../lib/reservation/createDirectOutcome.ts");
 const mirrorUi = read("../../lib/reservation/directUi.ts");
 const serviceActions = read("./serviceLineActions.ts");
+/** A-008 MONEY-02 — where the service-line refusals live, and the ONE place their rules are spelled. */
+const serviceOutcome = read("../../lib/reservation/serviceLineWriteOutcome.ts");
 const costActions = read("./costActions.ts");
 const detailPage = read("./[id]/page.tsx");
 const reportsPage = read("../reports/page.tsx");
@@ -170,22 +172,35 @@ describe("service-line actions — atomic RPCs only", () => {
     expect(serviceActions).toContain("cancelServiceLine");
   });
   it("guards direct-only + money phase before calling the RPC (friendly errors)", () => {
-    expect(serviceActions).toContain("Service lines are only for direct reservations");
+    // A-008 MONEY-02 RESTATED — the sentence moved to lib/reservation/serviceLineWriteOutcome when
+    // the refusals became RETURN values (a thrown one is replaced by Next in production and reached
+    // the operator as amber). The guard it names still runs here, still before the RPC.
+    expect(serviceOutcome).toContain("Service lines are only for direct reservations");
+    expect(serviceActions).toContain('return deny("NOT_PERMITTED", QUOTE_BASED_RESERVATION);');
     expect(serviceActions).toContain("canEditMoney(");
   });
   it("uses actionContext (signed-in user), never the admin client", () => {
     expect(serviceActions).toContain('from "@/lib/supabase/actionContext"');
     expect(serviceActions).not.toMatch(/supabase\/admin|service_role/);
   });
-  it("unknown categories throw (never silently downgraded to 'other')", () => {
+  it("unknown categories are refused (never silently downgraded to 'other')", () => {
     // W3-004-A wrapped every deliberate guard in `refuse(...)` so the browser can tell a decision
     // ("we said no, nothing was written" → red) from a lost answer ("this may already be saved"
-    // → amber). The guard itself is unchanged: an unknown category still throws, and the sentence
-    // an operator reads is still the same one.
-    expect(serviceActions).toContain('throw new Error(refuse("Unknown service category."))');
+    // → amber). A-008 MONEY-02 kept the distinction and fixed the transport: a marked THROW is
+    // replaced by Next in a production build, so the decision is RETURNED instead. The guard
+    // itself is unchanged — an unknown category is still refused, in the same sentence.
+    expect(serviceOutcome).toContain('export const UNKNOWN_SERVICE_CATEGORY = "Unknown service category.";');
+    expect(serviceOutcome).toContain('deny("INVALID_INPUT", UNKNOWN_SERVICE_CATEGORY)');
+    expect(serviceActions).toContain("const category = resolveServiceCategory(input.category);");
+    expect(serviceActions).toContain("if (!category.ok) return category;");
   });
   it("updates require a full echo of the line (partial payloads must not move money)", () => {
-    expect(serviceActions).toContain("Service line updates must send the complete line (full echo).");
+    // A-008 MONEY-02 RESTATED — same guard, same sentence, now owned by the pure module and
+    // returned rather than thrown. Both halves are pinned: the rule, and the action asking it.
+    expect(serviceOutcome).toContain("Service line updates must send the complete line (full echo).");
+    expect(serviceOutcome).toContain('deny("INVALID_INPUT", FULL_ECHO_REQUIRED)');
+    expect(serviceActions).toContain("const echo = checkFullEcho(id, input);");
+    expect(serviceActions).toContain("if (echo) return echo;");
   });
   it("cancel passes the reservation binding to the RPC", () => {
     expect(serviceActions).toContain('supabase.rpc("cancel_reservation_service_line", { p_id: id, p_reservation_id: reservationId })');

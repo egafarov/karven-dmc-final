@@ -59,3 +59,35 @@ export function saved<T>(data: T): SaveResult<T> {
 export function refused(code: SaveRefusalCode, message: string): SaveResult<never> {
   return { ok: false, code, message };
 }
+
+/* ── A-008 MONEY-02 ADDITIONS ─────────────────────────────────────────────────────────────── */
+
+/** Build a refusal, typed as the refusal ARM rather than as the whole union.
+ *
+ *  `refused()` above is declared `SaveResult<never>`, whose ok-true arm is uninhabitable in
+ *  practice but is not eliminated by the compiler — so a guard helper that returns it cannot be
+ *  narrowed by its caller, and `if (!x.ok) return x;` does not type-check. This is the same
+ *  value, typed so that it does. */
+export function deny(code: SaveRefusalCode, message: string): Extract<SaveResult<never>, { ok: false }> {
+  return { ok: false, code, message };
+}
+
+/** Is this actually one of our results?
+ *
+ *  A TOTAL guard, in the shape PR #165 established for the Team screen. It exists because the
+ *  alternative is worse than it looks: a caller that writes `if (!res.ok) …` reads `undefined.ok`
+ *  when an action answers with nothing, and a caller that writes `if (res.ok === false) …` reads a
+ *  malformed answer as SUCCESS. On a money screen the second one is a silent lie — it clears the
+ *  editor and says "saved" over a write that may never have happened.
+ *
+ *  Anything unrecognised is NOT a decision. The caller must treat it as a lost answer and say
+ *  amber, which is the only honest thing to say about a shape we do not understand. */
+export function isSaveResult(value: unknown): value is SaveResult<unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const ok = (value as { ok?: unknown }).ok;
+  if (ok === true) return true;
+  if (ok !== false) return false;
+  const { code, message } = value as { code?: unknown; message?: unknown };
+  return typeof code === "string" && code.length > 0
+    && typeof message === "string" && message.trim().length > 0;
+}

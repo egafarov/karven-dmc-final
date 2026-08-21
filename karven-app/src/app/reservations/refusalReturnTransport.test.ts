@@ -311,10 +311,10 @@ describe("this slice touched nothing it was not asked to", () => {
     // These had the SAME transport defect and each gets its own focused slice. Pinned so that
     // widening a PR is a decision someone has to make on purpose, in this file, rather than a diff
     // that quietly grew. This list said "delete a line only when that module is genuinely
-    // converted" — A-008 MONEY-01 did exactly that for costActions, so its line is gone from here
-    // and the inverted claim sits in the test below. TWO remain.
+    // converted" — A-008 MONEY-01 did exactly that for costActions and A-008 MONEY-02 for
+    // serviceLineActions, so both lines are gone from here and their inverted claims sit in the
+    // tests below. ONE remains.
     for (const f of [
-      "app/reservations/serviceLineActions.ts",
       "app/quote/actions.ts",
     ]) {
       const src = code(RAW(f));
@@ -341,6 +341,24 @@ describe("this slice touched nothing it was not asked to", () => {
     expect(src, "createDefaultCostLines still throws, so the marker is still needed")
       .toMatch(/\brefuse\(/);
     expect(src, "…and the lost answer is still a throw").toContain("throw lostAnswer();");
+  });
+
+  it("A-008 MONEY-02 INVERTED — serviceLineActions HAS been converted, and this records it", () => {
+    // Same inversion, one slice later. Both write paths ANSWER; the marker is gone from the file
+    // entirely, because nothing there throws a decision any more. What it gained that costActions
+    // did not have at all is the CODE gate: before this slice every rpc error — a dropped socket
+    // included — was reported as a rollback, on a write that creates a service line AND its
+    // supplier cost row. That is the sentence an operator acts on by pressing Add a second time.
+    const src = code(RAW("app/reservations/serviceLineActions.ts"));
+    expect(src, "it adopted the shared result type").toContain('from "@/lib/ui/saveResult"');
+    expect(src, "…and the marker is gone with the throws it used to travel on")
+      .not.toMatch(/\brefuse\(|asRefusal/);
+    expect(src).toContain("): Promise<SaveResult<string>> {");
+    expect(src).toContain("export async function cancelServiceLine(reservationId: string, id: string): Promise<SaveResult> {");
+    expect(src, "the lost answer is still a throw").toContain("throw lostAnswer();");
+    // the judgement itself is pure and testable, not a string inside "use server"
+    expect(code(RAW("lib/reservation/serviceLineWriteOutcome.ts")))
+      .toContain("export function classifyServiceLineRpcError(");
   });
 
   it("voidReservationPayment keeps its own tone — it is idempotent and out of scope", () => {

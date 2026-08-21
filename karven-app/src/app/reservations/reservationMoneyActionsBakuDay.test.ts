@@ -267,8 +267,15 @@ describe("FULL INSTANTS and money payloads are untouched", () => {
       .toContain("The tour has started — only Finance, Master or Admin can change prices and costs now.");
     expect(c).toContain('return deny("NOT_PERMITTED", TOUR_STARTED_MONEY);');
     expect(c).toContain('from "@/lib/reservation/phase"');
-    expect(read("app/reservations/serviceLineActions.ts"))
+    // A-008 MONEY-02 RESTATED — same move, one slice later: the service-line wording now lives in
+    // its own pure module and the action names it. NOTE the wording DIFFERENCE from the cost sheet
+    // two lines above: same rule, same screen, two sentences. That predates both slices and is
+    // reported as a UX follow-up rather than rewritten inside a transport fix, so it is pinned here
+    // deliberately — whoever converges them will see both halves in one place.
+    expect(read("lib/reservation/serviceLineWriteOutcome.ts"))
       .toContain("Tour has started — only Finance, Master or Admin can edit prices/costs.");
+    expect(read("app/reservations/serviceLineActions.ts"))
+      .toContain('return deny("NOT_PERMITTED", TOUR_STARTED_SERVICE_LINE);');
     expect(read("app/reservations/paymentActions.ts")).toContain('from "@/lib/reservation/moneyGuards"');
   });
 });
