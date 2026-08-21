@@ -113,7 +113,17 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
               <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#0c6f84]">Create user</h2>
               <div className="flex flex-wrap items-end gap-3">
                 <L label="Email"><input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className={inp + " w-52"} /></L>
-                <L label="Password"><input value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={inp + " w-40"} /></L>
+                {/* TEAM-PASS-01 — the initial password an Admin types for a NEW colleague is a
+                    credential from the moment it is typed, exactly like the one the reset panel
+                    below sets. This input carried no `type` at all, so it defaulted to text and
+                    sat readable on screen — in a room, on a shared display, in any screenshot,
+                    and in a browser's own form-restore. Masked with the same two attributes the
+                    reset fields use. `new-password` also stops the manager offering a SAVED
+                    credential here: this box is where an Admin invents one for somebody else,
+                    and an autofilled personal password would be the worst possible default.
+                    Nothing else about creation changed — same state, same handler, same action,
+                    same six-character floor. */}
+                <L label="Password"><input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={inp + " w-40"} /></L>
                 <L label="Full name"><input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} className={inp + " w-44"} /></L>
                 <L label="Role"><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></L>
                 <L label="Office"><select value={f.officeId} onChange={(e) => setF({ ...f, officeId: e.target.value })} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></L>
