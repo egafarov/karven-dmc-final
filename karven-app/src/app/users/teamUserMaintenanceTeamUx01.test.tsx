@@ -412,8 +412,11 @@ describe("§4b — the action itself never returns, logs or echoes the password"
     // fourth, unmasked-then-masked box appearing without anybody deciding to add one — but this
     // test can no longer speak for the create field, which is pinned by name in
     // createUserPasswordMaskTeamPass01.test.tsx. What it still proves is the RESET pair.
-    expect(count(c, 'type="password"'), "the reset pair plus the create box").toBe(3);
-    expect(count(c, 'autoComplete="new-password"'), "and none of them offers to remember it").toBe(3);
+    // TEAM-PASS-02 RESTATED AGAIN — 2 → 3 when the create box was masked, 3 → 4 now that it has
+    // a repeat box. The count is deliberately kept, and deliberately kept honest: it is what
+    // notices a password input arriving on this screen without anybody deciding to add one.
+    expect(count(c, 'type="password"'), "the reset pair plus the create pair").toBe(4);
+    expect(count(c, 'autoComplete="new-password"'), "and none of them offers to remember it").toBe(4);
     expect(c, "the reset pair specifically is still masked")
       .toContain('<input type="password" autoComplete="new-password" value={pw.a}');
     expect(c).toContain('<input type="password" autoComplete="new-password" value={pw.b}');
@@ -454,12 +457,21 @@ describe("§5b — the deactivation and create paths", () => {
     expect(body).toContain('revalidatePath("/users");');
   });
 
-  it("createUser keeps its own six-character floor — this slice did not touch it", () => {
+  it("TEAM-PASS-02 INVERTED — createUser no longer has a floor of its own; it asks the shared rule", () => {
+    // This test used to assert that `createUser` KEPT its own six-character floor, because
+    // TEAM-UX-01 was not allowed to touch creation semantics. TEAM-PASS-02 is the slice that WAS
+    // allowed to, and the owner converged the two paths: a password invented for somebody else
+    // is the same kind of thing whether the account is new or existing. So the assumption this
+    // test protected is dead, and it is inverted rather than deleted.
     const body = actionBody(code(...ACTIONS), "createUser");
-    expect(body).toContain("if (!input.password || input.password.length < 6)");
-    expect(body).toContain("Password must be at least 6 characters.");
-    expect(body).toContain("email_confirm: true");
-    expect(PASSWORD_MIN_LEN, "the new rule is the stricter one, on purpose").toBeGreaterThan(6);
+    expect(body, "the private six-character floor is gone")
+      .not.toContain("input.password.length < 6");
+    expect(body, "…and so is its private sentence").not.toContain("Password must be at least 6 characters.");
+    expect(body, "it asks the SAME rule the reset path asks")
+      .toContain("const checked = checkNewPassword(input.password, input.confirm);");
+    expect(body).toContain("if (!checked.ok) throw new Error(refuse(checked.message));");
+    expect(body, "creation itself is otherwise untouched").toContain("email_confirm: true");
+    expect(PASSWORD_MIN_LEN, "one floor now, and it is the stricter one").toBe(8);
   });
 
   it("the three older actions still THROW; the two new ones ANSWER", () => {
@@ -527,7 +539,10 @@ describe("§6b — the older actions' authored sentences are marked; the driver'
     for (const authored of [
       'refuse("Only Admin/Master can manage users.")',
       'refuse("Email is required.")',
-      'refuse("Password must be at least 6 characters.")',
+      // TEAM-PASS-02 RESTATED — `createUser` no longer writes its own password sentence. It
+      // marks whatever the shared rule decided, which is one of the authored sentences that
+      // §4's property test already walks. Still marked, so still tellable from a lost answer.
+      "refuse(checked.message)",
       'refuse("Invalid role.")',
       'refuse("Selected office is not in your tenant.")',
       'refuse("User not found in your tenant.")',

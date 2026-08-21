@@ -12,6 +12,7 @@ import { type ScreenMessage, classifySaveError, refusalMessage } from "@/lib/ui/
 import {
   type TeamWriteResult, type TeamWriteSubject, TEAM_WRITE_SUBJECTS,
   teamWriteScreenMessage, teamUnconfirmedMessage, PASSWORD_MIN_LEN, NAME_MAX_LEN,
+  checkNewPassword,
 } from "@/lib/users/teamWriteOutcome";
 
 type Office = { id: string; code: string; name: string };
@@ -25,7 +26,9 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
   // slate box, so a refusal, a lost answer and a save all looked the same; worse, the box printed
   // whatever `e.message` held, which in a production build is Next's digest and nothing else.
   const [msg, setMsg] = useState<ScreenMessage | null>(null);
-  const [f, setF] = useState({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });
+  // TEAM-PASS-02 — `confirm` joins the create form. It is state like any other field, and it is
+  // deliberately part of `f` so the whole form clears together on a confirmed create.
+  const [f, setF] = useState({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" });
   // TEAM-UX-01 — the per-row maintenance panel. One row at a time, opened explicitly, so a
   // password field is never sitting open on a screen the administrator is not looking at.
   const [editing, setEditing] = useState<string | null>(null);
@@ -68,7 +71,20 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
     } finally { setBusy(false); }
   }
 
-  const create = () => wrap(TEAM_WRITE_SUBJECTS.createUser, async () => { await createUser(f); setF({ email: "", password: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }); });
+  /** TEAM-PASS-02 — the create form's password pair is judged HERE, by the same pure rule the
+   *  server will apply, before any call goes out. Two reasons, and only the first is speed: a
+   *  typo in a masked box is the likeliest failure on this form, and it should cost nothing.
+   *  The second is honesty about what the message means — a refusal returned locally is a
+   *  DECISION, and it must not be dressed up as a round trip that failed.
+   *
+   *  It returns EARLY. Nothing is called, nothing is written, and — this is the part that
+   *  matters — nothing is cleared, so the administrator corrects one box instead of retyping
+   *  four. The form is emptied only inside `wrap`'s callback, AFTER `createUser` has resolved. */
+  const create = () => {
+    const checked = checkNewPassword(f.password, f.confirm);
+    if (!checked.ok) { setMsg({ text: checked.message, tone: "err" }); return; }
+    void wrap(TEAM_WRITE_SUBJECTS.createUser, async () => { await createUser(f); setF({ email: "", password: "", confirm: "", fullName: "", role: "regular", officeId: offices[0]?.id ?? "" }); });
+  };
 
   const openEdit = (u: UserRow) => { setEditing(u.id); setNameDraft(u.full_name ?? ""); setPw({ a: "", b: "" }); setMsg(null); };
   const closeEdit = () => { setEditing(null); setPw({ a: "", b: "" }); };
@@ -121,14 +137,28 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                     reset fields use. `new-password` also stops the manager offering a SAVED
                     credential here: this box is where an Admin invents one for somebody else,
                     and an autofilled personal password would be the worst possible default.
-                    Nothing else about creation changed — same state, same handler, same action,
-                    same six-character floor. */}
+                    That slice changed nothing else about creation; TEAM-PASS-02 then added the
+                    repeat box below and moved this path onto the shared eight-character rule. */}
                 <L label="Password"><input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={inp + " w-40"} /></L>
+                {/* TEAM-PASS-02 — the repeat box. PR #163 masked the field above, which closed a
+                    real exposure and opened a smaller one: an Admin can no longer read back what
+                    they typed, so a typo becomes an account nobody can log into and a support
+                    conversation nobody enjoys. Typing it twice is the check that masking removed,
+                    and it is exactly what the reset panel below already does. */}
+                <L label="Repeat password"><input type="password" autoComplete="new-password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} className={inp + " w-40"} /></L>
                 <L label="Full name"><input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} className={inp + " w-44"} /></L>
                 <L label="Role"><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></L>
                 <L label="Office"><select value={f.officeId} onChange={(e) => setF({ ...f, officeId: e.target.value })} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></L>
                 <button onClick={create} disabled={busy || !f.email || !f.password} className="rounded-lg bg-[#16a9c7] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1391ab] disabled:opacity-50">Create</button>
               </div>
+              {/* ADDENDUM — the rule, said once, before it is broken rather than after. The
+                  number comes from the shared constant, so the sentence cannot drift from what
+                  the code enforces. */}
+              <p className="mt-3 text-[11px] leading-snug text-slate-500">
+                At least {PASSWORD_MIN_LEN} characters, typed twice. Both boxes are masked, so the
+                repeat is the only check against a typo. KARVEN never shows this password again —
+                give it to them outside KARVEN.
+              </p>
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
