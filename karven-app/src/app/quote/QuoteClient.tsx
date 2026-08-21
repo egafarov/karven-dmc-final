@@ -646,7 +646,15 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
     try {
       const snapshot = { startDate, market, stays, checkIns, lines, fx, leaders, tiers, overrides, saleCurrency, nights: built.nights, hotelAgg: H, results, countries, halalFriendly, program, ...headerMetaToSnapshotFields(meta), savedAt: new Date().toISOString() };
       if (props.templateRecalc && templateId) {
-        const ver = await recalcTemplate(templateId, { snapshot, market, countries, halalFriendly });
+        // A-008 QUOTE-02 — the template actions ANSWER now, exactly as the quotation saves have
+        // since QUOTE-01. The refusal is re-thrown HERE, in the browser, where it crosses no
+        // boundary and the marker survives, so the catch below is unchanged. The amber substituted
+        // for an unrecognised answer is the TEMPLATE one — a template does not appear in the
+        // quotations list, and "go and check" is worthless pointed at the wrong screen.
+        const res = await recalcTemplate(templateId, { snapshot, market, countries, halalFriendly });
+        if (!isSaveResult(res)) throw new Error(UNCONFIRMED_TEMPLATE_SAVE);
+        if (!res.ok) throw asRefusal(res.message);
+        const ver = res.data;
         setSavedMsg(`Template recalculated ✓ — saved as version v${ver} (old versions kept).`);
         router.push(`/templates/${templateId}`);
       } else {
@@ -655,7 +663,10 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
         // stays allowed without one; this only stops the name from rendering as a dangling
         // "Template ·". No date is invented.
         const name = (title || partnerName || templateAutoName(startDate)).trim();
-        await saveTemplate({ name, market, snapshot, countries, halalFriendly });
+        // Same three lines, same reason — see the recalculate branch above.
+        const res = await saveTemplate({ name, market, snapshot, countries, halalFriendly });
+        if (!isSaveResult(res)) throw new Error(UNCONFIRMED_TEMPLATE_SAVE);
+        if (!res.ok) throw asRefusal(res.message);
         setSavedMsg(`Saved as template ✓ "${name}". Reusable from Templates.`);
       }
     } catch (e) {

@@ -256,18 +256,29 @@ function builderSaveLike(action: () => unknown): Shown {
 
 describe("the simulation is faithful — every line of it is really in both callers", () => {
   it("both callers carry the total guard, the local re-throw, and the unwrap", () => {
-    for (const [name, src, expected] of [
+    // A-008 QUOTE-02 — counted per CALL SITE and per AMBER SENTENCE rather than as one total.
+    // The builder now has four converted calls: two quotation saves guarded with the QUOTATION
+    // amber, and two template saves guarded with the TEMPLATE one. Which amber a call site
+    // substitutes is not cosmetic — a template does not appear in the quotations list, so pointing
+    // an operator there to "go and check" is worse than saying nothing.
+    for (const [name, src, quotationCalls] of [
       ["quote builder", builder, 2], ["multi-quote", multi, 1],
     ] as const) {
       expect((src.match(/if \(!isSaveResult\(res\)\) throw new Error\(UNCONFIRMED_QUOTATION_SAVE\);/g) ?? []).length,
-        `${name}: one guard per save call`).toBe(expected);
-      expect((src.match(/if \(!res\.ok\) throw asRefusal\(res\.message\);/g) ?? []).length,
-        `${name}: one re-throw per save call`).toBe(expected);
-      expect((src.match(/const id = res\.data;/g) ?? []).length,
-        `${name}: the id comes off the answer`).toBe(expected);
+        `${name}: one guard per quotation save call`).toBe(quotationCalls);
       expect(src, `${name} imports the guard`).toContain('from "@/lib/ui/saveResult"');
       expect(src, `${name} imports the local re-throw`).toMatch(/import \{[^}]*asRefusal[^}]*\} from "@\/lib\/ui\/saveOutcome"/);
     }
+    // the TEMPLATE call sites, with the TEMPLATE amber
+    expect((builder.match(/if \(!isSaveResult\(res\)\) throw new Error\(UNCONFIRMED_TEMPLATE_SAVE\);/g) ?? []).length,
+      "one guard per template save call").toBe(2);
+    // every converted call site in either file re-throws the refusal locally — four plus one
+    expect((builder.match(/if \(!res\.ok\) throw asRefusal\(res\.message\);/g) ?? []).length).toBe(4);
+    expect((multi.match(/if \(!res\.ok\) throw asRefusal\(res\.message\);/g) ?? []).length).toBe(1);
+    // and the payload is unwrapped only where the caller actually uses it
+    expect((builder.match(/const id = res\.data;/g) ?? []).length, "both quotation saves").toBe(2);
+    expect((builder.match(/const ver = res\.data;/g) ?? []).length, "the recalculated version").toBe(1);
+    expect((multi.match(/const id = res\.data;/g) ?? []).length).toBe(1);
     expect(builder).toContain("const res = await saveQuotationVersion(loaded.id, payload);");
     expect(builder).toContain("const res = await saveQuotation(payload);");
     expect(multi).toContain("const res = await saveQuotation({ title: title || \"Multi-country quote\", market: \"group\", snapshot });");
@@ -413,12 +424,22 @@ describe("nothing else moved — this is a transport slice, not a behaviour slic
   });
 
   it("the SEVEN actions this slice did not touch are byte-for-byte in their old transport", () => {
-    // Named individually so widening the PR is a decision someone makes here.
+    // Named individually so widening the PR is a decision someone makes here — and it was made:
+    // A-008 QUOTE-02 INVERTED these two. QUOTE-01 left them marked and said so; QUOTE-02 converted
+    // them, so the claim is replaced by its opposite rather than deleted.
     for (const fn of ["saveTemplate", "recalcTemplate"]) {
       const b = actionBody(fn);
-      expect(b, `${fn} is QUOTE-02's, and still throws marked`).toMatch(/\brefuse\(/);
-      expect(b, `${fn} still sanitises`).toContain("safeDatabaseMessage(");
+      expect(b, `${fn} was QUOTE-02's, and answers now`).not.toMatch(/\brefuse\(/);
+      expect(b, `${fn} shows no driver text`).not.toContain("safeDatabaseMessage(");
+      expect(b, `${fn} returns its context refusal`).toContain("if (!pre.ok) return pre;");
     }
+    // Asserted per action rather than by one shared needle: `saveTemplate`'s own refusal comes back
+    // through `checkTemplateName`, `recalcTemplate`'s through `deny` — a single pattern loose
+    // enough to match both would have matched neither precisely.
+    expect(actionBody("saveTemplate")).toContain("if (named) return named;");
+    expect(actionBody("saveTemplate")).toContain("return saved(data.id as string);");
+    expect(actionBody("recalcTemplate")).toContain('return deny("NOT_PERMITTED", TEMPLATE_NOT_FOUND_OR_PERMITTED);');
+    expect(actionBody("recalcTemplate")).toContain("return saved(nextVer);");
     for (const fn of ["setQuotationStatus", "setQuotationDates", "deleteTemplate", "setReservationStatus"])
       expect(actionBody(fn), `${fn} already answered and still does`).not.toMatch(/\bthrow /);
     expect(actionBody("convertToReservation"), "conversion is untouched")

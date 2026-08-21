@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 // written" (red, correct it and retry) apart from "we never answered you" (amber, the version may
 // already exist — check the list before pressing Save again). `revalidatePath("/quotations")`
 // below is intentionally KEPT in this slice; the honest classification is the fix.
-import { refuse, asRefusal, safeDatabaseMessage } from "@/lib/ui/saveOutcome";
+// A-008 QUOTE-02 — the `refuse` / `asRefusal` / `safeDatabaseMessage` import is GONE from this
+// file. The two template save paths were its last users, and with them converted no action here
+// throws a decision any more: every refusal in `app/quote/actions.ts` is now a returned value, and
+// the only throws left are LOST ANSWERS, which are unmarked on purpose so they read amber.
 import { actionContext } from "@/lib/supabase/actionContext";
 import { operationalToday } from "@/lib/time/operationalDay";
 import {
@@ -63,8 +66,9 @@ import { canLinkPartner, PARTNER_LINK_DENIED } from "@/lib/partner/catalogueAcce
 // replaced by Next in a production build with generic page text plus a `digest`, so `refuse()`'s
 // marker never arrived and the builder painted every refusal AMBER — "it may already be saved,
 // check the list" — over guards that ran before anything was read.
-// `saveTemplate` / `recalcTemplate` are deliberately NOT in this slice: different screen, different
-// table, and their own amber sentence. They keep the marked-throw transport for now.
+// `saveTemplate` / `recalcTemplate` were deliberately NOT in that slice: different screen,
+// different tables, their own amber sentence. A-008 QUOTE-02 has since converted them too, so this
+// file now has no thrown decisions left at all — see the template preamble further down.
 import { type SaveResult, saved, deny } from "@/lib/ui/saveResult";
 import {
   type QuotationSaveRefusal,
@@ -72,6 +76,14 @@ import {
   QUOTATION_SAVE_LOST_ANSWER, checkQuotationAuthor, quotationContextRefusalText,
   classifyQuotationSaveError,
 } from "@/lib/quote/quotationSaveOutcome";
+// A-008 QUOTE-02 — the template screen's own vocabulary. A sibling of lib/template/
+// deleteTemplateOutcome, deliberately not fused with it: see that module's header and this one's.
+import {
+  type TemplateSaveRefusal,
+  TEMPLATE_NOT_FOUND_OR_PERMITTED, TEMPLATE_SOURCE_UNREADABLE,
+  TEMPLATE_SAVE_LOST_ANSWER, TEMPLATE_HISTORY_UNCONFIRMED,
+  checkTemplateName, templateContextRefusalText, classifyTemplateSaveError,
+} from "@/lib/template/templateSaveOutcome";
 import { coerceNumbering, renderNumber } from "@/lib/settings/numbering";
 import { deriveNewQuoteDuration, deriveVersionDuration, normalizeSnapshotDuration, resolveNewQuoteOrigin } from "@/lib/quote/persistDuration";
 
@@ -165,6 +177,31 @@ async function quotationSaveContext(snapshot: unknown): Promise<{ ok: true; ctx:
  *  amber — "check Quotations before you press Save again" — is the only honest thing to say when
  *  the answer itself went missing on a table with no unique constraint. */
 const quotationLostAnswer = (): Error => new Error(QUOTATION_SAVE_LOST_ANSWER);
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   A-008 QUOTE-02 — the TEMPLATE save paths' preamble and their two unmarked exits.
+   Separate from the quotation preamble above on purpose: templates have no Finance gate and no
+   sale-range approval (0023's RLS is the only authority on who may write one), so folding them
+   together would invent a permission rule the database does not have.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** `actionContext` refuses deterministically and writes nothing, so its refusal is a DECISION and
+ *  is RETURNED. Handled here rather than at its definition, which is shared by every screen. */
+async function templateSaveContext(): Promise<{ ok: true; ctx: QuoteCtx } | TemplateSaveRefusal> {
+  try {
+    return { ok: true, ctx: await actionContext() };
+  } catch (e) {
+    return deny("NOT_PERMITTED", templateContextRefusalText(e));
+  }
+}
+
+/** The write may or may not have landed — a codeless driver error on either template write.
+ *  Unmarked, so the builder reads it as amber and names Templates as the place to look. */
+const templateLostAnswer = (): Error => new Error(TEMPLATE_SAVE_LOST_ANSWER);
+
+/** THE AFTER-WRITE CASE. The recalculation IS on the record; only its history row is in doubt.
+ *  Also unmarked — amber — and deliberately never classified by code. See the outcome module. */
+const templateHistoryUnconfirmed = (): Error => new Error(TEMPLATE_HISTORY_UNCONFIRMED);
 
 /* ─────────────────────────────────────────────────────────────────────────────
    PFR-AH4 — the three helpers the quotations LIST actions share.
@@ -626,33 +663,53 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
 }
 
 export interface SaveTemplateInput { name: string; market: "group" | "individual"; notes?: string; snapshot: unknown; countries?: string[]; halalFriendly?: boolean }
-export async function saveTemplate(input: SaveTemplateInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId } = await actionContext().catch((e) => { throw asRefusal(e); });
-  if (!input.name?.trim()) throw new Error(refuse("Template name is required."));
+export async function saveTemplate(input: SaveTemplateInput): Promise<SaveResult<string>> {
+  const pre = await templateSaveContext();
+  if (!pre.ok) return pre;
+  const { supabase, userId, tenantId, officeId } = pre.ctx;
+  const named = checkTemplateName(input.name);
+  if (named) return named;
   const { data, error } = await supabase.from("program_template").insert({
     tenant_id: tenantId, office_id: officeId, name: input.name.trim(),
     market: input.market, notes: input.notes || null, snapshot: input.snapshot as object,
     countries: cleanCountries(input.countries), halal_friendly: Boolean(input.halalFriendly),
     version: 1, created_by: userId,
   }).select("id, office_id").single();
-  if (error) throw new Error(refuse(safeDatabaseMessage(error.message)));
+  // A-008 QUOTE-02 — REPLACES a marked throw that claimed rollback for every error. It does not:
+  // postgrest-js returns a dropped socket in the SAME `error` field a constraint violation arrives
+  // in, and never retries. `program_template` has no unique constraint of any kind, so a false
+  // "nothing was written" is exactly how a second template gets created.
+  if (error) {
+    const decided = classifyTemplateSaveError(error);
+    if (decided) return decided;
+    throw templateLostAnswer();
+  }
   // seed version history v1 (so the full lineage is preserved from the start)
+  // DELIBERATELY UNCHANGED BY THIS SLICE, including the fact that its error is never read. That is
+  // a real gap — a template can be created with no v1 lineage and nothing says so — but closing it
+  // changes what this action REPORTS on a path that currently succeeds, which is behaviour, not
+  // transport. Named in the report rather than fixed in a transport slice.
   await supabase.from("program_template_version").insert({
     tenant_id: tenantId, office_id: data.office_id, template_id: data.id, version: 1,
     snapshot: input.snapshot as object, note: "initial", created_by: userId,
   });
   revalidatePath("/templates");
-  return data.id as string;
+  return saved(data.id as string);
 }
 
 /** Recalculate a template at current rates: archive nothing destructively — bump the
  *  template version, store the NEW snapshot, and append it to version history. The prior
  *  versions stay in program_template_version (never deleted). */
-export async function recalcTemplate(templateId: string, input: { snapshot: unknown; market?: "group" | "individual"; countries?: string[]; halalFriendly?: boolean; note?: string }): Promise<number> {
-  const { supabase, userId } = await actionContext().catch((e) => { throw asRefusal(e); });
+export async function recalcTemplate(templateId: string, input: { snapshot: unknown; market?: "group" | "individual"; countries?: string[]; halalFriendly?: boolean; note?: string }): Promise<SaveResult<number>> {
+  const pre = await templateSaveContext();
+  if (!pre.ok) return pre;
+  const { supabase, userId } = pre.ctx;
   const { data: tpl, error: e0 } = await supabase
     .from("program_template").select("id, tenant_id, office_id, version, market").eq("id", templateId).single();
-  if (e0) throw new Error(refuse(safeDatabaseMessage(e0.message)));
+  // A READ, and it runs before any update — so "nothing was changed" is unconditionally true here
+  // and this is ALWAYS a refusal, code or no code. The sentence is authored rather than a sanitised
+  // driver message: a checked PostgREST sentence is still not one an operator can act on.
+  if (e0) return deny("READ_FAILED", TEMPLATE_SOURCE_UNREADABLE);
   const nextVer = (Number(tpl.version) || 1) + 1;
   const { data: upd, error: e1 } = await supabase.from("program_template").update({
     snapshot: input.snapshot as object, version: nextVer,
@@ -661,20 +718,34 @@ export async function recalcTemplate(templateId: string, input: { snapshot: unkn
     halal_friendly: Boolean(input.halalFriendly),
     updated_at: new Date().toISOString(),
   }).eq("id", templateId).select("id");
-  // Up to here nothing is written, so both are refusals.
-  if (e1) throw new Error(refuse(safeDatabaseMessage(e1.message)));
-  if (!upd?.length) throw new Error(refuse("Template not found or not permitted."));
+  // A-008 QUOTE-02 — CORRECTS "up to here nothing is written, so both are refusals". That was true
+  // of the zero-rows case below and false of `e1`, which IS the write: a codeless driver error is a
+  // dropped socket, and the update may have committed. Coded → returned refusal. Codeless → thrown
+  // unmarked, so the builder says amber and sends the operator to look before recalculating again.
+  if (e1) {
+    const decided = classifyTemplateSaveError(e1);
+    if (decided) return decided;
+    throw templateLostAnswer();
+  }
+  // Zero rows from a SUCCESSFUL update: the template is gone or RLS hides it. Nothing was written,
+  // so this may safely say so — and it must never be reported as a recalculation.
+  if (!upd?.length) return deny("NOT_PERMITTED", TEMPLATE_NOT_FOUND_OR_PERMITTED);
   const { error: e2 } = await supabase.from("program_template_version").insert({
     tenant_id: tpl.tenant_id, office_id: tpl.office_id, template_id: templateId, version: nextVer,
     snapshot: input.snapshot as object, note: (input.note || "recalculated — current rates").slice(0, 300), created_by: userId,
   });
   // …but the template row is ALREADY updated by this point, so a history-insert failure is NOT a
-  // refusal. Left unmarked deliberately: the browser reads it as unconfirmed and says "it may
-  // already be saved — go and look", which is exactly what happened.
-  if (e2) throw new Error(safeDatabaseMessage(e2.message));
+  // refusal, and A-008 QUOTE-02 deliberately did NOT convert it into one. It stays an UNMARKED
+  // throw, which the builder reads as amber — "it may already be saved, go and look" — which is
+  // both what happened before this slice and the only honest thing to say when the recalculation
+  // has landed and its history row may not have. It is NOT classified by code either: a SQLSTATE
+  // here would prove the history row failed, never that the template did. See
+  // lib/template/templateSaveOutcome.TEMPLATE_HISTORY_UNCONFIRMED for the full argument.
+  // What changed is only that the Error no longer carries the driver's own sentence.
+  if (e2) throw templateHistoryUnconfirmed();
   revalidatePath("/templates");
   revalidatePath(`/templates/${templateId}`);
-  return nextVer;
+  return saved(nextVer);
 }
 /** PFR-TPL1 — the last of the two same-class debts PR #142 named, and the same cure the four
  *  slices before it applied: every answer is RETURNED, because a sentence THROWN from a server

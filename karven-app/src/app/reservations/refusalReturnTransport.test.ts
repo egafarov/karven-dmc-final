@@ -328,10 +328,11 @@ describe("this slice touched nothing it was not asked to", () => {
     }
   });
 
-  it("A-008 QUOTE-01 — quote/actions.ts is HALF converted, and the halves are named", () => {
-    // The residual A-008 debt in this repo, stated exactly. `saveTemplate` and `recalcTemplate`
-    // still throw marked refusals; both quotation SAVE paths answer. Naming both halves is what
-    // stops the next reader concluding either "the file is done" or "the file is untouched".
+  it("A-008 QUOTE-02 INVERTED — quote/actions.ts is FULLY converted, and this records it", () => {
+    // QUOTE-01 left this pin naming two halves: quotation saves converted, template saves not.
+    // QUOTE-02 took the other half, so the claim is replaced by its opposite. The A-008 line that
+    // began with PR #142 ends in this file: no action here throws a decision, and the marked
+    // vocabulary that carried them is gone with the last of its users.
     const src = code(RAW("app/quote/actions.ts"));
     const bodyOf = (fn: string) => {
       const from = src.indexOf(`export async function ${fn}(`);
@@ -344,8 +345,14 @@ describe("this slice touched nothing it was not asked to", () => {
       expect(bodyOf(fn), `${fn} marks nothing`).not.toMatch(/\brefuse\(/);
       expect(bodyOf(fn), `${fn} keeps its lost answer as a throw`).toContain("throw quotationLostAnswer();");
     }
+    expect(bodyOf("saveTemplate"), "saveTemplate answers").toContain("): Promise<SaveResult<string>> {");
+    expect(bodyOf("recalcTemplate"), "recalcTemplate answers").toContain("): Promise<SaveResult<number>> {");
     for (const fn of ["saveTemplate", "recalcTemplate"])
-      expect(bodyOf(fn), `${fn} is QUOTE-02's debt and still throws marked`).toMatch(/\brefuse\(/);
+      expect(bodyOf(fn), `${fn} marks nothing`).not.toMatch(/\brefuse\(/);
+    expect(src, "the marked vocabulary has left the file with its last user")
+      .not.toMatch(/\brefuse\(|asRefusal|safeDatabaseMessage/);
+    // The after-write case is the ONE thing that must not have become a decision.
+    expect(bodyOf("recalcTemplate")).toContain("throw templateHistoryUnconfirmed();");
   });
 
   it("A-008 MONEY-01 INVERTED — costActions HAS been converted, and this records it", () => {

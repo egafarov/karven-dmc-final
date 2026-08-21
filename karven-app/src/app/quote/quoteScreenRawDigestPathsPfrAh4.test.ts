@@ -122,8 +122,9 @@ const QUOTATION_ACTIONS = [
   // below still carry it, deliberately — they are QUOTE-02's, not this slice's.
   { fn: "saveQuotation", screen: "/quote", transport: "returns" },
   { fn: "saveQuotationVersion", screen: "/quote", transport: "returns" },
-  { fn: "saveTemplate", screen: "/quote", transport: "marked" },
-  { fn: "recalcTemplate", screen: "/quote", transport: "marked" },
+  // A-008 QUOTE-02 — and now the templates too, which empties the `marked` column entirely.
+  { fn: "saveTemplate", screen: "/quote", transport: "returns" },
+  { fn: "recalcTemplate", screen: "/quote", transport: "returns" },
   { fn: "setQuotationStatus", screen: "/quotations", transport: "returns" },
   { fn: "setQuotationDates", screen: "/quotations", transport: "returns" },
   { fn: "convertToReservation", screen: "/quotations", transport: "returns" },
@@ -493,17 +494,24 @@ describe("§7 the quote builder's saves were already safe, and this slice left t
       expect(b, `${fn} answers`).toContain("return deny(");
       expect(b, `${fn} keeps ONE unmarked exit, the lost answer`).toContain("throw quotationLostAnswer();");
     }
-    // The two TEMPLATE paths are QUOTE-02's, and they are unchanged. Asserted positively so that
-    // converting them without updating this file is a decision somebody has to make here.
+    // A-008 QUOTE-02 INVERTED — this block asserted the two TEMPLATE paths still marked, "so that
+    // converting them without updating this file is a decision somebody has to make here". That is
+    // the decision, made here. They answer now, and with them the marked-refusal vocabulary has
+    // left the file entirely — which is a strictly stronger fact than the one being replaced.
     for (const fn of ["saveTemplate", "recalcTemplate"]) {
       const b = body(a, `export async function ${fn}(`);
-      expect(b, `${fn} still marks its refusals`).toContain("refuse(");
-      expect(b, `${fn} still sanitises database text`).toContain("safeDatabaseMessage(");
+      expect(b, `${fn} marks nothing`).not.toMatch(/\brefuse\(/);
+      expect(b, `${fn} shows no driver text`).not.toContain("safeDatabaseMessage(");
+      expect(b, `${fn} returns its context refusal`).toContain("if (!pre.ok) return pre;");
+      expect(b, `${fn} returns its success`).toContain("return saved(");
     }
-    // …and the shared-guard wrapper survives for exactly those two, which is what keeps the marker
-    // off every other screen in the app.
-    expect(a, "the shared-guard wrapper survives").toContain("throw asRefusal(e);");
-    expect((a.match(/throw asRefusal\(e\);/g) ?? []).length, "only the two template paths now").toBe(2);
+    expect(a, "no marked refusal survives anywhere in the file")
+      .not.toMatch(/\brefuse\(|asRefusal|safeDatabaseMessage/);
+    // The only throws left are LOST ANSWERS — two per quotation save, one lost answer plus one
+    // after-write case on the template paths — and every one of them is unmarked on purpose.
+    expect(a).toContain("throw quotationLostAnswer();");
+    expect(a).toContain("throw templateLostAnswer();");
+    expect(a).toContain("throw templateHistoryUnconfirmed();");
   });
 
   it("A-008 QUOTE-01 — the save preamble RETURNS its two decisions, in the same order", () => {
