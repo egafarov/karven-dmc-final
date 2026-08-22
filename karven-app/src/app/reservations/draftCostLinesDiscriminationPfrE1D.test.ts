@@ -79,8 +79,12 @@ describe("PFR-E1-D §1 — three return sites, one per decision", () => {
       .toBeLessThan(s.indexOf('return { kind: "seeded"'));
   });
 
-  it("the three answers are exactly the three kinds, and no fourth crept in", () => {
-    const kinds = [...drafter().matchAll(/kind:\s*"([a-z_]+)"/g)].map((m) => m[1]);
+  it("A-008 COST-01 RESTATED — the answers are exactly the FOUR kinds, and no fifth crept in", () => {
+    // This said three. `refused` joined them when the drafter's three marked THROWS became
+    // returned decisions — a marker cannot survive a production build, so a sign-in refusal and
+    // both fail-closed pre-checks were arriving as amber over paths that had written nothing.
+    // The shape of the claim is unchanged: the action's kinds are exactly the shared union's.
+    const kinds = [...new Set([...drafter().matchAll(/kind:\s*"([a-z_]+)"/g)].map((m) => m[1]))];
     expect(kinds.sort()).toEqual([...DRAFT_COST_LINES_KINDS].sort());
     expect(drafter(), "no bare count survives as a return").not.toMatch(/return\s+rows\.length\s*;/);
     expect(drafter(), "…and neither does a bare zero").not.toMatch(/return\s+0\s*;/);
@@ -107,9 +111,16 @@ describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
     // PFR-AC2 RESTATED — the probe reads CATEGORIES rather than a count (top-up), and still fails
     // closed in the same place, which is the only thing this assertion was ever about.
     expect(s).toContain('const { data: have, error: ec } = await supabase.from("reservation_cost").select("category")');
-    expect(s).toContain("if (ec) throw preCheckFailure(ec);");
-    expect(s.indexOf("if (ec) throw preCheckFailure(ec);"))
-      .toBeLessThan(s.indexOf("const filled ="));
+    // A-008 COST-01 RESTATED — the probe's failure is RETURNED now instead of thrown through a
+    // marked-Error factory. It fails closed in exactly the same place, which is the only thing
+    // this assertion was ever about; what changed is that the refusal arrives red instead of the
+    // amber "the draft may have completed" that a fail-closed guard exists to make impossible.
+    const FAILS_CLOSED = 'if (ec) return { kind: "refused", message: classifyPreCheckError(ec).message };';
+    expect(s).toContain(FAILS_CLOSED);
+    expect(s, "the marked-Error factory is gone").not.toContain("preCheckFailure(ec)");
+    expect(s.indexOf(FAILS_CLOSED)).toBeLessThan(s.indexOf("const filled ="));
+    expect(s.indexOf(FAILS_CLOSED), "…and long before anything is inserted")
+      .toBeLessThan(s.indexOf('.from("reservation_cost").insert(rows)'));
   });
 
   it("the guard still returns BEFORE the insert — a second press cannot duplicate the sheet", () => {
@@ -175,17 +186,35 @@ describe("PFR-E1-D §2 — nothing about WHAT is written changed", () => {
    3 · THE SCREEN BRANCHES ON `kind`, AND ON NOTHING ELSE
    ────────────────────────────────────────────────────────────────────────── */
 describe("PFR-E1-D §3 — the client reads the answer instead of guessing", () => {
-  /** The draft handler alone. Bounded so a neighbouring cost handler cannot satisfy a pin. */
+  /** The draft handler alone. Bounded so a neighbouring cost handler cannot satisfy a pin.
+   *
+   *  A-008 COST-01 RESTATED — it used to fit on one line, so this sliced to the next newline. The
+   *  handler is a block now, because a returned refusal has to be guarded and re-thrown before the
+   *  message is built. The bound is the handler's own terminator instead. */
   const generate = () => {
     const ui = UI();
     const at = ui.indexOf("const generate = () =>");
     expect(at, "the draft handler is still named `generate`").toBeGreaterThan(-1);
-    return ui.slice(at, ui.indexOf("\n", at));
+    const end = ui.indexOf("}, UNCONFIRMED_COST_DRAFT);", at);
+    expect(end, "…and still ends with its own unconfirmed sentence").toBeGreaterThan(at);
+    return ui.slice(at, end + "}, UNCONFIRMED_COST_DRAFT);".length);
   };
 
-  it("it delegates to the total mapping, passing the screen's own table sentence", () => {
-    expect(generate()).toContain("setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY))");
-    expect(UI()).toContain('import { draftCostLinesMessage } from "@/lib/reservation/draftCostLinesResult";');
+  it("A-008 COST-01 RESTATED — it guards the shape, re-throws a refusal, then delegates", () => {
+    // The delegation is unchanged and is still what this test owns: the SCREEN does not word any
+    // of the drafter's answers. What is new sits in front of it — a total guard, so an answer this
+    // screen does not recognise degrades to amber instead of being read as a decision, and a
+    // browser-side re-throw for the one answer that must be RED.
+    const g = generate();
+    expect(g).toContain("const res = await createDefaultCostLines(r.id);");
+    expect(g).toContain("if (!isDraftCostLinesResult(res)) throw new Error(UNCONFIRMED_COST_DRAFT);");
+    expect(g).toContain('if (res.kind === "refused") throw asRefusal(res.message);');
+    expect(g).toContain("setMsg(draftCostLinesMessage(res, COST_TABLE_VERIFY));");
+    expect(g.indexOf("isDraftCostLinesResult"), "the guard runs before the kind is read")
+      .toBeLessThan(g.indexOf('res.kind === "refused"'));
+    expect(g.indexOf('res.kind === "refused"'), "…and the refusal leaves before any message is built")
+      .toBeLessThan(g.indexOf("draftCostLinesMessage("));
+    expect(UI()).toContain('import { draftCostLinesMessage, isDraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";');
   });
 
   it("NO count-based branching survives on the screen", () => {

@@ -40,20 +40,42 @@
 //
 // PURE. No React, no imports, no I/O. The server builds these values; the client reads them.
 
-/** The three decisions `createDefaultCostLines` can reach without throwing. */
+/** The decisions `createDefaultCostLines` can reach without throwing.
+ *
+ *  A-008 COST-01 — a FOURTH was added, and it is the last A-008 conversion in the app. Three of
+ *  this action's failures were reported by THROWING a `refuse()`-marked sentence: the sign-in
+ *  refusal, the reservation read that runs before any write, and the idempotency probe that also
+ *  runs before any write. A marker rides inside a thrown message, and a production build replaces
+ *  a thrown server-action message with generic page text plus a digest — marker and all. So all
+ *  three arrived as AMBER: "the draft may have completed, go and look", said over paths that had
+ *  written nothing and, in the probe's case, over the fail-closed guard whose entire purpose is
+ *  to prove nothing was written.
+ *
+ *  It is a fourth KIND rather than a parallel contract because the two callers already switch on
+ *  `kind`, and because the answer genuinely belongs in the same vocabulary: it is one more thing
+ *  the drafter can decide. */
 export type DraftCostLinesResult =
   /** `count` rows were written. `skipped` is how many candidates the top-up rule dropped because
    *  their category was already on the reservation — a DECIDED outcome, not a failure, and one the
    *  count alone hid completely (Revisor MINOR-3, PR #141). */
   | { kind: "seeded"; count: number; skipped: number }
   | { kind: "already_has_cost_lines" }
-  | { kind: "no_cost_lines_to_draft" };
+  | { kind: "no_cost_lines_to_draft" }
+  /** The server DECIDED against drafting and nothing was written — a sign-in refusal, a read that
+   *  failed before any write, a database that said no with a code. `message` is authored by
+   *  lib/reservation/costWriteOutcome, which has already put it through `safeDatabaseMessage`, so
+   *  no driver text can arrive here. UNLIKE the other three this one is RED, and the screen paints
+   *  it by re-throwing it in the BROWSER, where a marker still survives.
+   *
+   *  A LOST answer is deliberately NOT modelled here. It is thrown, unmarked, because "we do not
+   *  know" is not a decision — and on this screen amber already means exactly that. */
+  | { kind: "refused"; message: string };
 
 export type DraftCostLinesKind = DraftCostLinesResult["kind"];
 
 /** Every kind, in the order a reader meets them. Used to prove the mapping is total. */
 export const DRAFT_COST_LINES_KINDS: readonly DraftCostLinesKind[] =
-  Object.freeze(["seeded", "already_has_cost_lines", "no_cost_lines_to_draft"] as const);
+  Object.freeze(["seeded", "already_has_cost_lines", "no_cost_lines_to_draft", "refused"] as const);
 
 /** UNCHANGED WORDING (the success path this screen has printed since the drafter existed). The
  *  count is the point: it is what the operator counts against the Supplier cost lines table. */
@@ -100,7 +122,44 @@ export function draftCostLinesMessage(result: DraftCostLinesResult, tableVerify:
     case "seeded": return `${draftCostLinesSeededText(result.count, result.skipped)} ${tableVerify}`;
     case "already_has_cost_lines": return `${DRAFT_COST_LINES_ALREADY} ${tableVerify}`;
     case "no_cost_lines_to_draft": return DRAFT_COST_LINES_NONE_TO_DRAFT;
+    // A-008 COST-01. No `tableVerify`: nothing was written, so telling an operator to watch the
+    // table for a row that does not exist is the same noise `no_cost_lines_to_draft` avoids. The
+    // sentence arrives already authored and already sanitised (costWriteOutcome); the FALLBACK is
+    // the floor for a shape that carries no usable one, and it says the two things that matter —
+    // nothing was drafted, and the sheet can still be filled by hand.
+    case "refused": return draftCostLinesRefusedText(result.message);
   }
+}
+
+/** A-008 COST-01 — the floor under a refusal whose sentence is missing or blank. This module has
+ *  no imports by design, so it cannot sanitise; it does not need to, because every `refused` this
+ *  app produces is authored in lib/reservation/costWriteOutcome, which routes the database's own
+ *  words through `safeDatabaseMessage` before they get here. What this guards is the empty case. */
+export const DRAFT_COST_LINES_REFUSED_FALLBACK =
+  "Nothing was drafted — KARVEN could not draft the cost lines for this reservation. "
+  + "Add the cost lines by hand below, or ask your administrator.";
+
+export function draftCostLinesRefusedText(message: unknown): string {
+  const text = typeof message === "string" ? message.trim() : "";
+  return text ? text : DRAFT_COST_LINES_REFUSED_FALLBACK;
+}
+
+/** A-008 COST-01 — TOTAL GUARD. An action that stops answering, or answers with a shape this
+ *  module does not recognise, must NOT be read as any of the four decisions: on a money screen the
+ *  cheap mistake is amber ("go and look"), and the expensive one is a confident sentence about
+ *  rows that may or may not exist. The client asks this before it reads `kind` at all. */
+export function isDraftCostLinesResult(value: unknown): value is DraftCostLinesResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const kind = (value as { kind?: unknown }).kind;
+  if (typeof kind !== "string" || !(DRAFT_COST_LINES_KINDS as readonly string[]).includes(kind)) return false;
+  if (kind === "refused") {
+    const m = (value as { message?: unknown }).message;
+    return typeof m === "string" && m.trim().length > 0;
+  }
+  if (kind !== "seeded") return true;
+  const { count, skipped } = value as { count?: unknown; skipped?: unknown };
+  return Number.isInteger(count) && (count as number) >= 1
+    && Number.isInteger(skipped) && (skipped as number) >= 0;
 }
 
 /** How many rows this answer put on the record. Only `seeded` ever did. */

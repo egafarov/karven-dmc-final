@@ -84,7 +84,13 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // A-008 MONEY-01 RESTATED — the sanitiser and the neutral sentence are consumed by the PURE
     // module now, so costActions imports only the two marker helpers its remaining throw needs.
     // The claim is unchanged: this file restates no vocabulary of its own.
-    expect(actions).toContain('import { refuse, asRefusal } from "@/lib/ui/saveOutcome";');
+    // A-008 COST-01 RESTATED — costActions imports NOTHING from the marker vocabulary now. The
+    // two helpers it kept fed one wrapper and two marked-Error factories, all three reachable only
+    // from `createDefaultCostLines`, and all three depended on a marker surviving the server
+    // boundary — which it does not. The claim is the same one, at its end state: this file
+    // restates no vocabulary of its own, and now constructs no marker either.
+    expect(actions, "the marker vocabulary has left this file")
+      .not.toContain('from "@/lib/ui/saveOutcome"');
     expect(outcome, "relative, because the tests import it directly").toContain('} from "../ui/saveOutcome";');
     expect(outcome).toContain("safeDatabaseMessage");
     expect(actions).not.toContain("KARVEN_REFUSED");
@@ -95,29 +101,45 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
       .not.toContain("KARVEN_REFUSED");
   });
 
-  it("actionContext refusals are marked at the call site, not at their definition", () => {
-    expect(actions).toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
-    // A-008 MONEY-01 RESTATED — the six converted actions no longer THROW their context refusal;
-    // they RETURN it through `moneyContext`, which reads the same sentence on the SERVER (where it
-    // is still intact, having crossed no boundary) and hands it back as data. `saveContext` stays
-    // for `createDefaultCostLines`, the one money action this slice did not convert. The claim is
-    // unchanged: every money action refuses a missing context, and none of them invents one.
+  it("A-008 COST-01 INVERTED — actionContext refusals are RETURNED, and `saveContext` is gone", () => {
+    // This asserted `saveContext`'s marked throw. Marking a THROWN sentence was the best available
+    // cure when CC-26 was written and it could not work in production: Next replaces a thrown
+    // server-action message with generic page text plus a digest, marker and all. So the sentence
+    // it protected ("Not signed in.") arrived as amber over a gate that had touched nothing.
+    //
+    // `moneyContext` reads the SAME sentence on the server, where it is still intact, and hands it
+    // back as data. `createDefaultCostLines` was `saveContext`'s only caller — the comment claiming
+    // `setOptionReleaseDate` used it too was stale, that action calls `actionContext()` directly —
+    // so the wrapper went with it. The claim is unchanged: every money action refuses a missing
+    // context, and none of them invents one.
+    expect(actions, "the marked wrapper is gone")
+      .not.toContain("const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });");
+    expect(actions, "…and so is every use of it").not.toContain("saveContext(");
     expect(actions).toContain("async function moneyContext(): Promise<{ ok: true; ctx: Ctx } | CostRefusal> {");
     expect(actions).toContain('catch (e) { return deny("NOT_PERMITTED", contextRefusalText(e)); }');
     for (const fn of MONEY_ACTIONS)
-      expect(body(actions, fn), `${fn} must obtain its context through a gate`)
-        .toMatch(/await saveContext\(\)|await moneyContext\(\)/);
+      expect(body(actions, fn), `${fn} must obtain its context through the answering gate`)
+        .toContain("await moneyContext()");
   });
 
   it("a DATABASE error is only a refusal when it carries a CODE — the whole point of dbFailure", () => {
     // supabase-js returns a dropped socket / aborted request / non-JSON 5xx in the SAME `error`
     // field as a constraint violation, and never retries writes. Marking those as refusals would
     // promise "nothing was written" on the one failure that may well have committed.
-    // A-008 MONEY-01 RESTATED — the rule is EXECUTED now, not matched. `dbFailure` survives as the
-    // throwing wrapper `createDefaultCostLines` still needs, and it delegates, so there is exactly
-    // one copy of the discriminator in the repo.
-    expect(actions).toContain("function dbFailure(err: DriverError | null | undefined): Error {");
-    expect(actions).toContain("return decided ? new Error(refuse(decided.message)) : lostAnswer();");
+    // A-008 MONEY-01 RESTATED — the rule is EXECUTED now, not matched.
+    // A-008 COST-01 INVERTED — `dbFailure` is GONE. It was a marked-Error FACTORY: it RETURNED
+    // `new Error(refuse(...))` for its one caller to throw a line later, which is the same defect
+    // as a marked throw with an indirection in front of it — the marker still had to survive the
+    // server boundary, and it does not. Its caller returns the decision now and reads the
+    // discriminator directly, so there is still exactly one copy of it in the repo.
+    expect(actions, "the marked-Error factory is gone")
+      .not.toContain("function dbFailure(err: DriverError | null | undefined): Error {");
+    expect(actions).not.toContain("new Error(refuse(");
+    expect(actions, "the discriminator is read at the point of decision")
+      .toContain("const answered = classifyWriteError(ei);");
+    expect(actions).toContain('if (answered) return { kind: "refused", message: answered.message };');
+    expect(actions, "…and a codeless answer is still the unmarked, amber throw")
+      .toContain("throw lostAnswer();");
     // CALLED: a code is a decision, no code is a lost answer. This is what the string used to say.
     expect(classifyWriteError({ code: "23505", message: "duplicate key" })?.ok).toBe(false);
     expect(classifyWriteError({ code: "P0001", message: "Reservation is archived." }))
@@ -171,19 +193,26 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // Routing these through dbFailure told the operator a delete "may already be gone" when the
     // DELETE had never been issued, and an insert "may already be on the reservation" when nothing
     // had been inserted. A false maybe on a money screen is not a harmless one.
-    // A-008 MONEY-01 RESTATED — the signature now names the shared `DriverError`, and the rule the
-    // wrapper applies moved to the pure module so a test can CALL it. The wrapper itself stays
-    // because `createDefaultCostLines` still throws.
-    expect(actions).toContain("const preCheckFailure = (err: DriverError | null | undefined): Error =>");
-    expect(actions).toContain("new Error(refuse(classifyPreCheckError(err).message));");
+    // A-008 MONEY-01 RESTATED — the rule the wrapper applies moved to the pure module so a test
+    // can CALL it.
+    // A-008 COST-01 INVERTED — the wrapper is GONE. `preCheckFailure` was the second marked-Error
+    // FACTORY, returning `new Error(refuse(...))` for its one caller to throw; the marker still had
+    // to cross the server boundary, and it does not. Its two uses return the decision now.
+    expect(actions, "the second marked-Error factory is gone")
+      .not.toContain("const preCheckFailure = (err: DriverError | null | undefined): Error =>");
+    expect(actions).not.toContain("preCheckFailure(");
     // every read that runs before a write on its path
     // FIVE: createDefaultCostLines has two (the reservation read AND the idempotency probe),
     // plus addCostLine, deleteCostLine and addCommission.
-    // A-008 MONEY-01 RESTATED — 5 → 2 thrown + 3 returned. The count is the point and it is kept:
-    // FIVE pre-check reads are judged, every one of them as an unconditional refusal, and only the
-    // transport differs between the converted actions and the one still throwing.
-    expect(allIndexes(actions, "throw preCheckFailure(").length, "the unconverted action").toBe(2);
-    expect(allIndexes(actions, "return classifyPreCheckError(").length, "the converted ones").toBe(3);
+    // A-008 MONEY-01 RESTATED — 5 → 2 thrown + 3 returned.
+    // A-008 COST-01 RESTATED — 2 thrown + 3 returned → FIVE returned. The count is the point and
+    // it is kept: five pre-check reads are judged, every one of them as an unconditional refusal,
+    // and there is no longer any difference in transport between them.
+    expect(allIndexes(actions, "throw preCheckFailure(").length, "nothing throws one any more").toBe(0);
+    expect(allIndexes(actions, "classifyPreCheckError(").length, "five pre-check reads, all returned").toBe(5);
+    expect(allIndexes(actions, "return classifyPreCheckError(").length, "the three SaveResult actions").toBe(3);
+    expect(allIndexes(actions, 'return { kind: "refused", message: classifyPreCheckError(').length,
+      "…and the drafter's two, in its own vocabulary").toBe(2);
     expect(body(actions, "deleteCostLine"), "the linked-service-line probe runs before the delete")
       .toContain("if (el) return classifyPreCheckError(el);");
   });
@@ -241,12 +270,20 @@ describe("CC-26 · server first — refusals are MARKED, database text is saniti
     // PFR-AC2 RESTATED. The probe now reads the CATEGORIES already on the reservation instead of a
     // bare count, because conversion pre-fills the hotel rows and a bare count would refuse the
     // very button that drafts the rest. FAILING CLOSED is unchanged and is what this test owns: the
-    // error is judged and THROWN before any decision is taken from the read, so a transient failure
-    // can never be read as "no cost lines yet" and re-seed the sheet.
+    // error is judged before any decision is taken from the read, so a transient failure can never
+    // be read as "no cost lines yet" and re-seed the sheet.
+    //
+    // A-008 COST-01 RESTATED — judged and RETURNED, not judged and thrown. Failing closed is
+    // untouched and is still what this test owns; what changed is that the refusal now arrives.
+    // Thrown with a marker it read AMBER — "the draft may have completed, go and look" — which is
+    // the exact sentence a fail-closed guard exists to make unnecessary.
+    const FAILS_CLOSED = 'if (ec) return { kind: "refused", message: classifyPreCheckError(ec).message };';
     expect(b).toContain('const { data: have, error: ec } = await supabase.from("reservation_cost").select("category")');
-    expect(b).toContain("if (ec) throw preCheckFailure(ec);");
-    expect(b.indexOf("if (ec) throw preCheckFailure(ec);"), "the probe must be judged BEFORE anything reads it")
+    expect(b).toContain(FAILS_CLOSED);
+    expect(b.indexOf(FAILS_CLOSED), "the probe must be judged BEFORE anything reads it")
       .toBeLessThan(b.indexOf("const filled ="));
+    expect(b.indexOf(FAILS_CLOSED), "…and long before the insert it protects")
+      .toBeLessThan(b.indexOf('.from("reservation_cost").insert(rows)'));
     expect(b, "and the decision is taken from the pure rule, not from a truthiness test")
       .toContain("const decided = draftDecisionKind(candidates.length, rows.length);");
   });
@@ -394,7 +431,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // sentence into lib/reservation/draftCostLinesResult, where the exact wording is now EXECUTED
     // rather than string-matched; what this file still owns is that the screen prints the module's
     // answer instead of re-wording one of its own.
-    expect(ui).toContain("setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY));");
+    // A-008 COST-01 RESTATED — the call moved out of the argument list when the drafter gained a
+    // returned `refused` kind: the answer has to be guarded and judged before a message is built
+    // from it. What this file owns is unchanged — the screen prints the module's answer and words
+    // none of its own — so the pin follows the delegation, not the one-liner it used to be on.
+    expect(ui).toContain("const res = await createDefaultCostLines(r.id);");
+    expect(ui).toContain("setMsg(draftCostLinesMessage(res, COST_TABLE_VERIFY));");
     expect(ui, "no hand-rolled draft sentence survives here").not.toContain("cost line(s) from the quotation");
   });
 

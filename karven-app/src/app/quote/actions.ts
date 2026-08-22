@@ -651,6 +651,18 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // rows landed; `already_has_cost_lines` and `no_cost_lines_to_draft` wrote nothing, and a throw
   // tells us nothing at all, so all three leave the flag false and the screen prints the sentence
   // that names the recovery instead of a promise.
+  //
+  // A-008 COST-01 — the drafter gained a FOURTH kind, `refused`, and this line needed no change:
+  // it is an allow-list of one, so a new answer can only ever make the flag false. That is exactly
+  // right here, and it is the reason the Supervisor case above is reported rather than promised —
+  // an RLS refusal on the cost insert is now a RETURNED `refused` instead of a swallowed throw,
+  // and both leave `costLinesDrafted` false. The `try` stays: a LOST answer still rejects, and a
+  // committed conversion must never be turned into a reported failure by a convenience seeder.
+  //
+  // Nothing here reads the refusal's sentence. The conversion result has no field for it, and
+  // inventing one would change what conversion reports on a path that already succeeds. The
+  // manual "Draft from quotation" button asks the same action and shows the same refusal in red,
+  // which is where an operator can act on it.
   let costLinesDrafted = false;
   try {
     costLinesDrafted = (await createDefaultCostLines(res.id as string, "hotel")).kind === "seeded";

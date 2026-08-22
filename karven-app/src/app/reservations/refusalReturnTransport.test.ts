@@ -369,9 +369,15 @@ describe("this slice touched nothing it was not asked to", () => {
       expect(src.slice(decl, src.indexOf("{", decl) + 1), `${fn} answers`)
         .toContain("): Promise<SaveResult> {");
     }
-    // `refuse` survives for the ONE action this slice did not convert — and only for it.
-    expect(src, "createDefaultCostLines still throws, so the marker is still needed")
-      .toMatch(/\brefuse\(/);
+    // A-008 COST-01 INVERTED — `refuse` survived for the ONE action MONEY-01 did not convert.
+    // That action is converted now: `createDefaultCostLines` answers with its own
+    // `DraftCostLinesResult` union, which gained a `refused` kind, and the marker vocabulary has
+    // left this file entirely along with the wrapper and the two marked-Error FACTORIES it fed.
+    // The half of the old claim that still matters is unchanged and is asserted below: what is
+    // thrown is the LOST answer, and a lost answer must never become a return.
+    expect(src, "no marker is constructed here any more").not.toMatch(/\brefuse\(/);
+    expect(src, "…nor imported").not.toContain('from "@/lib/ui/saveOutcome"');
+    expect(src, "the drafter answers too").toContain("): Promise<DraftCostLinesResult> {");
     expect(src, "…and the lost answer is still a throw").toContain("throw lostAnswer();");
   });
 

@@ -378,21 +378,31 @@ describe("§5 — transport moved; behaviour did not", () => {
     expect(body(actions, "setOptionReleaseDate")).toContain('revalidatePath("/reservations");');
   });
 
-  it("KNOWN AND DELIBERATE: createDefaultCostLines and setOptionReleaseDate are NOT converted", () => {
-    // createDefaultCostLines keeps its own `DraftCostLinesResult` contract AND has a caller outside
-    // this screen (app/quote/actions.ts), so converting it changes the quote conversion path too —
-    // a separate slice. setOptionReleaseDate is the hold slice's, pinned by s3e2StructuralGuard.
-    // Both still throw, and both are named here so widening is a decision, not a quiet diff.
-    expect(body(actions, "createDefaultCostLines")).toContain("Promise<DraftCostLinesResult>");
-    expect(body(actions, "createDefaultCostLines")).toContain("await saveContext();");
-    expect(body(actions, "createDefaultCostLines")).toContain("throw preCheckFailure(");
+  it("A-008 COST-01 INVERTED: createDefaultCostLines IS converted; setOptionReleaseDate still is not", () => {
+    // MONEY-01 named both as deliberate omissions, and gave a reason for each. The first reason is
+    // spent: `createDefaultCostLines` kept its own `DraftCostLinesResult` contract and had a second
+    // caller in app/quote/actions.ts, so converting it was its own slice — and this is that slice.
+    // It EXTENDED the union it already had rather than growing a parallel one, and the conversion
+    // caller needed no change at all: it reads `.kind === "seeded"`, an allow-list of one, so a new
+    // answer can only make its flag false.
+    //
+    // The second reason still stands. setOptionReleaseDate belongs to the hold slice and is pinned
+    // by s3e2StructuralGuard; its throws are UNMARKED, so it was never in the A-008 marked
+    // inventory to begin with. It is named here so widening stays a decision, not a quiet diff.
+    const drafter = body(actions, "createDefaultCostLines");
+    expect(drafter).toContain("Promise<DraftCostLinesResult>");
+    expect(drafter, "the marked wrapper is gone").not.toContain("await saveContext();");
+    expect(drafter, "…and it asks the answering gate instead").toContain("const gate = await moneyContext();");
+    expect(drafter).toContain('if (!gate.ok) return { kind: "refused", message: gate.message };');
+    expect(drafter, "the marked-Error factories are gone").not.toContain("preCheckFailure(");
+    expect(drafter).not.toContain("dbFailure(");
     expect(body(actions, "setOptionReleaseDate")).toContain("Promise<void>");
     expect(read("app", "quote", "actions.ts"), "the second caller still awaits the bare union")
       .toContain("createDefaultCostLines");
-    // The two throwing wrappers that remain DELEGATE — one copy of the discriminator, not two.
-    expect(actions).toContain("function dbFailure(err: DriverError | null | undefined): Error {");
-    expect(actions).toContain("return decided ? new Error(refuse(decided.message)) : lostAnswer();");
-    expect(actions).toContain("new Error(refuse(classifyPreCheckError(err).message));");
+    // Both factories are gone with their one caller. One copy of the discriminator, still.
+    expect(actions).not.toContain("function dbFailure(err: DriverError | null | undefined): Error {");
+    expect(actions).not.toContain("const preCheckFailure = (err: DriverError | null | undefined): Error =>");
+    expect(actions, "no marker is constructed anywhere in the file").not.toMatch(/\brefuse\(/);
     expect(actions, "the rule is not restated here").not.toContain("AUTHORED_DB_CODES.has(");
   });
 

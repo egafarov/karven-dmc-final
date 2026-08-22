@@ -49,33 +49,44 @@ import {
   type DraftCostScope, type DraftSnapshot, buildCostCandidates,
   withoutFilledCategories, draftDecisionKind, skippedCandidateCount,
 } from "@/lib/reservation/draftCostRows";
-import { refuse, asRefusal } from "@/lib/ui/saveOutcome";
+// A-008 COST-01 — the `refuse` / `asRefusal` import is GONE from this file. It fed one wrapper and
+// two marked-Error FACTORIES, all three reachable only from `createDefaultCostLines`, and all three
+// depended on a marker surviving the server boundary. It does not: a production build replaces a
+// thrown server-action message with generic page text plus a digest. There is no marked refusal
+// left anywhere on the server side of this app.
 // A-008 MONEY-01 — the refusal vocabulary and the code/no-code discriminator moved to a PURE
 // module so the tests CALL the rule instead of matching it as a string, and so a decided refusal
 // can be RETURNED. See lib/reservation/costWriteOutcome.ts for why both halves matter.
 import { type SaveResult, saved } from "@/lib/ui/saveResult";
 import {
-  type CostRefusal, type DriverError, deny,
+  // A-008 COST-01 — `DriverError` left with the two marked-Error factories it typed. The two
+  // classifiers still take it; they are called with the driver's own error object directly now,
+  // so this file no longer needs to name the shape.
+  type CostRefusal, deny,
   classifyWriteError, classifyPreCheckError, contextRefusalText,
   COST_NOT_FOUND, TOUR_STARTED_MONEY, ARCHIVED_ADJUSTMENT, CORRECTION_REASON_REQUIRED,
   LINKED_SERVICE_LINE, COST_LOST_ANSWER,
 } from "@/lib/reservation/costWriteOutcome";
 
-/** `actionContext` refuses deterministically ("Not signed in.", "…no office assigned…") and writes
- *  nothing, so those sentences must reach the screen MARKED — unmarked they would arrive as amber
- *  "may have completed", which is false and hides a cause the operator can act on. Marked HERE and
- *  not at its definition: every other screen in the app also calls actionContext and prints
- *  `e.message` raw, so the marker must not leak into all of them. Same reasoning, same shape as
- *  serviceLineActions.saveContext. */
-const saveContext = () => actionContext().catch((e) => { throw asRefusal(e); });
+/* ── A-008 COST-01 — `saveContext` IS GONE, and this is where it was ──────────────────────────
+ *
+ * It wrapped `actionContext` so its deterministic refusals ("Not signed in.", "…no office
+ * assigned…") would reach the screen MARKED rather than as amber "may have completed". The
+ * diagnosis was right; the transport could not deliver it. `asRefusal` writes the marker into a
+ * THROWN message, and a production build replaces a thrown server-action message with generic page
+ * text plus a digest — marker and all. So the sentence arrived as amber anyway, over a gate that
+ * had not touched the database.
+ *
+ * Its comment also said `setOptionReleaseDate` used it. That was stale: that action calls
+ * `actionContext()` directly. `createDefaultCostLines` was the only caller, and it asks
+ * `moneyContext()` now — the same authority, said as an answer — so `asRefusal` has left this
+ * file entirely and there is no server-side marked throw left in the app.
+ */
 
 /* ── A-008 MONEY-01: THE ANSWERING SHAPE ──────────────────────────────────────────────────────
  * Every helper below returns a refusal instead of throwing one, and every converted action
  * propagates it. The pattern is uniform on purpose: `const x = await guard(); if (!x.ok) return x;`
- * reads the same at all six call sites, so a missing propagation is visible by eye.
- *
- * `saveContext` above is UNCHANGED and still throws, because `createDefaultCostLines` and
- * `setOptionReleaseDate` still use it. The converted six use `moneyContext` instead. */
+ * reads the same at all call sites, so a missing propagation is visible by eye. */
 
 type Ctx = Awaited<ReturnType<typeof actionContext>>;
 
@@ -124,26 +135,21 @@ const lostAnswer = (): Error => new Error(COST_LOST_ANSWER);
  *  safeDatabaseMessage redacts. Only our authored sentences survive the round trip.
  *
  *  A-008 MONEY-01 — ALL OF THE ABOVE now lives in lib/reservation/costWriteOutcome, where a test
- *  can CALL it instead of matching it as a string. The two wrappers below are what remains here:
- *  the THROWING forms that `createDefaultCostLines` still needs, because that action keeps its own
- *  `DraftCostLinesResult` contract and has a second caller outside this screen (quote/actions.ts),
- *  which makes converting it a separate slice. They DELEGATE — there is exactly one copy of the
- *  code/no-code discriminator in the repo, and a second copy of a money rule is how the wrong one
- *  gets edited six months from now. */
-
-/** Coded → a decision, marked. Codeless → a lost answer, unmarked and amber. */
-function dbFailure(err: DriverError | null | undefined): Error {
-  const decided = classifyWriteError(err);
-  return decided ? new Error(refuse(decided.message)) : lostAnswer();
-}
-
-/** A read that runs BEFORE any write on the same path. Its failure means the write was never
- *  attempted, so "nothing was written" is unconditionally true and it is ALWAYS a refusal — code or
- *  no code. Routing these through dbFailure told the operator a delete "may already be gone" when
- *  the DELETE had never been issued, and an insert "may already be on the reservation" when nothing
- *  had been inserted. On a money screen a false maybe is not a harmless one. */
-const preCheckFailure = (err: DriverError | null | undefined): Error =>
-  new Error(refuse(classifyPreCheckError(err).message));
+ *  can CALL it instead of matching it as a string.
+ *
+ *  A-008 COST-01 — THE TWO MARKED ERROR FACTORIES THAT USED TO SIT HERE ARE GONE. `dbFailure` and
+ *  `preCheckFailure` each RETURNED a marked Error for a caller to throw a line later.
+ *  That is the same defect as a marked throw, one indirection away: the marker still had to
+ *  survive the server boundary, and it does not. Both had exactly one caller —
+ *  `createDefaultCostLines` — and that action returns its decisions now, so the rules they
+ *  wrapped are read straight from costWriteOutcome at the point of decision:
+ *
+ *    a PRE-CHECK read failure → `classifyPreCheckError` → always a refusal, code or no code,
+ *      because the write was never attempted and "nothing was written" is unconditionally true;
+ *    the INSERT's failure → `classifyWriteError` → a refusal only when a SQLSTATE came back, and
+ *      otherwise a LOST answer, which is thrown unmarked and read as amber.
+ *
+ *  There is still exactly one copy of the code/no-code discriminator in the repo. */
 
 const COST_CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"] as const;
 const COST_STATUS = ["pending", "confirmed", "cancelled"] as const;
@@ -211,10 +217,17 @@ function needsCorrectionReason(started: boolean, status: string): boolean {
  *  which branch ran, so only this function can say. The three answers, their wording and the proof
  *  that the mapping is total live in lib/reservation/draftCostLinesResult.ts. */
 export async function createDefaultCostLines(reservationId: string, scope: DraftCostScope = "all"): Promise<DraftCostLinesResult> {
-  const { supabase, userId } = await saveContext();
+  // A-008 COST-01 — the sign-in refusal ANSWERS. Same authority, same sentences (contextRefusalText
+  // in costWriteOutcome), decided before any read and therefore true when it says nothing was
+  // written. It used to be thrown MARKED and arrive amber, which said the opposite.
+  const gate = await moneyContext();
+  if (!gate.ok) return { kind: "refused", message: gate.message };
+  const { supabase, userId } = gate.ctx;
   const { data: r, error } = await supabase
     .from("reservation").select("tenant_id, office_id, snapshot").eq("id", reservationId).single();
-  if (error) throw preCheckFailure(error);
+  // A PRE-CHECK read: the write was never attempted, so this is a refusal whether or not a code
+  // came back. Unchanged rule, returned instead of thrown.
+  if (error) return { kind: "refused", message: classifyPreCheckError(error).message };
 
   // FAIL CLOSED on the idempotency probe. A null/undefined read result must NEVER be read as "no
   // cost lines yet" — a transient error there used to seed the WHOLE default sheet a second time,
@@ -226,8 +239,13 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
   // would refuse the very button that drafts the rest and leave the operator typing every meal by
   // hand. The probe therefore reads the CATEGORIES already present, and the pure top-up rule in
   // lib/reservation/draftCostRows drops the candidates those categories already cover.
+  //
+  // A-008 COST-01 — FAIL CLOSED IS UNCHANGED, and this is the line where it matters most. The
+  // probe's failure still stops the seed dead; the only difference is that the refusal now
+  // ARRIVES. Thrown and marked, it read amber — "the draft may have completed, go and look" —
+  // which is precisely the sentence a fail-closed guard exists to make unnecessary.
   const { data: have, error: ec } = await supabase.from("reservation_cost").select("category").eq("reservation_id", reservationId);
-  if (ec) throw preCheckFailure(ec);
+  if (ec) return { kind: "refused", message: classifyPreCheckError(ec).message };
   const filled = (have ?? []).map((x) => String((x as { category?: unknown }).category ?? ""));
 
   // WHICH ROWS EXIST FOR THIS SNAPSHOT AND THIS SCOPE is a pure question, so it is answered by a
@@ -248,7 +266,17 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
   if (decided === "no_cost_lines_to_draft") return { kind: "no_cost_lines_to_draft" };
   if (decided === "already_has_cost_lines") return { kind: "already_has_cost_lines" };
   const { error: ei } = await supabase.from("reservation_cost").insert(rows);
-  if (ei) throw dbFailure(ei);
+  // A-008 COST-01 — the code/no-code discriminator, at the point of decision instead of inside a
+  // marked-Error factory. A SQLSTATE means the database DECIDED and nothing landed, so the refusal
+  // may say so. No code means postgrest-js handed back a dropped socket or a non-JSON 5xx in the
+  // same field, the insert MAY have committed, and the only honest answer is amber — thrown,
+  // unmarked, exactly as before.
+  if (ei) {
+    // NOT named `decided` — that is already the draft-branch verdict, eight lines above.
+    const answered = classifyWriteError(ei);
+    if (answered) return { kind: "refused", message: answered.message };
+    throw lostAnswer();
+  }
   // Revisor MINOR-3 — the answer carries what was DROPPED as well as what was written. A top-up
   // run that silently skipped four restaurant lines used to be indistinguishable from one that had
   // four fewer to draft, and on a cost sheet the operator's next move differs completely between
