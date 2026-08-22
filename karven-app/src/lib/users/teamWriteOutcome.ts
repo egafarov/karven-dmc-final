@@ -25,7 +25,14 @@
 //
 // PURE: no React, no DB, no server runtime, no logging.
 
-import { type ScreenMessage, type ScreenTone, DB_REFUSAL_TEXT } from "../ui/saveOutcome";
+import {
+  type ScreenMessage, type ScreenTone, DB_REFUSAL_TEXT, isDatabaseInternalMessage,
+} from "../ui/saveOutcome";
+// A-008 TEAM-01 — "is there a SQLSTATE" is ONE question with ONE answer, and convertOutcome
+// already answers it. lib/reservation, lib/template and lib/partner all reach across for it
+// rather than keep a private copy; a second copy is how two screens come to disagree about what
+// a dropped socket means. Nothing else is borrowed from the quote domain.
+import { databaseAnswered } from "../quote/convertOutcome";
 
 /** Everything a Team write can DECIDE. Total on purpose: the message mapper switches over it
  *  exhaustively, so a new kind cannot be added without authoring its sentence. */
@@ -124,6 +131,34 @@ export function teamWriteTone(result: TeamWriteResult): ScreenTone {
   return result.kind === "saved" ? "ok" : "err";
 }
 
+/** A-008 TEAM-01 — LAST LINE OF DEFENCE, added when the two older Team actions started returning
+ *  their decisions. `invalid` carries a sentence chosen by the caller, and one of those callers
+ *  now relays a sentence authored in a THIRD module (`deactivationError` in lib/users/status).
+ *  Those are ours today. "Written not to relay a driver" is a habit, and one `message:
+ *  error.message` in a future action would undo the slice silently — so anything that reads like
+ *  Postgres, PostgREST or GoTrue is replaced here, where every path passes.
+ *
+ *  The same guard the Settings and Partner screens already have. It changes no existing sentence:
+ *  every authored one in this module passes it unaltered. */
+function authoredOnly(message: string, fallback: string): string {
+  const text = String(message ?? "").trim();
+  return !text || isDatabaseInternalMessage(text) || isAuthInternalMessage(text) ? fallback : text;
+}
+
+/** Fragments only GoTrue / auth-js writes. `isDatabaseInternalMessage` is a Postgres and PostgREST
+ *  deny-list and knows none of these — a gap this slice found by testing the floor rather than
+ *  assuming it, because THIS screen is the one that talks to the auth service. None of them can
+ *  appear in a sentence written for an administrator. */
+const AUTH_INTERNAL_SIGNS = [
+  "autherror", "authapierror", "authretryable", "authweakpassword", "authsession",
+  "gotrue", "unexpected_failure", "(status ",
+];
+
+export function isAuthInternalMessage(message: unknown): boolean {
+  const low = String(message ?? "").toLowerCase();
+  return AUTH_INTERNAL_SIGNS.some((s) => low.includes(s));
+}
+
 /** The decided answer, as one value the caller cannot split apart. */
 export function teamWriteMessage(
   result: TeamWriteResult, subject: TeamWriteSubject,
@@ -135,7 +170,7 @@ export function teamWriteMessage(
     case "not_permitted":
       return { text: `Only ${subject.who} may change ${subject.what}. Nothing was changed.`, tone };
     case "invalid":
-      return { text: `${result.message} Nothing was changed.`, tone };
+      return { text: `${authoredOnly(result.message, DB_REFUSAL_TEXT)} Nothing was changed.`, tone };
     case "not_found":
       return { text: TEAM_NOT_FOUND_TEXT, tone };
     case "not_saved":
@@ -214,11 +249,28 @@ export const OFFICE_NOT_IN_TENANT =
 export const EMAIL_ALREADY_EXISTS =
   "A user with this email already exists. Nothing was created.";
 
+/* ── A-008 TEAM-01: THE TWO SENTENCES THE OLDER CONTROLS NEEDED ───────────────────────────────
+ * Four of the six marked throws this slice removed already had a home here — ROLE_INVALID and
+ * OFFICE_NOT_IN_TENANT are reused verbatim, the tenant-scope refusal became the `not_found` kind
+ * whose sentence deliberately does not say which of "gone" or "not yours" it is, and the gate
+ * became `not_permitted`, whose sentence is derived from the subject. These two are new. */
+
+/** You cannot demote yourself out of user management. Same rule, same words as the sentence that
+ *  used to be thrown — it is a DECISION taken before any write, so it is red and it says so. */
+export const SELF_ADMIN_LOCK =
+  "You cannot remove your own admin access.";
+
+/** Floor for the deactivation guard's own sentences (`deactivationError`, lib/users/status).
+ *  Those are authored and are relayed unchanged; this is what shows if one ever cannot be. */
+export const DEACTIVATION_REFUSED =
+  "That account cannot be deactivated.";
+
 /** Every sentence a Team action may author into an `invalid` result. */
 export const TEAM_INVALID_MESSAGES: readonly string[] = [
   NAME_REQUIRED, NAME_TOO_LONG,
   PASSWORD_REQUIRED, PASSWORD_MISMATCH, PASSWORD_TOO_SHORT,
   EMAIL_REQUIRED, ROLE_INVALID, OFFICE_NOT_IN_TENANT, EMAIL_ALREADY_EXISTS,
+  SELF_ADMIN_LOCK, DEACTIVATION_REFUSED,
 ] as const;
 
 /* ── THE PURE RULES, EXTRACTED SO THEY CAN BE EXECUTED ────────────────────────────────────────
@@ -288,4 +340,39 @@ export function classifyCreateUserAuthError(error: unknown): TeamWriteResult | n
   return isEmailTakenCode(code)
     ? { kind: "invalid", message: EMAIL_ALREADY_EXISTS }
     : null;
+}
+
+/* ── A-008 TEAM-01: CLASSIFYING WHAT THE PROFILE WRITE REFUSED ────────────────────────────────
+ *
+ * `setUserRoleOffice` writes ONE statement: `update profile set role, office_id where id = ? and
+ * tenant_id = ?`, over the service-role client. That goes through postgrest-js, which — unlike a
+ * thrown exception — RETURNS a dropped socket, an aborted request and a non-JSON 5xx in the SAME
+ * `error` field a constraint violation arrives in, and never retries the write. So the only
+ * honest discriminator is whether a SQLSTATE came back at all.
+ *
+ * NO DATABASE PROSE IS ADMITTED. This path can raise a foreign-key violation on `office_id`, a
+ * check or enum violation on `role`, and an RLS denial — all of them PostgreSQL's own text naming
+ * internal objects, none of them written for an operator. A decision is therefore reported with
+ * the neutral authored sentence, and the driver's words are never shown.
+ *
+ * This is deliberately NOT the same shape as `classifyCreateUserAuthError` above. That one reads
+ * a GoTrue `code` from a closed union and can NAME one condition; this one has nothing to name,
+ * and pretending otherwise by matching prose is the mistake that classifier exists to avoid. */
+
+/** The two fields of a driver error this classifier reads. Declared locally so the module stays
+ *  free of the client library's types — it is pure, and it is tested without a database. */
+export interface TeamDriverError {
+  readonly message?: string | null;
+  readonly code?: string | null;
+}
+
+/**
+ * What the database said about a Team profile write — or `null` when it said nothing usable.
+ *
+ * `null` is the important return. It means the answer was LOST: no SQLSTATE came back, so the
+ * update may or may not have landed, and the caller must say so rather than pick a side.
+ * A classifier that answers for every input is not a classifier.
+ */
+export function classifyTeamProfileWriteError(err?: TeamDriverError | null): TeamWriteResult | null {
+  return databaseAnswered(err?.code) ? { kind: "not_saved" } : null;
 }

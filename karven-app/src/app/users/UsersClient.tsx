@@ -8,7 +8,11 @@ import { createUser, setUserRoleOffice, setUserActive, setUserFullName, setUserP
 import { CAPABILITIES, ALL_ROLES, roleHas } from "@/lib/auth/capabilities";
 import { inp } from "@/components/ui";
 import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
-import { type ScreenMessage, classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
+// A-008 TEAM-01 — `classifySaveError` / `refusalMessage` are gone from this screen. They were
+// imported for one helper, `wrap()`, which classified the three older actions' THROWN refusals —
+// a question a production build cannot answer, because it replaces the sentence and the marker
+// with a digest. All five Team writes answer now, so nothing here reads a thrown message.
+import { type ScreenMessage, type ScreenTone } from "@/lib/ui/saveOutcome";
 import {
   type TeamWriteResult, type TeamWriteSubject, TEAM_WRITE_SUBJECTS,
   teamWriteScreenMessage, teamUnconfirmedMessage, PASSWORD_MIN_LEN, NAME_MAX_LEN,
@@ -43,33 +47,56 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
   // so hiding the button is the courtesy, not the protection.
   const canMaintain = result.canMaintain;
 
-  /** For the three OLDER actions, which still throw. An authored refusal the server marked is
-   *  shown in red; anything else is the honest amber. `e.message` never reaches the screen. */
-  async function wrap(subject: TeamWriteSubject, fn: () => Promise<unknown>, note?: string) {
-    setBusy(true); setMsg(null);
-    try {
-      await fn();
-      setMsg({ text: note ?? subject.saved, tone: "ok" });
-      router.refresh();
-    } catch (e) {
-      setMsg(classifySaveError(e) === "refused"
-        ? { text: refusalMessage(e), tone: "err" }
-        : teamUnconfirmedMessage(subject));
-    } finally { setBusy(false); }
-  }
-
-  /** For the two NEW actions, which ANSWER. `after` runs only on a confirmed save, so nothing an
-   *  administrator typed is cleared on the strength of an answer that never came back. */
-  async function run(subject: TeamWriteSubject, call: () => Promise<TeamWriteResult>, after?: () => void) {
+  /** A-008 TEAM-01 — HISTORICAL, INVERTED. `wrap()` lived here, for "the three OLDER actions,
+   *  which still throw": it caught the rejection and asked `classifySaveError` whether the server
+   *  had MARKED a refusal. That question has no answer in a production build — Next replaces a
+   *  thrown server-action message with generic page text plus a digest, marker and all — so every
+   *  refusal on those three buttons classified "unconfirmed" and rendered AMBER, including the
+   *  Admin/Master gate, which ran before any read.
+   *
+   *  All five Team writes answer now, so there is ONE helper, and `classifySaveError` and
+   *  `refusalMessage` have left this screen entirely.
+   *
+   *  `after` runs only on a confirmed save, so nothing an administrator typed is cleared on the
+   *  strength of an answer that never came back. It RETURNS the tone, because two of the controls
+   *  are selects that must be rolled back when the answer is anything but ok. */
+  async function run(
+    subject: TeamWriteSubject, call: () => Promise<TeamWriteResult>, after?: () => void,
+  ): Promise<ScreenTone> {
     setBusy(true); setMsg(null);
     try {
       const shown = teamWriteScreenMessage(await call(), subject);
       setMsg(shown);
       if (shown.tone === "ok") { after?.(); router.refresh(); }
+      return shown.tone;
     } catch {
       setMsg(teamUnconfirmedMessage(subject));
+      return "warn";
     } finally { setBusy(false); }
   }
+
+  /** A-008 TEAM-01 — the role and office selects were UNCONTROLLED (`defaultValue`), so a pick
+   *  the server refused stayed on screen looking chosen. That is not preserved input — these two
+   *  boxes report a STORED FACT, which role this person has and which office they belong to, and
+   *  a box still showing a refused value is a false statement about the record. Worse, a select
+   *  fires no `change` when the same option is re-picked, so the operator could not even retry.
+   *
+   *  Exactly the defect PR #161 corrected on the partner brand picker, and corrected the same
+   *  way: the value is state, an optimistic pick is applied immediately so the control feels
+   *  live, and anything that is not a confirmed save puts it back. */
+  const [pick, setPick] = useState<Record<string, { role?: string; office?: string }>>({});
+  const revert = (id: string, key: "role" | "office") =>
+    setPick((p) => { const next = { ...(p[id] ?? {}) }; delete next[key]; return { ...p, [id]: next }; });
+  const pickRole = (u: UserRow, role: string) => {
+    setPick((p) => ({ ...p, [u.id]: { ...(p[u.id] ?? {}), role } }));
+    void run(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, role, u.office_id ?? offices[0]?.id ?? ""))
+      .then((tone) => { if (tone !== "ok") revert(u.id, "role"); });
+  };
+  const pickOffice = (u: UserRow, office: string) => {
+    setPick((p) => ({ ...p, [u.id]: { ...(p[u.id] ?? {}), office } }));
+    void run(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, u.role ?? "regular", office))
+      .then((tone) => { if (tone !== "ok") revert(u.id, "office"); });
+  };
 
   /** TEAM-PASS-02 — the create form's password pair is judged HERE, by the same pure rule the
    *  server will apply, before any call goes out. Two reasons, and only the first is speed: a
@@ -177,11 +204,11 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                       <tr className={`border-t border-slate-100 ${u.active ? "text-slate-800" : "text-slate-400"}`}>
                         <td className="py-2">{u.email ?? "—"}</td>
                         <td>{u.full_name ?? "—"}</td>
-                        {/* TEAM-UX-01 — role and office are UNTOUCHED: same action, same
-                            arguments, same defaultValue selects. Only the message they produce
-                            comes from the shared vocabulary now instead of "Updated ✓". */}
-                        <td><select defaultValue={u.role ?? "regular"} disabled={busy} onChange={(e) => wrap(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? ""))} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
-                        <td><select defaultValue={u.office_id ?? ""} disabled={busy} onChange={(e) => wrap(TEAM_WRITE_SUBJECTS.setRoleOffice, () => setUserRoleOffice(u.id, u.role ?? "regular", e.target.value))} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></td>
+                        {/* A-008 TEAM-01 — same action, same arguments. What changed is that both
+                            boxes are CONTROLLED and roll back: a refused pick no longer sits on
+                            screen claiming to be this person's role or office. */}
+                        <td><select value={pick[u.id]?.role ?? u.role ?? "regular"} disabled={busy} onChange={(e) => pickRole(u, e.target.value)} className={inp + " w-32"}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
+                        <td><select value={pick[u.id]?.office ?? u.office_id ?? ""} disabled={busy} onChange={(e) => pickOffice(u, e.target.value)} className={inp + " w-28"}>{offices.map((o) => <option key={o.id} value={o.id}>{o.code}</option>)}</select></td>
                         {/* P1-B1 — auth-ban based status (D2); role/office stay editable while inactive (D6) */}
                         <td><span className={`rounded px-2 py-0.5 text-xs font-bold ${u.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{u.active ? "Active" : "Inactive"}</span></td>
                         <td className="whitespace-nowrap text-right">
@@ -197,7 +224,7 @@ export default function UsersClient({ result, offices }: { result: UsersResult; 
                           </button>
                           )}
                           <button disabled={busy}
-                            onClick={() => { if (window.confirm(u.active ? `Deactivate ${u.email ?? "this user"}? They will not be able to log in until reactivated. Nothing is deleted.` : `Reactivate ${u.email ?? "this user"}?`)) wrap(TEAM_WRITE_SUBJECTS.setActive, () => setUserActive(u.id, !u.active)); }}
+                            onClick={() => { if (window.confirm(u.active ? `Deactivate ${u.email ?? "this user"}? They will not be able to log in until reactivated. Nothing is deleted.` : `Reactivate ${u.email ?? "this user"}?`)) void run(TEAM_WRITE_SUBJECTS.setActive, () => setUserActive(u.id, !u.active)); }}
                             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-50 ${u.active ? "border-slate-300 bg-white text-slate-600 hover:border-red-400 hover:text-red-600" : "border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50"}`}>
                             {u.active ? "Deactivate" : "Reactivate"}
                           </button>

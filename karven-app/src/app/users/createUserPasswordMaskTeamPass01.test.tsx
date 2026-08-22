@@ -180,7 +180,10 @@ describe("§4 — this slice changed how the box LOOKS, and nothing about what i
     // itself survives untouched for the two actions that still throw.
     expect(a).toContain("export async function createUser(input: CreateUserInput): Promise<TeamWriteResult> {");
     expect(a).toContain("const gate = await teamContext();");
-    expect(a, "requireAdmin still exists for the throwing pair").toContain("const ctx = await requireAdmin();");
+    // A-008 TEAM-01 RESTATED — `requireAdmin()` is gone. The pair it existed for answers now, so
+    // the wide authority is written once and all three of its actions ask `teamContext()`.
+    expect(a, "the throwing spelling no longer exists").not.toContain("const ctx = await requireAdmin();");
+    expect(count(a, "const gate = await teamContext();"), "three actions, one wide gate").toBe(3);
     expect(a).toContain("email_confirm: true");
     expect(a, "the private floor is gone").not.toContain("input.password.length < 6");
     expect(a, "…and so is its private sentence").not.toContain('refuse("Password must be at least 6 characters.")');
@@ -233,8 +236,12 @@ describe("§5 — the boundaries PR #162 set are exactly where it left them", ()
     // The wide literal still lives in exactly one place: the older controls' guard.
     // TEAM-WRITE-02 RESTATED — 1 → 2: createUser's answering twin joined the throwing guard.
     // Both are the SAME wide authority; neither is the narrow maintenance gate.
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
-    expect(a).toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
+    // A-008 TEAM-01 RESTATED — 2 → 1. The twin was the same wide authority spelled twice; the
+    // throwing spelling went when the two actions that needed it began answering. Still exactly
+    // one wide gate, still not the narrow maintenance one, and the ROLES are untouched — which
+    // is the only thing this test has ever been about.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "one wide gate").toBe(1);
+    expect(a).not.toContain('throw new Error(refuse("Only Admin/Master can manage users."));');
     expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
     for (const p of ["createUser", "setRoleOffice", "setActive"] as const)
       expect(TEAM_WRITE_SUBJECTS[p].who, p).toBe("an Admin or Master");

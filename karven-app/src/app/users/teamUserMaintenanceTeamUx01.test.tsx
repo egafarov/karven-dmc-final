@@ -172,11 +172,17 @@ describe("§2 — a non-administrator cannot make either action do anything", ()
     // `requireAdmin()`. TWO gates now name Admin-or-Master, and both are pinned by expression
     // below. What this test protects is unchanged: neither of them is the MAINTENANCE gate, and
     // the maintenance gate still names nobody but Admin.
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
-    expect(a, "the throwing guard, for the two actions that still throw")
-      .toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
-    expect(a, "…and the answering twin, for createUser")
+    // A-008 TEAM-01 RESTATED — 2 → 1, and this is the point of the slice. `requireAdmin()` was
+    // the THROWING half of the very rule `teamContext()` already answered; the two older controls
+    // answer now, so the wide authority is written ONCE and all three of its callers ask the same
+    // function. What this test protects is unchanged: the wide set is not the MAINTENANCE gate,
+    // and the maintenance gate still names nobody but Admin.
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "one wide gate, not two spellings of it").toBe(1);
+    expect(a, "…and it ANSWERS, for all three older controls")
       .toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
+    expect(a, "the throwing spelling of it is gone")
+      .not.toContain('throw new Error(refuse("Only Admin/Master can manage users."));');
+    expect(count(a, "const gate = await teamContext();"), "createUser, setUserActive, setUserRoleOffice").toBe(3);
     // The answering gate restates no role set at all — it asks the one shared predicate.
     expect(a).toContain("return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };");
     // TEAM-WRITE-02 INVERTED — this line used to say the wide answering gate did not exist at
@@ -436,7 +442,10 @@ describe("§4b — the action itself never returns, logs or echoes the password"
     expect(c).toContain("run(TEAM_WRITE_SUBJECTS.setPassword, () => setUserPassword(u.id, pw.a, pw.b), () => setPw({ a: \"\", b: \"\" }))");
     // Cleared through `after`, which only a confirmed save reaches.
     expect(c).toContain('if (shown.tone === "ok") { after?.(); router.refresh(); }');
-    expect(c, "the catch clears nothing").toContain("} catch {\n      setMsg(teamUnconfirmedMessage(subject));\n    } finally { setBusy(false); }");
+    // A-008 TEAM-01 RESTATED — `run` returns the tone now, so the two selects can roll back a
+    // refused pick. The catch still clears nothing; it just says what it is returning.
+    expect(c, "the catch clears nothing")
+      .toContain("} catch {\n      setMsg(teamUnconfirmedMessage(subject));\n      return \"warn\";\n    } finally { setBusy(false); }");
     // The two `value={pw.a}` / `value={pw.b}` bindings are the masked inputs themselves and are
     // the ONLY places the state is read. It is never rendered as text, never put into a message,
     // a title, an aria-label, a confirm dialog or a URL.
@@ -451,21 +460,39 @@ describe("§4b — the action itself never returns, logs or echoes the password"
 /* ─────────── §5 THE EXISTING CONTROLS ARE UNTOUCHED ─────────── */
 
 describe("§5 — role, office, deactivation and create still do exactly what they did", () => {
-  it("the role/office write is byte-for-byte what it was", () => {
+  it("the role/office WRITE is byte-for-byte what it was — only its ANSWER changed", () => {
+    // A-008 TEAM-01 RESTATED. The signature moved from `Promise<void>` to `Promise<TeamWriteResult>`,
+    // which is the whole slice. Everything this test was really guarding — the statement, the two
+    // rules in front of it, the order, the revalidate — is unchanged and still pinned here.
     const body = actionBody(code(...ACTIONS), "setUserRoleOffice");
-    expect(body).toContain("export async function setUserRoleOffice(userId: string, role: string, officeId: string): Promise<void> {");
+    expect(body).toContain("export async function setUserRoleOffice(userId: string, role: string, officeId: string): Promise<TeamWriteResult> {");
     expect(body).toContain('.update({ role, office_id: officeId }).eq("id", userId).eq("tenant_id", ctx.tenantId);');
     expect(body).toContain("if (!ROLES.includes(role))");
     expect(body).toContain('if (userId === ctx.userId && role !== "admin" && role !== "master")');
     expect(body).toContain('revalidatePath("/users");');
+    // The order is what makes "Nothing was changed" true on each refusal: every rule is in front
+    // of the one UPDATE, and the revalidate is behind it.
+    const at = (n: string) => body.indexOf(n);
+    expect(at("if (!gate.ok) return")).toBeLessThan(at("if (!ROLES.includes(role))"));
+    expect(at("if (!ROLES.includes(role))")).toBeLessThan(at('if (userId === ctx.userId'));
+    expect(at('if (userId === ctx.userId')).toBeLessThan(at('.from("office")'));
+    expect(at('.from("office")')).toBeLessThan(at(".update({ role, office_id: officeId })"));
+    expect(at(".update({ role, office_id: officeId })")).toBeLessThan(at('revalidatePath("/users");'));
   });
 });
 
 describe("§5b — the deactivation and create paths", () => {
   it("the deactivation write, its guards and its ban durations are unchanged", () => {
+    // A-008 TEAM-01 RESTATED — signature only. Both owner rules (D3 self-deactivation, D4 last
+    // active manager) still come from `deactivationError`, still run before the ban call, and
+    // still carry their own words; what changed is that the answer is returned rather than thrown.
     const body = actionBody(code(...ACTIONS), "setUserActive");
-    expect(body).toContain("export async function setUserActive(userId: string, active: boolean): Promise<void> {");
+    expect(body).toContain("export async function setUserActive(userId: string, active: boolean): Promise<TeamWriteResult> {");
     expect(body).toContain("const err = deactivationError(ctx.userId, userId, users);");
+    expect(body, "the guard's own sentence is relayed, not rewritten")
+      .toContain('if (err) return { kind: "invalid", message: err };');
+    expect(body.indexOf("const err = deactivationError"), "…and it runs BEFORE the ban call")
+      .toBeLessThan(body.indexOf("ban_duration:"));
     expect(body).toContain("await admin.auth.admin.updateUserById(userId, { ban_duration: active ? UNBAN_DURATION : BAN_DURATION });");
     expect(body).toContain('revalidatePath("/users");');
   });
@@ -491,28 +518,47 @@ describe("§5b — the deactivation and create paths", () => {
     expect(PASSWORD_MIN_LEN, "one floor now, and it is the stricter one").toBe(8);
   });
 
-  it("TEAM-WRITE-02 RESTATED — TWO older actions still throw; createUser joined the answerers", () => {
-    // This said THREE throw and TWO answer. `createUser` moved across, because OBS-1 proved the
-    // throwing contract could not deliver a refusal at all in production. The split it protects
-    // is unchanged in kind — every action is on one side or the other, and which side is pinned.
+  it("A-008 TEAM-01 INVERTED — the split is GONE; all five Team writes answer", () => {
+    // This said THREE throw and TWO answer, then TWO throw and THREE answer. It says none now.
+    // Each step removed a contract that could not deliver a refusal in production: a THROWN
+    // server-action message is replaced by generic page text plus a digest, marker and all, so
+    // every marked refusal classified "unconfirmed" and rendered amber — over gates that ran
+    // before any read. The claim this test protects is the same one it always made, at its end
+    // state: every action is on one side, and which side is pinned.
     const a = code(...ACTIONS);
-    for (const name of ["createUser", ...NEW_WRITES] as const)
+    for (const name of ["createUser", "setUserActive", "setUserRoleOffice", ...NEW_WRITES] as const)
       expect(actionBody(a, name), `${name} answers`).toContain("): Promise<TeamWriteResult> {");
-    for (const name of ["setUserActive", "setUserRoleOffice"] as const) {
-      expect(actionBody(a, name), `${name} still throws`).toContain("throw new Error(");
-      expect(actionBody(a, name), `${name} keeps its void contract`).toContain("): Promise<void> {");
-    }
-    // createUser still throws for the ONE thing it cannot name — an unrecognised driver fault.
-    expect(actionBody(a, "createUser"), "an unknown failure is still a throw, so the screen says amber")
+    expect(a, "no action is declared void any more").not.toContain("): Promise<void> {");
+    // What still throws is ONLY what cannot be named — and none of it is marked, because a lost
+    // answer is not a decision. createUser keeps the two it always had.
+    expect(actionBody(a, "createUser"), "an unknown auth failure")
       .toContain("throw new Error(error.message);");
+    expect(actionBody(a, "createUser"), "…and a half-created account")
+      .toContain("throw new Error(pe.message);");
+    for (const [name, sentence] of [
+      ["setUserActive", "throw new Error(SET_ACTIVE_LOST_ANSWER);"],
+      ["setUserRoleOffice", "throw new Error(SET_ROLE_OFFICE_LOST_ANSWER);"],
+    ] as const) {
+      expect(actionBody(a, name), `${name} throws only its lost answer`).toContain(sentence);
+      expect(count(actionBody(a, name), "throw new Error("), `${name} has exactly one throw`).toBe(1);
+    }
+    expect(count(a, "refuse("), "no marker is constructed anywhere in the file").toBe(0);
+    expect(a, "…nor written by hand").not.toContain("KARVEN_REFUSED");
   });
 });
 
 describe("§5c — the screen calls them with exactly the arguments it always did", () => {
-  it("role, office and deactivate call sites are unchanged", () => {
+  it("role, office and deactivate are called with exactly the arguments they always were", () => {
+    // A-008 TEAM-01 RESTATED. The two select handlers moved out of the JSX into named functions,
+    // because a CONTROLLED select needs somewhere to put the optimistic pick and somewhere to
+    // roll it back from. `e.target.value` became the handler's parameter; the ARGUMENTS the
+    // action receives are identical, and that is what this test exists to protect.
     const c = code(...CLIENT);
-    expect(c).toContain('setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? "")');
-    expect(c).toContain('setUserRoleOffice(u.id, u.role ?? "regular", e.target.value)');
+    expect(c).toContain('setUserRoleOffice(u.id, role, u.office_id ?? offices[0]?.id ?? "")');
+    expect(c).toContain('setUserRoleOffice(u.id, u.role ?? "regular", office)');
+    expect(c, "and the handlers are fed from the select, as before")
+      .toContain("onChange={(e) => pickRole(u, e.target.value)}");
+    expect(c).toContain("onChange={(e) => pickOffice(u, e.target.value)}");
     expect(c).toContain("setUserActive(u.id, !u.active)");
     expect(c, "the deactivate confirmation is unchanged")
       .toContain("They will not be able to log in until reactivated. Nothing is deleted.");
@@ -521,8 +567,19 @@ describe("§5c — the screen calls them with exactly the arguments it always di
     // passed to `run` as the call itself, because it answers. Still the same single argument.
     expect(c).toContain("() => createUser(f),");
     expect(c).toContain("void run(TEAM_WRITE_SUBJECTS.createUser, () => createUser(f),");
-    expect(c).toContain('defaultValue={u.role ?? "regular"}');
-    expect(c).toContain('defaultValue={u.office_id ?? ""}');
+    // A-008 TEAM-01 INVERTED — these two used to pin `defaultValue`, which is exactly the defect.
+    // An UNCONTROLLED select keeps a refused pick on screen, claiming to be this person's stored
+    // role or office; and because a select fires no `change` when the same option is re-picked,
+    // the operator could not even retry. Controlled, with a rollback, is the cure PR #161 applied
+    // to the partner brand picker for the same reason.
+    for (const uncontrolled of ['defaultValue={u.role ?? "regular"}', 'defaultValue={u.office_id ?? ""}'])
+      expect(`the screen still has ${uncontrolled}: ${c.includes(uncontrolled)}`)
+        .toBe(`the screen still has ${uncontrolled}: false`);
+    expect(c).toContain('value={pick[u.id]?.role ?? u.role ?? "regular"}');
+    expect(c).toContain('value={pick[u.id]?.office ?? u.office_id ?? ""}');
+    expect(c, "…and anything that is not a confirmed save puts it back")
+      .toContain('.then((tone) => { if (tone !== "ok") revert(u.id, "role"); });');
+    expect(c).toContain('.then((tone) => { if (tone !== "ok") revert(u.id, "office"); });');
   });
 
   it("the Active/Inactive derivation and the capability matrix are untouched", () => {
@@ -551,38 +608,60 @@ describe("§6 — the screen cannot print a driver's sentence from any control",
     expect(c, "the tone is never sniffed out of the sentence").not.toMatch(/msg\.(startsWith|includes)\(/);
   });
 
-  it("a rejection from an older action is CLASSIFIED, never printed", () => {
+  it("A-008 TEAM-01 INVERTED — there is NO rejection left to classify; every decision arrives as data", () => {
+    // HISTORICAL PIN, INVERTED. This asserted the one bound catch on the screen — `wrap()`, which
+    // asked `classifySaveError` whether the server had MARKED its refusal. A production build
+    // answers that question "no" every time: it replaces the thrown sentence with generic page
+    // text plus a digest, and the marker goes with the words. So the three older controls painted
+    // amber over refusals, including a gate that ran before any read.
     const c = code(...CLIENT);
-    expect(c).toContain('classifySaveError(e) === "refused"');
-    expect(c).toContain("? { text: refusalMessage(e), tone: \"err\" }");
-    expect(c).toContain(": teamUnconfirmedMessage(subject));");
-    expect(count(c, "catch (e)"), "one bound catch on the whole screen").toBe(1);
+    expect(count(c, "catch (e)"), "no handler on this screen binds an error any more").toBe(0);
+    for (const gone of ["classifySaveError", "refusalMessage", "REFUSAL_MARKER"])
+      expect(`${gone} still on the screen: ${c.includes(gone)}`).toBe(`${gone} still on the screen: false`);
+    // What replaced it: one helper, and a bare catch that says the one honest thing.
+    expect(c).toContain("} catch {");
+    expect(c).toContain("setMsg(teamUnconfirmedMessage(subject));");
+    expect(c, "and every control goes through it").toContain("teamWriteScreenMessage(await call(), subject)");
+    expect(c, "the old two-helper split is gone").not.toContain("async function wrap(");
   });
 });
 
-describe("§6b — the older actions' authored sentences are marked; the driver's are not", () => {
-  it("marked: the sentences WE wrote", () => {
+describe("§6b — HISTORICAL, INVERTED: nothing in the Team actions is marked, because nothing is thrown", () => {
+  it("the six authored sentences that used to be MARKED are RETURNED", () => {
+    // A-008 TEAM-01. This test listed six `refuse(...)` calls and asserted each survived. All six
+    // are gone, and the rules they carried are not: four kept their words, one became the
+    // `not_found` kind whose sentence says less on purpose, and the gate became `not_permitted`,
+    // whose sentence is derived from the subject. Listed here so the trade is auditable.
     const a = code(...ACTIONS);
-    for (const authored of [
+    for (const marked of [
       'refuse("Only Admin/Master can manage users.")',
-      // TEAM-WRITE-02 RESTATED — `refuse("Email is required.")` and `refuse(checked.message)`
-      // are gone from this list because `createUser` no longer THROWS its refusals; it returns
-      // them, which is the stronger route and needs no marker at all. What remains here is the
-      // set belonging to the two actions that still throw. Their sentences are pinned as
-      // returned outcomes instead, in the TEAM-WRITE-02 file.
       'refuse("Invalid role.")',
       'refuse("Selected office is not in your tenant.")',
       'refuse("User not found in your tenant.")',
       'refuse("You cannot remove your own admin access.")',
       "refuse(err)",
-    ]) expect(a, authored).toContain(authored);
+    ]) expect(`the file still marks ${marked}: ${a.includes(marked)}`).toBe(`the file still marks ${marked}: false`);
+    expect(count(a, "refuse("), "the marker builder is not called at all").toBe(0);
+    expect(a, "…nor imported").not.toContain('import { refuse } from "@/lib/ui/saveOutcome";');
+    // …and where each rule went.
+    expect(a).toContain('if (!gate.ok) return { kind: "not_permitted" };');
+    expect(a).toContain('if (!ROLES.includes(role)) return { kind: "invalid", message: ROLE_INVALID };');
+    expect(a).toContain('if (!off) return { kind: "invalid", message: OFFICE_NOT_IN_TENANT };');
+    expect(a).toContain('return { kind: "invalid", message: SELF_ADMIN_LOCK };');
+    expect(a).toContain('if (!target || target.tenant_id !== ctx.tenantId) return { kind: "not_found" };');
+    expect(a).toContain('if (err) return { kind: "invalid", message: err };');
   });
 
   it("unmarked: everything a driver wrote, so its text can never be shown", () => {
     const a = code(...ACTIONS);
     expect(a, "the driver's own sentence is never marked").not.toContain("refuse(error.message)");
     expect(a).not.toContain("refuse(pe.message)");
-    expect(count(a, "throw new Error(error.message);"), "thrown unmarked, as a lost answer").toBe(3);
+    // A-008 TEAM-01 RESTATED — 3 → 1. Two of the three were the raw relays in `setUserActive`
+    // and `setUserRoleOffice`; both now throw an authored lost-answer sentence instead, and
+    // nothing reads either. `createUser`'s remains, because it is genuinely unclassifiable.
+    expect(count(a, "throw new Error(error.message);"), "createUser's unknown auth fault, alone").toBe(1);
+    for (const sentence of ["SET_ACTIVE_LOST_ANSWER", "SET_ROLE_OFFICE_LOST_ANSWER"])
+      expect(a, `${sentence} replaced a raw driver relay`).toContain(`throw new Error(${sentence});`);
   });
 
   it("EXECUTED: every kind × every subject renders a sentence an operator can act on", () => {
@@ -734,9 +813,12 @@ describe("§8 — only an Admin may rename a person or set their password", () =
     // Exactly TWO guards inside a row — the opener and the panel. A third would mean the new
     // Admin-only rule had been wrapped around a control a Master is entitled to keep.
     expect(count(row, "canMaintain"), "the opener and the panel, and nothing else").toBe(2);
+    // A-008 TEAM-01 RESTATED — the two select handlers moved into named functions when the boxes
+    // became controlled, so the row now shows the HANDLER call rather than the action call. What
+    // this test guards is which controls a Master still gets, and that is unchanged.
     for (const old of [
-      'setUserRoleOffice(u.id, e.target.value, u.office_id ?? offices[0]?.id ?? "")',
-      'setUserRoleOffice(u.id, u.role ?? "regular", e.target.value)',
+      "onChange={(e) => pickRole(u, e.target.value)}",
+      "onChange={(e) => pickOffice(u, e.target.value)}",
       "setUserActive(u.id, !u.active)",
     ]) expect(row, `${old} is still on every row`).toContain(old);
     // The create-a-user form sits outside the row and was not gated either.
@@ -787,7 +869,22 @@ describe("§8 — only an Admin may rename a person or set their password", () =
     }
     // …and the helper it calls does exactly one thing before deciding.
     expect(a).toContain("async function maintenanceContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {");
-    expect(a, "the older throwing guard is untouched").toContain("async function requireAdmin() {");
+    // A-008 TEAM-01 INVERTED — `requireAdmin()` is gone. It was the THROWING spelling of the very
+    // rule `teamContext()` already answered, kept only because the two older controls still
+    // threw. They answer now, so the wide authority exists once. The claim this line made — that
+    // the maintenance gate is a DIFFERENT and narrower thing — is proved by the two gates that
+    // remain, not by the one that was redundant.
+    expect(a, "the throwing spelling is gone").not.toContain("async function requireAdmin() {");
+    expect(a).toContain("async function teamContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {");
+    // The same three-rules check, applied to the WIDE gate's three actions.
+    for (const name of ["createUser", "setUserActive", "setUserRoleOffice"] as const) {
+      const body = actionBody(a, name);
+      const SIG = "): Promise<TeamWriteResult> {";
+      const open = body.indexOf(SIG);
+      expect(body.slice(open + SIG.length).trim().startsWith("const gate = await teamContext();"),
+        `${name} gates before anything else`).toBe(true);
+      expect(body, `${name} answers the gate, never throws it`).toContain('if (!gate.ok) return { kind: "not_permitted" };');
+    }
   });
 
   it("EXECUTED: the Admin-only refusal still carries no password, for anything that could be typed", () => {

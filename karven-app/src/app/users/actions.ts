@@ -4,14 +4,16 @@ import { revalidatePath } from "next/cache";
 import { actionContext } from "@/lib/supabase/actionContext";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deactivationError, isActiveFromBan, BAN_DURATION, UNBAN_DURATION } from "@/lib/users/status";
-import { refuse } from "@/lib/ui/saveOutcome";
-// TEAM-UX-01 — the two NEW maintenance writes answer instead of throwing. The three older ones
-// keep their contracts (this slice must not change what they do); their AUTHORED sentences are
-// marked so the screen can tell a decision apart from a lost answer without ever printing the
-// driver's text. See lib/users/teamWriteOutcome.ts for why the vocabulary lives there.
+// A-008 TEAM-01 — `refuse` is GONE from this file. It was imported for six sentences and every
+// one of them is returned now. A marker rides inside a THROWN message, and a production build
+// replaces that message wholesale — so marking a thrown refusal was never a cure here, only a
+// cure in development. There is no thrown decision left in this file to mark.
+// TEAM-UX-01 — every write on this screen now answers. See lib/users/teamWriteOutcome.ts for why
+// the vocabulary lives there rather than being restated per action.
 import {
   type TeamWriteResult, parseDisplayName, checkNewPassword, canMaintainUser,
-  classifyCreateUserAuthError, EMAIL_REQUIRED, ROLE_INVALID, OFFICE_NOT_IN_TENANT,
+  classifyCreateUserAuthError, classifyTeamProfileWriteError,
+  EMAIL_REQUIRED, ROLE_INVALID, OFFICE_NOT_IN_TENANT, SELF_ADMIN_LOCK,
 } from "@/lib/users/teamWriteOutcome";
 // TEAM-PASS-02 — `checkNewPassword` is now asked by BOTH credential paths on this screen:
 // setUserPassword (reset an existing account) and createUser (invent one for a new account).
@@ -19,27 +21,47 @@ import {
 
 const ROLES = ["admin", "master", "supervisor", "regular", "finance"];
 
-/** The OLDER Team controls — change a role, change an office, block or restore a login. Admin
- *  and Master, exactly as it has always been, and still THROWING because those two actions keep
- *  their contracts. `createUser` used to use this and now uses the answering twin below. */
-async function requireAdmin() {
-  const ctx = await actionContext();
-  if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));
-  return ctx;
-}
+/* ── A-008 TEAM-01 — the two sentences thrown when an answer is LOST ──────────────────────────
+ * NOBODY READS EITHER. The Team screen maps any rejection to `teamUnconfirmedMessage(subject)`,
+ * which names the right thing to go and check for that specific button. That is deliberate: a
+ * production build would replace this text anyway, so a transport that depended on it would be
+ * the very defect this slice removes. They exist so the throws are not anonymous in a server log,
+ * and they are UNMARKED — a lost answer is not a decision and must never classify as one. */
 
-/** TEAM-WRITE-02 — the SAME authority as `requireAdmin()`, said as an ANSWER instead of a throw,
- *  for the action that now answers. Admin and Master: `createUser` is an older Team control and
- *  this slice widens and narrows nothing. It is deliberately NOT `maintenanceContext()`, which
- *  is the narrower Admin-only gate for renaming and resetting an existing person. Two gates,
- *  because there are genuinely two authorities on this screen — and each is written once. */
+const SET_ACTIVE_LOST_ANSWER =
+  "KARVEN did not get an answer when changing this person's access.";
+
+const SET_ROLE_OFFICE_LOST_ANSWER =
+  "KARVEN did not get an answer when changing this person's role and office.";
+
+/** A-008 TEAM-01 — `requireAdmin()` IS GONE, and this is where it was.
+ *
+ *  It was the throwing half of a rule that already had an answering half four lines below.
+ *  TEAM-WRITE-02 introduced `teamContext()` as "the SAME authority as requireAdmin(), said as an
+ *  ANSWER", and could not retire the original because the two older controls still threw. They
+ *  answer now, so the Admin-or-Master rule is written ONCE and all three of its callers ask the
+ *  same function. Two gates remain on this screen because there are genuinely two authorities —
+ *  Admin-or-Master for the team controls, Admin-only for maintenance — not because one authority
+ *  is spelled two ways.
+ *
+ *  What the throw actually did in production: `refuse()` marks a sentence, and Next replaces a
+ *  THROWN server-action message with generic page text plus a digest, marker and all. So "Only
+ *  Admin/Master can manage users." never reached the browser; `classifySaveError` found no
+ *  marker and painted the refusal AMBER — "we could not confirm whether this person's role and
+ *  office changed, reload and check" — over a gate that ran before any read. */
+
+/** TEAM-WRITE-02 — the Admin-or-Master authority for the older Team controls: create a user,
+ *  change a role, change an office, block or restore a login. It is deliberately NOT
+ *  `maintenanceContext()`, which is the narrower Admin-only gate for renaming and resetting an
+ *  existing person. Two gates, because there are genuinely two authorities on this screen — and
+ *  each is written once. */
 async function teamContext(): Promise<{ ok: true; ctx: Awaited<ReturnType<typeof actionContext>> } | { ok: false }> {
   const ctx = await actionContext();
   return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };
 }
 
 /** TEAM-UX-01 ADDENDUM — the gate for USER MAINTENANCE: correcting a display name and setting a
- *  password. ADMIN ONLY, by owner decision, and NARROWER than `requireAdmin()` above.
+ *  password. ADMIN ONLY, by owner decision, and NARROWER than `teamContext()` above.
  *
  *  It does not restate the rule — it asks `canMaintainUser`, the one predicate in the pure module
  *  that the Team screen also asks when it decides whether to offer the panel at all. That is the
@@ -117,13 +139,19 @@ export async function createUser(input: CreateUserInput): Promise<TeamWriteResul
  *  by GoTrue itself; profile/role/offices and historical attribution stay untouched;
  *  nothing is deleted. Guards: admin/master only (D1), tenant-scoped, self-deactivation
  *  blocked (D3), last active Admin/Master protected (D4 — covers the lockout risk). */
-export async function setUserActive(userId: string, active: boolean): Promise<void> {
-  const ctx = await requireAdmin();
+export async function setUserActive(userId: string, active: boolean): Promise<TeamWriteResult> {
+  const gate = await teamContext();
+  if (!gate.ok) return { kind: "not_permitted" };
+  const ctx = gate.ctx;
   const admin = createAdminClient();
 
-  // target must belong to the actor's tenant (same rule as role/office updates)
+  // target must belong to the actor's tenant (same rule as role/office updates).
+  // A-008 TEAM-01 — the same rule, said as the `not_found` KIND rather than as a sentence of its
+  // own. TEAM_NOT_FOUND_TEXT deliberately does not distinguish "gone" from "not yours", which the
+  // old wording ("User not found in your tenant.") half did — naming the tenant tells a caller
+  // that the id they probed exists somewhere else.
   const { data: target } = await admin.from("profile").select("id, role, tenant_id").eq("id", userId).maybeSingle();
-  if (!target || target.tenant_id !== ctx.tenantId) throw new Error(refuse("User not found in your tenant."));
+  if (!target || target.tenant_id !== ctx.tenantId) return { kind: "not_found" };
 
   if (!active) {
     const { data: profiles } = await admin.from("profile").select("id, role").eq("tenant_id", ctx.tenantId);
@@ -131,27 +159,48 @@ export async function setUserActive(userId: string, active: boolean): Promise<vo
     const banByUid = new Map((list?.users ?? []).map((u) => [u.id, (u as { banned_until?: string | null }).banned_until ?? null]));
     const users = (profiles ?? []).map((p) => ({ id: p.id as string, role: p.role as string | null, active: isActiveFromBan(banByUid.get(p.id as string)) }));
     const err = deactivationError(ctx.userId, userId, users);
-    // Authored in lib/users/status.ts — the last-admin and self-deactivation rules. Marked, not
-    // rewritten: the DECISION and its wording are unchanged, only its transport is now legible.
-    if (err) throw new Error(refuse(err));
+    // Authored in lib/users/status.ts — the last-admin and self-deactivation rules. The DECISION
+    // and its wording are unchanged; it RETURNS now. Both rules run before the ban call, so
+    // "Nothing was changed" — which `invalid` appends — is a fact rather than an inference.
+    // `teamWriteMessage` runs the sentence through `authoredOnly`, so if that third module ever
+    // relays something driver-shaped, DEACTIVATION_REFUSED is the floor.
+    if (err) return { kind: "invalid", message: err };
   }
 
   const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: active ? UNBAN_DURATION : BAN_DURATION });
-  if (error) throw new Error(error.message);
+  // A-008 TEAM-01 — the driver's own sentence no longer travels. GoTrue has no NAMED condition on
+  // this call that an administrator could act on — nothing to classify — and the ban may or may
+  // not have been applied when the answer is lost. So this stays an UNMARKED throw, exactly as
+  // `createUser` does for an auth error it cannot name, and the screen reads amber: go and look.
+  // Marking it would say "nothing changed" over a login that may already be blocked.
+  if (error) throw new Error(SET_ACTIVE_LOST_ANSWER);
   revalidatePath("/users");
+  return { kind: "saved" };
 }
 
-export async function setUserRoleOffice(userId: string, role: string, officeId: string): Promise<void> {
-  const ctx = await requireAdmin();
-  if (!ROLES.includes(role)) throw new Error(refuse("Invalid role."));
+export async function setUserRoleOffice(userId: string, role: string, officeId: string): Promise<TeamWriteResult> {
+  const gate = await teamContext();
+  if (!gate.ok) return { kind: "not_permitted" };
+  const ctx = gate.ctx;
+  if (!ROLES.includes(role)) return { kind: "invalid", message: ROLE_INVALID };
   if (userId === ctx.userId && role !== "admin" && role !== "master")
-    throw new Error(refuse("You cannot remove your own admin access."));
+    return { kind: "invalid", message: SELF_ADMIN_LOCK };
   const admin = createAdminClient();
   const { data: off } = await admin.from("office").select("id").eq("id", officeId).eq("tenant_id", ctx.tenantId).maybeSingle();
-  if (!off) throw new Error(refuse("Selected office is not in your tenant."));
+  if (!off) return { kind: "invalid", message: OFFICE_NOT_IN_TENANT };
   const { error } = await admin.from("profile").update({ role, office_id: officeId }).eq("id", userId).eq("tenant_id", ctx.tenantId);
-  if (error) throw new Error(error.message);
+  if (error) {
+    // postgrest-js RETURNS a dropped socket in the same `error` field a constraint violation
+    // arrives in, so the SQLSTATE is the only discriminator. Code present → the database decided
+    // and nothing was written. Code absent → the answer was lost, and that is not a decision.
+    // No database prose is admitted either way: every error this statement can raise is
+    // PostgreSQL's own text about a foreign key, an enum or a policy.
+    const decided = classifyTeamProfileWriteError(error);
+    if (decided) return decided;
+    throw new Error(SET_ROLE_OFFICE_LOST_ANSWER);
+  }
   revalidatePath("/users");
+  return { kind: "saved" };
 }
 
 /** TEAM-UX-01 — the target must be a person in the ACTOR's tenant. Same rule the role/office and

@@ -311,7 +311,9 @@ describe("§4 — what the administrator sees, and what survives in the form", (
     expect(c, "the throwing wrapper is no longer used for creation")
       .not.toContain("wrap(TEAM_WRITE_SUBJECTS.createUser");
     // `run`'s catch clears nothing at all — the only clear on this path is `after`.
-    expect(c).toContain("} catch {\n      setMsg(teamUnconfirmedMessage(subject));\n    } finally { setBusy(false); }");
+    // A-008 TEAM-01 RESTATED — `run` returns the tone now, so the two selects can roll back a
+    // refused pick. It still clears nothing in the catch.
+    expect(c).toContain("} catch {\n      setMsg(teamUnconfirmedMessage(subject));\n      return \"warn\";\n    } finally { setBusy(false); }");
     expect(count(c, "setF({ email:"), "one clear, and it is the after callback").toBe(1);
   });
 });
@@ -343,7 +345,12 @@ describe("§5 — the driver's own words cannot be displayed by any route", () =
       expect(`UsersClient contains ${banned}: ${c.includes(banned)}`).toBe(`UsersClient contains ${banned}: false`);
     expect(c).toContain("<ScreenMessageBox message={msg} />");
     expect(c, "the tone is never sniffed out of the sentence").not.toMatch(/msg\.(startsWith|includes)\(/);
-    expect(count(c, "catch (e)"), "one bound catch on the whole screen").toBe(1);
+    // A-008 TEAM-01 RESTATED — 1 → 0. The one bound catch was `wrap()`, which classified the
+    // three older actions' THROWN refusals; they answer now, so nothing on this screen holds an
+    // error object at all.
+    expect(count(c, "catch (e)"), "no handler binds an error any more").toBe(0);
+    for (const gone of ["classifySaveError", "refusalMessage"])
+      expect(`UsersClient still uses ${gone}: ${c.includes(gone)}`).toBe(`UsersClient still uses ${gone}: false`);
   });
 
   it("every authored create sentence is short, specific and free of driver vocabulary", () => {
@@ -364,9 +371,14 @@ describe("§6 — this slice changed a contract, not a permission", () => {
   it("creating a user is still Admin OR Master, now said as an answer", () => {
     const a = code(...ACTIONS), c = code(...CLIENT);
     expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
-    expect(a, "the throwing guard survives for the two actions that still throw")
-      .toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "two gates, one authority").toBe(2);
+    // A-008 TEAM-01 RESTATED — 2 → 1. The throwing guard was the same authority spelled a second
+    // way, kept only while the two older controls still threw. They answer now, so the wide rule
+    // is written once and all three of its actions ask it. The AUTHORITY is untouched, which is
+    // what this test is about.
+    expect(a, "the throwing spelling is gone")
+      .not.toContain('throw new Error(refuse("Only Admin/Master can manage users."));');
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "one gate, one authority").toBe(1);
+    expect(count(a, "const gate = await teamContext();"), "and three actions ask it").toBe(3);
     expect(TEAM_WRITE_SUBJECTS.createUser.who).toBe("an Admin or Master");
     const createSection = c.slice(c.indexOf("Create user</h2>"), c.indexOf("Create</button>"));
     expect(createSection, "non-vacuity").toContain("value={f.confirm}");
@@ -383,15 +395,22 @@ describe("§6 — this slice changed a contract, not a permission", () => {
       expect(TEAM_WRITE_SUBJECTS[p].who, p).toBe("an Admin or Master");
   });
 
-  it("the two maintenance writes and the two throwing writes are all untouched", () => {
+  it("the two maintenance writes are untouched, and the two older ones answer now", () => {
     const a = code(...ACTIONS), c = code(...CLIENT);
     expect(count(a, "const gate = await maintenanceContext();"), "both Admin-only writes").toBe(2);
     expect(a).toContain("return canMaintainUser(ctx.role) ? { ok: true, ctx } : { ok: false };");
+    // A-008 TEAM-01 INVERTED — this asserted the two older writes still used the throwing gate
+    // and kept a void contract. Both are false now, by design: the marker their gate produced
+    // was destroyed by Next's production masking, so the refusal it carried always rendered
+    // amber. What this test still protects is the SEPARATION — the older pair uses the WIDE gate
+    // and never the maintenance one.
     for (const name of ["setUserActive", "setUserRoleOffice"] as const) {
       const at = a.indexOf(`export async function ${name}(`);
       const body = a.slice(at, a.indexOf("\nexport ", at + 10));
-      expect(body, `${name} still uses the throwing gate`).toContain("await requireAdmin()");
-      expect(body, `${name} keeps its void contract`).toContain("): Promise<void> {");
+      expect(body, `${name} uses the wide answering gate`).toContain("const gate = await teamContext();");
+      expect(body, `${name} answers`).toContain("): Promise<TeamWriteResult> {");
+      expect(body, `${name} does not reach for the Admin-only gate`).not.toContain("maintenanceContext()");
+      expect(body, `${name} no longer uses the throwing gate`).not.toContain("requireAdmin()");
     }
     expect(c).toContain("{canMaintain && editing === u.id && (");
     const row = c.slice(c.indexOf("{result.users.map((u) => ("), c.indexOf("{result.users.length === 0"));
