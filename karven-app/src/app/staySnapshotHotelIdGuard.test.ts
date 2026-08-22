@@ -32,11 +32,26 @@
 //       truthiness readers pinned at their CALLER boundary rather than pretended safe.
 //
 // This slice changes no behaviour: no writer normalisation, no data migration, no UI change.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { draftSupplierId } from "../lib/reservation/draftCostRows";
+
+// REC-2 — THIS IS A FILESYSTEM-SCANNING GUARD, AND THE DEFAULT 5000 ms IS NOT ENOUGH ROOM.
+// It walks the whole of `src` and reads every non-test file in it. Run alone it is fast — 33/33
+// in well under a second, slowest single test ~75 ms — and it still hit the default timeout
+// during the PR #169 and PR #172 full-suite verifications, where a cold disk and several vitest
+// workers competing for it make one whole-tree pass arbitrarily slower than the same pass run on
+// its own. Those were FALSE alarms raised during merge verification, which is worse than a slow
+// test: it teaches the reader to distrust the suite.
+//
+// Scoped to this file — `vi.setConfig` affects only the current test file — and deliberately
+// generous rather than marginal, because a marginal limit just moves the flake. Nothing in here
+// should ever take twenty seconds, so if it does, the failure is real and worth seeing. No test
+// is skipped, no scan narrowed, no assertion relaxed; the read-once memo below is the part that
+// actually reduces the work.
+vi.setConfig({ testTimeout: 20000 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..");
@@ -62,7 +77,26 @@ const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
 // sits outside those three, so the gap was not hypothetical. A guard whose scan root is a list
 // someone has to remember to extend is a guard with a hole in it.
 const ALL = walk(SRC);
-const read = (f: string) => code(readFileSync(join(SRC, f), "utf8"));
+
+// REC-2 — READ THE TREE ONCE. Seven separate passes each did their own
+// `code(readFileSync(...))` over the whole of `ALL` — the §1 inventory, both §2 sink layers and
+// the four §4 caller pins — so one run pushed roughly 20 MB through the disk and the comment
+// stripper to answer questions about 2.8 MB of source. That volume is what makes this file the
+// one that times out first when the disk is cold.
+//
+// The memo is PURE: the same absolute path yields the same stripped text, and nothing writes to
+// `src` while the suite runs. Scan root, file set, stripping and every assertion are untouched —
+// only the number of reads changes. The existence probe in §1 ("every classified file exists")
+// deliberately does NOT go through here: it has to reach the disk in order to be able to fail.
+const CODE_CACHE = new Map<string, string>();
+const codeOf = (abs: string): string => {
+  const hit = CODE_CACHE.get(abs);
+  if (hit !== undefined) return hit;
+  const text = code(readFileSync(abs, "utf8"));
+  CODE_CACHE.set(abs, text);
+  return text;
+};
+const read = (f: string) => codeOf(join(SRC, f));
 /** karven-app/, reached from this file rather than from the process working directory (NIT-1). */
 const APP_ROOT = resolve(SRC, "..");
 
@@ -120,7 +154,7 @@ const CATALOGUE_ONLY: Readonly<Record<string, string>> = Object.freeze({
 });
 
 describe("MANUAL-HOTEL-02 §1 — the inventory of hotelId readers", () => {
-  const touching = ALL.filter((f) => /\bhotelId\b/.test(code(readFileSync(f, "utf8")))).map(rel).sort();
+  const touching = ALL.filter((f) => /\bhotelId\b/.test(codeOf(f))).map(rel).sort();
 
   it("the scan is not vacuous — it walks ALL of src and finds real readers", () => {
     expect(ALL.length, "the whole src tree was walked").toBeGreaterThan(200);
@@ -272,7 +306,7 @@ describe("MANUAL-HOTEL-02 §2 — no supplier lookup is fed an unproved snapshot
     ];
     const offenders: string[] = [];
     for (const f of ALL) {
-      const src = code(readFileSync(f, "utf8"));
+      const src = codeOf(f);
       const catalogue = rel(f) in CATALOGUE_ONLY;
       for (const [label, re] of DANGER) {
         for (const hit of src.match(re) ?? []) {
@@ -291,7 +325,7 @@ describe("MANUAL-HOTEL-02 §2 — no supplier lookup is fed an unproved snapshot
     const offenders: string[] = [];
     for (const f of ALL) {
       if (rel(f) in CATALOGUE_ONLY) continue;
-      const src = code(readFileSync(f, "utf8"));
+      const src = codeOf(f);
       const laundered = launderedIdentifiers(src);
       if (laundered.size === 0) continue;
       for (const hit of src.matchAll(LOOKUP)) {
@@ -449,7 +483,7 @@ describe("MANUAL-HOTEL-02 §4 — the truthiness readers are fenced by their cal
 
   it("buildQuoteHotels is called ONLY from the editor, which normalises first", () => {
     const callers = ALL
-      .filter((f) => /\bbuildQuoteHotels\s*\(/.test(code(readFileSync(f, "utf8"))))
+      .filter((f) => /\bbuildQuoteHotels\s*\(/.test(codeOf(f)))
       .map(rel).sort();
     expect(callers, "a server-side caller would hand it raw snapshot stays")
       .toEqual(["app/quote/QuoteClient.tsx", "lib/quote/build.ts"]);
@@ -459,7 +493,7 @@ describe("MANUAL-HOTEL-02 §4 — the truthiness readers are fenced by their cal
     expect(read("lib/pricing-range/buildDerivationInput.ts")).toContain("if (!s.hotelId) continue;");
     expect(read("lib/pricing-range/rangeHotelCost.ts")).toContain("if (!s.hotelId) continue;");
     const callers = ALL
-      .filter((f) => /\bbuildItineraryHotelRates\s*\(/.test(code(readFileSync(f, "utf8"))))
+      .filter((f) => /\bbuildItineraryHotelRates\s*\(/.test(codeOf(f)))
       .map(rel).sort();
     expect(callers).toEqual(["app/quote/QuoteClient.tsx", "lib/pricing-range/buildDerivationInput.ts"]);
   });
@@ -467,14 +501,14 @@ describe("MANUAL-HOTEL-02 §4 — the truthiness readers are fenced by their cal
   it("findDuplicateOptions treats hotelId as an identity, and has the same single caller", () => {
     expect(read("lib/quote/hotelOptions.ts")).toContain("push(stay.hotelId, stay.hotelName);");
     const callers = ALL
-      .filter((f) => /\bfindDuplicateOptions\s*\(/.test(code(readFileSync(f, "utf8"))))
+      .filter((f) => /\bfindDuplicateOptions\s*\(/.test(codeOf(f)))
       .map(rel).sort();
     expect(callers).toEqual(["app/quote/QuoteClient.tsx", "lib/quote/hotelOptions.ts"]);
   });
 
   it("routeFromStays is only ever given a list its caller already filtered", () => {
     const callers = ALL
-      .filter((f) => /\brouteFromStays\s*\(/.test(code(readFileSync(f, "utf8"))))
+      .filter((f) => /\brouteFromStays\s*\(/.test(codeOf(f)))
       .map(rel).sort();
     expect(callers).toEqual(["app/reservations/[id]/page.tsx", "lib/reservation/header.ts"]);
   });
