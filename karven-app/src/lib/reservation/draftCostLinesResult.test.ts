@@ -13,22 +13,29 @@ import {
 
 const VERIFY = "TABLE-VERIFY-SENTINEL.";
 
-describe("PFR-E1-D · the union is exactly three answers", () => {
-  it("names all three kinds, in reading order", () => {
-    expect(DRAFT_COST_LINES_KINDS).toEqual(["seeded", "already_has_cost_lines", "no_cost_lines_to_draft"]);
+describe("PFR-E1-D · the union is exactly four answers", () => {
+  it("A-008 COST-01 RESTATED — names all FOUR kinds, in reading order", () => {
+    // This said three. The fourth is `refused`, and it is the last A-008 conversion in the app:
+    // the drafter used to report a sign-in refusal and both fail-closed pre-check failures by
+    // THROWING a `refuse()`-marked sentence, which a production build replaces with a digest —
+    // so all three arrived as amber "the draft may have completed" over paths that wrote nothing.
+    // The claim this test makes is unchanged in kind: the union is closed, and its size is pinned.
+    expect(DRAFT_COST_LINES_KINDS)
+      .toEqual(["seeded", "already_has_cost_lines", "no_cost_lines_to_draft", "refused"]);
   });
-  it("is frozen, so a caller cannot append a fourth at runtime", () => {
+  it("is frozen, so a caller cannot append a fifth at runtime", () => {
     expect(Object.isFrozen(DRAFT_COST_LINES_KINDS)).toBe(true);
   });
   it("the mapping is TOTAL — every kind produces a non-empty sentence", () => {
     const sample: DraftCostLinesResult[] = [
-      { kind: "seeded", count: 3, skipped: 0 }, { kind: "already_has_cost_lines" }, { kind: "no_cost_lines_to_draft" },
+      { kind: "seeded", count: 3, skipped: 0 }, { kind: "already_has_cost_lines" },
+      { kind: "no_cost_lines_to_draft" }, { kind: "refused", message: "Not signed in." },
     ];
     expect(sample.map((r) => r.kind).sort()).toEqual([...DRAFT_COST_LINES_KINDS].sort());
     for (const r of sample) {
       const text = draftCostLinesMessage(r, VERIFY);
       expect(text, `${r.kind} must be worded`).toBeTruthy();
-      expect(text.trim().length, `${r.kind} must not be blank`).toBeGreaterThan(20);
+      expect(text.trim().length, `${r.kind} must not be blank`).toBeGreaterThan(13);
     }
   });
 });

@@ -122,20 +122,24 @@ describe("§1 — no marked throw survives anywhere in non-test source", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("EXHAUSTIVE: the only SERVER-side `throw asRefusal(` left is one documented location", () => {
+  it("A-008 COST-01 RESTATED — ZERO server-side `throw asRefusal(`, with no allow-list at all", () => {
     // `asRefusal` is the same defect wearing a different name — it wraps a sentence in the marker
     // and throws it. It is CORRECT in a client component, where the throw is caught in the same
     // browser and crosses no boundary; that is the idiom PR #167/#168 established. It is the
     // A-008 defect in a `"use server"` file.
+    //
+    // This slice's report named ONE remaining location, `costActions.saveContext`, feeding
+    // `createDefaultCostLines` — out of scope here, and reported rather than left to be
+    // rediscovered. COST-01 converted that action, `saveContext` had no other caller, and the
+    // allow-list is empty. Kept as an assertion rather than deleted, because zero is the claim
+    // worth guarding.
     const server = sourceFiles()
       .filter((f) => {
         const s = readFileSync(f, "utf8").replace(/\r\n/g, "\n");
-        return s.startsWith('"use server"') && strip(s).includes("throw asRefusal(");
+        return s.trimStart().startsWith('"use server"') && strip(s).includes("throw asRefusal(");
       })
       .map(rel).sort();
-    // costActions' `saveContext` feeds `createDefaultCostLines`, the one remaining A-008 debt.
-    // Named here rather than left to be rediscovered — this slice does not own that path.
-    expect(server).toEqual(["app/reservations/costActions.ts"]);
+    expect(server).toEqual([]);
   });
 
   it("the Team actions import no marker builder at all", () => {

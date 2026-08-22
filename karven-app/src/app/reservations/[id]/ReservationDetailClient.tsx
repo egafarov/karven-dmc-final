@@ -14,7 +14,11 @@ import { draftedNotYetVisible, holdsDraftPendingText } from "@/lib/reservation/h
 // cannot invite the operator to press something that is not there.
 import { canOfferDraftFromBooking, holdsEmptyStateText } from "@/lib/reservation/holdsDraftOffer";
 import { draftHoldsMessage, draftHoldsSeededCount } from "@/lib/reservation/draftHoldsResult";
-import { draftCostLinesMessage } from "@/lib/reservation/draftCostLinesResult";
+// A-008 COST-01 — the total guard joins the translator. An action that stops answering, or answers
+// with a shape this screen does not recognise, must degrade to amber rather than be read as one of
+// the four decisions: on a money screen a confident sentence about rows that may or may not exist
+// is the expensive mistake.
+import { draftCostLinesMessage, isDraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
 import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
@@ -1002,7 +1006,20 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // of them at an operator whose cost sheet was empty. The three sentences, and the proof that the
   // mapping over the union is total, live in lib/reservation/draftCostLinesResult.ts — so a fourth
   // answer has to be worded there before it can reach this screen at all.
-  const generate = () => wrapMoney(async () => { setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY)); }, UNCONFIRMED_COST_DRAFT);
+  // A-008 COST-01 — the drafter's REFUSALS arrive as data now. Three of them used to be thrown
+  // with a `refuse()` marker, which a production build destroys along with the sentence, so a
+  // sign-in refusal and both fail-closed pre-checks reached this screen as amber "the draft may
+  // have completed, go and look" — over paths that had written nothing at all.
+  //
+  // The three-line idiom every other money button on this screen already uses: guard the shape
+  // totally, re-throw a decided refusal IN THE BROWSER (where it crosses no boundary and
+  // `wrapMoney` can paint it red), and let a rejection stay amber.
+  const generate = () => wrapMoney(async () => {
+    const res = await createDefaultCostLines(r.id);
+    if (!isDraftCostLinesResult(res)) throw new Error(UNCONFIRMED_COST_DRAFT);
+    if (res.kind === "refused") throw asRefusal(res.message);
+    setMsg(draftCostLinesMessage(res, COST_TABLE_VERIFY));
+  }, UNCONFIRMED_COST_DRAFT);
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.

@@ -156,7 +156,12 @@ describe("DR-B · Draft from quotation lands on the visible table", () => {
     expect(draftCopy).toContain("cost line(s) from the quotation");
     expect(draftCopy, "the already-exists sentence must no longer be reachable for an empty snapshot")
       .toContain("This reservation already has cost lines, so nothing was drafted.");
-    expect(ui, "the screen delegates rather than re-wording").toContain("draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY)");
+    // A-008 COST-01 RESTATED — the call left the argument list when the drafter gained a returned
+    // `refused` kind, because the answer must be guarded and judged before a message is built from
+    // it. The delegation is what this pin owns and it is unchanged: the screen still words none of
+    // the drafter's answers, and still keeps its own unconfirmed sentence.
+    expect(ui, "the screen delegates rather than re-wording").toContain("draftCostLinesMessage(res, COST_TABLE_VERIFY)");
+    expect(ui).toContain("const res = await createDefaultCostLines(r.id);");
     expect(ui).toContain("}, UNCONFIRMED_COST_DRAFT);");
   });
 });

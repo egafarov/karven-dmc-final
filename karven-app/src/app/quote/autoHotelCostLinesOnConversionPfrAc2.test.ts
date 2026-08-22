@@ -302,9 +302,17 @@ describe("§2 a candidate whose category is already on the reservation is droppe
     expect(draftDecisionKind(4, 2)).toBe("seeded");
   });
 
-  it("the three decisions are exactly the three shared kinds — no fourth answer appeared", () => {
+  it("A-008 COST-01 RESTATED — the DRAFT rule still reaches exactly three of the four kinds", () => {
+    // This compared the pure rule's reachable set against the whole union, which held while the
+    // union was three. It is four now: `refused` joined it when the drafter's marked throws became
+    // returned decisions. `draftDecisionKind` cannot produce that one and must not — it answers
+    // "what did the snapshot and the top-up rule decide", never "did the server refuse" — so the
+    // claim is stated as the difference, which is sharper than the equality it replaces.
     const reached = new Set([draftDecisionKind(0, 0), draftDecisionKind(4, 0), draftDecisionKind(4, 2)]);
-    expect([...reached].sort()).toEqual([...DRAFT_COST_LINES_KINDS].sort());
+    expect([...reached].sort()).toEqual(["already_has_cost_lines", "no_cost_lines_to_draft", "seeded"]);
+    expect([...DRAFT_COST_LINES_KINDS].filter((k) => !reached.has(k as never)),
+      "the one kind only the SERVER can reach").toEqual(["refused"]);
+    for (const k of reached) expect(DRAFT_COST_LINES_KINDS, `${k} is a shared kind`).toContain(k);
   });
 
   it("it is defensive about junk, because it stands between an operator and a duplicate", () => {
@@ -433,9 +441,15 @@ describe("§4 the drafted hotel row", () => {
 
   it("still fails closed on the probe, and still inserts exactly once", () => {
     const s = drafter();
+    // A-008 COST-01 RESTATED — the probe's failure is RETURNED now rather than thrown through a
+    // marked-Error factory. Failing closed is unchanged and is the whole of what this pin owns:
+    // the error is judged before anything is read from the probe, so a transient failure can never
+    // be mistaken for "no cost lines yet" and re-seed the sheet.
+    const FAILS_CLOSED = 'if (ec) return { kind: "refused", message: classifyPreCheckError(ec).message };';
     expect(s).toContain('const { data: have, error: ec } = await supabase.from("reservation_cost").select("category")');
-    expect(s).toContain("if (ec) throw preCheckFailure(ec);");
-    expect(s.indexOf("if (ec) throw preCheckFailure(ec);")).toBeLessThan(s.indexOf("const filled ="));
+    expect(s).toContain(FAILS_CLOSED);
+    expect(s, "the factory is gone").not.toContain("preCheckFailure(ec)");
+    expect(s.indexOf(FAILS_CLOSED)).toBeLessThan(s.indexOf("const filled ="));
     expect([...s.matchAll(/\.insert\(/g)], "one insert, never two").toHaveLength(1);
   });
 
@@ -467,7 +481,15 @@ describe("§5 Draft from quotation survives the auto-seed", () => {
   });
 
   it("it still calls the shared drafter with the default scope, through the money wrapper", () => {
-    expect(UI()).toContain("setMsg(draftCostLinesMessage(await createDefaultCostLines(r.id), COST_TABLE_VERIFY));");
+    // A-008 COST-01 RESTATED — the call is a statement of its own now, because a returned refusal
+    // has to be guarded and re-thrown before a message is built. The two facts this pin owns are
+    // unchanged: the SHARED drafter, and the DEFAULT scope (`r.id` alone — conversion passes
+    // "hotel", the button must not).
+    const u = UI();
+    expect(u).toContain("const res = await createDefaultCostLines(r.id);");
+    expect(u).toContain("setMsg(draftCostLinesMessage(res, COST_TABLE_VERIFY));");
+    expect(u, "the button never narrows the scope").not.toContain('createDefaultCostLines(r.id, "hotel")');
+    expect(u).toContain("wrapMoney(");
   });
 
   it("the screen does not re-implement the top-up decision", () => {
