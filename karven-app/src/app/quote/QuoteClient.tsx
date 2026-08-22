@@ -30,6 +30,12 @@ import { DEMO_INPUT } from "../pricing/demoInput";
 import { mealDefaultToLine, type MealPriceDefault } from "@/lib/restaurant/mealPriceDefault";
 import { saveQuotation, saveQuotationVersion, saveTemplate, recalcTemplate } from "./actions";
 import { savePartnerPaxTiers } from "../partners/actions";
+// A-008 PARTNER-01 — this screen presses ONE partner write, so it reads the partner vocabulary for
+// that one handler. It borrows nothing else: the quotation and template saves keep their own
+// SaveResult transport, and no partner card imports anything from here.
+import {
+  isPartnerWriteResult, partnerWriteMessage, PARTNER_WRITE_SUBJECTS,
+} from "@/lib/partner/writeOutcome";
 import { classifySaveError, refusalMessage, asRefusal, UNCONFIRMED_QUOTATION_SAVE, UNCONFIRMED_TEMPLATE_SAVE, UNCONFIRMED_PARTNER_TIERS, type ScreenTone } from "@/lib/ui/saveOutcome";
 // A-008 QUOTE-01 — the two quotation save actions RETURN their decided refusals now (a thrown
 // message is replaced by Next in production, marker and all). `isSaveResult` is the total guard:
@@ -547,18 +553,36 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   async function saveTiersAsPartnerDefault() {
     setSavingPartnerTiers(true); setPartnerTiersMsg(null);
     try {
-      await savePartnerPaxTiers(partnerId, structuredClone(tiers));
-      setPartnerTiersMsg("Partner default replaced ✓ (future/new quotations inherit it; this quotation and saved versions are unchanged)");
-      setPartnerTiersTone("ok");
-    } catch (e) {
-      // PFR-AH4 — this was the LAST place on either quotation screen that printed `e.message` raw.
-      // The action it calls lives with the PARTNER screens and does not mark its refusals, so in
-      // production what arrived here was Next's generic page text and a digest, prefixed "Failed:".
-      // Same classification the two save handlers below already use: an authored refusal if the
-      // server marked one, otherwise the honest amber that names where to look and who may do it.
-      const refused = classifySaveError(e) === "refused";
-      setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);
-      setPartnerTiersTone(refused ? "err" : "warn");
+      // A-008 PARTNER-01 — HISTORICAL PIN, INVERTED. PFR-AH4 made this the last handler on either
+      // quotation screen to stop printing `e.message` raw, and then classified the THROW: an
+      // authored refusal if the server had marked one, amber otherwise. The marker never arrived.
+      // A production build replaces a thrown server-action sentence with generic page text and a
+      // digest, so `classifySaveError` saw no marker and EVERY refusal — including the role gate,
+      // which runs before any database call — was painted amber over a write that never happened.
+      //
+      // The partner action RETURNS its decision now. This screen reads the partner union directly
+      // rather than adapting a throw, and `isPartnerWriteResult` is the total guard: an action
+      // that stops answering is not a success, it is the same "we do not know" as a rejection.
+      const res = await savePartnerPaxTiers(partnerId, structuredClone(tiers));
+      if (!isPartnerWriteResult(res)) {
+        // Deliberately NOT `partnerUnconfirmedMessage`: that sentence says "reload this page and
+        // check", which is the partner screen's advice. From the builder the partner is elsewhere,
+        // and UNCONFIRMED_PARTNER_TIERS is the sentence that says so.
+        setPartnerTiersMsg(UNCONFIRMED_PARTNER_TIERS);
+        setPartnerTiersTone("warn");
+      } else if (res.kind === "saved") {
+        setPartnerTiersMsg("Partner default replaced ✓ (future/new quotations inherit it; this quotation and saved versions are unchanged)");
+        setPartnerTiersTone("ok");
+      } else {
+        // The refusal's own words, authored by the partner vocabulary — including the office-tree
+        // reason, which the generic role sentence would have contradicted.
+        const shown = partnerWriteMessage(res, PARTNER_WRITE_SUBJECTS.savePaxTiers);
+        setPartnerTiersMsg(shown.text);
+        setPartnerTiersTone(shown.tone);
+      }
+    } catch {
+      setPartnerTiersMsg(UNCONFIRMED_PARTNER_TIERS);
+      setPartnerTiersTone("warn");
     } finally {
       setSavingPartnerTiers(false); setConfirmSaveAsDefault(false);
     }

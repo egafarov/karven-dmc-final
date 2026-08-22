@@ -29,6 +29,11 @@
 import {
   type ScreenMessage, type ScreenTone, DB_REFUSAL_TEXT, isDatabaseInternalMessage,
 } from "../ui/saveOutcome";
+// A-008 PARTNER-01 — "is there a SQLSTATE" is ONE question with ONE answer, and it is already
+// answered in convertOutcome. lib/reservation and lib/template both reach across for it rather
+// than keep a private copy; a second copy is how two screens come to disagree about what a
+// dropped socket means. Nothing else is borrowed from the quote domain.
+import { databaseAnswered } from "../quote/convertOutcome";
 
 /** Everything a partner-detail write can DECIDE. Total on purpose: the message mapper switches
  *  over it exhaustively, so a new kind cannot be added without authoring its sentence. */
@@ -42,8 +47,17 @@ export type PartnerWriteResult =
    *  this kind exists: green would claim a write that never happened, red would claim a refusal
    *  the server never made. */
   | { kind: "noted"; message: string }
-  /** the role gate said no — before any write was attempted */
-  | { kind: "not_permitted" }
+  /** the role gate said no — before any write was attempted.
+   *
+   *  A-008 PARTNER-01 — `reason` is the same idea as `saved.note`, and exists for the same
+   *  reason: one handler can be refused for more than one distinct cause, and collapsing them
+   *  loses the half the operator can act on. The pax-tier save has exactly that shape — the
+   *  APPLICATION gate refuses a role that may not touch the catalogue at all, while the 0067
+   *  column guard refuses an Admin/Master who may, but not for THIS partner's office tree. The
+   *  subject-derived sentence is right for the first and misleading for the second, because a
+   *  Master reading "only an Admin or the office-tree Master may…" is being told they qualify.
+   *  Omitted, the sentence is exactly what it was before this slice. */
+  | { kind: "not_permitted"; reason?: string }
   /** the input itself is wrong, and the sentence says how to fix it */
   | { kind: "invalid"; message: string }
   /** the row is gone, or is not visible/writable to this operator */
@@ -143,8 +157,10 @@ export function partnerWriteMessage(
       return { text: result.note ? authoredOnly(result.note, subject.saved) : subject.saved, tone };
     case "noted":
       return { text: authoredOnly(result.message, DB_REFUSAL_TEXT), tone };
-    case "not_permitted":
-      return { text: `Only ${subject.who} may change ${subject.what}. Nothing was changed.`, tone };
+    case "not_permitted": {
+      const bySubject = `Only ${subject.who} may change ${subject.what}. Nothing was changed.`;
+      return { text: result.reason ? authoredOnly(result.reason, bySubject) : bySubject, tone };
+    }
     case "invalid":
       return { text: `${authoredOnly(result.message, DB_REFUSAL_TEXT)} Nothing was changed.`, tone };
     case "not_found":
@@ -189,6 +205,14 @@ export function isPartnerWriteResult(value: unknown): value is PartnerWriteResul
   if (kind === "saved") {
     const n = (value as { note?: unknown }).note;
     return n === undefined || (typeof n === "string" && n.trim().length > 0);
+  }
+  // A-008 PARTNER-01 — an optional field is held to the same standard as `saved.note`: absent is
+  // fine, present-and-blank is not. A refusal carrying an empty reason would fall through to the
+  // subject sentence anyway, but it is a shape nothing in this app produces, and a guard that
+  // waves through shapes nobody produces is how a malformed answer gets read as a decision.
+  if (kind === "not_permitted") {
+    const r = (value as { reason?: unknown }).reason;
+    return r === undefined || (typeof r === "string" && r.trim().length > 0);
   }
   return true;
 }
@@ -235,15 +259,93 @@ export const CITY_REQUEST_EXISTS =
 export const CITY_REQUEST_ALREADY_PENDING =
   "That city has already been requested and is still pending approval — nothing new was submitted.";
 
+/* ── A-008 PARTNER-01 — the two sentences the pax-tier save authors ─────────────────────────── */
+
+/** The 0067 column guard refused: the operator IS an Admin or a Master, but this partner's office
+ *  is outside their tree. Carried as `not_permitted.reason` rather than left to the subject
+ *  sentence, which would tell a Master that only a Master may do what they were just refused.
+ *
+ *  It names no table, no trigger, no SQLSTATE and no policy. The database's own text on this path
+ *  is the bare token `PARTNER_PAX_TIERS_FORBIDDEN`, which is not a sentence and is never shown. */
+export const PARTNER_PAX_TIERS_OTHER_OFFICE =
+  "You may only manage default tiers for partners inside your office tree. Nothing was changed.";
+
+/** Fallback when the shared row validator refuses a setup but its own sentence cannot be relayed
+ *  (blank, or something that reads like driver text). The validator normally authors a sharper
+ *  one naming the row — this is the floor, not the usual answer. Mirrors exactly what
+ *  PARTNER_PAYMENT_ONE_UNIT does for `validatePaymentPolicy` a few actions above. */
+export const PARTNER_PAX_TIERS_INVALID =
+  "One or more tier rows are not valid — check pax, vehicle and the two markup values.";
+
 /** Every sentence a partner detail action may author into an `invalid` result. */
 export const PARTNER_INVALID_MESSAGES: readonly string[] = [
   PARTNER_COUNTRY_REQUIRED, PARTNER_COUNTRY_UNKNOWN, PARTNER_CITY_UNKNOWN,
   PARTNER_CITY_COUNTRY_MISMATCH, PARTNER_CITY_NEEDS_COUNTRY, PARTNER_PAYMENT_ONE_UNIT,
   PARTNER_CONTACT_NAME_REQUIRED, PARTNER_LANGUAGE_UNKNOWN,
   CITY_REQUEST_COUNTRY_FIRST, CITY_REQUEST_COUNTRY_MISMATCH, CITY_REQUEST_NAME_INVALID,
+  PARTNER_PAX_TIERS_INVALID,
+] as const;
+
+/** Every sentence a partner detail action may author into a `not_permitted` REASON. One today.
+ *  It is its own list rather than a member of the `invalid` one because the two answer different
+ *  questions — "you may not" against "that value is wrong" — and a test that iterates them must
+ *  not be able to prove a sentence clean in the wrong category. */
+export const PARTNER_NOT_PERMITTED_REASONS: readonly string[] = [
+  PARTNER_PAX_TIERS_OTHER_OFFICE,
 ] as const;
 
 /** Every sentence a partner detail action may author into a `noted` result. */
 export const PARTNER_NOTED_MESSAGES: readonly string[] = [
   CITY_REQUEST_EXISTS, CITY_REQUEST_ALREADY_PENDING,
 ] as const;
+
+/* ── A-008 PARTNER-01 — the pax-tier UPDATE's error, classified ─────────────────────────────────
+ *
+ * THE ALLOW-LIST, RE-DERIVED FOR THIS EXACT PATH — not copied from PR #166 or #167.
+ *
+ * The statement is `update partner set default_pax_tiers, updated_at where id = ?`. Read against
+ * the 82 migrations, exactly one trigger fires on that SET list: `partner_pax_tiers_guard` (0067,
+ * `before insert or update of default_pax_tiers`). Three other triggers exist on `public.partner`
+ * and none of them can fire here — `partner_geography_guard` watches country_code/city_id (0069),
+ * `partner_payment_policy_guard` watches the four payment columns (0070), and `audit_partner_s1`
+ * watches those six (0070). `audit_partner` (0069) does fire, but it is AFTER and it only inserts
+ * an audit row.
+ *
+ * So the reachable errors are: the 0067 guard, the `partner_write` RLS policy (0010/0053/0066),
+ * the `partner_default_pax_tiers_shape` CHECK (0067), and a failure inside the audit insert.
+ *
+ * AND THE SQLSTATE DECIDES NOTHING. 0067 raises with `errcode = 'insufficient_privilege'` — 42501,
+ * which is the SAME code PostgreSQL uses for a plain RLS denial. A bare `{42501}` allow-list would
+ * therefore admit the driver's own "new row violates row-level security policy…" as though KARVEN
+ * had authored it. PR #166's `{P0001, 23514}` would have admitted nothing at all here, and PR
+ * #167's shape gate would have had nothing to gate: what 0067 raises is the bare SCREAMING_SNAKE
+ * token `PARTNER_PAX_TIERS_FORBIDDEN`, which is not a sentence and must never be shown.
+ *
+ * CONCLUSION: no database prose is admitted on this path, at all. The token is a NAMED CONDITION —
+ * it is matched, and KARVEN's own sentence is returned in its place. Everything else with a code
+ * is a decision reported neutrally; everything without one is a lost answer and is not this
+ * function's to decide.
+ */
+
+/** The two fields of a driver error this classifier reads. Declared locally so the module stays
+ *  free of the client library's types — it is pure, and it is tested without a database. */
+export interface PartnerDriverError {
+  readonly message?: string | null;
+  readonly code?: string | null;
+}
+
+/** The one condition 0067 raises by name. Matched as a TOKEN, never rendered. */
+export const PARTNER_PAX_TIERS_FORBIDDEN_TOKEN = "PARTNER_PAX_TIERS_FORBIDDEN";
+
+/**
+ * What the database said about a pax-tier write — or `null` when it said nothing usable.
+ *
+ * `null` is the important return. It means the answer was LOST: no SQLSTATE came back, so the
+ * update may or may not have landed, and the caller must say so rather than pick a side.
+ * A classifier that answers for every input is not a classifier.
+ */
+export function classifyPaxTiersWriteError(err?: PartnerDriverError | null): PartnerWriteResult | null {
+  if (String(err?.message ?? "").includes(PARTNER_PAX_TIERS_FORBIDDEN_TOKEN))
+    return { kind: "not_permitted", reason: PARTNER_PAX_TIERS_OTHER_OFFICE };
+  return databaseAnswered(err?.code) ? { kind: "not_saved" } : null;
+}

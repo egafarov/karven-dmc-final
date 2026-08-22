@@ -10,7 +10,11 @@ import { isValidCountryCode } from "@/lib/geo/countries";
 import { isValidLanguageCode, normalizeLanguageCodes } from "@/lib/geo/languages";
 import { validatePaymentPolicy, canSeePartnerPaymentTerms } from "@/lib/partner/payment";
 import { type SaveResult, saved, refused } from "@/lib/ui/saveResult";
-import { isDatabaseInternalMessage, refuse } from "@/lib/ui/saveOutcome";
+// A-008 PARTNER-01 — `refuse` is gone from this file. It was imported for exactly two sentences,
+// both inside savePartnerPaxTiers, and both of those are RETURNED now. A marker only survives the
+// server boundary in development, so marking a thrown refusal was always a half-cure; there is no
+// thrown refusal left here to mark.
+import { isDatabaseInternalMessage } from "@/lib/ui/saveOutcome";
 import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/partner/catalogueAccess";
 // PARTNER-WRITE-01 — the SIX writes reachable from /partners/[id] answer instead of throwing.
 // A returned value proves the request reached the server AND that the server decided; a thrown
@@ -19,9 +23,11 @@ import { canUsePartnerCatalogue, PARTNER_CATALOGUE_WRITE_DENIED } from "@/lib/pa
 //   createPartner already answers, with SaveResult, and belongs to the /partners LIST screen.
 //   approveCityRequest / rejectCityRequest are pressed on the LIST screen's review panel, which
 //   this slice does not own; changing them would alter a screen no test here covers.
-//   savePartnerPaxTiers is SHARED with QuoteClient, whose PFR-AH4 handler reads a THROW and
-//   classifies it. Changing its contract would silently turn a refusal into a success there, so
-//   it is adapted at the partner-detail boundary instead and its signature is untouched.
+//
+// A-008 PARTNER-01 — that list said savePartnerPaxTiers too, because it is SHARED with the
+// quotation builder and PARTNER-WRITE-01 could not change a screen it did not own. This slice
+// owns both screens, so it is SEVEN writes now and the shared one is converted with its two
+// callers together. The three LIST-screen actions are still out of scope and still throw.
 import {
   type PartnerWriteResult,
   PARTNER_COUNTRY_REQUIRED, PARTNER_COUNTRY_UNKNOWN, PARTNER_CITY_UNKNOWN,
@@ -29,6 +35,7 @@ import {
   PARTNER_CONTACT_NAME_REQUIRED, PARTNER_LANGUAGE_UNKNOWN,
   CITY_REQUEST_COUNTRY_FIRST, CITY_REQUEST_COUNTRY_MISMATCH, CITY_REQUEST_NAME_INVALID,
   CITY_REQUEST_EXISTS, CITY_REQUEST_ALREADY_PENDING,
+  PARTNER_PAX_TIERS_INVALID, classifyPaxTiersWriteError,
 } from "@/lib/partner/writeOutcome";
 import {
   insertWithFreeCode,
@@ -327,51 +334,77 @@ export async function rejectCityRequest(requestId: string, reason: string, partn
   revalidatePath("/partners");
 }
 
+/** A-008 PARTNER-01 — the sentence thrown when the pax-tier write got no usable answer.
+ *
+ *  NOBODY READS IT. Both callers map any rejection to their OWN authored amber — the partner card
+ *  to `partnerUnconfirmedMessage(savePaxTiers)`, the quotation builder to
+ *  `UNCONFIRMED_PARTNER_TIERS`, which names a different screen to go and look at. That is
+ *  deliberate: a production build would replace this text anyway, so a transport that depended on
+ *  it would be the very defect this slice removes. It exists so the throw is not anonymous in a
+ *  server log, and it is UNMARKED — a lost answer is not a decision and must never classify as
+ *  one. */
+const PAX_TIERS_LOST_ANSWER =
+  "KARVEN did not get an answer from the database while saving this partner's default tiers.";
+
 /** S3 / LEG-009/010 — replace (or remove, with null) a partner's COMPLETE pax-tier setup.
  *  Full replacement in ONE update (transactional); row order + duplicates stored verbatim.
  *  Role matrix: Admin (global) or Master (office tree) — enforced here for a clean message AND
  *  authoritatively in the DB by the 0067 column-guard trigger (F1 helpers; never client role).
  *  Finance / Supervisor / Regular are rejected. Saved quotations are NEVER touched by this. */
-export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | null): Promise<void> {
+export async function savePartnerPaxTiers(partnerId: string, tiers: PaxTier[] | null): Promise<PartnerWriteResult> {
   const { supabase, role } = await context();
   // PCL-01 — this gate predates the slice and already named exactly Admin/Master. It now asks
   // the shared predicate instead of repeating the two literals, so the catalogue role set can
-  // never drift apart across the nine actions in this file. The message stays as it was: it is
-  // more specific than the generic catalogue refusal and names what the reader was trying to do.
-  // PARTNER-WRITE-01 ADDENDUM (MINOR-3) — the sentence is MARKED as a decided refusal. It keeps
-  // throwing, because QuoteClient's PFR-AH4 handler reads a rejection and classifying a returned
-  // value there would be a contract change on a screen this slice does not own. The marker is
-  // what lets BOTH callers tell "the server said no" apart from "the answer was lost": without
-  // it, `classifySaveError` answered `unconfirmed` for every rejection, so the partner card's red
-  // branch was dead code and a role refusal was painted amber — "this may already be saved, go
-  // and look" — over a write the server had refused before touching the row.
+  // never drift apart across the nine actions in this file.
   //
-  // A-008 CAVEAT, stated because it matters: in a PRODUCTION build the thrown sentence itself is
-  // replaced by a digest, marker and all. `refusalMessage` handles that — an unrecognised body
-  // falls back to the neutral authored sentence — so the worst case is the same amber-vs-red
-  // question this addendum is narrowing, never leaked framework text. The cure for that half is
-  // a RETURNED outcome, which is exactly what the six actions above now do; this one cannot join
-  // them without breaking its other caller.
-  if (!canUsePartnerCatalogue(role))
-    throw new Error(refuse("Partner default tiers are managed by Admin or the office-tree Master only."));
-  const clean = validatePartnerPaxTiersInput(tiers);
+  // A-008 PARTNER-01 — HISTORICAL NOTE, because this line has now been rewritten twice and the
+  // reasons matter. PARTNER-WRITE-01's MINOR-3 addendum MARKED this refusal with `refuse()` and
+  // deliberately kept it THROWING, on the ground that QuoteClient's PFR-AH4 handler classifies a
+  // rejection and could not be changed by that slice. Its own comment named the flaw in that
+  // compromise: in a PRODUCTION build Next replaces a thrown server-action sentence with generic
+  // page text plus a digest, marker and all — so `classifySaveError` found no marker, and this
+  // refusal was painted AMBER ("this may already be saved — go and check") over a gate that runs
+  // before any database call at all. That is a false statement about the record.
+  //
+  // The marker is gone because the transport is gone. This RETURNS, like the six actions above,
+  // and BOTH of its callers were converted in the same slice — there are exactly two, and the
+  // quotation builder is one of them. The `not_permitted` sentence is now derived from the shared
+  // subject, so the partner screen and the quote screen cannot drift into two spellings of one
+  // rule.
+  if (!canUsePartnerCatalogue(role)) return { kind: "not_permitted" };
+  // The shared row validator authors its own operator sentences and THROWS them. They are ours,
+  // not a driver's, so they are relayed as `invalid` rather than replaced — exactly the shape
+  // `validatePaymentPolicy` already has inside updatePartner above. Every one of them is decided
+  // before the update statement is built, so "nothing was changed" is a fact here.
+  let clean: ReturnType<typeof validatePartnerPaxTiersInput>;
+  try {
+    clean = validatePartnerPaxTiersInput(tiers);
+  } catch (e) {
+    const m = e instanceof Error ? (e.message ?? "").trim() : "";
+    return { kind: "invalid", message: m && !isDatabaseInternalMessage(m) ? m : PARTNER_PAX_TIERS_INVALID };
+  }
   const { data, error } = await supabase.from("partner")
     .update({ default_pax_tiers: clean, updated_at: new Date().toISOString() })
     .eq("id", partnerId).select("id");
   if (error) {
-    // A NAMED condition raised by the 0067 guard is a DECISION, so it is marked. Anything else is
-    // the driver talking: it stays UNMARKED on purpose, so it classifies as "we do not know" and
-    // its text is never shown — `refusalMessage` only reads a body that carries the marker.
-    if (error.message.includes("PARTNER_PAX_TIERS_FORBIDDEN"))
-      throw new Error(refuse("You may only manage default tiers for partners inside your office tree."));
-    throw new Error(error.message);
+    // The named 0067 condition and the answered/lost rule live together in lib/partner/writeOutcome,
+    // where the allow-list derivation for this exact statement is written down and a test can
+    // execute it. `null` means the database said nothing usable — that is not a decision, so it
+    // is not returned as one.
+    const decided = classifyPaxTiersWriteError(error);
+    if (decided) return decided;
+    throw new Error(PAX_TIERS_LOST_ANSWER);
   }
-  // DELIBERATELY UNMARKED. Zero rows back from an UPDATE does not distinguish "the row is not
-  // yours" from "the row is not there any more", and the write may have been applied and then
-  // become invisible. Amber — go and look — is the honest answer, and it is the cheap mistake.
-  if (!data?.length) throw new Error("Partner not found or not permitted.");
+  // PRESERVED, DELIBERATELY. Zero rows back from an UPDATE does not distinguish "the row is not
+  // yours" from "the row is not there any more", and PARTNER-WRITE-01 chose amber for it — go and
+  // look — as the cheap mistake. The six sibling actions answer `not_found` for the same shape,
+  // which is a real divergence inside one screen; converging them is a behaviour change and
+  // belongs to its own slice, not to a transport fix. It stays a THROW because amber is what a
+  // rejection already means to both callers, and nothing reads the thrown text.
+  if (!data?.length) throw new Error(PAX_TIERS_LOST_ANSWER);
   revalidatePath(`/partners/${partnerId}`);
   revalidatePath("/partners");
+  return { kind: "saved" };
 }
 
 export interface AddContactInput {

@@ -15,7 +15,11 @@ import PaymentCard from "../PaymentCard";
 import { setPartnerDefaultBrand } from "../../settings/brandActions";
 import { inp } from "@/components/ui";
 import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
-import { type ScreenMessage, classifySaveError, refusalMessage } from "@/lib/ui/saveOutcome";
+// A-008 PARTNER-01 — `classifySaveError` / `refusalMessage` are gone from this screen. They were
+// imported for one boundary — the pax-tier card, the last write here whose action threw a marked
+// sentence — and that action returns now. No handler on this screen reads a thrown message any
+// more, which is the whole point: in production there is nothing readable to read.
+import { type ScreenMessage } from "@/lib/ui/saveOutcome";
 import {
   type PartnerWriteResult, type PartnerWriteSubject, PARTNER_WRITE_SUBJECTS,
   partnerWriteScreenMessage, partnerUnconfirmedMessage, partnerSavedMessage,
@@ -286,25 +290,31 @@ function PaxTiersCard(props: { partnerId: string; stored: unknown; globalTiers: 
   const op = (fn: (s: { tiers: readonly PaxTier[]; overrides: Record<string, number> }) => { tiers: readonly PaxTier[] }) =>
     setRows((r) => (r ? (fn({ tiers: r, overrides: {} }).tiers as PaxTier[]) : r));
   const edit = (i: number, patch: Partial<PaxTier>) => setRows((r) => (r ? r.map((x, k) => (k === i ? { ...x, ...patch } : x)) : r));
-  /** PARTNER-WRITE-01 — the ONE write on this screen whose action is NOT adapted server-side.
-   *  `savePartnerPaxTiers` is shared with QuoteClient, whose PFR-AH4 handler classifies a THROW;
-   *  making it return would silently turn a refusal into a success on the quotation screen. So it
-   *  is adapted HERE, at the partner-detail boundary, with the same classification QuoteClient
-   *  uses — an authored refusal when the server marked one, otherwise the honest amber that says
-   *  we do not know. Either way `e.message` never reaches the screen, and neither the draft rows
-   *  nor the confirm chips are cleared unless the save is CONFIRMED. */
+  /** A-008 PARTNER-01 — HISTORICAL PIN, INVERTED. PARTNER-WRITE-01 left this as the ONE write on
+   *  this screen whose action was not adapted server-side: `savePartnerPaxTiers` is shared with
+   *  QuoteClient, so that slice classified the THROW here instead. The classification could not
+   *  work in production — Next replaces a thrown server-action sentence with a digest, marker and
+   *  all — so a role refusal reached this card as amber, "this may already be saved", over a gate
+   *  that had written nothing.
+   *
+   *  The action RETURNS now, and the quotation builder was converted in the same slice. This is
+   *  the same three-outcome shape as `run()` above, and it keeps the two rules that matter: an
+   *  unrecognised answer is amber, never success; and neither the draft rows nor the confirm chips
+   *  are cleared unless the save is CONFIRMED. */
   async function persist(next: PaxTier[] | null, done: string) {
     setBusy(true); setMsg(null);
     try {
-      await savePartnerPaxTiers(props.partnerId, next);
+      // NOT named `shown` — that is already this card's rendered tier rows, ten lines above.
+      const answer = partnerWriteScreenMessage(await savePartnerPaxTiers(props.partnerId, next), SUBJECT_PAX_TIERS);
+      if (answer.tone !== "ok") { setMsg(answer); return; }
+      // The card authors its own success sentence: one call both SAVES a setup and REMOVES one,
+      // and the subject's default cannot say which just happened.
       setMsg(partnerSavedMessage(SUBJECT_PAX_TIERS, done));
       setConfirmReplace(false); setConfirmRemove(false);
       if (next === null) setRows(null);
       props.onSaved();
-    } catch (e) {
-      setMsg(classifySaveError(e) === "refused"
-        ? { text: refusalMessage(e), tone: "err" }
-        : partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));
+    } catch {
+      setMsg(partnerUnconfirmedMessage(SUBJECT_PAX_TIERS));
     }
     finally { setBusy(false); }
   }

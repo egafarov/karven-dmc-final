@@ -465,10 +465,28 @@ describe("§6 no quotation screen reads a message off an error", () => {
       .not.toContain('className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"');
   });
 
-  it("the builder's partner-tiers save is classified like its neighbours, and toned by STATE", () => {
+  it("A-008 PARTNER-01 INVERTED — the builder's partner-tiers save READS AN ANSWER, and is toned by STATE", () => {
+    // HISTORICAL PIN, INVERTED. PFR-AH4 stopped this handler printing `e.message` raw and made it
+    // classify the throw instead: red when the server had MARKED a refusal, amber otherwise. That
+    // was the best available cure while the partner action could not be changed — and it could not
+    // work in production, because Next replaces a thrown server-action sentence with generic page
+    // text plus a digest and the marker goes with it. Every refusal here classified "unconfirmed"
+    // and rendered amber, including the Admin/Master gate, which writes nothing.
+    //
+    // PARTNER-01 converted the action and BOTH of its callers together. The two claims PFR-AH4
+    // actually cared about are unchanged and re-asserted below: no raw message reaches the screen,
+    // and the tone is STATE rather than a guess about the words.
     const b = BUILDER();
-    expect(b).toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
-    expect(b).toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+    expect(b, "the marker classification is gone from this handler")
+      .not.toContain("setPartnerTiersMsg(refused ? refusalMessage(e) : UNCONFIRMED_PARTNER_TIERS);");
+    expect(b).not.toContain('setPartnerTiersTone(refused ? "err" : "warn");');
+    expect(b, "it reads the partner union, through a total guard")
+      .toContain("if (!isPartnerWriteResult(res)) {");
+    expect(b).toContain("partnerWriteMessage(res, PARTNER_WRITE_SUBJECTS.savePaxTiers)");
+    expect(b, "…and an unrecognised answer is still the honest amber, in this screen's words")
+      .toContain("setPartnerTiersMsg(UNCONFIRMED_PARTNER_TIERS);");
+    expect(b, "PFR-AH4's own claim, unchanged: no raw message reaches the screen")
+      .not.toMatch(/setPartnerTiersMsg\([^)]*\be\.message\b/);
     expect(b).toContain('const [partnerTiersTone, setPartnerTiersTone] = useState<ScreenTone>("ok");');
     expect(b, "the tone is no longer guessed from the text")
       .not.toContain('partnerTiersMsg.startsWith("Failed")');

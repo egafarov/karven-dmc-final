@@ -10,6 +10,12 @@ import { canUsePartnerCatalogue } from "../../lib/partner/catalogueAccess";
 // A-008 QUOTE-01 — the Finance authoring gate moved into a pure module for the same reason, so
 // LEG-010 is now executed over every role instead of matched as a string inside "use server".
 import { checkQuotationAuthor, QUOTATION_FINANCE_READ_ONLY } from "../../lib/quote/quotationSaveOutcome";
+// A-008 PARTNER-01 — the pax-tier role SENTENCE and the 0067 condition both moved into the shared
+// partner vocabulary when the action started RETURNING its decision. Executed here, not pinned.
+import {
+  PARTNER_WRITE_SUBJECTS, PARTNER_PAX_TIERS_OTHER_OFFICE,
+  partnerWriteMessage, classifyPaxTiersWriteError,
+} from "../../lib/partner/writeOutcome";
 
 const ALL_ROLES = ["admin", "master", "supervisor", "regular", "finance"] as const;
 const read = (...p: string[]) => readFileSync(join(process.cwd(), "src", ...p), "utf8");
@@ -17,6 +23,7 @@ const quoteClient = read("app", "quote", "QuoteClient.tsx");
 const quoteActions = read("app", "quote", "actions.ts");
 const quotePage = read("app", "quote", "page.tsx");
 const partnerActions = read("app", "partners", "actions.ts");
+const partnerWriteOutcome = read("lib", "partner", "writeOutcome.ts");
 const partnerDetail = read("app", "partners", "[id]", "PartnerDetailClient.tsx");
 const partnerPage = read("app", "partners", "[id]", "page.tsx");
 const pricingPage = read("app", "pricing", "page.tsx");
@@ -53,11 +60,25 @@ describe("S3 roles — server actions", () => {
     // PCL-01 replaced the two inline literals with the shared catalogue predicate, so the nine
     // partner actions can no longer drift apart on which roles they admit. The RULE is unchanged
     // and is asserted here by executing it, not by pinning the characters that express it.
+    //
+    // HISTORICAL PIN, RESTATED — A-008 PARTNER-01. Two needles moved without the RULE moving.
+    // The role sentence is no longer written inline: it is derived from the shared write SUBJECT,
+    // so the partner card and the quotation builder — which both press this action — cannot spell
+    // one rule two ways. And the 0067 condition is matched inside lib/partner/writeOutcome, where
+    // the allow-list derivation for this exact statement is written down and executable. Both are
+    // still asserted here, at their new addresses.
     expect(partnerActions).toContain("if (!canUsePartnerCatalogue(role))");
-    expect(partnerActions).toContain("Partner default tiers are managed by Admin or the office-tree Master only.");
+    expect(PARTNER_WRITE_SUBJECTS.savePaxTiers.who).toBe("an Admin or the office-tree Master");
+    expect(partnerWriteMessage({ kind: "not_permitted" }, PARTNER_WRITE_SUBJECTS.savePaxTiers).text)
+      .toBe("Only an Admin or the office-tree Master may change this partner's default pax tiers. Nothing was changed.");
     expect(ALL_ROLES.filter(canUsePartnerCatalogue)).toEqual(["admin", "master"]);
     expect(partnerActions).toContain("validatePartnerPaxTiersInput(tiers)");
-    expect(partnerActions).toContain("PARTNER_PAX_TIERS_FORBIDDEN");
+    expect(partnerWriteOutcome).toContain("PARTNER_PAX_TIERS_FORBIDDEN");
+    // EXECUTED: the 0067 condition still produces the office-tree sentence, and a code-less
+    // driver error still produces no decision at all.
+    expect(classifyPaxTiersWriteError({ message: "PARTNER_PAX_TIERS_FORBIDDEN", code: "42501" }))
+      .toEqual({ kind: "not_permitted", reason: PARTNER_PAX_TIERS_OTHER_OFFICE });
+    expect(classifyPaxTiersWriteError({ message: "TypeError: Failed to fetch" }), "a lost answer is not a decision").toBeNull();
   });
 
   it("updatePartner's whitelist can NOT touch default_pax_tiers (dedicated action only)", () => {
