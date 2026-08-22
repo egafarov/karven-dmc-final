@@ -117,18 +117,35 @@ const assertClean = (text: string, label: string): void => {
  * (a Georgian hotel on an Azerbaijani booking), six quoted nights, twelve service lines, and an
  * empty cost sheet. The numbers are the ones the snapshots actually carry, including the two
  * stays quoted at zero. */
-const OWNER: DraftCostOwner = Object.freeze({
-  tenantId: "00000000-0000-0000-0000-000000000001",
-  officeId: "f91c0ee8-b435-4601-a325-a410e9b807c0", // the RESERVATION's office (AZ)
-  reservationId: "c61a41eb-c6cf-431f-8394-330ff64a4970",
-  userId: "0ddafe10-502d-4402-8376-c5fa6286b446",
+/** COST-DRAFT-02 — SYNTHETIC IDS ONLY. The first version of this fixture carried the real
+ *  production tenant, office, reservation, user and supplier uuids copied out of the smoke run.
+ *  Nothing here needs them: every claim in this file is about SHAPE and ARITHMETIC, and a real id
+ *  in a test is a live identifier sitting in a public repository, waiting to be pasted into a
+ *  query by someone who assumes a test fixture is safe to run. Each of these is unmistakably
+ *  invented — one repeated hex digit per group — and the audit at the end of §7 proves that no
+ *  other uuid literal has crept back into the file. */
+const SYNTHETIC = Object.freeze({
+  tenant: "11111111-1111-4111-8111-111111111111",
+  office: "22222222-2222-4222-8222-222222222222",   // the RESERVATION's office
+  reservation: "33333333-3333-4333-8333-333333333333",
+  user: "44444444-4444-4444-8444-444444444444",
+  hotelOtherOffice: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  hotelSecond: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  hotelThird: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 });
-const GEORGIAN_HOTEL = "10000000-0000-0000-0000-000000000003";
+const OWNER: DraftCostOwner = Object.freeze({
+  tenantId: SYNTHETIC.tenant,
+  officeId: SYNTHETIC.office,
+  reservationId: SYNTHETIC.reservation,
+  userId: SYNTHETIC.user,
+});
+/** A hotel whose catalogue office is NOT the booking's office — the mixed-country case. */
+const GEORGIAN_HOTEL = SYNTHETIC.hotelOtherOffice;
 const SNAP: DraftSnapshot = Object.freeze({
   stays: [
     { hotelId: GEORGIAN_HOTEL, hotelName: "Episode Tbilisi 4*", nights: 2 },
-    { hotelId: "10000000-0000-0000-0000-000000000002", hotelName: "Macara Sheki 4*", nights: 1 },
-    { hotelId: "10000000-0000-0000-0000-000000000001", hotelName: "Wyndham Baku 4*", nights: 3 },
+    { hotelId: SYNTHETIC.hotelSecond, hotelName: "Macara Sheki 4*", nights: 1 },
+    { hotelId: SYNTHETIC.hotelThird, hotelName: "Wyndham Baku 4*", nights: 3 },
   ],
   checkIns: ["2027-11-15", "2027-11-17", "2027-11-18"],
   nights: [
@@ -534,5 +551,106 @@ describe("§7 — a payload-shape cure touched no schema and no other drafter", 
       .toContain("tenant_id: r.tenant_id, office_id: input.officeId || r.office_id, reservation_id: reservationId,");
     expect(add, "…and still classifies its own answer by code")
       .toContain("if (ei) { const decided = classifyWriteError(ei); if (decided) return decided; throw lostAnswer(); }");
+  });
+});
+
+/* ─────────── §8 COST-DRAFT-02 — THE HARDENING ─────────── */
+
+/** True only when the two types are the SAME type, in both directions — so `unknown`, `any`,
+ *  `string | undefined` and an optional field all evaluate to `false`. */
+type Exact<T, U> = [T] extends [U] ? ([U] extends [T] ? true : false) : false;
+
+/** A COMPILE-TIME proof. Every entry must be assignable to `true`, so widening any of the six
+ *  back to `unknown`, or making it optional (`string | undefined`), fails `tsc` and `next build`.
+ *  Under vitest, which transpiles without type-checking, this line always passes — that is why
+ *  the SOURCE pin below exists as well, and why the two of them are asserted together. */
+const STRING_IDENTITY_FIELDS: [
+  Exact<DraftCostCandidate["tenant_id"], string>,
+  Exact<DraftCostCandidate["office_id"], string>,
+  Exact<DraftCostCandidate["created_by"], string>,
+  Exact<DraftCostOwner["tenantId"], string>,
+  Exact<DraftCostOwner["officeId"], string>,
+  Exact<DraftCostOwner["userId"], string>,
+] = [true, true, true, true, true, true];
+
+describe("§8 — the three NOT NULL identity columns are `string`, and the ids in this file are invented", () => {
+  it("tenant_id, office_id and created_by are `string` — never `unknown`, never optional", () => {
+    expect(STRING_IDENTITY_FIELDS, "the compiler judged this; vitest only reports it")
+      .toEqual([true, true, true, true, true, true]);
+    const r = code(...ROWS);
+    expect(r).toContain("tenant_id: string; office_id: string; reservation_id: string;");
+    expect(r).toContain("amount: number; expected_amount: number; currency: string; created_by: string;");
+    for (const owner of ["tenantId", "officeId", "reservationId", "userId"])
+      expect(r, `DraftCostOwner.${owner}`).toContain(`readonly ${owner}: string;`);
+    for (const f of ["tenant_id", "office_id", "created_by", "tenantId", "officeId", "userId"]) {
+      expect(`${f} is unknown: ${new RegExp(`\\b${f}\\??:\\s*unknown`).test(r)}`).toBe(`${f} is unknown: false`);
+      expect(`${f} is optional: ${new RegExp(`\\b${f}\\?:`).test(r)}`).toBe(`${f} is optional: false`);
+    }
+  });
+
+  it("a NOT NULL column is guarded by the compiler, NOT by `?? null`", () => {
+    // Nulling one of these would turn a programming mistake into a 23502 not-null violation at
+    // the database — a worse answer than a compile error, and one the operator would have to read
+    // as "KARVEN could not save this" all over again.
+    const r = code(...ROWS);
+    for (const f of ["tenant_id", "office_id", "created_by"]) {
+      expect(r).toContain(`${f}: row.${f},`);
+      expect(`${f} is null-normalised: ${new RegExp(`${f}: row\\.${f} \\?\\?`).test(r)}`)
+        .toBe(`${f} is null-normalised: false`);
+    }
+    // …while the three NULLABLE ones still are, which is what keeps the key on the wire.
+    for (const f of ["supplier_id", "cost_date", "note"])
+      expect(r, `${f} keeps its null normalisation`).toContain(`${f}: row.${f} ?? null,`);
+  });
+
+  it("the PostgREST client mechanism is recorded where the next reader will look for it", () => {
+    // Read from the RAW file on purpose: this is a claim about the explanation, not about code.
+    const r = raw(...ROWS);
+    for (const fact of [
+      "@supabase/postgrest-js 2.108.2",
+      "insert(values, { count, defaultToNull = true } = {})",
+      "if (!defaultToNull) headers.append(\"Prefer\", `missing=default`);",
+      "const columns = values.reduce((acc, x) => acc.concat(Object.keys(x)), []);",
+      "url.searchParams.set(\"columns\", uniqueColumns.join(\",\"));",
+      "`?columns=`",
+      "PGRST102",
+      "UNIFORM AT THE",
+      "BUILDER, where a missing column is a compile error",
+    ]) expect(`the note records ${fact}: ${r.includes(fact)}`).toBe(`the note records ${fact}: true`);
+    // And the quoted client code is the one actually installed, not one remembered.
+    const client = readFileSync(
+      resolve(SRC, "..", "node_modules", "@supabase", "postgrest-js", "dist", "index.mjs"), "utf8",
+    ).replace(/\r\n/g, "\n");
+    for (const line of [
+      "insert(values, { count, defaultToNull = true } = {}) {",
+      "if (!defaultToNull) headers.append(\"Prefer\", `missing=default`);",
+      "const columns = values.reduce((acc, x) => acc.concat(Object.keys(x)), []);",
+      "url.searchParams.set(\"columns\", uniqueColumns.join(\",\"));",
+    ]) expect(`the installed client still does ${line}: ${client.includes(line)}`)
+      .toBe(`the installed client still does ${line}: true`);
+    // We did NOT reach for the transport escape hatch. If this ever appears, the payload is being
+    // tolerated instead of built correctly.
+    expect(code(...ROWS)).not.toContain("defaultToNull");
+    expect(code(...ACTIONS), "…and the action does not pass it either").not.toContain("defaultToNull");
+  });
+
+  it("EXHAUSTIVE: every uuid in this fixture is one of the seven invented ones", () => {
+    const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+    const found = [...new Set((raw("app", "reservations", "costDraftFromQuotationInsertCostDraft01.test.ts")
+      .match(UUID) ?? []).map((u) => u.toLowerCase()))].sort();
+    expect(found, "no production id has crept back in")
+      .toEqual(Object.values(SYNTHETIC).map((u) => u.toLowerCase()).sort());
+    // The equality above compares the file against its own map, so on its own it would follow a
+    // real id into the map quite happily. THIS is the check that cannot: every id must be one hex
+    // character repeated all the way through, with only the version and variant nibbles differing.
+    // No uuid a database ever generated looks like that.
+    const INVENTED = /^(.)\1{7}-\1{4}-4\1{3}-8\1{3}-\1{12}$/;
+    for (const u of found)
+      expect(`${u} is obviously invented: ${INVENTED.test(u)}`).toBe(`${u} is obviously invented: true`);
+    // Non-vacuity: the rule rejects the shapes real ids actually have, including the deceptively
+    // tidy seeded ones. (These are written as fragments so they are not uuid literals themselves.)
+    for (const real of ["0000000" + "0-0000-0000-0000-00000000000" + "1", "f91c0ee" + "8-b435-4601-a325-a410e9b807c" + "0"])
+      expect(`${real} would be rejected: ${!INVENTED.test(real)}`).toBe(`${real} would be rejected: true`);
+    expect(found.length, "seven ids, and the fixture uses all of them").toBe(7);
   });
 });

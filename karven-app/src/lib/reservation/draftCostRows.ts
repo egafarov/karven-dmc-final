@@ -153,13 +153,18 @@ export function draftDecisionKind(candidates: number, remaining: number): "seede
 
 /** The identifiers every drafted row inherits from the RESERVATION it is written on — never from
  *  the signed-in user's own tenant/office, which is how a drafted line lands on the wrong books.
- *  Typed `unknown` because they arrive as untyped JSON from the driver and are only ever passed
- *  straight back to it. */
+ *
+ *  COST-DRAFT-02 — these were `unknown`, which was honest about where they come from (untyped
+ *  driver JSON) and useless about what they must be. `reservation_cost.tenant_id`, `.office_id`
+ *  and `.created_by` are NOT NULL columns, so the value that matters is the one the type could
+ *  not exclude: `undefined`. An undefined here is not a null in the row — `JSON.stringify` drops
+ *  the key entirely, the array stops being uniform, and the whole insert comes back PGRST102.
+ *  Typing them `string` moves that from a runtime surprise to a compile error. */
 export interface DraftCostOwner {
-  readonly tenantId: unknown;
-  readonly officeId: unknown;
+  readonly tenantId: string;
+  readonly officeId: string;
   readonly reservationId: string;
-  readonly userId: unknown;
+  readonly userId: string;
 }
 
 /** One quoted stay, as the frozen snapshot stores it. */
@@ -195,11 +200,15 @@ export interface DraftSnapshot { stays?: unknown; nights?: unknown; lines?: unkn
  *  THE FIX IS THE TYPE. Optional fields are what let the two halves drift apart, so there are
  *  none: the service half now states the three values the column defaults would have given it
  *  (`null`, `'pending'`, `null`) and therefore stores exactly what it stored before. A fourteenth
- *  column added to one half and not the other stops compiling. */
+ *  column added to one half and not the other stops compiling.
+ *
+ *  COST-DRAFT-02 — and the three NOT NULL identity columns are `string`, not `unknown`. See
+ *  `DraftCostOwner` above: `unknown` could not exclude `undefined`, and `undefined` is the one
+ *  value that silently removes a key from the request body. */
 export interface DraftCostCandidate {
-  tenant_id: unknown; office_id: unknown; reservation_id: string;
+  tenant_id: string; office_id: string; reservation_id: string;
   supplier_id: string | null; category: string; description: string;
-  amount: number; expected_amount: number; currency: string; created_by: unknown;
+  amount: number; expected_amount: number; currency: string; created_by: string;
   cost_date: string | null; status: string; note: string | null;
 }
 
@@ -212,10 +221,44 @@ export const DRAFT_COST_COLUMNS: readonly string[] = Object.freeze([
 
 /** Both halves emit through here, so neither can gain or lose a key on its own.
  *
- *  `undefined` is normalised away on the three nullable columns for a reason the type system
+ *  `undefined` is normalised away on the three NULLABLE columns for a reason the type system
  *  cannot see: `JSON.stringify` DROPS a key whose value is `undefined`, so a row that type-checks
  *  perfectly would arrive at PostgREST one key short and put the array straight back into
- *  PGRST102. Writing `null` keeps the key in the body and stores the same absence. */
+ *  PGRST102. Writing `null` keeps the key in the body and stores the same absence.
+ *
+ *  The three NOT NULL identity columns — `tenant_id`, `office_id`, `created_by` — are deliberately
+ *  NOT given the same `?? null` treatment. Nulling them would turn a programming mistake into a
+ *  `23502 not-null violation` at the database, which is a worse answer than a compile error. They
+ *  are `string` (see the type above); the compiler is the guard.
+ *
+ *  ─── COST-DRAFT-02: THE CLIENT MECHANISM, WRITTEN DOWN ───────────────────────────────────────
+ *  Why a missing key is fatal rather than merely defaulted. From the installed client,
+ *  @supabase/postgrest-js 2.108.2, `PostgrestQueryBuilder.insert`:
+ *
+ *      insert(values, { count, defaultToNull = true } = {}) {
+ *        ...
+ *        if (!defaultToNull) headers.append("Prefer", `missing=default`);
+ *        if (Array.isArray(values)) {
+ *          const columns = values.reduce((acc, x) => acc.concat(Object.keys(x)), []);
+ *          if (columns.length > 0) {
+ *            const uniqueColumns = [...new Set(columns)].map((column) => `"${column}"`);
+ *            url.searchParams.set("columns", uniqueColumns.join(","));
+ *          }
+ *        }
+ *
+ *  Three facts follow, and together they are the whole of COST-DRAFT-01:
+ *    1. for an ARRAY the client sends the UNION of every row's keys as `?columns=` — so one row
+ *       carrying an extra key puts that column in the contract for ALL of them;
+ *    2. `defaultToNull` defaults to TRUE, so `Prefer: missing=default` is NOT sent;
+ *    3. without that header PostgREST requires every object to carry exactly the declared
+ *       columns, and answers `400 PGRST102 "All object keys must match"` when one does not —
+ *       before any SQL runs, which is why the failure left no rows and no residue.
+ *
+ *  WHY NOT `defaultToNull: false`. It would make the transport tolerate a ragged array by
+ *  filling the gaps with column defaults. We rejected it: the payload should be UNIFORM AT THE
+ *  BUILDER, where a missing column is a compile error, rather than tolerated at the transport,
+ *  where it becomes a silent per-row difference in what got written. It would also change the
+ *  meaning of every other absent key in this app's inserts, which is far more than this bug. */
 export function costCandidate(row: DraftCostCandidate): DraftCostCandidate {
   return {
     tenant_id: row.tenant_id,
