@@ -29,6 +29,14 @@
 // money screen that is the right way round, and it is the same instinct as the fail-closed probe
 // below: when unsure, write nothing.
 //
+// COST-DRAFT-01 — AND THE SHAPE OF THE ROWS IS PART OF THE ARITHMETIC. The two halves below are
+// handed to ONE PostgREST bulk insert, which refuses any array whose objects do not carry the same
+// keys. The hotel half set three columns the service half left to their defaults, so the manual
+// `Draft from quotation` button was refused with PGRST102 — before a single row reached Postgres —
+// on every quotation that had both a stay and a service line left to draft. The candidate type has
+// no optional fields any more, and both halves emit through `costCandidate`. See the type's own
+// comment for the full account.
+//
 // PURE: no React, no DB, no server runtime, no clock.
 
 /** One night of a stay, as the frozen quotation snapshot stores it. */
@@ -167,14 +175,74 @@ export interface DraftServiceLine {
  *  it as cost would invert the P&L. */
 export interface DraftSnapshot { stays?: unknown; nights?: unknown; lines?: unknown; checkIns?: unknown }
 
-/** A candidate row, exactly as `reservation_cost` stores it. The last three are optional because
- *  the service half deliberately does not set them — it leaves `cost_date`, `status` and `note` to
- *  the column defaults, exactly as it did before this move. */
+/** A candidate row, exactly as `reservation_cost` stores it — and EVERY field is required, which
+ *  is the whole of the COST-DRAFT-01 fix.
+ *
+ *  THE DEFECT. The hotel half set `cost_date`, `status` and `note`; the service half left all
+ *  three off and let the column defaults own them. Both halves are then handed to ONE
+ *  `.insert(rows)` call, and a PostgREST bulk insert requires every object in the array to carry
+ *  THE SAME KEYS. A mixed array is refused before the request reaches Postgres at all:
+ *
+ *      400  {"code":"PGRST102","message":"All object keys must match"}
+ *
+ *  `PGRST102` is not one of KARVEN's own SQLSTATEs, so the classifier correctly called it a
+ *  decided refusal and the cost sheet correctly said "Nothing was written" — a true sentence
+ *  about a feature that could not work. `Draft from quotation` therefore failed on every
+ *  quotation-based reservation carrying at least one stay AND at least one service line still to
+ *  draft, which is nearly all of them. Conversion never hit it: its scope is "hotel", so its
+ *  array is uniform. Nor did a top-up press after conversion, which drafts services alone.
+ *
+ *  THE FIX IS THE TYPE. Optional fields are what let the two halves drift apart, so there are
+ *  none: the service half now states the three values the column defaults would have given it
+ *  (`null`, `'pending'`, `null`) and therefore stores exactly what it stored before. A fourteenth
+ *  column added to one half and not the other stops compiling. */
 export interface DraftCostCandidate {
   tenant_id: unknown; office_id: unknown; reservation_id: string;
   supplier_id: string | null; category: string; description: string;
   amount: number; expected_amount: number; currency: string; created_by: unknown;
-  cost_date?: string | null; status?: string; note?: string;
+  cost_date: string | null; status: string; note: string | null;
+}
+
+/** The one key set every drafted row carries, written down once so it can be ASSERTED instead of
+ *  eyeballed. Order is irrelevant to PostgREST; membership is not. */
+export const DRAFT_COST_COLUMNS: readonly string[] = Object.freeze([
+  "tenant_id", "office_id", "reservation_id", "supplier_id", "category", "description",
+  "amount", "expected_amount", "currency", "cost_date", "status", "note", "created_by",
+]);
+
+/** Both halves emit through here, so neither can gain or lose a key on its own.
+ *
+ *  `undefined` is normalised away on the three nullable columns for a reason the type system
+ *  cannot see: `JSON.stringify` DROPS a key whose value is `undefined`, so a row that type-checks
+ *  perfectly would arrive at PostgREST one key short and put the array straight back into
+ *  PGRST102. Writing `null` keeps the key in the body and stores the same absence. */
+export function costCandidate(row: DraftCostCandidate): DraftCostCandidate {
+  return {
+    tenant_id: row.tenant_id,
+    office_id: row.office_id,
+    reservation_id: row.reservation_id,
+    supplier_id: row.supplier_id ?? null,
+    category: row.category,
+    description: row.description,
+    amount: row.amount,
+    expected_amount: row.expected_amount,
+    currency: row.currency,
+    cost_date: row.cost_date ?? null,
+    status: row.status,
+    note: row.note ?? null,
+    created_by: row.created_by,
+  };
+}
+
+/** PostgREST's own precondition for a bulk insert, modelled here so a test can RUN it against the
+ *  real builder output rather than assert it about the text of a file. Every object in the array
+ *  must carry the same keys; otherwise the whole request is refused with PGRST102 and no SQL is
+ *  executed — which is why the failure left no rows and no residue. */
+export function allObjectKeysMatch(rows: readonly object[]): boolean {
+  if ((rows?.length ?? 0) < 2) return true;
+  const shape = (r: object): string => Object.keys(r ?? {}).slice().sort().join("|");
+  const first = shape(rows[0]);
+  return rows.every((r) => shape(r) === first);
 }
 
 /** Snapshots come out of the database as free-form JSON, so every list is read defensively: a
@@ -245,7 +313,7 @@ export function buildHotelCostCandidates(
   const out: DraftCostCandidate[] = [];
   snapshotStays(snapshot).forEach((st, i) => {
     const amount = hotelCostAmount(nights, i);
-    out.push({
+    out.push(costCandidate({
       tenant_id: owner.tenantId, office_id: owner.officeId, reservation_id: owner.reservationId,
       supplier_id: draftSupplierId(st?.hotelId), category: "hotel",
       description: hotelCostDescription(st?.hotelName, st?.nights),
@@ -253,7 +321,7 @@ export function buildHotelCostCandidates(
       currency: hotelCostCurrency(nights, i),
       cost_date: hotelCostDate(snapshot?.checkIns, i),
       status: "pending", note: HOTEL_DRAFT_NOTE, created_by: owner.userId,
-    });
+    }));
   });
   return out;
 }
@@ -262,19 +330,29 @@ export function buildHotelCostCandidates(
  *  for the manual button. PFR-AC2 does not auto-create these on conversion: a per-person price
  *  would land in a total column, a museum combo double-counts its member lines, and transport is
  *  not in the snapshot at all (PFR-AC1 discovery). No supplier id: the quotation does not name one
- *  for a service line, and inventing one would put a fabricated payee on the AP ledger. */
+ *  for a service line, and inventing one would put a fabricated payee on the AP ledger.
+ *
+ *  COST-DRAFT-01 — the three trailing columns are now STATED rather than left off. Each one is
+ *  set to exactly what the column default would have produced, so a service row stores what it
+ *  has always stored:
+ *      cost_date  → null      the column has no default; the quotation does not date a service
+ *      status     → 'pending' the column default, and the only status a fresh draft may have
+ *      note       → null      the column has no default; only the hotel half authors a warning
+ *  Stating them is not cosmetic. These rows travel to the database in the SAME bulk insert as the
+ *  hotel rows, and PostgREST refuses an array whose objects do not share one key set. */
 export function buildServiceCostCandidates(
   snapshot: DraftSnapshot | null | undefined, owner: DraftCostOwner,
 ): DraftCostCandidate[] {
   return snapshotServiceLines(snapshot).map((l) => {
     const amount = serviceCostAmount(l?.units, l?.price);
-    return {
+    return costCandidate({
       tenant_id: owner.tenantId, office_id: owner.officeId, reservation_id: owner.reservationId,
       supplier_id: null, category: serviceCostCategory(l?.cat),
       description: serviceCostDescription(l?.name, l?.scope),
       amount, expected_amount: amount, currency: serviceCostCurrency(l?.cur),
+      cost_date: null, status: "pending", note: null,
       created_by: owner.userId,
-    };
+    });
   });
 }
 

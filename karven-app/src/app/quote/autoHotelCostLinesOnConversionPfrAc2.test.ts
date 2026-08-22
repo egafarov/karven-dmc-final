@@ -257,14 +257,24 @@ describe("§1b the candidate rows are built by a function tests can call", () =>
     expect(serviceCostDescription("Ferry", "grp")).toBe("Ferry");
   });
 
-  it("a service row carries no cost_date, status or note — the column defaults still own those", () => {
-    // Unchanged from before the move, and asserted because a silently added `status` here would
-    // change what the manual button writes on every quotation in the system.
+  it("COST-DRAFT-01 RESTATED — a service row STATES cost_date, status and note, and stores the same values", () => {
+    // THIS PIN WAS THE DEFECT, WRITTEN DOWN AND CALLED INTENTIONAL. It read "a service row
+    // carries no cost_date, status or note — the column defaults still own those", and it was
+    // true of the row and wrong about the request: the service rows and the hotel rows are sent
+    // to the database in ONE PostgREST bulk insert, and PostgREST refuses an array whose objects
+    // do not share one key set — 400 PGRST102, "All object keys must match", before any SQL runs.
+    // So `Draft from quotation` could not draft anything on a quotation that had both a stay and
+    // a service line. The three columns are now stated, each set to exactly what its default
+    // would have produced, so what is STORED is unchanged and what is SENT is uniform.
     for (const r of buildServiceCostCandidates(SNAP, OWNER)) {
       expect(Object.keys(r).sort()).toEqual([
-        "amount", "category", "created_by", "currency", "description",
-        "expected_amount", "office_id", "reservation_id", "supplier_id", "tenant_id",
+        "amount", "category", "cost_date", "created_by", "currency", "description",
+        "expected_amount", "note", "office_id", "reservation_id", "status", "supplier_id", "tenant_id",
       ]);
+      // …and the values are the defaults, so no quotation in the system stores anything new.
+      expect(r.cost_date, "the column has no default").toBeNull();
+      expect(r.status, "the column default is 'pending'").toBe("pending");
+      expect(r.note, "only the hotel half authors a warning").toBeNull();
     }
   });
 
