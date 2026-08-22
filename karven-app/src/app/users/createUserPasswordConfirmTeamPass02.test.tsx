@@ -353,11 +353,17 @@ describe("§6 — this slice changed a rule, not a permission", () => {
     // TEAM-WRITE-02 RESTATED — createUser's gate is now the ANSWERING twin of `requireAdmin()`,
     // naming the identical set. Two gates carry the wide authority; both are pinned, and the
     // count is what would notice a third appearing.
-    expect(a).toContain("const ctx = await requireAdmin();");
-    expect(a).toContain('if (!["admin", "master"].includes(ctx.role)) throw new Error(refuse("Only Admin/Master can manage users."));');
+    // A-008 TEAM-01 RESTATED — the twin is gone, because it was a second spelling of one rule.
+    // `requireAdmin()` threw a MARKED refusal, and Next destroys a thrown server-action sentence
+    // in a production build, marker and all — so its refusal always rendered amber. The two
+    // actions that used it answer now and ask `teamContext()` like createUser. Same authority,
+    // one place, three callers; the count is still what would notice a fourth gate appearing.
+    expect(a, "the throwing spelling is gone").not.toContain("const ctx = await requireAdmin();");
+    expect(a).not.toContain('throw new Error(refuse("Only Admin/Master can manage users."));');
     expect(a).toContain('return ["admin", "master"].includes(ctx.role) ? { ok: true, ctx } : { ok: false };');
     expect(a).toContain("const gate = await teamContext();");
-    expect(count(a, '["admin", "master"].includes(ctx.role)'), "the throwing guard and its answering twin").toBe(2);
+    expect(count(a, '["admin", "master"].includes(ctx.role)'), "one gate for the wide authority").toBe(1);
+    expect(count(a, "const gate = await teamContext();"), "createUser, setUserActive, setUserRoleOffice").toBe(3);
     expect(TEAM_WRITE_SUBJECTS.createUser.who).toBe("an Admin or Master");
     // The create section carries no Admin-only guard — a Master sees the whole form, both boxes.
     const createSection = c.slice(c.indexOf("Create user</h2>"), c.indexOf("Create</button>"));
