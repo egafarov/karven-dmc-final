@@ -40,15 +40,39 @@
 //   §5  the three older spellings are still zero repo-wide, restated here rather than trusted;
 //   §6  the analyser's own reach, stated rather than implied.
 //
+// A008-GUARD-02 closed three ways the SEED or the JUDGED SET could be dodged, each raised on
+// PR #177 and each proved preventative rather than repair-work by measurement over the real tree:
+//   §7a the seed is read AFTER adjacent string literals are folded, so `"KARVEN" + "_REFUSED:"`
+//       is seen as the marker it spells — in BOTH line-wrap directions, trailing-plus and
+//       leading-plus, the latter added by the PR #178 addendum after the Revisor proved the
+//       first draft was blind on the only wrap style this tree actually writes (measured: 12
+//       modules wrap that way; folding still reveals 0 hidden markers);
+//   §7b the `use server` / `use client` directive is recognised in EITHER quote style, so a
+//       single-quoted module cannot fall out of the judged set (measured: reclassifies 0 modules,
+//       every directive in this tree happens to be double-quoted — that is a fact, not a rule);
+//   §7c an ANONYMOUS default export carries no name for §6's tainted-default check to test, so a
+//       separate narrow claim covers it, and the EXPRESSION default (`export default memo(X)`)
+//       is named as a third shape belonging to neither (measured: 0 anonymous, 0 expression,
+//       96 named).
+//
 // WHAT IT DOES NOT REACH, said plainly. The scanner is TEXTUAL and IMPORT-LEVEL, not type-aware.
-// It resolves `@/…` and relative named imports to files and follows named exports to a fixpoint.
-// It does NOT follow: default exports, `export * from`, dynamic `import()`, a factory reached
-// through an object property or array element, or a value handed across a module boundary at
-// runtime rather than named at the import. §6 pins the two of those that are checkable today —
-// this repo has no `export * from` at all, and no tainted declaration is default-exported — so
-// the two real escape hatches are closed by fact rather than by assumption. Declaration bodies
-// are located textually, so a nested `const` can be read as top-level; that can only make the
-// tainted set LARGER, which is the safe direction for a guard.
+// It follows exactly two things: `const` and `function` declarations, and NAMED import specifiers
+// under their local alias, resolved through `@/…` and relative paths to a fixpoint. Everything
+// else is a travel path it cannot walk, and §6 now enumerates all of them rather than the two it
+// found first — `export * from`; a default export (named, anonymous, or an expression such as
+// `memo(Screen)`); `import * as ns` followed by `ns.factory(...)`; an exported `class` holding
+// the factory in a static; an exported `let` or `var`; a dynamic `import()`; a factory reached
+// through an object property or array element; a value handed across the boundary at runtime
+// rather than named at the import. Each of the checkable ones is pinned ABSENT in this tree
+// rather than assumed away, and all of them rest on the same real closure: no `"use server"`
+// module performs a default import or a namespace import at all, so nothing reached that way has
+// an entrance. Folding is LITERAL-TO-LITERAL only: it joins two adjacent quoted strings, across
+// whitespace and newlines on EITHER side of the `+`, and repeats to a fixpoint (8 passes). It
+// does NOT evaluate `String.fromCharCode`, `.join("")`, template interpolation of a variable, or
+// any other runtime construction, and it does not see past a trailing `//` comment sitting
+// between the two halves — that would be a code interpreter, which this deliberately is not.
+// Declaration bodies are located textually, so a nested `const` can be read as top-level; that,
+// like an over-eager fold, can only make the tainted set LARGER, which is the safe direction.
 //
 // TESTS ONLY. This slice adds no runtime module and changes no product behaviour.
 import { describe, it, expect, vi } from "vitest";
@@ -72,6 +96,68 @@ const rel = (f: string): string => relative(SRC, f).replace(/\\/g, "/");
  *  line comment has eaten hundreds of lines in this repo before. */
 const strip = (s: string): string =>
   s.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** A008-GUARD-02 — FOLD ADJACENT STRING LITERALS BEFORE LOOKING FOR THE MARKER.
+ *
+ *  `"KARVEN" + "_REFUSED:"` is the same string at runtime and a different string to a text
+ *  search, so the seed below would never have found it. This collapses `"a" + "b"` — either
+ *  quote style, either order — into `"ab"`, repeatedly, until nothing changes or eight passes
+ *  have run.
+ *
+ *  BOTH LINE-WRAP DIRECTIONS ARE COVERED, and the second one is the reason this comment was
+ *  rewritten. The first draft allowed whitespace and newlines only AFTER the `+`, which caught
+ *  the trailing-plus wrap and silently missed the leading-plus wrap that is this repo's
+ *  prevailing style:
+ *
+ *      const a = "KARVEN" +          // trailing plus — was caught
+ *        "_REFUSED:";
+ *      const b = "KARVEN"            // leading plus  — was NOT caught
+ *        + "_REFUSED:";
+ *
+ *  Measured over the tree at the time of writing: twelve modules wrap the leading-plus way and
+ *  none of them wraps the other, so the first draft was blind on the ONLY style this codebase
+ *  actually uses. Whitespace and newlines are now allowed on both sides of the `+`.
+ *
+ *  IT IS NOT AN INTERPRETER, deliberately. It folds literal-to-literal joins and nothing else:
+ *  no variables, no `.concat()`, no `String.fromCharCode`, no template interpolation, no
+ *  `join("")` over an array. Nor does it see through a TRAILING LINE COMMENT between the two
+ *  halves (`"KARVEN" + // note` … `"_REFUSED:"`): `strip` above removes whole comment lines, not
+ *  trailing ones, and teaching it to remove trailing ones would corrupt every `"https://…"` in
+ *  the tree. Exposure to that shape is measured at zero and pinned in §7a. Someone determined to
+ *  hide the marker still can. The point is that the ACCIDENTAL and the LAZY forms — a sentence
+ *  wrapped across two lines in either direction, or a token split to duck a grep — no longer
+ *  walk past the guard, and the bound of eight passes means the fold can never spin. Folding can
+ *  only ever REVEAL text, never invent it: two literals that concatenate to the marker were
+ *  already the marker at runtime.
+ *
+ *  A contiguous marker inside a template literal (`` `KARVEN_REFUSED: ${m}` ``) needs no folding
+ *  at all — it is already present as text, which is why the fourth-spelling bite found it. */
+const CONCAT_JOIN = /(["'])([^"'\\\n]*)\1[ \t\r\n]*\+[ \t\r\n]*(["'])([^"'\\\n]*)\3/g;
+const foldConcat = (s: string): string => {
+  let previous = "";
+  let out = s;
+  for (let pass = 0; pass < 8 && out !== previous; pass++) {
+    previous = out;
+    out = out.replace(CONCAT_JOIN, (_all, _q1, left, _q2, right) => `"${left}${right}"`);
+  }
+  return out;
+};
+
+/** A008-GUARD-02 — THE DIRECTIVE, IN EITHER QUOTE STYLE.
+ *
+ *  `raw.startsWith('"use server"')` is a quote-sensitive test, and `'use server'` is equally
+ *  valid TypeScript. A server module written with single quotes would have dropped straight out
+ *  of the judged set — the guard would have gone green by not looking. This still reads a
+ *  DIRECTIVE and not a stray string: it must be the first token of the file, after an optional
+ *  byte-order mark and any leading comments, and nothing else may precede it. */
+const stripToHead = (raw: string): string => raw
+  .replace(/^﻿/, "")
+  .replace(/^(?:\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/))*/, "")
+  .trimStart();
+const directiveOf = (raw: string): "server" | "client" | null => {
+  const m = /^(["'])use (server|client)\1[ \t]*;?/.exec(stripToHead(raw));
+  return m ? (m[2] as "server" | "client") : null;
+};
 
 /** Every non-test `.ts`/`.tsx` under `src` — the scan root is the whole tree, never a list. */
 const walk = (dir: string, out: string[] = []): string[] => {
@@ -140,9 +226,12 @@ const resolveSpec = (fromFile: string, spec: string): string | null => {
 interface ImportEdge { local: string; exported: string; file: string }
 interface Mod {
   file: string; rel: string; raw: string; code: string;
+  /** `code` with adjacent string literals folded — what the marker seed reads. */
+  folded: string;
   decls: Set<string>; bodies: Map<string, string>; words: Map<string, Set<string>>;
   imports: ImportEdge[];
-  star: boolean; defaultExport: string | null; server: boolean;
+  star: boolean; defaultExport: string | null; anonymousDefault: boolean;
+  directive: "server" | "client" | null; server: boolean; client: boolean;
   /** The marker is somewhere in this module but in none of its top-level declarations — an
    *  indented declaration, or code outside any declaration. The seed taints the whole module. */
   markerOutsideDecls: boolean;
@@ -154,7 +243,10 @@ interface Mod {
 const MODULES: Mod[] = walk(SRC).map((file) => {
   const raw = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   const code = strip(raw);
-  const bodies = declarationsOf(code);
+  // A008-GUARD-02 — the declaration table is built from the FOLDED text, so a marker split
+  // across a concatenation is present by the time the seed looks for it.
+  const folded = foldConcat(code);
+  const bodies = declarationsOf(folded);
   const decls = new Set(bodies.keys());
   const words = new Map<string, Set<string>>();
   for (const [name, body] of bodies) words.set(name, new Set(body.match(/[A-Za-z_$][\w$]*/g) ?? []));
@@ -171,12 +263,14 @@ const MODULES: Mod[] = walk(SRC).map((file) => {
     }
   }
   const def = /export\s+default\s+(?:async\s+)?(?:function\s+)?(\w+)?/.exec(code);
+  const directive = directiveOf(raw);
   return {
-    file, rel: rel(file), raw, code, decls, bodies, words, imports,
+    file, rel: rel(file), raw, code, folded, decls, bodies, words, imports,
     star: /export\s+\*\s+from/.test(code),
     defaultExport: def ? (def[1] ?? "") : null,
-    server: raw.trimStart().startsWith('"use server"'),
-    markerOutsideDecls: code.includes(MARKER) && ![...bodies.values()].some((b) => b.includes(MARKER)),
+    anonymousDefault: Boolean(def) && !def?.[1],
+    directive, server: directive === "server", client: directive === "client",
+    markerOutsideDecls: folded.includes(MARKER) && ![...bodies.values()].some((b) => b.includes(MARKER)),
   };
 });
 
@@ -224,7 +318,7 @@ const { tainted: TAINTED, rounds: ROUNDS } = taintFixpoint();
 /** Why a given `"use server"` module is not allowed to be where it is. Empty means clean. */
 const serverOffences = (m: Mod): string[] => {
   const why: string[] = [];
-  if (m.code.includes(MARKER)) why.push("carries the marker literal in its own code");
+  if (m.folded.includes(MARKER)) why.push("carries the marker literal in its own code");
   for (const name of m.decls)
     if (TAINTED.has(key(m.file, name))) why.push(`defines the tainted declaration \`${name}\``);
   for (const imp of m.imports)
@@ -239,7 +333,7 @@ const OFFENDERS = SERVER.map((m) => ({ m, why: serverOffences(m) })).filter((x) 
 
 describe("A008-GUARD-01 §1 — the marker is defined in exactly one module", () => {
   it("the marker literal, its builder and its Error factory all live in lib/ui/saveOutcome.ts", () => {
-    const holders = MODULES.filter((m) => m.code.includes(MARKER)).map((m) => m.rel).sort();
+    const holders = MODULES.filter((m) => m.folded.includes(MARKER)).map((m) => m.rel).sort();
     expect(holders, "one definition site, and it is not a server module").toEqual(["lib/ui/saveOutcome.ts"]);
     const home = MODULES.find((m) => m.rel === "lib/ui/saveOutcome.ts");
     expect(home, "non-vacuity: the module was located").toBeTruthy();
@@ -323,8 +417,7 @@ describe("A008-GUARD-01 §3 — no server module can reach the marker, under any
     expect(clients.length, "the browser-side idiom is alive").toBeGreaterThan(2);
     for (const c of clients) {
       const m = MODULES.find((x) => x.rel === c);
-      expect(`${c} is a client module: ${m?.raw.trimStart().startsWith('"use client"')}`)
-        .toBe(`${c} is a client module: true`);
+      expect(`${c} is a client module: ${m?.client === true}`).toBe(`${c} is a client module: true`);
     }
   });
 });
@@ -408,8 +501,19 @@ describe("A008-GUARD-01 §6 — what the scanner can and cannot see, pinned rath
     // `"use server"` module performs a default import at all, so there is no edge to travel.
     const taintedDefaults = MODULES.filter((m) => m.defaultExport && TAINTED.has(key(m.file, m.defaultExport)));
     for (const m of taintedDefaults)
-      expect(`${m.rel} (tainted default) is a client screen: ${m.raw.trimStart().startsWith('"use client"')}`)
+      expect(`${m.rel} (tainted default) is a client screen: ${m.client}`)
         .toBe(`${m.rel} (tainted default) is a client screen: true`);
+    // A008-GUARD-02 — an ANONYMOUS default (`export default () => …`) has no name, so the check
+    // above cannot see it. It is guarded narrowly rather than by banning the shape outright: a
+    // module may export an anonymous default freely, but not while it holds anything tainted.
+    // This is a second line only; the REAL closure is the default-import prohibition below, which
+    // removes the travel path whatever the export is called.
+    const anonymousTainted = MODULES
+      .filter((m) => m.anonymousDefault && [...m.decls].some((n) => TAINTED.has(key(m.file, n))))
+      .map((m) => m.rel).sort();
+    expect(anonymousTainted,
+      "a tainted module with an anonymous default export has no name for the graph to follow")
+      .toEqual([]);
     const DEFAULT_IMPORT = /import\s+(?!type\s)[A-Za-z_$][\w$]*\s*(?:,\s*\{[^}]*\})?\s*from\s*["']/;
     expect(SERVER.filter((m) => DEFAULT_IMPORT.test(m.code)).map((m) => m.rel).sort(),
       "a default import into a server module would bypass the named-import graph").toEqual([]);
@@ -419,6 +523,67 @@ describe("A008-GUARD-01 §6 — what the scanner can and cannot see, pinned rath
       "there really are default exports to have missed").toBeGreaterThan(20);
     expect(MODULES.filter((m) => DEFAULT_IMPORT.test(m.code)).length,
       "…and the default-import matcher really does fire somewhere").toBeGreaterThan(0);
+  });
+
+  it("the THREE remaining travel paths the graph cannot walk are absent, by fact", () => {
+    // ADDENDUM — completing the enumeration. `declarationsOf` matches `function` and `const`
+    // only, and the import parser reads named specifiers only. Three shapes therefore carry a
+    // factory past the fixpoint without being followed. None of them exists in this tree; each
+    // is pinned so the first one to appear fails here rather than in production.
+    //
+    // A module "could carry taint" if it holds the marker, declares something tainted, or
+    // imports something tainted — i.e. if it is in a position to build a marked Error at all.
+    // The three pins below are scoped to those modules, so ordinary classes elsewhere in the
+    // tree stay legal.
+    const couldCarryTaint = (m: typeof MODULES[number]): boolean =>
+      m.folded.includes(MARKER)
+      || [...m.decls].some((n) => TAINTED.has(key(m.file, n)))
+      || m.imports.some((i) => TAINTED.has(key(i.file, i.exported)));
+    const carriers = MODULES.filter(couldCarryTaint);
+    expect(carriers.map((m) => m.rel), "the marker's own home must be in the scoped set")
+      .toContain("lib/ui/saveOutcome.ts");
+    expect(carriers.length, "…and the client screens that re-throw a refusal, so the pins below "
+      + "are scoped to a real set rather than to nothing").toBeGreaterThan(3);
+    expect(carriers.length, "…but a SMALL set: importing a sanitiser from saveOutcome.ts is not "
+      + "carrying taint, and if this ever counts most of the tree the definition has drifted")
+      .toBeLessThan(MODULES.length / 4);
+
+    // (1) NAMESPACE IMPORT — `import * as ns from "…"; ns.factory(m)`. The import parser records
+    // named specifiers, so `ns` is one opaque binding and `ns.factory` is invisible to it.
+    const NAMESPACE_IMPORT = /import\s+\*\s+as\s+[A-Za-z_$][\w$]*\s+from\s*["']/;
+    expect(SERVER.filter((m) => NAMESPACE_IMPORT.test(m.code)).map((m) => m.rel).sort(),
+      "a namespace import into a server module would hide the member access from the graph")
+      .toEqual([]);
+    expect(MODULES.filter((m) => NAMESPACE_IMPORT.test(m.code)).map((m) => m.rel).sort(),
+      "…and no module anywhere uses one, so the shape is absent rather than merely unreachable")
+      .toEqual([]);
+
+    // (2) EXPORTED CLASS — a static member holding the factory. `class` is not in `DECL_RE`, so
+    // neither the class nor its statics ever enter the tainted set.
+    const EXPORT_CLASS = /export\s+(?:abstract\s+)?class\s/;
+    expect(carriers.filter((m) => EXPORT_CLASS.test(m.code)).map((m) => m.rel).sort(),
+      "a taint-carrying module exported a class — its statics are not followed by the graph")
+      .toEqual([]);
+
+    // (3) EXPORTED `let` / `var` — reassignable bindings, also outside `DECL_RE`.
+    const EXPORT_LETVAR = /export\s+(?:let|var)\s/;
+    expect(carriers.filter((m) => EXPORT_LETVAR.test(m.code)).map((m) => m.rel).sort(),
+      "a taint-carrying module exported a `let`/`var` — not followed by the graph")
+      .toEqual([]);
+
+    // Non-vacuity for (2) and (3): the matchers are real, and `export class` genuinely occurs
+    // in this tree — just never in a module that could build a marked Error.
+    expect(EXPORT_CLASS.test("export class Foo {}"), "the class matcher fires").toBe(true);
+    expect(EXPORT_CLASS.test("export abstract class Foo {}"), "…including abstract").toBe(true);
+    expect(EXPORT_LETVAR.test("export let x = 1;"), "the let matcher fires").toBe(true);
+    expect(EXPORT_LETVAR.test("export var x = 1;"), "…and the var matcher").toBe(true);
+    expect(EXPORT_CLASS.test("export const x = 1;"), "…and neither fires on `const`").toBe(false);
+    expect(MODULES.filter((m) => EXPORT_CLASS.test(m.code)).length,
+      "classes exist in this tree, so pin (2) is scoped rather than vacuous").toBeGreaterThan(0);
+
+    // What the fixpoint DOES follow, restated so the contrast is on the page: `const` and
+    // `function` declarations, and named import specifiers under their local alias.
+    expect(DECL_RE.source.includes("function|const"), "only these two declaration keywords").toBe(true);
   });
 
   it("the guard is tests only, and reads the tree exactly once", () => {
@@ -442,5 +607,218 @@ describe("A008-GUARD-01 §6 — what the scanner can and cannot see, pinned rath
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(migrations.filter((f) => f.includes("0083")), "this slice adds no 0083").toEqual([]);
+  });
+});
+
+/* ═══════════════════ §7 · A008-GUARD-02 — THE THREE HARDENINGS ═══════════════════
+   Each of the three closes a way the guard could have gone green by not looking. None of them
+   fixes a live instance: the tree contains no obfuscated marker, no single-quoted directive and
+   no anonymous default export today. They are written so that the first one to appear fails. */
+
+describe("A008-GUARD-02 §7a — a marker assembled by concatenation cannot escape the seed", () => {
+  it("EXECUTED: the fold collapses every literal-to-literal join the brief names", () => {
+    const folds = (src: string): boolean => foldConcat(src).includes(MARKER);
+    expect(folds('const m = "KARVEN" + "_REFUSED:";'), "double quotes").toBe(true);
+    expect(folds("const m = 'KARVEN' + '_REFUSED:';"), "single quotes").toBe(true);
+    expect(folds('const m = "KARVEN" + "_" + "REFUSED:";'), "three pieces, two passes").toBe(true);
+    expect(folds('const m = "KARVEN"   +   "_REFUSED:";'), "whitespace around the plus").toBe(true);
+    expect(folds("const m = 'KARVEN' + \"_REFUSED:\";"), "mixed quote styles").toBe(true);
+    expect(folds('const m = "KARVEN_" + "REFUSED:";'), "split at the underscore").toBe(true);
+    expect(folds('throw new Error("KARVEN" + "_REFUSED: nope");'), "inside a throw").toBe(true);
+    // …and the contiguous forms it never needed to touch.
+    expect(folds('const m = "KARVEN_REFUSED: nope";'), "already contiguous").toBe(true);
+    expect(folds("const m = `KARVEN_REFUSED: ${x}`;"), "a template literal is already text").toBe(true);
+  });
+
+  it("EXECUTED: BOTH line-wrap directions fold, including the one this repo actually writes", () => {
+    // The addendum case. The first draft allowed whitespace only AFTER the `+`, so the
+    // leading-plus wrap — the only wrap style this tree uses — walked straight past the seed.
+    const folds = (src: string): boolean => foldConcat(src).includes(MARKER);
+    expect(folds('const m = "KARVEN" +\n  "_REFUSED:";'), "trailing plus").toBe(true);
+    expect(folds('const m = "KARVEN"\n  + "_REFUSED:";'), "LEADING plus").toBe(true);
+    expect(folds('const m = "KARVEN"\n  + "_"\n  + "REFUSED:";'), "leading plus, three pieces").toBe(true);
+    expect(folds("const m = 'KARVEN'\n  + '_REFUSED:';"), "leading plus, single quotes").toBe(true);
+    expect(folds('const m = "KARVEN"\r\n  + "_REFUSED:";'), "leading plus, CRLF").toBe(true);
+    expect(folds('const m = "KARVEN"\n\n  + "_REFUSED:";'), "leading plus, blank line between").toBe(true);
+    expect(folds('const m = "KARVEN"\n  +\n  "_REFUSED:";'), "the plus alone on its own line").toBe(true);
+    // The regex change is exactly this and nothing more: whitespace is legal on BOTH sides.
+    expect(CONCAT_JOIN.source.split("\\1")[1].startsWith("[ \\t\\r\\n]*\\+"),
+      "newlines are allowed before the plus, not only after it").toBe(true);
+    // And it is a real gap in this tree, not a hypothetical: modules wrap the leading-plus way.
+    const OLD_STYLE = /(["'])([^"'\\\n]*)\1[ \t]*\+[ \t\r\n]*(["'])([^"'\\\n]*)\3/g;
+    const foldOld = (s: string): string => {
+      let previous = "";
+      let out = s;
+      for (let pass = 0; pass < 8 && out !== previous; pass++) {
+        previous = out;
+        out = out.replace(OLD_STYLE, (_all, _q1, left, _q2, right) => `"${left}${right}"`);
+      }
+      return out;
+    };
+    const missed = MODULES.filter((m) => foldOld(m.code) !== m.folded).map((m) => m.rel);
+    expect(missed.length, "the old fold was blind on real modules — this is why MAJOR-1 was major")
+      .toBeGreaterThan(5);
+  });
+
+  it("the fold does NOT see through a trailing line comment, and nothing in the tree needs it to", () => {
+    // OUT OF SCOPE, stated rather than implied. `strip` removes whole comment lines, not
+    // trailing ones, and making it remove trailing ones would eat the `//` inside every
+    // `"https://…"` literal in the tree. So this shape is honestly uncovered:
+    const interrupted = 'const m = "KARVEN" + // a note\n  "_REFUSED:";';
+    expect(foldConcat(interrupted).includes(MARKER), "documented boundary, not a claim").toBe(false);
+    // What keeps that boundary safe is that no module writes it. If one ever does, this fails
+    // and the boundary has to be revisited rather than quietly relied on.
+    const COMMENT_JOIN = /(["'])[^"'\\\n]*\1[ \t]*\+[ \t]*\/\/[^\n]*\n[ \t]*(["'])/;
+    expect(MODULES.filter((m) => COMMENT_JOIN.test(m.raw)).map((m) => m.rel),
+      "a comment-interrupted literal join appeared — the fold cannot see it").toEqual([]);
+  });
+
+  it("EXECUTED: the fold invents nothing, and leaves ordinary code alone", () => {
+    // A guard that folded too eagerly would start reporting refusals that do not exist.
+    for (const safe of [
+      'const s = "Nothing was " + "changed.";',
+      'const s = "KARVEN" + " reports";',
+      'const s = "REFUSED:" + " later";',
+      "const s = a + b;",
+      'const s = "KARVEN_REFUS" + "AL:";',
+      "const s = `${KARVEN}_REFUSED`;",
+    ]) expect(`${safe} folds to a marker: ${foldConcat(safe).includes(MARKER)}`)
+      .toBe(`${safe} folds to a marker: false`);
+    // Folding is idempotent and bounded — it cannot spin on a long chain.
+    const chain = `const s = ${Array.from({ length: 40 }, (_, i) => `"p${i}"`).join(" + ")};`;
+    expect(foldConcat(foldConcat(chain))).toBe(foldConcat(chain));
+    // Ordinary prose that merely mentions the brand stays green — the marker needs the whole
+    // token, not the first half of it.
+    for (const prose of [
+      'const s = "KARVEN quoted the group at " + price;',
+      'const s = "Sent to " + "KARVEN" + " operations";',
+      "const s = 'KARVEN' + ' Caucasus';",
+    ]) expect(`${prose} folds to a marker: ${foldConcat(prose).includes(MARKER)}`)
+      .toBe(`${prose} folds to a marker: false`);
+  });
+
+  // TWO SEPARATE CLAIMS, because they fail for opposite reasons and a single assertion covering
+  // both lies in one of the two directions. `folded ⊇ raw` failing means the fold LOST a marker,
+  // which would be a fold bug. `folded ⊆ raw` failing means the fold FOUND a marker the raw text
+  // hid, which is not a false positive at all — it is the guard doing its job, and the message
+  // has to say so or the next reader will go looking for a bug in the fold.
+  it("folding is harmless: it never loses a marker the raw text already showed", () => {
+    const rawHolders = MODULES.filter((m) => m.code.includes(MARKER)).map((m) => m.rel).sort();
+    const stillThere = rawHolders.filter((r) => MODULES.find((m) => m.rel === r)?.folded.includes(MARKER));
+    expect(stillThere, "the fold dropped a marker it should have kept — this is a fold bug")
+      .toEqual(rawHolders);
+  });
+
+  it("folding revealed no hidden marker in the tree as it stands", () => {
+    const hidden = MODULES.filter((m) => !m.code.includes(MARKER) && m.folded.includes(MARKER))
+      .map((m) => m.rel).sort();
+    expect(hidden,
+      "a module assembles the marker from pieces — this is a REAL FINDING, not a fold bug: "
+      + "read the module, then decide whether it belongs on the server side at all")
+      .toEqual([]);
+  });
+});
+
+describe("A008-GUARD-02 §7b — the directive is read in either quote style", () => {
+  it("EXECUTED: both quote styles are recognised, and a stray string is not a directive", () => {
+    expect(directiveOf('"use server";\nexport async function x() {}')).toBe("server");
+    expect(directiveOf("'use server';\nexport async function x() {}")).toBe("server");
+    expect(directiveOf('"use client";\nexport default function X() {}')).toBe("client");
+    expect(directiveOf("'use client';\nexport default function X() {}")).toBe("client");
+    expect(directiveOf("﻿'use server';\n"), "a byte-order mark does not hide it").toBe("server");
+    expect(directiveOf("// a note\n'use server';\n"), "a leading comment is allowed before it").toBe("server");
+    expect(directiveOf("/* header */\n\"use server\";\n"), "…and a block comment too").toBe("server");
+    // Still a DIRECTIVE, not a string search: it must come first, and it must be exactly that.
+    expect(directiveOf('const x = 1;\n"use server";\n'), "not first is not a directive").toBeNull();
+    expect(directiveOf('const label = "use server";\n'), "a value is not a directive").toBeNull();
+    expect(directiveOf('"use servers";\n'), "…nor is a near miss").toBeNull();
+    expect(directiveOf('"use strict";\n'), "…nor another directive entirely").toBeNull();
+    expect(directiveOf("export const x = 1;\n")).toBeNull();
+  });
+
+  it("the judged set is built from the directive, and it is not empty", () => {
+    expect(SERVER.length, "there are server modules to judge").toBeGreaterThan(20);
+    expect(MODULES.filter((m) => m.client).length, "…and client modules to exempt").toBeGreaterThan(20);
+    // Every module is classified from its own directive, never from a substring of its body.
+    for (const m of MODULES)
+      expect(`${m.rel} classified as ${m.directive}: ${m.server === (m.directive === "server")}`)
+        .toBe(`${m.rel} classified as ${m.directive}: true`);
+    // Non-vacuity for the quote fix, written as an INVARIANT rather than a snapshot. Pinning
+    // "the two checks agree today" would turn the very module this fix exists for — a
+    // legitimately single-quoted server action — into a red guard, which is the fix defeating
+    // itself. What must hold forever is: the new check never LOSES a module the old one saw,
+    // and every module it ADDS is one whose head genuinely is the directive.
+    for (const m of MODULES) {
+      const oldServer = m.raw.trimStart().startsWith('"use server"');
+      if (oldServer)
+        expect(`${m.rel} old ⊆ new: ${m.server}`).toBe(`${m.rel} old ⊆ new: true`);
+      if (!oldServer && m.server)
+        expect(`${m.rel} added because its head is the directive: ${/^(["'])use server\1/.test(stripToHead(m.raw))}`)
+          .toBe(`${m.rel} added because its head is the directive: true`);
+    }
+  });
+});
+
+describe("A008-GUARD-02 §7c — anonymous default exports", () => {
+  it("the named-default check is honest about what it covers, and the real closure is stated", () => {
+    // What the tainted-default check can see: only a NAMED default. The anonymous case is
+    // guarded separately in §6, and neither is the real closure — the default-import prohibition
+    // is, because it removes the edge rather than inspecting the far end of it.
+    const anon = MODULES.filter((m) => m.anonymousDefault).map((m) => m.rel).sort();
+    const named = MODULES.filter((m) => m.defaultExport).map((m) => m.rel).sort();
+    expect(named.length, "named defaults exist and are checked by name").toBeGreaterThan(20);
+    for (const r of anon) {
+      const m = MODULES.find((x) => x.rel === r);
+      expect(`${r} holds a tainted declaration: ${[...(m?.decls ?? [])].some((n) => TAINTED.has(key(m!.file, n)))}`)
+        .toBe(`${r} holds a tainted declaration: false`);
+    }
+    // THE REAL CLOSURE, restated where the reader is asking the question: no server module
+    // performs a default import, so no default export — named, anonymous or otherwise — has a
+    // path into one.
+    const DEFAULT_IMPORT = /import\s+(?!type\s)[A-Za-z_$][\w$]*\s*(?:,\s*\{[^}]*\})?\s*from\s*["']/;
+    expect(SERVER.filter((m) => DEFAULT_IMPORT.test(m.code)).map((m) => m.rel).sort(),
+      "the travel path itself does not exist").toEqual([]);
+  });
+
+  it("EXECUTED: the anonymous-default detector fires on the shapes it claims to", () => {
+    const anonOf = (code: string): boolean => {
+      const d = /export\s+default\s+(?:async\s+)?(?:function\s+)?(\w+)?/.exec(code);
+      return Boolean(d) && !d?.[1];
+    };
+    expect(anonOf("export default function () {}"), "anonymous function").toBe(true);
+    expect(anonOf("export default () => 1;"), "arrow").toBe(true);
+    expect(anonOf("export default async () => 1;"), "async arrow").toBe(true);
+    expect(anonOf("export default {\n  a: 1,\n};"), "object literal").toBe(true);
+    expect(anonOf("export default function Screen() {}"), "named function is NOT anonymous").toBe(false);
+    expect(anonOf("export default Screen;"), "named reference is NOT anonymous").toBe(false);
+    expect(anonOf("export const x = 1;"), "no default at all").toBe(false);
+  });
+
+  it("the EXPRESSION default is a third shape, and it is neither named nor anonymous here", () => {
+    // ADDENDUM — the shape the two-way split leaves out. `export default memo(Screen)` reads as
+    // NAMED to the detector, with the name `memo`, which is the HOC and not the thing exported.
+    // No declaration called `memo` exists in the module, so `TAINTED.has(key(file, "memo"))` is
+    // false however tainted `Screen` may be, and the anonymous pin does not fire either. The
+    // shape therefore falls between both checks.
+    const nameOf = (code: string): string | null => {
+      const d = /export\s+default\s+(?:async\s+)?(?:function\s+)?(\w+)?/.exec(code);
+      return d ? (d[1] ?? null) : null;
+    };
+    expect(nameOf("export default memo(Screen);"), "the HOC is captured, not the screen").toBe("memo");
+    expect(nameOf("export default withAuth(dynamic(Screen));"), "…and only the outermost one").toBe("withAuth");
+    expect(nameOf("export default Screen;"), "a bare reference is the honest named case").toBe("Screen");
+    // Pinned rather than solved, for the same reason as the rest of §6: the travel path is what
+    // is closed, not the far end of it. No server module performs a default import, so no
+    // default export of ANY of the three shapes has a way in. Below: the shape is absent today
+    // too, so if one appears the reader is told before it matters.
+    const EXPRESSION_DEFAULT = /export\s+default\s+[A-Za-z_$][\w$]*\s*\(/;
+    expect(MODULES.filter((m) => EXPRESSION_DEFAULT.test(m.code)).map((m) => m.rel).sort(),
+      "an expression default appeared — it is neither the named nor the anonymous case")
+      .toEqual([]);
+    expect(EXPRESSION_DEFAULT.test("export default memo(Screen);"), "the matcher fires").toBe(true);
+    expect(EXPRESSION_DEFAULT.test("export default Screen;"), "…and not on a bare reference").toBe(false);
+    const DEFAULT_IMPORT = /import\s+(?!type\s)[A-Za-z_$][\w$]*\s*(?:,\s*\{[^}]*\})?\s*from\s*["']/;
+    expect(SERVER.filter((m) => DEFAULT_IMPORT.test(m.code)).map((m) => m.rel).sort(),
+      "the real closure, restated for the third shape as well").toEqual([]);
   });
 });
