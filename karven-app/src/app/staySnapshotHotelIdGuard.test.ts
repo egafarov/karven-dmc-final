@@ -38,19 +38,29 @@ import { join, relative, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { draftSupplierId } from "../lib/reservation/draftCostRows";
 
-// REC-2 — THIS IS A FILESYSTEM-SCANNING GUARD, AND THE DEFAULT 5000 ms IS NOT ENOUGH ROOM.
-// It walks the whole of `src` and reads every non-test file in it. Run alone it is fast — 33/33
-// in well under a second, slowest single test ~75 ms — and it still hit the default timeout
-// during the PR #169 and PR #172 full-suite verifications, where a cold disk and several vitest
-// workers competing for it make one whole-tree pass arbitrarily slower than the same pass run on
-// its own. Those were FALSE alarms raised during merge verification, which is worse than a slow
-// test: it teaches the reader to distrust the suite.
+// REC-2 — THIS IS A FILESYSTEM-SCANNING GUARD, AND IT NEEDS MORE ROOM THAN THE 5000 ms DEFAULT.
 //
-// Scoped to this file — `vi.setConfig` affects only the current test file — and deliberately
-// generous rather than marginal, because a marginal limit just moves the flake. Nothing in here
-// should ever take twenty seconds, so if it does, the failure is real and worth seeing. No test
-// is skipped, no scan narrowed, no assertion relaxed; the read-once memo below is the part that
-// actually reduces the work.
+// WHAT IT ACTUALLY SCANS, measured on the head this comment was written against (REC-3 corrects
+// the first version of these figures, which conflated the counts):
+//     679   directory entries visited by the walk — 83 directories and 596 files
+//     308   of those files are non-test `.ts`/`.tsx` and go into `ALL`
+//   2,841,334 bytes  of source in those 308 files (~2.71 MiB), stripped to 1,823,105
+//
+// WHAT IS DIRECTLY KNOWN about the timeouts, and no more than that. Run on its own this file is
+// fast: 33/33 in well under a second on the machine that made this change. Under full-suite
+// contention it is consistently the slowest guard here, and the REC-2 brief reported it hitting
+// the 5000 ms default during the PR #169 and PR #172 verification runs. Those runs were NOT
+// observed from this machine and the timeout was not reproduced here — what was recorded here is
+// the file taking 457 / 497 / 528 / 697 ms inside four full-suite runs against roughly 60 ms of
+// work in isolation, which is the same contention effect an order of magnitude short of the
+// cliff. A false alarm during merge verification is worse than a slow test: it teaches the
+// reader to distrust the suite.
+//
+// THE MEMO BELOW IS THE FIX; THIS LIMIT IS ONLY MARGIN. Scoped to this file — `vi.setConfig`
+// affects only the current test file — and deliberately generous rather than marginal, because a
+// marginal limit just moves the flake. Nothing in here should ever take twenty seconds, so if it
+// does, the failure is real and worth seeing. No test is skipped, no scan narrowed, no assertion
+// relaxed.
 vi.setConfig({ testTimeout: 20000 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -78,21 +88,30 @@ const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
 // someone has to remember to extend is a guard with a hole in it.
 const ALL = walk(SRC);
 
-// REC-2 — READ THE TREE ONCE. Seven separate passes each did their own
-// `code(readFileSync(...))` over the whole of `ALL` — the §1 inventory, both §2 sink layers and
-// the four §4 caller pins — so one run pushed roughly 20 MB through the disk and the comment
-// stripper to answer questions about 2.8 MB of source. That volume is what makes this file the
-// one that times out first when the disk is cold.
+// REC-2 — READ THE TREE ONCE. SEVEN separate passes each built their own read-and-strip over the
+// whole of `ALL` — the §1 inventory, both §2 sink layers and the four §4 caller pins. At 308
+// files that is 2,156 reads and 7 × 2,841,334 = 19,889,338 bytes (~19 MiB) pushed through the
+// disk and the comment stripper to answer questions about 2.71 MiB of source. That volume is
+// what makes this the guard that runs out of time first when the disk is cold.
 //
 // The memo is PURE: the same absolute path yields the same stripped text, and nothing writes to
 // `src` while the suite runs. Scan root, file set, stripping and every assertion are untouched —
-// only the number of reads changes. The existence probe in §1 ("every classified file exists")
-// deliberately does NOT go through here: it has to reach the disk in order to be able to fail.
+// only the number of reads changes, from 2,156 to 308.
+//
+// The existence probe in §1 ("every classified file exists and carries a real reason") is the one
+// deliberate exception and does NOT go through here: it has to reach the disk in order to be able
+// to fail when a classified file is deleted.
+//
+// REC-3 — `CODE_READS` counts MISSES ONLY, and it is the instrument the §6 pin measures instead
+// of measuring elapsed time. A clock-based check would be exactly the kind of flake this slice
+// exists to remove; a read counter says the same thing and says it deterministically.
 const CODE_CACHE = new Map<string, string>();
+let CODE_READS = 0;
 const codeOf = (abs: string): string => {
   const hit = CODE_CACHE.get(abs);
   if (hit !== undefined) return hit;
   const text = code(readFileSync(abs, "utf8"));
+  CODE_READS += 1;
   CODE_CACHE.set(abs, text);
   return text;
 };
@@ -545,5 +564,100 @@ describe("MANUAL-HOTEL-02 §5 — nothing was normalised, migrated or moved", ()
   it("this guard is tests only — it ships no runtime module of its own", () => {
     const mine = ALL.filter((f) => /staySnapshotHotelId/i.test(rel(f)));
     expect(mine, "a guard that shipped runtime code would be a different slice").toEqual([]);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   §6 · REC-3 — THE READ-ONCE MEMO IS LIVE, AND IT IS ON THE WHOLE-TREE PATH
+   ═══════════════════════════════════════════════════════════════════════════════
+   REC-2 made this guard read the tree once instead of seven times, and shipped with nothing to
+   stop the memo being removed, bypassed or reduced to decoration. The saving was visible only as
+   elapsed time, and elapsed time is precisely what this file must never assert on: a clock-based
+   pin would reintroduce the flake the slice existed to remove.
+
+   So the pin measures STRUCTURE and COUNTS, never duration:
+     1. the guard's own passes have already filled the memo before any test runs — a Map that is
+        declared but never consulted is empty here, and that is the decorative case;
+     2. a controlled cold pass reads each file exactly once, and a warm pass reads nothing;
+     3. the source itself says there is exactly ONE read-and-strip site (the memo body) and that
+        the seven whole-tree call sites go through `codeOf`, while the §1 existence probe still
+        reaches the disk directly.
+   Any one of those three fails if the memo is taken out or routed around. */
+
+describe("MANUAL-HOTEL-02 §6 — the read-once memo is live on the whole-tree scan path", () => {
+  it("the guard's OWN passes filled the memo — every scanned file, one disk read each", () => {
+    // Nothing is cleared or primed here on purpose. By the time any test body runs, §1 has
+    // already walked the whole of `ALL` through `codeOf` while building `touching`. A populated
+    // cache is therefore evidence that the memo sits ON the scan path rather than beside it.
+    expect(CODE_CACHE.size, "a declared-but-unused Map would be empty here").toBeGreaterThan(0);
+    const missing = ALL.filter((f) => !CODE_CACHE.has(f)).map(rel);
+    expect(missing, "every file the guard scans was read through the memo").toEqual([]);
+    // One read per entry: nothing was fetched twice, and nothing was cached without being read.
+    expect(CODE_READS, "misses equal entries — no file was read more than once").toBe(CODE_CACHE.size);
+  });
+
+  it("EXECUTED: a cold pass reads each file once; a second pass reads nothing and adds nothing", () => {
+    // The same call the guard makes, over the same complete set, through the same code path.
+    CODE_CACHE.clear();
+    const beforeCold = CODE_READS;
+    const cold = ALL.map((abs) => codeOf(abs));
+    expect(CODE_CACHE.size, "exactly one entry per source file").toBe(ALL.length);
+    expect(CODE_READS - beforeCold, "exactly one disk read per source file").toBe(ALL.length);
+
+    const beforeWarm = CODE_READS;
+    const warm = ALL.map((abs) => codeOf(abs));
+    expect(CODE_READS - beforeWarm, "a warm pass touches the disk zero times").toBe(0);
+    expect(CODE_CACHE.size, "…and adds no entries").toBe(ALL.length);
+    expect(warm, "…while returning byte-identical text").toEqual(cold);
+
+    // Non-vacuity: the memo hands back the real stripped source, not empty strings. Measured on
+    // this head the 308 files strip to 1,823,105 bytes; the floor is deliberately well below it
+    // so ordinary edits do not move it, while an empty or truncated cache fails instantly.
+    expect(cold.length).toBe(ALL.length);
+    expect(cold.join("").length, "the cached text is source, not a placeholder").toBeGreaterThan(1_000_000);
+    expect(cold.filter((t) => t.length === 0), "no file cached as empty").toEqual([]);
+    // Left warm, exactly as the rest of the file found it.
+    expect(CODE_CACHE.size).toBe(ALL.length);
+  });
+
+  it("SOURCE: one read-and-strip site, seven memoised scan sites, and the probe still on disk", () => {
+    // Needles are assembled from fragments so that this test's own text cannot satisfy — or
+    // inflate — the counts it makes about the file it lives in.
+    const READ_STRIP = "code(" + "readFileSync(";
+    const SCAN_SITE = "codeOf" + "(f)";
+    const self = code(readFileSync(join(SRC, "app", "staySnapshotHotelIdGuard.test.ts"), "utf8"));
+
+    // TWO read-and-strip expressions exist in this file and both are named below: the memo body,
+    // and this pin reading its OWN source. The second is not a whole-tree scan and its file is
+    // excluded from `ALL` by the walk's `.test.` filter, so it cannot benefit from the memo and
+    // must not be counted as a bypass. A THIRD would be a scan site that had slipped past it.
+    const IN_MEMO = `const text = ${READ_STRIP}abs, "utf8"));`;
+    const IN_SELF_PIN = `const self = ${READ_STRIP}join(SRC, "app", "staySnapshotHotelIdGuard.test.ts"), "utf8"));`;
+    expect(self.split(READ_STRIP).length - 1,
+      "only the memo body and this pin's own self-read may read-and-strip").toBe(2);
+    expect(self, "…and the first of the two is the memo").toContain(IN_MEMO);
+    expect(self, "…and the second is this pin reading itself").toContain(IN_SELF_PIN);
+    expect(self.split(SCAN_SITE).length - 1,
+      "the seven whole-tree passes all call the memo").toBe(7);
+    expect(self, "…and the relative-path helper routes through it too")
+      .toContain("const read = (f: string) => codeOf(join(SRC, f));");
+    expect(self, "the memo actually stores what it read").toContain("CODE_CACHE.set(abs, text);");
+    expect(self, "…and counts the miss, which is what §6 measures").toContain("CODE_READS += 1;");
+
+    // The ONE deliberate exception. It must reach the disk: a memoised existence probe would keep
+    // answering "present" for a file that had just been deleted.
+    expect(self, "the §1 existence probe still touches the disk directly")
+      .toContain('expect(() => readFileSync(join(SRC, file), "utf8"), `${file} is gone`).not.toThrow();');
+    const PROBE_VIA_MEMO = "expect(() => " + "codeOf(";
+    expect(self, "…and is not routed through the memo").not.toContain(PROBE_VIA_MEMO);
+
+    // Nothing was quietly switched off to make any of this pass. Assembled from fragments for the
+    // same reason as the needles above: written whole, this list would find itself.
+    for (const suffix of ["skip(", "only(", "todo(", "fails(", "concurrent("]) {
+      const marker = "." + suffix;
+      expect(`this guard uses ${marker}: ${self.includes(marker)}`).toBe(`this guard uses ${marker}: false`);
+    }
+    const RETRY = "retry" + ":";
+    expect(`this guard uses ${RETRY}: ${self.includes(RETRY)}`).toBe(`this guard uses ${RETRY}: false`);
   });
 });
