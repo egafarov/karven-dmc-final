@@ -74,6 +74,55 @@ export const CORRECTION_REASON_REQUIRED =
 export const LINKED_SERVICE_LINE =
   "This cost line is owned by a service line — go to the Services panel above and cancel the service line instead.";
 
+/* ── COST-EMPTY-01 — THE TWO SENTENCES THAT KEEP AN EMPTY ROW OFF THE COST SHEET ──────────────
+ *
+ * `+ Add cost line` used to INSERT before the operator typed anything: a real row reading
+ * "$0.00 New cost" appeared the instant the button was pressed, and it stayed there if the
+ * operator was interrupted, closed the tab, or simply changed their mind. Those rows are not
+ * cosmetic — they sit in the cost sheet, in supplier reconciliation and in AP by office.
+ *
+ * The screen keeps a new line in the BROWSER until Save now, so the accident cannot happen by
+ * distraction any more. These sentences are the SERVER's half of that: the browser is where the
+ * operator is helped, the server is where the rule is enforced, and both read the same words from
+ * here — a client rule and a server rule that disagree is how an operator learns to trust
+ * neither. */
+
+/** A row with no description is the `$0.00 New cost` garbage under another name: unreadable on a
+ *  cost sheet a month later, and impossible to reconcile against a supplier invoice. It names the
+ *  control the operator is looking at (Save), not the one that opened the row. */
+export const COST_LINE_NEEDS_DESCRIPTION =
+  "A cost line needs a description — type what the money is for (the supplier, or the service you are paying for) and press Save.";
+
+/** Deliberately NOT "the amount must be greater than zero". A cost line with a real description
+ *  and a zero amount is a legitimate placeholder — it is exactly what `createDefaultCostLines`
+ *  writes when it drafts from a quotation, so the operator can fill the actual in later. What is
+ *  refused here is an amount that is not a number at all, or a negative one: `nonNeg` would
+ *  silently turn either into 0 and write the row, which puts a wrong figure on the cost sheet
+ *  wearing the face of a real one. */
+export const COST_LINE_AMOUNT_INVALID =
+  "The amount must be a number, and it cannot be negative. Type the supplier's cost — leave it at 0 if you do not know it yet — and press Save.";
+
+/** THE RULE ITSELF, in one place, so the browser and the server cannot drift apart.
+ *
+ *  Both callers need it and they need it to agree: `ReservationDetailClient` runs it on the
+ *  unsaved draft row so the operator is answered instantly and no request is sent, and
+ *  `addCostLine` runs it again as the authority, because a screen is a courtesy and never a
+ *  guard. Two copies of a validation rule is how a screen ends up refusing something the server
+ *  accepts, or — far worse here — accepting something the server writes anyway.
+ *
+ *  Deliberately takes UNKNOWNS, not a typed row: the browser holds `amount` as a STRING (a number
+ *  input bound to a number rewrites a half-typed "1." under the operator's fingers), the server
+ *  holds it as a number, and an empty box means "not filled in yet" rather than NaN.
+ *
+ *  Returns the sentence to show, or `null` when the row may be written. */
+export function costLineShapeRefusal(description: unknown, amount: unknown): string | null {
+  if (!String(description ?? "").trim()) return COST_LINE_NEEDS_DESCRIPTION;
+  const blank = amount === "" || amount === null || amount === undefined;
+  const n = Number(blank ? 0 : amount);
+  if (!Number.isFinite(n) || n < 0) return COST_LINE_AMOUNT_INVALID;
+  return null;
+}
+
 /** The sentence for the LOST-ANSWER throw. Deliberately NOT `DB_REFUSAL_TEXT`, which opens with
  *  "Nothing was written." — the exact promise this module exists to stop making, and the one claim
  *  that is false precisely here. The browser substitutes its own amber sentence and never prints
@@ -90,6 +139,7 @@ export const CONTEXT_REFUSED_FALLBACK =
 export const COST_REFUSAL_MESSAGES: readonly string[] = [
   COST_NOT_FOUND, TOUR_STARTED_MONEY, ARCHIVED_ADJUSTMENT, CORRECTION_REASON_REQUIRED,
   LINKED_SERVICE_LINE, CONTEXT_REFUSED_FALLBACK, DB_REFUSAL_TEXT,
+  COST_LINE_NEEDS_DESCRIPTION, COST_LINE_AMOUNT_INVALID,
 ] as const;
 
 /* ── THE DISCRIMINATOR ────────────────────────────────────────────────────────────────────────

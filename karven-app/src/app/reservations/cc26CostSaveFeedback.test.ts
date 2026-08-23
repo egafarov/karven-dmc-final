@@ -419,7 +419,11 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // the echo names what the SERVER stores (blank → "Cost") and is bounded, so a pasted supplier
     // note cannot drag the page down
     expect(ui).toContain('setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`);');
-    expect(ui).toContain('setMsg(`Cost line added. ${COST_TABLE_VERIFY}`);');
+    // COST-EMPTY-01 — this was the ONE success on the panel that could not name its object, and
+    // the reason was the defect: the old add wrote a placeholder called "New cost" that nobody
+    // had chosen, so there was no object to name. The operator types the description now, and the
+    // success reads it back the same way its three neighbours do.
+    expect(ui).toContain('setMsg(`Cost line added: ${d.description.trim().slice(0, 60)}. ${COST_TABLE_VERIFY}`);');
     expect(ui).toContain('setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`);');
@@ -459,7 +463,7 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
       // PFR-E1-D: the drafter's success is composed in the shared module now, so the verify
       // sentence reaches it as an ARGUMENT rather than inside a template. Same guarantee — the
       // drafter's success still carries it — read at the new site.
-      "setMsg(`Cost line saved:", "setMsg(`Cost line added.", "setMsg(draftCostLinesMessage(",
+      "setMsg(`Cost line saved:", "setMsg(`Cost line added:", "setMsg(draftCostLinesMessage(",
       "setMsg(`Cost line deleted:",
     ]) expect(ui.slice(ui.indexOf(success), ui.indexOf(success) + 400), `${success} must carry the verify notice`)
       .toContain("COST_TABLE_VERIFY");
@@ -474,7 +478,15 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(ui).toContain("}, UNCONFIRMED_COST_DRAFT);");
     expect(ui).toContain("}, UNCONFIRMED_COMMISSION_ADD);");
     expect(ui).toContain("}, UNCONFIRMED_COST_LINE_DELETE)");
-    expect(AMBER_ADD, "must name the cost-line Add button").toContain("+ Add cost line");
+    // COST-EMPTY-01 — the sentence must name the control THAT WRITES, and that is no longer the
+    // Add button: Add opens a draft row in the browser and writes nothing. Pointing an operator
+    // at "+ Add cost line" after an uncertain save would now send them to the one control that
+    // cannot possibly have caused it, and pressing it again would open a second draft over the
+    // row they were told to go and check.
+    expect(AMBER_ADD, "must name the control that writes — Save on the new line")
+      .toContain("Save on the new line");
+    expect(AMBER_ADD, "…and must NOT send the operator back to the button that writes nothing")
+      .not.toContain("press + Add cost line again");
     expect(AMBER_DRAFT, "must name the draft button").toContain("Draft from quotation");
     expect(AMBER_COMMISSION_ADD, "must name the commission Add button").toContain("+ Add commission");
     // "✕" is announced as "Remove button" by a screen reader and is silent at NVDA's default
@@ -487,12 +499,24 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     expect(AMBER_COMMISSION_ADD).not.toContain("total cost");
     // the draft is idempotent AND fails closed, so it must NOT claim a retry costs money
     expect(AMBER_DRAFT.toLowerCase()).not.toContain("twice");
-    // `add` inserts an EMPTY line (amount 0), so a second press does NOT move the total —
-    // claiming it did would send the operator to a number guaranteed not to move
-    expect(ui, "the Add button really does insert an empty line").toContain('addCostLine(r.id, { description: "New cost", amount: 0,');
-    for (const falseClaim of ["counts the amount twice", "total cost becomes wrong", "the cost is added twice"])
-      expect(AMBER_ADD, `the Add sentence must not claim the total moves: ${falseClaim}`).not.toContain(falseClaim);
-    expect(AMBER_ADD, "…it must name the real cost — a stray empty line").toContain("stray empty line");
+    // COST-EMPTY-01 — THIS PIN IS INVERTED, AND THE INVERSION IS THE FIX.
+    //
+    // It used to read: "the Add button really does insert an empty line", and it was true. The
+    // button called the action immediately with a hardcoded `{ description: "New cost",
+    // amount: 0 }`, so a real row appeared before the operator typed anything and stayed there if
+    // they were interrupted. Because a duplicate of a $0.00 row cannot move the total, the amber
+    // sentence was forbidden from saying the cost was added twice, and had to warn about "a stray
+    // empty line" instead. Both halves of that were the DEFECT written down as intent.
+    //
+    // Add writes nothing now. The write is the Save on a draft row carrying the operator's own
+    // figure — so a duplicate DOES move the total, and the claim that was false here is the only
+    // true one. What must stay pinned is the ABSENCE of the placeholder.
+    expect(ui, "the Add button must not write a placeholder row").not.toContain('{ description: "New cost"');
+    expect(ui, "…and must not reach the server at all").toContain("const add = () => setCostDraft({");
+    expect(AMBER_ADD, "a duplicate of a typed line DOES move the total, so say so")
+      .toContain("the cost is added twice");
+    expect(AMBER_ADD, "…and the stray-empty-line warning describes a row that can no longer exist")
+      .not.toContain("stray empty line");
     // every table named must be a heading that is actually printed on the screen
     for (const heading of ["Supplier cost lines", "Commissions"])
       expect(ui, `${heading} must be a real on-screen heading`).toContain(heading);

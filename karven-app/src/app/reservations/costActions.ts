@@ -66,6 +66,7 @@ import {
   classifyWriteError, classifyPreCheckError, contextRefusalText,
   COST_NOT_FOUND, TOUR_STARTED_MONEY, ARCHIVED_ADJUSTMENT, CORRECTION_REASON_REQUIRED,
   LINKED_SERVICE_LINE, COST_LOST_ANSWER,
+  costLineShapeRefusal,
 } from "@/lib/reservation/costWriteOutcome";
 
 /* ── A-008 COST-01 — `saveContext` IS GONE, and this is where it was ──────────────────────────
@@ -285,6 +286,36 @@ export async function createDefaultCostLines(reservationId: string, scope: Draft
 }
 
 export interface CostLineInput { supplierId?: string | null; officeId?: string | null; category?: string; description: string; amount: number; currency?: string; status?: string; costDate?: string | null; note?: string }
+
+/** COST-EMPTY-01 — THE ONE MANUAL COST LINE THE SERVER WILL NOT WRITE.
+ *
+ *  `+ Add cost line` used to call this action immediately, with a hardcoded
+ *  `{ description: "New cost", amount: 0 }`, so a real row appeared on the reservation before the
+ *  operator had typed anything at all. The screen no longer does that — the new line lives in the
+ *  browser until Save — but the screen is not where a rule belongs. Client validation alone would
+ *  leave the row one stale tab, one replayed action or one future caller away from returning.
+ *
+ *  Narrow on purpose, and each half is refused for a reason that is true of the DATA, never of
+ *  the workflow:
+ *
+ *    · a BLANK DESCRIPTION is the `$0.00 New cost` defect itself. `cap(…) || "Cost"` below would
+ *      quietly name it "Cost", which is not a description, only a placeholder that survives.
+ *    · an amount that is NOT A FINITE NUMBER, or is NEGATIVE. `nonNeg` turns both into 0 without
+ *      a word, so `-500` — a plausible typo for a refund an operator means to record elsewhere —
+ *      would land on the cost sheet as a zero, wearing the face of a figure somebody checked.
+ *
+ *  A zero amount with a real description is DELIBERATELY still legal: it is precisely what
+ *  `createDefaultCostLines` writes when it drafts from a quotation, and an operator recording a
+ *  supplier whose cost is not yet known is doing the same legitimate thing by hand. This guard is
+ *  also NOT applied to `updateCostLine`: the rows that exist already are a separate question, and
+ *  narrowing it here keeps this slice to the defect it was opened for.
+ *
+ *  Refused BEFORE any read or write, so "nothing was written" is unconditionally true — which is
+ *  what makes `deny` (a decided refusal, painted red) the honest transport rather than a throw. */
+function checkCostLineShape(input: CostLineInput): CostRefusal | null {
+  const message = costLineShapeRefusal(input.description, input.amount);
+  return message ? deny("INVALID_INPUT", message) : null;
+}
 export async function addCostLine(reservationId: string, input: CostLineInput): Promise<SaveResult> {
   const gate = await moneyContext();
   if (!gate.ok) return gate;
@@ -293,6 +324,11 @@ export async function addCostLine(reservationId: string, input: CostLineInput): 
   if (!money.ok) return money;
   const adjustment = checkAdjustmentReason(money.status, input.note);
   if (adjustment) return adjustment;
+  // COST-EMPTY-01 — after authorization (a caller who may not touch money at all must be told
+  // THAT, not that their description is short) and before the read, so no round trip is spent on
+  // a row that was never going to be written.
+  const shape = checkCostLineShape(input);
+  if (shape) return shape;
   const { data: r, error } = await supabase.from("reservation").select("tenant_id, office_id").eq("id", reservationId).single();
   if (error) return classifyPreCheckError(error);
   const { error: ei } = await supabase.from("reservation_cost").insert({

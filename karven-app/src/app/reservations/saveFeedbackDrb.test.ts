@@ -267,7 +267,10 @@ describe("DR-B · a lost answer stays amber and never turns green", () => {
     }
     // The property behind all of it: an amber sentence is only ever printed in the amber tone.
     expect(ui).toContain("else { setMsg(unconfirmed); setMsgErr(false); setMsgWarn(true); }");
-    expect(AMBER_ADD).toContain("+ Add cost line");
+    // COST-EMPTY-01 — the amber sentence names the control that WRITES, and `+ Add cost line` is
+    // no longer that control: it opens a draft row in the browser and reaches nothing. The write
+    // is the Save on that row, so that is what an uncertain operator must be sent back to.
+    expect(AMBER_ADD).toContain("Save on the new line");
     expect(AMBER_DRAFT).toContain("Draft from quotation");
   });
 
