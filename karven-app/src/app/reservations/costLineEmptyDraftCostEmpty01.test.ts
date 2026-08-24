@@ -472,7 +472,7 @@ describe("COST-EMPTY-01 §5 — saved rows keep the behaviour they had", () => {
     // opens `deleteDialog` and the write lives in `runDeleteCostLine`. What §5 owns is unchanged
     // and is asserted here in the new shape: ✕ still asks before deleting, and the write still
     // carries UNCONFIRMED_COST_LINE_DELETE rather than the generic cost-line sentence.
-    expect(ui).toContain("const del = (id: string, what: string) => setDeleteDialog({ id, what });");
+    expect(ui).toContain("const del = (id: string, what: string) => { rememberOpener(); setDeleteDialog({ id, what }); };");
     expect(ui, "…and asking is all it does — no action call on the ✕ itself")
       .not.toContain("const del = (id: string, what: string) => wrapMoney(");
     expect(ui).toContain("const runDeleteCostLine = (id: string, what: string) => wrapMoney(");

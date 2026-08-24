@@ -36,9 +36,13 @@ import { fileURLToPath } from "node:url";
 import {
   DELETE_COST_LINE_TITLE, DELETE_COST_LINE_BODY, DELETE_COST_LINE_CONFIRM, DELETE_COST_LINE_CANCEL,
   CORRECTION_REASON_TITLE, CORRECTION_REASON_HINT, CORRECTION_REASON_EMPTY,
-  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL, COST_LINE_DIALOG_MESSAGES,
+  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL, CORRECTION_REASON_CANCELLED,
+  COST_LINE_DIALOG_MESSAGES,
   deleteCostLineQuestion, correctionReasonQuestion, correctionReasonRefusal, correctionReasonValue,
 } from "../../lib/reservation/costLineDialogs";
+// REFUSED_SCREEN_VALUE_STALE is deliberately NOT imported: it lives in the "use client" screen and
+// its wording is already owned by cc26CostSaveFeedback. What this file asserts is that the cancel
+// path REACHES it by name — reusing the existing sentence instead of inventing a second one.
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -76,7 +80,7 @@ const bodyFrom = (src: string, opener: string): string => {
 
 describe("COST-DIALOG-01 §1 — the authored sentences live in one pure module", () => {
   it("every sentence the dialogs say is exported, and the screen says no others", () => {
-    expect(COST_LINE_DIALOG_MESSAGES.length, "non-vacuity: the list is populated").toBe(9);
+    expect(COST_LINE_DIALOG_MESSAGES.length, "non-vacuity: the list is populated").toBe(10);
     for (const s of COST_LINE_DIALOG_MESSAGES) {
       // A floor, not a style rule: an EMPTY string would satisfy every `toContain` in this file.
       // "Keep it" is deliberately seven characters — a button label, not a sentence.
@@ -91,7 +95,7 @@ describe("COST-DIALOG-01 §1 — the authored sentences live in one pure module"
     for (const s of [
       DELETE_COST_LINE_TITLE, DELETE_COST_LINE_BODY, DELETE_COST_LINE_CONFIRM, DELETE_COST_LINE_CANCEL,
       CORRECTION_REASON_TITLE, CORRECTION_REASON_HINT, CORRECTION_REASON_EMPTY,
-      CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL,
+      CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL, CORRECTION_REASON_CANCELLED,
     ]) expect(COST_LINE_DIALOG_MESSAGES, `exported but not inventoried: ${s}`).toContain(s);
     // The screen must READ them, never restate them: a second copy is how a reworded dialog keeps
     // passing a test that still asserts the old words.
@@ -160,7 +164,7 @@ describe("COST-DIALOG-01 §2 — no native dialog is reachable from the cost-lin
   });
 
   it("the cost-line DELETE no longer reaches a native confirm", () => {
-    expect(ui).toContain("const del = (id: string, what: string) => setDeleteDialog({ id, what });");
+    expect(ui).toContain("const del = (id: string, what: string) => { rememberOpener(); setDeleteDialog({ id, what }); };");
     const del = bodyFrom(ui, "const del = (id: string, what: string) =>");
     expect(del.length, "non-vacuity: located").toBeGreaterThan(40);
     for (const forbidden of ["window.confirm", "confirmWrap", "deleteCostLine", "await"])
@@ -232,15 +236,16 @@ describe("COST-DIALOG-01 §3 — deleting a cost line asks in the page", () => {
   });
 
   it("CANCEL writes nothing — it is a setState and there is no action in it", () => {
-    expect(ui).toContain('<button type="button" autoFocus onClick={() => setDeleteDialog(null)}');
-    const cancelBtn = ui.slice(ui.indexOf('autoFocus onClick={() => setDeleteDialog(null)}'), ui.indexOf("{DELETE_COST_LINE_CANCEL}"));
-    expect(cancelBtn.length, "non-vacuity: located").toBeGreaterThan(20);
-    for (const forbidden of ["deleteCostLine", "wrapMoney", "await"])
-      expect(cancelBtn, `Cancel must not ${forbidden}`).not.toContain(forbidden);
+    expect(ui).toContain('<button type="button" autoFocus onClick={closeDeleteDialog}');
+    const closer = bodyFrom(ui, "const closeDeleteDialog = () =>");
+    expect(closer.length, "non-vacuity: located").toBeGreaterThan(30);
+    expect(closer, "…and it hands focus back to the ✕ that opened it").toContain("restoreOpenerFocus()");
+    for (const forbidden of ["deleteCostLine", "wrapMoney", "await", "runDeleteCostLine"])
+      expect(closer, `Cancel must not ${forbidden}`).not.toContain(forbidden);
   });
 
   it("CONFIRM calls the delete path exactly once, and closes first", () => {
-    expect(ui).toContain("onClick={() => { const d = deleteDialog; setDeleteDialog(null); runDeleteCostLine(d.id, d.what); }}");
+    expect(ui).toContain("onClick={() => { const d = deleteDialog; setDeleteDialog(null); focusAfterDelete(); runDeleteCostLine(d.id, d.what); }}");
     // One CALLER. The declaration is `const runDeleteCostLine = (…`, so it does not match — the
     // number therefore says "the write is reachable from exactly one place", which is the claim.
     expect(count(ui, "runDeleteCostLine("), "exactly one caller: the dialog's Delete button").toBe(1);
@@ -294,7 +299,7 @@ describe("COST-DIALOG-01 §4 — the correction reason is asked in the page", ()
   });
 
   it("the gate runs the intended change UNCHANGED when no reason is needed", () => {
-    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert: () => void = () => {}) => {");
+    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {");
     expect(gate.length, "non-vacuity: located").toBeGreaterThan(120);
     expect(gate, "no reason needed ⇒ the original closure runs immediately")
       .toContain("if (!needsCorrectionReason()) { run(); return; }");
@@ -305,11 +310,13 @@ describe("COST-DIALOG-01 §4 — the correction reason is asked in the page", ()
   it("CANCEL writes nothing and puts the attempted control back", () => {
     const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
     expect(cancel.length, "non-vacuity: located").toBeGreaterThan(80);
-    // A REGEX, not a literal. The mutation run caught this: `.not.toContain("d.run()")` let a
-    // mutant that wrote `d?.run()` straight through, and that mutant is precisely "Cancel writes".
-    // Anything that INVOKES the stashed change, under any spelling, must fail here.
-    expect(cancel, "the stashed change is dropped, never run").not.toMatch(/\brun\s*\(/);
-    expect(cancel, "…and the touched control is reverted").toContain("d?.revert()");
+    // ADDENDUM MINOR-2 — NOT a literal and not even a call-shaped regex. `.not.toContain("d.run()")`
+    // let `d?.run()` through in the first mutation round, and tightening it to /\brun\s*\(/ would
+    // still let `d?.["run"]()` and `const g = d?.run; g?.call(d)` through. Those are the same bug
+    // in four spellings, so the guard is now: this function does not contain the word at all.
+    expect(cancel, "the stashed change is dropped — not invoked, aliased, extracted or bracketed")
+      .not.toMatch(/run/i);
+    expect(cancel, "…and the touched control is reverted when it can be").toContain("d.revert()");
     for (const forbidden of ["updateCostLine", "updateCommission", "updateSegment", "wrapMoney", "await"])
       expect(cancel, `Cancel must not ${forbidden}`).not.toContain(forbidden);
     // the two selects supply a revert; the free-text rows deliberately do not
@@ -328,7 +335,7 @@ describe("COST-DIALOG-01 §4 — the correction reason is asked in the page", ()
     expect(submit.indexOf("if (bad)"), "…and long before the change is run")
       .toBeLessThan(submit.indexOf("d.run()"));
     expect(ui, "the refusal is shown in the dialog, in the authored red tone")
-      .toContain('<p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{reasonError}</p>');
+      .toContain('<p id="cost-correction-reason-error" role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{reasonError}</p>');
   });
 
   it("a VALID reason is cached, then the original change runs — once", () => {
@@ -352,14 +359,24 @@ describe("COST-DIALOG-01 §5 — both dialogs are operable without a mouse", () 
     }
   });
 
-  it("Escape closes each one without writing", () => {
-    expect(ui).toContain('onKeyDown={(e) => { if (e.key === "Escape") setDeleteDialog(null); }}');
-    expect(ui).toContain('onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }}');
+  it("Escape closes each one without writing, and it lives on the BACKDROP", () => {
+    // ADDENDUM MINOR-3 — on the backdrop, not the card. Clicking the dark area moves focus to the
+    // backdrop; a handler that lived only on the card would stop hearing Escape from then on.
+    expect(ui).toContain('<div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }}');
+    expect(ui).toContain('<div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }}');
+    expect(count(ui, 'role="presentation"'), "both backdrops carry it").toBe(2);
+  });
+
+  it("the backdrop does NOT dismiss on click — a stray click must not cancel a money dialog", () => {
+    const backdrops = ui.split('<div role="presentation" onKeyDown=');
+    expect(backdrops.length - 1, "non-vacuity: two backdrops located").toBe(2);
+    for (const b of backdrops.slice(1))
+      expect(b.slice(0, 220), "no onClick on a backdrop").not.toContain("onClick");
   });
 
   it("focus enters the dialog, and the safe action holds it on the destructive one", () => {
     expect(ui, "the delete dialog focuses KEEP, so Enter cannot delete by reflex")
-      .toContain('autoFocus onClick={() => setDeleteDialog(null)}');
+      .toContain('autoFocus onClick={closeDeleteDialog}');
     expect(ui, "the reason dialog focuses the box the operator has to fill").toContain("autoFocus\n              rows={3}");
   });
 
@@ -419,12 +436,144 @@ describe("COST-DIALOG-01 §6 — #179 / #180 / #181 / #182 are untouched", () =>
   it("the gate cannot re-derive an edit — it forwards the closure whole", () => {
     // The mutation that matters: a gate that rebuilt the call from the dialog's own state would
     // send a DIFFERENT change from the one the operator made, and every other test here would pass.
-    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert: () => void = () => {}) => {");
+    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {");
+    expect(gate.length, "non-vacuity: located").toBeGreaterThan(120);
     for (const forbidden of ["updateCostLine", "updateCommission", "updateSegment", "addCostLine", "deleteCostLine"])
       expect(gate, `the gate must not call ${forbidden} itself`).not.toContain(forbidden);
     const submit = bodyFrom(ui, "const submitReasonDialog = () => {");
     for (const forbidden of ["updateCostLine", "updateCommission", "updateSegment"])
       expect(submit, `submit must not call ${forbidden} itself`).not.toContain(forbidden);
+  });
+});
+
+/* ═══════════ §8 — THE ADDENDUM: CANCEL SPEAKS, ORDERING IS PINNED, FOCUS IS TRAPPED ═══════════ */
+
+describe("COST-DIALOG-01 §8 MAJOR-1 — cancelling the reason dialog is never silent", () => {
+  it("cancelling always says the change was cancelled and nothing was written", () => {
+    expect(CORRECTION_REASON_CANCELLED, "it must name the outcome").toMatch(/cancelled/i);
+    expect(CORRECTION_REASON_CANCELLED, "…and the fact an operator actually needs").toMatch(/nothing was written/i);
+    const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
+    expect(cancel, "the message is set, not left to silence").toContain("setMsg(CORRECTION_REASON_CANCELLED)");
+  });
+
+  it("a call site that CAN revert gets the plain sentence — the control snapped back in front of them", () => {
+    const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
+    expect(cancel).toContain("if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); return; }");
+    // Office and variance-reason are the two that can, and they still do.
+    expect(count(ui, "() => setField(i, { office_id: prev }));"), "office supplies a revert").toBe(1);
+    expect(count(ui, "() => setField(i, { variance_reason: prev }));"), "variance supplies a revert").toBe(1);
+  });
+
+  it("a call site that CANNOT revert gets the EXISTING stale-screen sentence appended", () => {
+    const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
+    expect(cancel, "the stale warning is appended, not invented anew")
+      .toContain("setMsg(`${CORRECTION_REASON_CANCELLED} ${REFUSED_SCREEN_VALUE_STALE}`)");
+    // …and it is genuinely the cost sheet's own sentence, not a copy of its words.
+    expect(count(ui, "REFUSED_SCREEN_VALUE_STALE"), "the constant is reused by name").toBeGreaterThan(1);
+    // The two that cannot revert are the uncontrolled commission select and the free-text segments.
+    // They pass NO third argument, which is what makes `d.revert` undefined at cancel time.
+    expect(ui, "commission status supplies no revert")
+      .toContain('}, UNCONFIRMED_COMMISSION_EDIT, true)); }}');
+    expect(ui, "the segment editor supplies no revert")
+      .toContain('const sgField = (id: string, patch: Record<string, unknown>) => withCorrectionReason("this itinerary segment", () => wrap(() => updateSegment(id, r.id, patch, correctionReason())));');
+    // Structural, not incidental: `revert` is OPTIONAL, so "was one supplied?" is answerable.
+    expect(ui).toContain("const [reasonDialog, setReasonDialog] = useState<{ what: string; run: () => void; revert?: () => void } | null>(null);");
+  });
+
+  it("cancelling still writes nothing, in every branch", () => {
+    const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
+    for (const forbidden of ["updateCostLine", "updateCommission", "updateSegment", "deleteCostLine", "addCostLine", "wrapMoney", "await"])
+      expect(cancel, `Cancel must not ${forbidden}`).not.toContain(forbidden);
+  });
+});
+
+describe("COST-DIALOG-01 §8 MINOR-1 — the submit ordering is load-bearing and pinned", () => {
+  it("the reason is cached BEFORE the stashed change runs", () => {
+    // The mutant that survived round one moved this assignment below `d.run()`. It compiles, it
+    // reads fine, and it breaks the whole slice: correctionReason() reads the ref SYNCHRONOUSLY
+    // from inside `run`, so the action would be called with `undefined` and the server would refuse
+    // the edit citing the missing reason the operator had just typed.
+    const submit = bodyFrom(ui, "const submitReasonDialog = () => {");
+    expect(submit.length, "non-vacuity: located").toBeGreaterThan(150);
+    const cacheAt = submit.indexOf("correctionReasonRef.current = correctionReasonValue(reasonText);");
+    const runAt = submit.indexOf("d.run()");
+    expect(cacheAt, "non-vacuity: the cache assignment is present").toBeGreaterThan(-1);
+    expect(runAt, "non-vacuity: the run is present").toBeGreaterThan(-1);
+    expect(cacheAt, "the cache MUST be written before the change is run").toBeLessThan(runAt);
+  });
+
+  it("the empty-reason refusal comes before both of them", () => {
+    const submit = bodyFrom(ui, "const submitReasonDialog = () => {");
+    const badAt = submit.indexOf("if (bad) { setReasonError(bad); return; }");
+    expect(badAt, "non-vacuity: the refusal is present").toBeGreaterThan(-1);
+    expect(badAt).toBeLessThan(submit.indexOf("correctionReasonRef.current ="));
+    expect(badAt).toBeLessThan(submit.indexOf("d.run()"));
+    expect(submit, "and it RETURNS — refusing without returning is the same as not refusing")
+      .toContain("return; }");
+  });
+});
+
+describe("COST-DIALOG-01 §8 MINOR-3 — focus is trapped while a dialog is open and given back after", () => {
+  it("the opener is remembered before either dialog opens", () => {
+    expect(ui).toContain("const dialogOpenerRef = useRef<HTMLElement | null>(null);");
+    expect(ui, "the ✕ remembers itself").toContain("const del = (id: string, what: string) => { rememberOpener(); setDeleteDialog({ id, what }); };");
+    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {");
+    expect(gate, "the gated control remembers itself").toContain("rememberOpener();");
+    expect(gate.indexOf("rememberOpener()"), "…before the dialog exists, while it is still focused")
+      .toBeLessThan(gate.indexOf("setReasonDialog({"));
+  });
+
+  it("focus goes back on cancel, on Escape and on submit", () => {
+    for (const opener of ["const closeDeleteDialog = () =>", "const cancelReasonDialog = () => {", "const submitReasonDialog = () => {"]) {
+      const body = bodyFrom(ui, opener);
+      expect(body.length, `non-vacuity: ${opener} located`).toBeGreaterThan(30);
+      expect(body, `${opener} must hand focus back`).toContain("restoreOpenerFocus()");
+    }
+    // Escape reaches the same closers, so it inherits the restoration rather than duplicating it.
+    expect(ui).toContain('if (e.key === "Escape") closeDeleteDialog();');
+    expect(ui).toContain('if (e.key === "Escape") cancelReasonDialog();');
+  });
+
+  it("after a CONFIRMED delete focus lands somewhere sane, because the ✕ is about to vanish", () => {
+    expect(ui).toContain("const focusAfterDelete = () => { dialogOpenerRef.current = null; restoreOpenerFocus(); };");
+    const restore = bodyFrom(ui, "const restoreOpenerFocus = () => {");
+    expect(restore, "the fallback is the table's own heading").toContain('document.getElementById("supplier-cost-lines-heading")');
+    expect(ui, "…which exists and is focusable without adding a tab stop")
+      .toContain('<h2 id="supplier-cost-lines-heading" tabIndex={-1}');
+    expect(restore, "a detached opener is never focused").toContain("document.contains(el)");
+  });
+
+  it("Tab and Shift+Tab cycle INSIDE each dialog and cannot reach the money controls behind it", () => {
+    expect(count(ui, "onKeyDown={trapDialogTab}"), "both dialog cards are trapped").toBe(2);
+    const trap = bodyFrom(ui, "const trapDialogTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {");
+    expect(trap.length, "non-vacuity: located").toBeGreaterThan(300);
+    expect(trap, "it only acts on Tab").toContain('if (e.key !== "Tab") return;');
+    expect(trap, "it wraps forwards from the last element").toContain("const first = items[0];");
+    expect(trap, "…and backwards from the first").toContain("const last = items[items.length - 1];");
+    expect(trap, "Shift+Tab is handled, not ignored").toContain("e.shiftKey");
+    expect(trap, "…and the browser's own move is cancelled so focus cannot escape").toContain("e.preventDefault()");
+    expect(trap, "focus that has already escaped is pulled back in").toContain("!root.contains(active)");
+    expect(trap, "an empty dialog still traps rather than releasing").toContain("if (items.length === 0) { e.preventDefault(); return; }");
+  });
+
+  it("a SECOND gated control cannot replace a pending reason dialog or drop its stashed change", () => {
+    // The focus trap makes this unreachable by keyboard and the backdrop makes it unreachable by
+    // mouse. This is the third lock, and it is the one that survives a change to either of those.
+    const gate = bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {");
+    expect(gate, "a second attempt is refused, and reverts its own control")
+      .toContain("if (reasonDialog) { revert?.(); return; }");
+    expect(gate.indexOf("if (reasonDialog)"), "…and it is refused BEFORE anything is overwritten")
+      .toBeLessThan(gate.indexOf("setReasonDialog({"));
+    expect(gate.indexOf("if (reasonDialog)"), "…and before the opener is overwritten too")
+      .toBeLessThan(gate.indexOf("rememberOpener()"));
+  });
+
+  it("aria-describedby points at the explanation, and at the error when there is one", () => {
+    expect(ui).toContain('aria-describedby="cost-line-delete-body"');
+    expect(ui).toContain('id="cost-line-delete-body"');
+    expect(ui).toContain('aria-describedby={reasonError ? "cost-correction-reason-hint cost-correction-reason-error" : "cost-correction-reason-hint"}');
+    expect(ui).toContain('id="cost-correction-reason-hint"');
+    expect(ui).toContain('id="cost-correction-reason-error"');
   });
 });
 

@@ -97,6 +97,20 @@ export const CORRECTION_REASON_SUBMIT = "Save with this reason";
  *  value. An operator must not discover that by watching a dropdown jump. */
 export const CORRECTION_REASON_CANCEL = "Cancel — change nothing";
 
+/** SAID AFTER CANCELLING, and the addendum to COST-DIALOG-01 exists because it was not.
+ *
+ *  Closing the dialog silently is defensible on the two SELECTS, which snap back to the stored
+ *  value in front of the operator. It is not defensible anywhere else. The commission status
+ *  select is uncontrolled (`defaultValue`) and the segment fields are free text — nothing this
+ *  screen sets can move them — so cancelling there left a control displaying a value that was
+ *  never written, with no message at all. That is the same silent-stale-value failure the cost
+ *  sheet already has a sentence for, arriving by a new door.
+ *
+ *  It says CANCELLED and NOTHING WAS WRITTEN, in that order, because those are the two questions
+ *  an operator has after a dialog disappears. */
+export const CORRECTION_REASON_CANCELLED =
+  "Cancelled — no reason was given, so nothing was written.";
+
 /** THE ONE RULE. Returns the sentence to show, or null when the reason may be sent.
  *
  *  Deliberately plain `.trim()` and NOTHING more. The cost DESCRIPTION rule strips the invisible
@@ -125,5 +139,5 @@ export function correctionReasonValue(value: unknown): string {
 export const COST_LINE_DIALOG_MESSAGES: readonly string[] = [
   DELETE_COST_LINE_TITLE, DELETE_COST_LINE_BODY, DELETE_COST_LINE_CONFIRM, DELETE_COST_LINE_CANCEL,
   CORRECTION_REASON_TITLE, CORRECTION_REASON_HINT, CORRECTION_REASON_EMPTY,
-  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL,
+  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL, CORRECTION_REASON_CANCELLED,
 ] as const;

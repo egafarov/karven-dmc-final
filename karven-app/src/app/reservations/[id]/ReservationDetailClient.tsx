@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useTransition, type ReactNode } from "react";
+import { useState, useRef, useTransition, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
@@ -28,7 +28,7 @@ import {
   DELETE_COST_LINE_TITLE, deleteCostLineQuestion, DELETE_COST_LINE_BODY,
   DELETE_COST_LINE_CONFIRM, DELETE_COST_LINE_CANCEL,
   CORRECTION_REASON_TITLE, correctionReasonQuestion, CORRECTION_REASON_HINT,
-  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL,
+  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL, CORRECTION_REASON_CANCELLED,
   correctionReasonRefusal, correctionReasonValue,
 } from "@/lib/reservation/costLineDialogs";
 import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards";
@@ -342,52 +342,6 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   function needsCorrectionReason(): boolean {
     return started && !correctionReasonRef.current;
   }
-  /* ── COST-DIALOG-01 — the in-page dialogs' state and the gate that opens the reason one ───────
-   *
-   * Declared HERE, above every caller, rather than beside the delete dialog further down: the
-   * segment editor is the earliest caller and it sits hundreds of lines above the cost table.
-   * The delete dialog's own runner stays next to the cost table because it needs `wrapMoney`. */
-  const [deleteDialog, setDeleteDialog] = useState<{ id: string; what: string } | null>(null);
-  const [reasonDialog, setReasonDialog] = useState<{ what: string; run: () => void; revert: () => void } | null>(null);
-  const [reasonText, setReasonText] = useState("");
-  const [reasonError, setReasonError] = useState<string | null>(null);
-  /** THE GATE. Asks BEFORE the write instead of during it, which is the whole reason an in-page
-   *  reason dialog can exist at all: it cannot answer synchronously the way `prompt` did.
-   *
-   *  `run` is the original intended change, untouched and unre-derived — the same closure that
-   *  would have run had no reason been needed, so submitting cannot send a different edit from the
-   *  one the operator made. `revert` puts back a control that changes on screen the moment it is
-   *  touched (the two selects); the free-text rows pass nothing, because putting a value back
-   *  mid-typing fights the operator's cursor. */
-  const withCorrectionReason = (what: string, run: () => void, revert: () => void = () => {}) => {
-    if (!needsCorrectionReason()) { run(); return; }
-    setReasonText("");
-    setReasonError(null);
-    setReasonDialog({ what, run, revert });
-  };
-  /** Cancel writes NOTHING — there is no action call in here at all — and hands the attempted
-   *  control back to the value the server last gave us. */
-  const cancelReasonDialog = () => {
-    const d = reasonDialog;
-    setReasonDialog(null);
-    setReasonText("");
-    setReasonError(null);
-    d?.revert();
-  };
-  /** Submit. Refuses locally on an empty reason and STAYS OPEN — the thing `prompt` could not do.
-   *  The reason is cached first so `correctionReason()` inside `run` reads it synchronously, which
-   *  is what lets every existing call site keep its shape. */
-  const submitReasonDialog = () => {
-    const d = reasonDialog;
-    if (!d) return;
-    const bad = correctionReasonRefusal(reasonText);
-    if (bad) { setReasonError(bad); return; }
-    correctionReasonRef.current = correctionReasonValue(reasonText);
-    setReasonDialog(null);
-    setReasonText("");
-    setReasonError(null);
-    d.run();
-  };
   const [lines, setLines] = useState<Cost[]>(() => props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
   // DR-B — …and now it FOLLOWS the server, which it did not before.
   //
@@ -432,6 +386,117 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // values — which reads as "rejected, try again" and produces exactly the duplicate row the
   // server's own message was written to prevent. Saved-but-incomplete is amber, never red.
   const [msgWarn, setMsgWarn] = useState(false);
+
+  /* ── COST-DIALOG-01 — the in-page dialogs: state, focus, and the gate ─────────────────────────
+   *
+   * Declared HERE — after `setMsg`, which cancelling now uses, and long before the segment editor,
+   * which is the earliest caller. The delete dialog's own runner stays beside the cost table
+   * because it needs `wrapMoney`, which is declared further down. */
+  const [deleteDialog, setDeleteDialog] = useState<{ id: string; what: string } | null>(null);
+  /** `revert` is OPTIONAL, and the addendum turns on that being visible. A call site that can put
+   *  its control back supplies one; the uncontrolled commission select and the free-text segment
+   *  fields cannot and supply nothing. Cancelling has to say something different in those two
+   *  cases, so "was a revert supplied?" has to be a fact this state can answer. */
+  const [reasonDialog, setReasonDialog] = useState<{ what: string; run: () => void; revert?: () => void } | null>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  /** The control that opened whichever dialog is showing, so focus can go back where it came from.
+   *  A keyboard operator who cancels must land on the ✕ or the select they pressed, not at the top
+   *  of a 2000-line page. */
+  const dialogOpenerRef = useRef<HTMLElement | null>(null);
+  const rememberOpener = () => {
+    dialogOpenerRef.current = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+  };
+  /** Hand focus back. If the opener is gone — which is exactly what a successful delete does to the
+   *  ✕ that opened the dialog — fall back to the heading of the table the operator was working in,
+   *  which is focusable for this one purpose and adds no tab stop. */
+  const restoreOpenerFocus = () => {
+    const el = dialogOpenerRef.current;
+    dialogOpenerRef.current = null;
+    if (typeof document === "undefined") return;
+    if (el && typeof el.focus === "function" && document.contains(el)) { el.focus(); return; }
+    const fallback = document.getElementById("supplier-cost-lines-heading");
+    if (fallback) fallback.focus();
+  };
+  /** A minimal, local focus trap. `aria-modal` tells a screen reader the rest of the page is inert;
+   *  it does not stop Tab. Without this a keyboard operator tabs straight out of a dialog and onto
+   *  the live money controls behind it, with a pending write still stashed and invisible. */
+  const trapDialogTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return;
+    const root = e.currentTarget;
+    const items = Array.from(root.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    ));
+    if (items.length === 0) { e.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    const outside = !active || !root.contains(active);
+    if (e.shiftKey ? (outside || active === first) : (outside || active === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  };
+  /** THE GATE. Asks BEFORE the write instead of during it, which is the whole reason an in-page
+   *  reason dialog can exist at all: it cannot answer synchronously the way `prompt` did.
+   *
+   *  `run` is the original intended change, untouched and unre-derived — the same closure that
+   *  would have run had no reason been needed, so submitting cannot send a different edit from the
+   *  one the operator made.
+   *
+   *  ADDENDUM — A SECOND PENDING CHANGE IS REFUSED, NOT QUEUED AND NOT SWAPPED IN. Overwriting
+   *  `reasonDialog` would silently drop the first `run` AND its `revert`, leaving one control
+   *  showing a value nobody will ever write and no record that it was ever attempted. The focus
+   *  trap makes this unreachable by keyboard and the backdrop makes it unreachable by mouse; this
+   *  is the third lock, and it is the one that holds if either of those is ever changed. The new
+   *  attempt reverts its own control and the FIRST dialog stays exactly as it was. */
+  const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {
+    if (!needsCorrectionReason()) { run(); return; }
+    if (reasonDialog) { revert?.(); return; }
+    rememberOpener();
+    setReasonText("");
+    setReasonError(null);
+    setReasonDialog({ what, run, revert });
+  };
+  /** Cancel writes NOTHING. There is no action call in here, and — deliberately — not so much as
+   *  the word for one: the stashed change is dropped by closing the dialog, never invoked, aliased,
+   *  extracted or reached through a bracket. A guard pins that this function contains no `run` at
+   *  all, because `d.run()`, `d?.run()`, `d?.["run"]()` and `const g = d?.run; g?.call(d)` are the
+   *  same bug wearing four spellings.
+   *
+   *  ADDENDUM — AND IT SAYS SO. Closing in silence was defensible only on the two selects, which
+   *  snap back where the operator can see it. Everywhere else the control keeps displaying a value
+   *  that was never written, so those call sites get the cost sheet's existing stale-screen
+   *  sentence appended rather than a new one invented for them. */
+  const cancelReasonDialog = () => {
+    const d = reasonDialog;
+    setReasonDialog(null);
+    setReasonText("");
+    setReasonError(null);
+    restoreOpenerFocus();
+    if (!d) return;
+    if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); return; }
+    setMsg(`${CORRECTION_REASON_CANCELLED} ${REFUSED_SCREEN_VALUE_STALE}`);
+  };
+  /** Submit. Refuses locally on an empty reason and STAYS OPEN — the thing `prompt` could not do.
+   *
+   *  THE ORDERING IS LOAD-BEARING and pinned by a source guard, because a mutant that moved the
+   *  cache assignment below `d.run()` survived the first mutation round: `correctionReason()` reads
+   *  the ref SYNCHRONOUSLY from inside `run`, so an assignment that happens afterwards arrives
+   *  after the action has already been called with `undefined` — and the server refuses the edit
+   *  citing a missing reason the operator just typed. Refuse, then cache, then run. */
+  const submitReasonDialog = () => {
+    const d = reasonDialog;
+    if (!d) return;
+    const bad = correctionReasonRefusal(reasonText);
+    if (bad) { setReasonError(bad); return; }
+    correctionReasonRef.current = correctionReasonValue(reasonText);
+    setReasonDialog(null);
+    setReasonText("");
+    setReasonError(null);
+    restoreOpenerFocus();
+    d.run();
+  };
 
   const activeLines = lines.filter((l) => l.status !== "cancelled");
   const costUSD = sumCostUSD(activeLines, props.fx);
@@ -1193,7 +1258,13 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const runDeleteCostLine = (id: string, what: string) => wrapMoney(async () => { const res = await deleteCostLine(id, r.id); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_DELETE);
   /** ✕ on a cost row. It OPENS THE DIALOG and stops — no action call, no await, nothing to undo.
    *  The write lives in `runDeleteCostLine` and only the dialog's own Delete button reaches it. */
-  const del = (id: string, what: string) => setDeleteDialog({ id, what });
+  const del = (id: string, what: string) => { rememberOpener(); setDeleteDialog({ id, what }); };
+  /** Cancel and Escape both land here: close, and put focus back on the ✕ that opened it. */
+  const closeDeleteDialog = () => { setDeleteDialog(null); restoreOpenerFocus(); };
+  /** After a CONFIRMED delete the opener is about to stop existing, so focus deliberately skips it
+   *  and takes the fallback — the heading of the table the row was in. Focusing a ✕ that vanishes a
+   *  frame later drops focus to `body`, which is where keyboard operators get lost. */
+  const focusAfterDelete = () => { dialogOpenerRef.current = null; restoreOpenerFocus(); };
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and
   // it STAYS one. But a confirmed hold BINDS its release date, and the earliest binding date becomes
   // the reservation's option deadline — so the tick can MOVE a deadline that the same role is told
@@ -1832,7 +1903,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         {/* COST LINES */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Supplier cost lines</h2>
+            {/* COST-DIALOG-01 addendum — the focus FALLBACK. After a successful delete the ✕ that
+                opened the dialog no longer exists, so there is nothing to hand focus back to. This
+                heading is the sane landing place: it names the table the operator was working in,
+                and `tabIndex={-1}` makes it focusable programmatically without adding a tab stop. */}
+            <h2 id="supplier-cost-lines-heading" tabIndex={-1} className="text-sm font-bold uppercase tracking-wide text-[#1b2c46] outline-none">Supplier cost lines</h2>
             {/* direct reservations have no quotation to draft from — the panel above feeds this sheet */}
             {/* PFR-AC2 — the `lines.length === 0` gate is GONE, and removing it is the whole reason
                 this button still has a job. Conversion now writes the HOTEL cost lines by itself,
@@ -2359,40 +2434,48 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           panel that opened it. Both are deliberately plain: a bordered card, a question, the two
           things that can happen. This is an operational money control, not a marketing surface —
           no illustration, no colour beyond the one destructive verb, nothing to look at twice. */}
+      {/* THE BACKDROP carries Escape, not the dialog card. A click on the dark area moves focus to
+          the backdrop, and a handler that lived only on the card would stop hearing the key from
+          that moment on. It carries NO onClick: dismissing a money dialog by clicking near it is
+          how a delete gets cancelled — or worse, how a pending correction gets dropped — by a
+          misplaced click nobody remembers making. The two named buttons and Escape are the ways
+          out, and they are the only ways out. */}
       {deleteDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="cost-line-delete-title"
-            onKeyDown={(e) => { if (e.key === "Escape") setDeleteDialog(null); }}
+            aria-describedby="cost-line-delete-body"
+            onKeyDown={trapDialogTab}
             className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
           >
             <h2 id="cost-line-delete-title" className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">{DELETE_COST_LINE_TITLE}</h2>
             <p className="mt-2 text-sm text-slate-800">{deleteCostLineQuestion(deleteDialog.what)}</p>
-            <p className="mt-1 text-xs text-slate-600">{DELETE_COST_LINE_BODY}</p>
+            <p id="cost-line-delete-body" className="mt-1 text-xs text-slate-600">{DELETE_COST_LINE_BODY}</p>
             <div className="mt-4 flex justify-end gap-2">
               {/* The SAFE action holds the focus. Enter therefore keeps the line; deleting takes a
                   deliberate Tab or a deliberate click, which is the point of asking at all. */}
-              <button type="button" autoFocus onClick={() => setDeleteDialog(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-slate-400">{DELETE_COST_LINE_CANCEL}</button>
-              <button type="button" onClick={() => { const d = deleteDialog; setDeleteDialog(null); runDeleteCostLine(d.id, d.what); }} disabled={busy || lock} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{DELETE_COST_LINE_CONFIRM}</button>
+              <button type="button" autoFocus onClick={closeDeleteDialog} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-slate-400">{DELETE_COST_LINE_CANCEL}</button>
+              <button type="button" onClick={() => { const d = deleteDialog; setDeleteDialog(null); focusAfterDelete(); runDeleteCostLine(d.id, d.what); }} disabled={busy || lock} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{DELETE_COST_LINE_CONFIRM}</button>
             </div>
           </div>
         </div>
       )}
 
       {reasonDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="cost-correction-reason-title"
-            onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }}
+            aria-describedby={reasonError ? "cost-correction-reason-hint cost-correction-reason-error" : "cost-correction-reason-hint"}
+            onKeyDown={trapDialogTab}
             className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
           >
             <h2 id="cost-correction-reason-title" className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">{CORRECTION_REASON_TITLE}</h2>
             <p className="mt-2 text-sm text-slate-800">{correctionReasonQuestion(reasonDialog.what)}</p>
-            <p className="mt-1 text-xs text-slate-600">{CORRECTION_REASON_HINT}</p>
+            <p id="cost-correction-reason-hint" className="mt-1 text-xs text-slate-600">{CORRECTION_REASON_HINT}</p>
             <textarea
               autoFocus
               rows={3}
@@ -2403,7 +2486,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitReasonDialog(); } }}
               className="mt-3 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-[#16a9c7]"
             />
-            {reasonError && <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{reasonError}</p>}
+            {reasonError && <p id="cost-correction-reason-error" role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{reasonError}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={cancelReasonDialog} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-slate-400">{CORRECTION_REASON_CANCEL}</button>
               <button type="button" onClick={submitReasonDialog} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">{CORRECTION_REASON_SUBMIT}</button>
