@@ -56,7 +56,12 @@ describe("Pack A / A2 — reservation-detail add-form success feedback", () => {
       // CC-26 announced it on the shared channel with a notice that the cost table could not
       // show the new line until a reload. DR-B made the table follow the server, so the notice
       // now states what the screen does and names the safe move if the refresh itself failed.
-      'setMsg(`Cost line added. ${COST_TABLE_VERIFY}`)',
+      // COST-EMPTY-01: the add now happens on SAVE of a draft row the operator typed, so the
+      // success names the line that landed — the same courtesy `Optional added:` above already
+      // pays, and the same one `Cost line saved:` and `Cost line deleted:` pay beside it. It was
+      // the only one of the four that could not name its object, because the old add wrote a
+      // placeholder nobody had chosen.
+      'setMsg(`Cost line added: ${d.description.trim().slice(0, 60)}. ${COST_TABLE_VERIFY}`)',
       'setMsg("Supplier payment recorded.")',
       'setMsg("Co-work segment added.")',
       'setMsg("Cash movement recorded.")',

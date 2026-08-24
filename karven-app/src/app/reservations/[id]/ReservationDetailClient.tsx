@@ -38,6 +38,8 @@ import { guideBalances } from "@/lib/reservation/guidecash";
 import { settlement, type Segment as CoSeg } from "@/lib/reservation/segments";
 import { createDefaultCostLines, addCostLine, updateCostLine, deleteCostLine, setOptionReleaseDate, addCommission, updateCommission, deleteCommission } from "../costActions";
 import { asRefusal, classifySaveError, refusalMessage, type SaveOutcome } from "@/lib/ui/saveOutcome";
+// COST-EMPTY-01 — the SAME rule the server enforces, not a second copy of it. See costWriteOutcome.
+import { costLineShapeRefusal } from "@/lib/reservation/costWriteOutcome";
 import { createDefaultHolds, addHold, updateHold, deleteHold, releaseHold, cancelHold } from "../holdActions";
 import { type HoldWriteOutcome, isHoldWriteOutcome } from "@/lib/reservation/holdOutcome";
 import {
@@ -132,11 +134,19 @@ export const HOLD_RELEASE_CLOSED = "This hold is closed — its date is kept as 
 export const UNCONFIRMED_COST_LINE =
   "Write down anything you typed but did not save. The save may have completed — the screen may not show what was saved. Reload the page and check the cost line in the Supplier cost lines table before you save it again.";
 
-/** ADD of a cost line. It inserts an EMPTY line (amount 0), so a second press does NOT move the
- *  total — saying it did would send the operator to a total that is guaranteed not to move, from
- *  which they would conclude nothing saved and press again. The real cost is a stray empty line. */
+/** SAVE of a NEW cost line — and COST-EMPTY-01 inverted what this sentence has to say.
+ *
+ *  It used to belong to `+ Add cost line`, which INSERTED `$0.00 New cost` on the first press. A
+ *  duplicate of that row could not move the total, so the sentence was written to warn about "a
+ *  stray empty line" and was forbidden from claiming the cost was added twice — claiming it would
+ *  have sent the operator to a number guaranteed not to move.
+ *
+ *  `+ Add cost line` writes nothing now. It opens a draft row in the browser, and the write is
+ *  the SAVE on that row, carrying the operator's own figure. A duplicate therefore DOES move the
+ *  total, and the warning that used to be false here is the only true one. The sentence names the
+ *  control that writes (Save on the new line), not the one that opened it. */
 export const UNCONFIRMED_COST_LINE_ADD =
-  "Write down anything you typed but did not save. The save may have completed — an empty New cost line may already be on the reservation. Reload the page and count the New cost lines before you press + Add cost line again, or you will be left with a stray empty line.";
+  "Write down the amount you typed. The save may have completed — the cost line may already be on the reservation. Reload the page and check the Supplier cost lines table before you press Save on the new line again, or the cost is added twice.";
 
 /** DRAFT FROM QUOTATION — names its own button. It does NOT claim a retry costs money:
  *  createDefaultCostLines is idempotent and fails closed, so a second press is safe. */
@@ -233,6 +243,15 @@ type Reservation = { id: string; code: string; title: string; partner_name: stri
   payment_term_code: string | null; payment_method: string | null; prepayment_days_before_arrival: number | null; credit_days: number | null; return_home_date: string | null };
 type BrandOpt = { id: string; name: string };
 type Cost = { id: string; supplier_id: string | null; office_id: string; category: string; description: string; amount: number; expected_amount: number; currency: string; status: string; cost_date: string | null; variance_reason: string | null };
+/** COST-EMPTY-01 — a cost line that exists only in the browser. It is NOT a `Cost`: it has no
+ *  `id` (nothing has been written, so there is nothing to identify), and `amount` is a STRING
+ *  because a number input bound to a number rewrites a half-typed "1." under the operator's
+ *  fingers — the same reason the Commission and Guide-cash Add forms on this screen hold theirs
+ *  as strings. `expected_amount` is absent on purpose: the server sets it from `amount` for a
+ *  manually added line, and a second box for it on the Add row would invite two figures where the
+ *  operator has only one. */
+type CostDraft = { category: string; office_id: string; description: string; amount: string; currency: string; status: string };
+
 type SupPay = { id: string; supplier_id: string | null; office_id: string | null; amount: number; currency: string; paid_on: string; method: string | null; reference: string | null; voided: boolean };
 type Trav = { id: string; full_name: string | null; kind: string; room_no: string | null; room_type: string | null; nationality: string | null };
 // 0078 added the lifecycle and room-type columns; they arrive through the page's select("*").
@@ -1024,7 +1043,41 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.
   const saveLine = (l: Cost) => wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true);
-  const add = () => wrapMoney(async () => { const res = await addCostLine(r.id, { description: "New cost", amount: 0, currency: "USD", category: "other" }); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line added. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_ADD);
+  /* COST-EMPTY-01 — `+ Add cost line` NO LONGER WRITES ANYTHING.
+   *
+   * It used to be one `wrapMoney` around the add action, called with a hardcoded placeholder
+   * description and an amount of zero, so a real row appeared on the reservation the instant the
+   * button was pressed — the row the operator would later find reading "$0.00". An operator who
+   * was interrupted between pressing Add and typing — a phone call, a closed tab, a change of mind
+   * — left "$0.00 New cost" behind, and that row is not decoration: the cost sheet totals it,
+   * supplier reconciliation lists it, and AP by office counts it against an office.
+   *
+   * Add now opens a draft in component state and stops. `saveDraft` is the only path to the
+   * database, and `cancelDraft` is a `setState(null)` with no action call in it at all — there is
+   * no write to undo because there was never a write.
+   *
+   * This is not a new pattern on this screen; it is the one the neighbours already use. The
+   * Commission and Guide-cash Add forms have always held their fields locally (`cm`, `gc`) and
+   * written only when their own Add button was pressed. The cost table was the outlier. */
+  const [costDraft, setCostDraft] = useState<CostDraft | null>(null);
+  const add = () => setCostDraft({ category: "other", office_id: r.office_id, description: "", amount: "", currency: "USD", status: "pending" });
+  const setDraftField = (patch: Partial<CostDraft>) => setCostDraft((d) => (d ? { ...d, ...patch } : d));
+  /** Discard. Deliberately the whole implementation: no action, no await, nothing to roll back. */
+  const cancelDraft = () => setCostDraft(null);
+  /** The one write. The shape rule is checked HERE first so the operator is answered without a
+   *  round trip, and thrown as a MARKED refusal in the browser — where it crosses no boundary and
+   *  `wrapMoney` can paint it red, the idiom `generate` above documents. It is a courtesy, not the
+   *  authority: `addCostLine` runs the same rule from the same module and refuses again. */
+  const saveDraft = () => wrapMoney(async () => {
+    const d = costDraft;
+    if (!d) return;
+    const bad = costLineShapeRefusal(d.description, d.amount);
+    if (bad) throw asRefusal(bad);
+    const res = await addCostLine(r.id, { description: d.description.trim(), amount: Number(d.amount || 0), currency: d.currency.trim() || "USD", category: d.category, officeId: d.office_id || null, status: d.status });
+    if (!res.ok) throw asRefusal(res.message);
+    setCostDraft(null);
+    setMsg(`Cost line added: ${d.description.trim().slice(0, 60)}. ${COST_TABLE_VERIFY}`);
+  }, UNCONFIRMED_COST_LINE_ADD);
   const confirmWrap = (message: string, fn: () => Promise<unknown>) => { if (typeof window === "undefined" || window.confirm(message)) wrap(fn); };
   /** Confirm-then-save for MONEY rows — the cost/commission twin of `confirmWrap`.
    *
@@ -1722,12 +1775,39 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     </td>
                   </tr>
                 ))}
-                {lines.length === 0 && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-500">{props.directServices ? "No cost lines yet — a line appears automatically when a service above has a supplier cost; add lines manually only for internal expenses." : "No cost lines yet. Draft from the quotation or add manually."}</td></tr>}
+                {/* COST-EMPTY-01 — THE UNSAVED ROW. It sits in the same table, in the same
+                    columns, because an operator who has just pressed Add is looking at the table
+                    and a form somewhere else is a form they will not find. What separates it from
+                    a real row is stated three ways rather than left to a colour: the tinted band,
+                    the "not saved yet" label where the "from service line" label goes on a real
+                    row, and the note under the table. The two controls are the two things that can
+                    happen to it — save writes it, ✕ throws it away — and neither is a delete, so
+                    there is no confirm dialog: nothing exists to confirm the loss of. */}
+                {costDraft && (
+                  <tr className="border-t border-slate-100 bg-[#e8f7fa]">
+                    <td className="py-1.5 pr-2"><select value={costDraft.category} onChange={(e) => setDraftField({ category: e.target.value })} disabled={busy || lock} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
+                    {coWork && <td className="pr-2"><select value={costDraft.office_id} onChange={(e) => setDraftField({ office_id: e.target.value })} disabled={busy || lock} className={inp + " w-24"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    <td className="pr-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]">not saved yet</div>
+                      <input value={costDraft.description} onChange={(e) => setDraftField({ description: e.target.value })} disabled={busy || lock} placeholder="What is this cost for? (supplier or service)" className={inp + " w-full"} aria-label="New cost line description" />
+                    </td>
+                    <td><input type="number" step="any" value={costDraft.amount} onChange={(e) => setDraftField({ amount: e.target.value })} disabled={busy || lock} className={inp + " w-24 text-right tabular-nums"} aria-label="New cost line amount" /></td>
+                    <td><input value={costDraft.currency} onChange={(e) => setDraftField({ currency: e.target.value })} disabled={busy || lock} className={inp + " w-16"} aria-label="New cost line currency" /></td>
+                    <td className="text-right tabular-nums text-slate-500">{((parseFloat(costDraft.amount) || 0) / (props.fx[costDraft.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
+                    <td><select value={costDraft.status} onChange={(e) => setDraftField({ status: e.target.value })} disabled={busy || lock} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="whitespace-nowrap text-right">
+                      <button onClick={saveDraft} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
+                      <button onClick={cancelDraft} disabled={busy} title="Discard this line. Nothing has been written to the reservation." className="ml-1 text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Discard unsaved cost line">✕</button>
+                    </td>
+                  </tr>
+                )}
+                {lines.length === 0 && !costDraft && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-500">{props.directServices ? "No cost lines yet — a line appears automatically when a service above has a supplier cost; add lines manually only for internal expenses." : "No cost lines yet. Draft from the quotation or add manually."}</td></tr>}
               </tbody>
               <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={coWork ? 5 : 4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
             </table>
           </div>
-          <button onClick={add} disabled={busy || lock} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+          <button onClick={add} disabled={busy || lock || costDraft !== null} title={costDraft ? "Save or discard the new cost line first." : undefined} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
+          {costDraft && <p className="mt-2 text-xs text-slate-600">This line is <b>not on the reservation yet</b>. Press <b>save</b> on the row to add it, or ✕ to discard it — nothing has been written.</p>}
           {coWork && showProfit && apOffices.length > 0 && (
             <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
               <div className="mb-1 font-semibold uppercase tracking-wide text-slate-500">Supplier AP by office (co-work)</div>
