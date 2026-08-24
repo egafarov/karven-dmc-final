@@ -22,6 +22,15 @@ import { draftCostLinesMessage, isDraftCostLinesResult } from "@/lib/reservation
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
 import { costRowsSignature, mergeCostLines, costRowDirtyFields } from "@/lib/reservation/costLineSync";
+// COST-DIALOG-01 — the authored words for the two questions the cost sheet has to ask. The module
+// holds the sentences and the one validation rule; this file holds the dialogs that say them.
+import {
+  DELETE_COST_LINE_TITLE, deleteCostLineQuestion, DELETE_COST_LINE_BODY,
+  DELETE_COST_LINE_CONFIRM, DELETE_COST_LINE_CANCEL,
+  CORRECTION_REASON_TITLE, correctionReasonQuestion, CORRECTION_REASON_HINT,
+  CORRECTION_REASON_SUBMIT, CORRECTION_REASON_CANCEL,
+  correctionReasonRefusal, correctionReasonValue,
+} from "@/lib/reservation/costLineDialogs";
 import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
@@ -311,18 +320,74 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const showProfit = props.showProfit === true; // fail-closed — a missing prop hides profit, never shows it (profit/margin: Admin/Master/Finance only)
   const linkedCost = new Set(props.linkedCostLineIds ?? []); // service-line-owned cost rows (direct reservations)
   // After the tour starts, financial corrections by privileged roles require a reason (recorded in
-  // audit_log.reason). Prompt once per session and reuse, so edits aren't interrupted repeatedly.
+  // audit_log.reason). Asked once per session and reused, so edits aren't interrupted repeatedly.
+  //
+  // COST-DIALOG-01 — THIS FUNCTION NO LONGER ASKS. It used to open `window.prompt` on the spot,
+  // which is why it could be called from inside an already-running write: a native prompt is
+  // synchronous, so the reason arrived before the request did. An in-page dialog cannot be, so the
+  // asking moved OUT of here and in front of the write, into `withCorrectionReason` below.
+  //
+  // What is left is the cache and nothing else: a pure read that answers "what reason has this
+  // session already given?". Its signature is unchanged on purpose — every existing call site still
+  // passes `correctionReason()` to its action exactly as before, and by the time any of them runs,
+  // the gate has already made sure the answer is there.
   const started = tourStarted(r.status, r.start_date, props.today);
   const correctionReasonRef = useRef<string | null>(null);
   function correctionReason(): string | undefined {
     if (!started) return undefined;
-    if (correctionReasonRef.current) return correctionReasonRef.current;
-    const v = typeof window !== "undefined"
-      ? window.prompt("The tour has started. Enter a reason for this correction (it is recorded in the audit log; reused for further edits this session):")
-      : null;
-    if (v && v.trim()) { correctionReasonRef.current = v.trim(); return correctionReasonRef.current; }
-    return undefined;
+    return correctionReasonRef.current ?? undefined;
   }
+  /** Does this write have to stop and ask first? Only after the tour has started, and only until
+   *  the session has given a reason once. */
+  function needsCorrectionReason(): boolean {
+    return started && !correctionReasonRef.current;
+  }
+  /* ── COST-DIALOG-01 — the in-page dialogs' state and the gate that opens the reason one ───────
+   *
+   * Declared HERE, above every caller, rather than beside the delete dialog further down: the
+   * segment editor is the earliest caller and it sits hundreds of lines above the cost table.
+   * The delete dialog's own runner stays next to the cost table because it needs `wrapMoney`. */
+  const [deleteDialog, setDeleteDialog] = useState<{ id: string; what: string } | null>(null);
+  const [reasonDialog, setReasonDialog] = useState<{ what: string; run: () => void; revert: () => void } | null>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  /** THE GATE. Asks BEFORE the write instead of during it, which is the whole reason an in-page
+   *  reason dialog can exist at all: it cannot answer synchronously the way `prompt` did.
+   *
+   *  `run` is the original intended change, untouched and unre-derived — the same closure that
+   *  would have run had no reason been needed, so submitting cannot send a different edit from the
+   *  one the operator made. `revert` puts back a control that changes on screen the moment it is
+   *  touched (the two selects); the free-text rows pass nothing, because putting a value back
+   *  mid-typing fights the operator's cursor. */
+  const withCorrectionReason = (what: string, run: () => void, revert: () => void = () => {}) => {
+    if (!needsCorrectionReason()) { run(); return; }
+    setReasonText("");
+    setReasonError(null);
+    setReasonDialog({ what, run, revert });
+  };
+  /** Cancel writes NOTHING — there is no action call in here at all — and hands the attempted
+   *  control back to the value the server last gave us. */
+  const cancelReasonDialog = () => {
+    const d = reasonDialog;
+    setReasonDialog(null);
+    setReasonText("");
+    setReasonError(null);
+    d?.revert();
+  };
+  /** Submit. Refuses locally on an empty reason and STAYS OPEN — the thing `prompt` could not do.
+   *  The reason is cached first so `correctionReason()` inside `run` reads it synchronously, which
+   *  is what lets every existing call site keep its shape. */
+  const submitReasonDialog = () => {
+    const d = reasonDialog;
+    if (!d) return;
+    const bad = correctionReasonRefusal(reasonText);
+    if (bad) { setReasonError(bad); return; }
+    correctionReasonRef.current = correctionReasonValue(reasonText);
+    setReasonDialog(null);
+    setReasonText("");
+    setReasonError(null);
+    d.run();
+  };
   const [lines, setLines] = useState<Cost[]>(() => props.costs.map((c) => ({ ...c, amount: Number(c.amount), expected_amount: Number(c.expected_amount) })));
   // DR-B — …and now it FOLLOWS the server, which it did not before.
   //
@@ -849,7 +914,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const settle = settlement(rsegs.map((s) => ({ officeId: s.office_id, label: s.label, segmentSell: Number(s.segment_sell), isLead: s.is_lead } as CoSeg)), props.revenueUSD);
   const [sg, setSg] = useState({ officeId: "", label: "", segmentSell: "", isLead: false });
   const addSg = () => wrap(async () => { await addSegment(r.id, { officeId: sg.officeId, label: sg.label || "Segment", segmentSell: parseFloat(sg.segmentSell) || 0, isLead: sg.isLead, currency: "USD" }); setSg({ officeId: "", label: "", segmentSell: "", isLead: false }); setMsg("Co-work segment added."); });
-  const sgField = (id: string, patch: Record<string, unknown>) => wrap(() => updateSegment(id, r.id, patch, correctionReason()));
+  const sgField = (id: string, patch: Record<string, unknown>) => withCorrectionReason("this itinerary segment", () => wrap(() => updateSegment(id, r.id, patch, correctionReason())));
 
   // A-006 — the refusal is RETURNED by the action and re-thrown HERE, one frame later, on purpose.
   // A sentence thrown on the server is replaced by Next in production with a generic message plus a
@@ -1056,7 +1121,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // The echo names what the SERVER will store, not what is in the box: a blank description is saved
   // as "Cost" (costActions caps and defaults it), and an unbounded one would drag the whole page
   // down when a supplier note is pasted in.
-  const saveLine = (l: Cost) => wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true);
+  const saveLine = (l: Cost) => withCorrectionReason(`the cost line "${(l.description || "Cost").slice(0, 60)}"`, () => wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { category: l.category, description: l.description, amount: Number(l.amount) || 0, expected_amount: Number(l.expected_amount) || 0, currency: l.currency, status: l.status, cost_date: l.cost_date, variance_reason: l.variance_reason }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line saved: ${(l.description || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true));
   /* COST-EMPTY-01 — `+ Add cost line` NO LONGER WRITES ANYTHING.
    *
    * It used to be one `wrapMoney` around the add action, called with a hardcoded placeholder
@@ -1110,7 +1175,25 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   // the false half of the same problem: an operator told the row would remain, seeing it remain,
   // learns nothing about whether the delete landed. The success says what it did and, like its
   // siblings, names the safe move if the table does not show it.
-  const del = (id: string, what: string) => confirmWrapMoney(`Delete the cost line "${(what || "Cost").slice(0, 60)}"?`, async () => { const res = await deleteCostLine(id, r.id); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_DELETE);
+  /* ── COST-DIALOG-01 — THE TWO QUESTIONS THE COST SHEET ASKS IN THE PAGE ───────────────────────
+   *
+   * Neither of these is new behaviour. Both questions were already being asked; they were asked by
+   * `window.confirm` and `window.prompt`, which blocked the renderer, spoke in the browser's voice
+   * instead of KARVEN's, could be switched off entirely by the operator's own browser, and — in
+   * the prompt's case — had no way to say "that reason is empty" without throwing the answer away.
+   * See lib/reservation/costLineDialogs.ts for the full reasoning and for every sentence they say.
+   *
+   * What is deliberately UNCHANGED: the server rules. Deleting still goes through deleteCostLine
+   * and assertCanEditMoney and RLS; a correction reason is still required by the server, which
+   * refuses with CORRECTION_REASON_REQUIRED when it is missing. These dialogs are a last-chance
+   * question asked of a human, and nothing on the server relies on them having been shown. */
+  // The deleted row now disappears from the table on the refresh, but saying only "deleted" still
+  // invites a second ✕ during the beat before it does — which lands on a row that is already gone
+  // and answers with a red "not found or not permitted". `busy` covers that beat now (DR-B).
+  const runDeleteCostLine = (id: string, what: string) => wrapMoney(async () => { const res = await deleteCostLine(id, r.id); if (!res.ok) throw asRefusal(res.message); setMsg(`Cost line deleted: ${(what || "Cost").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE_DELETE);
+  /** ✕ on a cost row. It OPENS THE DIALOG and stops — no action call, no await, nothing to undo.
+   *  The write lives in `runDeleteCostLine` and only the dialog's own Delete button reaches it. */
+  const del = (id: string, what: string) => setDeleteDialog({ id, what });
   // S3e-2 — ticking "Confirmed" is a Regular-level operational fact (the hotel came back to us) and
   // it STAYS one. But a confirmed hold BINDS its release date, and the earliest binding date becomes
   // the reservation's option deadline — so the tick can MOVE a deadline that the same role is told
@@ -1774,7 +1857,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "office_id") : []; setField(i, { office_id: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "office_id") : []; setField(i, { office_id: next }); withCorrectionReason(`the cost line "${(l.description || "Cost").slice(0, 60)}"`, () => { wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { office_id: prev }); }); }, () => setField(i, { office_id: prev })); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2">
                       {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
                       <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
@@ -1860,7 +1943,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={busy || lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "variance_reason") : []; setField(i, { variance_reason: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "variance_reason") : []; setField(i, { variance_reason: next }); withCorrectionReason(`the cost line "${(l.description || "Cost").slice(0, 60)}"`, () => { wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }, () => setField(i, { variance_reason: prev })); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}
@@ -1999,7 +2082,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
                     <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
-                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => wrapMoney(async () => { const res = await updateCommission(c.id, r.id, { status: e.target.value }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => { const next = e.target.value; withCorrectionReason(`the commission "${(c.description || "Commission").slice(0, 60)}"`, () => wrapMoney(async () => { const res = await updateCommission(c.id, r.id, { status: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)); }} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="text-right"><button onClick={() => confirmWrapMoney(`Delete the commission "${(c.description || "Commission").slice(0, 60)}"?`, async () => { const res = await deleteCommission(c.id, r.id); if (!res.ok) throw asRefusal(res.message); setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
                 ))}
@@ -2270,6 +2353,64 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           canDeleteAny={props.canDeleteAny ?? false}
         />
       </div>
+
+      {/* ── COST-DIALOG-01 — the two in-page dialogs ────────────────────────────────────────────
+          Rendered LAST and fixed to the viewport, so neither can be clipped by the scrolling
+          panel that opened it. Both are deliberately plain: a bordered card, a question, the two
+          things that can happen. This is an operational money control, not a marketing surface —
+          no illustration, no colour beyond the one destructive verb, nothing to look at twice. */}
+      {deleteDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cost-line-delete-title"
+            onKeyDown={(e) => { if (e.key === "Escape") setDeleteDialog(null); }}
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
+          >
+            <h2 id="cost-line-delete-title" className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">{DELETE_COST_LINE_TITLE}</h2>
+            <p className="mt-2 text-sm text-slate-800">{deleteCostLineQuestion(deleteDialog.what)}</p>
+            <p className="mt-1 text-xs text-slate-600">{DELETE_COST_LINE_BODY}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              {/* The SAFE action holds the focus. Enter therefore keeps the line; deleting takes a
+                  deliberate Tab or a deliberate click, which is the point of asking at all. */}
+              <button type="button" autoFocus onClick={() => setDeleteDialog(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-slate-400">{DELETE_COST_LINE_CANCEL}</button>
+              <button type="button" onClick={() => { const d = deleteDialog; setDeleteDialog(null); runDeleteCostLine(d.id, d.what); }} disabled={busy || lock} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{DELETE_COST_LINE_CONFIRM}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {reasonDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cost-correction-reason-title"
+            onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }}
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-xl"
+          >
+            <h2 id="cost-correction-reason-title" className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">{CORRECTION_REASON_TITLE}</h2>
+            <p className="mt-2 text-sm text-slate-800">{correctionReasonQuestion(reasonDialog.what)}</p>
+            <p className="mt-1 text-xs text-slate-600">{CORRECTION_REASON_HINT}</p>
+            <textarea
+              autoFocus
+              rows={3}
+              value={reasonText}
+              aria-label="Reason for this correction"
+              aria-invalid={reasonError ? true : undefined}
+              onChange={(e) => { setReasonText(e.target.value); if (reasonError) setReasonError(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitReasonDialog(); } }}
+              className="mt-3 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-[#16a9c7]"
+            />
+            {reasonError && <p role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{reasonError}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={cancelReasonDialog} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-slate-400">{CORRECTION_REASON_CANCEL}</button>
+              <button type="button" onClick={submitReasonDialog} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1391ab]">{CORRECTION_REASON_SUBMIT}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
