@@ -21,7 +21,7 @@ import { draftHoldsMessage, draftHoldsSeededCount } from "@/lib/reservation/draf
 import { draftCostLinesMessage, isDraftCostLinesResult } from "@/lib/reservation/draftCostLinesResult";
 // DR-B — the cost table follows the server again. See lib/reservation/costLineSync.ts for why it
 // is a MERGE and not a plain re-seed (the freeze was also what protected unsaved typed amounts).
-import { costRowsSignature, mergeCostLines } from "@/lib/reservation/costLineSync";
+import { costRowsSignature, mergeCostLines, costRowDirtyFields } from "@/lib/reservation/costLineSync";
 import { canHoldAction, stayDatesInverted, STAY_DATES_INVERTED, STAY_DATES_INVERTED_HINT } from "@/lib/reservation/holdGuards";
 // S3e-3 — every operator-facing word for a hold (room type, status, per-hold clock, partial
 // release) lives in one pure module, so this screen and its tests read the same vocabulary.
@@ -147,6 +147,20 @@ export const UNCONFIRMED_COST_LINE =
  *  control that writes (Save on the new line), not the one that opened it. */
 export const UNCONFIRMED_COST_LINE_ADD =
   "Write down the amount you typed. The save may have completed — the cost line may already be on the reservation. Reload the page and check the Supplier cost lines table before you press Save on the new line again, or the cost is added twice.";
+
+/** COST-OFFICE-01 — SAID AFTER AN INLINE SINGLE-FIELD SAVE THAT LEFT OTHER EDITS BEHIND.
+ *
+ *  The Office and Variance-reason dropdowns save ONE field and refresh. Since COST-OFFICE-01 the
+ *  operator's unsaved description or amount on that row SURVIVES the refresh — but survival on
+ *  screen is not storage, and the operator has just been shown a success message. Without this
+ *  sentence they would reasonably read "Office saved" as "the line is saved", navigate away, and
+ *  lose the typing the merge went to the trouble of keeping.
+ *
+ *  It is appended ONLY when something else on that row really is dirty. A warning printed after
+ *  every office change is a warning operators stop reading, and then it is worth nothing on the
+ *  day it is true. */
+export const COST_LINE_OTHER_EDITS_UNSAVED =
+  "Your other changes on that line are still unsaved — press save on the row to store them.";
 
 /** DRAFT FROM QUOTATION — names its own button. It does NOT claim a retry costs money:
  *  createDefaultCostLines is idempotent and fails closed, so a second press is safe. */
@@ -1760,7 +1774,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {lines.map((l, i) => (
                   <tr key={l.id} className={`border-t border-slate-100 ${l.status === "cancelled" ? "opacity-50" : ""}`}>
                     <td className="py-1.5 pr-2"><select value={l.category} onChange={(e) => setField(i, { category: e.target.value })} className={inp + " w-28"}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></td>
-                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; setField(i, { office_id: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`); }).then((res) => { if (res === "refused") setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
+                    {coWork && <td className="pr-2"><select value={l.office_id} disabled={busy || lock} onChange={(e) => { const prev = l.office_id; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "office_id") : []; setField(i, { office_id: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { office_id: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { office_id: prev }); }); }} className={inp + " w-24 disabled:opacity-60"}>{(props.offices ?? []).map((o) => <option key={o.id} value={o.id}>{o.code || o.name}</option>)}</select></td>}
                     <td className="pr-2">
                       {linkedCost.has(l.id) && <div className="text-[10px] font-bold uppercase tracking-wide text-[#0c6f84]" title="Created by a service line — edit the sale/net in the Services panel; Finance may adjust the actual amount here.">from service line</div>}
                       <input value={l.description} onChange={(e) => setField(i, { description: e.target.value })} className={inp + " w-full"} />
@@ -1846,7 +1860,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={busy || lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
                       <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
-                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; setField(i, { variance_reason: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
+                      <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "variance_reason") : []; setField(i, { variance_reason: next }); wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
                 })}

@@ -424,8 +424,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // had chosen, so there was no object to name. The operator types the description now, and the
     // success reads it back the same way its three neighbours do.
     expect(ui).toContain('setMsg(`Cost line added: ${d.description.trim().slice(0, 60)}. ${COST_TABLE_VERIFY}`);');
-    expect(ui).toContain('setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
-    expect(ui).toContain('setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.`);');
+    // COST-OFFICE-01 — the two INLINE single-field saves still name their object, and now also
+    // say when the row is left holding other unsaved work. The suffix is conditional: printed on
+    // every save it would be a warning operators stop reading, and worth nothing on the day it is
+    // true. What this pin protects is unchanged — the success names the cost line it acted on.
+    expect(ui).toContain('setMsg(`Office saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`);');
+    expect(ui).toContain('setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`);');
     expect(ui).toContain('setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`);');
     expect(ui).toContain('setMsg("Commission added.");');
