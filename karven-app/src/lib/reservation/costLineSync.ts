@@ -51,13 +51,18 @@ const RECORD_SEP = String.fromCharCode(30);
  *  other. Field order is fixed, so the string is stable across renders. `undefined` and `null`
  *  both render as empty on purpose: a column absent from a legacy row and one explicitly null are
  *  the same fact here, and treating them as different would re-seed on every render forever. */
+/** ONE normalisation, used by the fingerprint AND by the field-level merge below.
+ *
+ *  They must not drift. If the merge decided a field had changed while the signature decided the
+ *  row had not, the screen would keep a value it had already been told to replace — or re-seed a
+ *  table it had just been told was identical. Both are silent, and both are money. */
+function fieldValue(row: Record<string, unknown>, field: string): string {
+  const v = row[field];
+  return v === null || v === undefined ? "" : String(v);
+}
+
 function rowFingerprint(row: Record<string, unknown>, fields: readonly string[]): string {
-  return fields
-    .map((f) => {
-      const v = row[f];
-      return v === null || v === undefined ? "" : String(v);
-    })
-    .join(UNIT_SEP);
+  return fields.map((f) => fieldValue(row, f)).join(UNIT_SEP);
 }
 
 /** The fields a cost row is compared on. `id` leads so the signature also encodes the row SET.
@@ -86,9 +91,25 @@ export function costRowsSignature(rows: readonly unknown[] | null | undefined): 
  *   `local` what is on screen now (`seed` plus whatever the operator has typed since)
  *   `next`  what the server is saying NOW
  *
- * A row is kept from `local` only when the server's copy of it has not moved since `seed` — that
- * is the only case in which the local copy can be trusted to be "the same row, plus my edits".
- * Every other case takes the server's row, because the server is the record.
+ * THE RULE IS PER FIELD, and COST-OFFICE-01 is why. It used to be per ROW: the local copy was
+ * kept only when the server's copy of the whole row had not moved, and any server move replaced
+ * the row entire. That honoured the doctrine above only for rows nobody had saved. The screen has
+ * two controls — the OFFICE dropdown and the VARIANCE REASON dropdown — that save ONE field
+ * inline and then refresh, so the server's copy of that row HAS moved; the operator's unsaved
+ * description and amount on the same row were thrown away with it. A green "Office saved" printed
+ * over the loss. That is a data-entry loss bug, and the doctrine already said it must not happen.
+ *
+ * So, for each compared field:
+ *   the SERVER moved it since `seed`   → the server's value. It is the record, and this is also
+ *                                        how the field the operator just saved comes back.
+ *   only the OPERATOR moved it         → their value. The server has never heard of this edit and
+ *                                        is not contradicting it.
+ *   neither moved it                   → identical either way; the server's is used.
+ *
+ * A CONFLICT — both moved the same field — resolves to the SERVER, deliberately and silently, for
+ * the same reason the old row-level rule did: keeping a local value the server has contradicted is
+ * the worse of the two failures on a money screen. This module does not surface conflicts; if that
+ * is ever wanted it is a different slice, because it needs UI, not a merge rule.
  *
  * Rows are matched by `id`, never by position: `Draft from quotation` can insert several rows at
  * once and an index-matched merge would paste one row's typed amount onto another row's line.
@@ -104,9 +125,34 @@ export function mergeCostLines<T extends { id: string }>(
     const before = seedById.get(server.id);
     const mine = localById.get(server.id);
     if (!before || !mine) return server;                    // new to this screen — nothing to keep
-    const unchanged =
-      rowFingerprint(before as Record<string, unknown>, COST_COMPARE_FIELDS) ===
-      rowFingerprint(server as Record<string, unknown>, COST_COMPARE_FIELDS);
-    return unchanged ? mine : server;                       // server moved ⇒ the server wins
+    const b = before as Record<string, unknown>;
+    const s = server as Record<string, unknown>;
+    const m = mine as Record<string, unknown>;
+    let kept: Record<string, unknown> | null = null;
+    for (const field of COST_COMPARE_FIELDS) {
+      if (field === "id") continue;                         // identity, never an edit
+      if (fieldValue(b, field) !== fieldValue(s, field)) continue;   // the server moved it: it wins
+      if (fieldValue(b, field) === fieldValue(m, field)) continue;   // nobody moved it
+      kept ??= { ...s };                                    // …only now is a copy worth making
+      kept[field] = m[field];                               // the operator's unsaved edit survives
+    }
+    return kept === null ? server : (kept as T);            // untouched rows keep their identity
   });
+}
+
+/** Which compared fields the operator has changed on this row since the server last spoke.
+ *
+ *  The screen uses it to answer a question the merge cannot: after an inline single-field save,
+ *  does this row STILL hold unsaved work? Without that, the operator reads "Office saved", quite
+ *  reasonably concludes the row is saved, navigates away, and loses the typing the merge just went
+ *  to the trouble of keeping — the same loss through a politer door.
+ *
+ *  `id` is excluded because it is identity, and the comparison is `fieldValue`'s, so null, empty
+ *  and absent are one fact here exactly as they are everywhere else in this module. */
+export function costRowDirtyFields<T extends { id: string }>(seedRow: T, localRow: T): string[] {
+  const a = seedRow as Record<string, unknown>;
+  const b = localRow as Record<string, unknown>;
+  return COST_COMPARE_FIELDS.filter(
+    (field) => field !== "id" && fieldValue(a, field) !== fieldValue(b, field),
+  );
 }
