@@ -75,6 +75,36 @@ const bodyFrom = (src: string, opener: string): string => {
   }
   return src.slice(at);
 };
+/** COST-ESC-01 — every backdrop's OPENING TAG, whole, `<div` to the `>` that closes it.
+ *
+ *  It exists because two pins in §5 used to freeze attribute ORDER — one matched
+ *  `<div role="presentation" onKeyDown={…}` as a single literal, the other split on
+ *  `<div role="presentation" onKeyDown=` and then read 220 characters as a guess at where a tag
+ *  ends. Neither was ever the claim; both died the moment `tabIndex` and `onMouseDown` were added
+ *  to the same element. A tag read whole can be asked what it CONTAINS, which is what the claims
+ *  were always about, and it cannot be broken again by adding an attribute.
+ *
+ *  A naive `/<div role="presentation"[\s\S]*?>/` would stop at the first `>` — which is the one in
+ *  `(e) =>`, inside a handler. So depth is tracked the way `bodyFrom` above tracks it, and the tag
+ *  ends at the first `>` seen at depth zero, outside any string. */
+const backdropTags = (src: string): string[] => {
+  const OPEN = '<div role="presentation"';
+  const out: string[] = [];
+  let at = src.indexOf(OPEN);
+  while (at >= 0) {
+    let depth = 0, quote = "";
+    for (let i = at; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) { if (ch === "\\") i++; else if (ch === quote) quote = ""; continue; }
+      if (ch === '"' || ch === "'" || ch === "`") { quote = ch; continue; }
+      if (ch === "{") { depth++; continue; }
+      if (ch === "}") { depth--; continue; }
+      if (ch === ">" && depth === 0) { out.push(src.slice(at, i + 1)); break; }
+    }
+    at = src.indexOf(OPEN, at + OPEN.length);
+  }
+  return out;
+};
 
 /* ═══════════ §1 — THE WORDS, AND THE ONE RULE, EXECUTED ═══════════ */
 
@@ -360,18 +390,41 @@ describe("COST-DIALOG-01 §5 — both dialogs are operable without a mouse", () 
   });
 
   it("Escape closes each one without writing, and it lives on the BACKDROP", () => {
-    // ADDENDUM MINOR-3 — on the backdrop, not the card. Clicking the dark area moves focus to the
-    // backdrop; a handler that lived only on the card would stop hearing Escape from then on.
-    expect(ui).toContain('<div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }}');
-    expect(ui).toContain('<div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }}');
-    expect(count(ui, 'role="presentation"'), "both backdrops carry it").toBe(2);
+    // ADDENDUM MINOR-3 — on the backdrop, not the card. A handler that lived only on the card
+    // stops hearing Escape the moment focus leaves the card.
+    //
+    // COST-ESC-01 — RESTATED. This pin was one frozen literal:
+    //   '<div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }}'
+    // which asserted the claim — "the backdrop closes on Escape" — and, by accident, also asserted
+    // that onKeyDown is the first attribute after role and the last thing in that handler. Adding
+    // `tabIndex` and `onMouseDown` to that element, which is the entire point of this slice, broke
+    // the literal without weakening the claim by one letter. So the claim is restated as what it
+    // always meant: for each dialog, ONE `role="presentation"` element, carrying an Escape handler
+    // that calls that dialog's closer. Ordering is asserted nowhere, because it was never the point.
+    const backdrops = backdropTags(ui);
+    expect(backdrops.length, "non-vacuity: two backdrops located").toBe(2);
+    expect(count(ui, 'role="presentation"'), "…and no third one appeared").toBe(2);
+    expect(backdrops.filter((b) => b.includes('if (e.key === "Escape") closeDeleteDialog();')).length,
+      "exactly one backdrop closes the DELETE dialog on Escape").toBe(1);
+    expect(backdrops.filter((b) => b.includes('if (e.key === "Escape") cancelReasonDialog();')).length,
+      "exactly one backdrop cancels the REASON dialog on Escape").toBe(1);
+    for (const b of backdrops)
+      expect(b, "Escape is handled on the backdrop element itself, not on the card").toContain("onKeyDown=");
   });
 
   it("the backdrop does NOT dismiss on click — a stray click must not cancel a money dialog", () => {
-    const backdrops = ui.split('<div role="presentation" onKeyDown=');
-    expect(backdrops.length - 1, "non-vacuity: two backdrops located").toBe(2);
-    for (const b of backdrops.slice(1))
-      expect(b.slice(0, 220), "no onClick on a backdrop").not.toContain("onClick");
+    // COST-ESC-01 — RESTATED. This pin used to `split` on the literal
+    //   '<div role="presentation" onKeyDown='
+    // and read the first 220 characters of each piece — a guess at where an opening tag ends. Both
+    // halves of the guess died when `tabIndex` and `onMouseDown` pushed onKeyDown along and made
+    // the tag longer. The claim is unchanged and now measured exactly, against the whole tag; and
+    // it is STRONGER than before, because a backdrop can be made to dismiss by four spellings and
+    // the old form only forbade one of them.
+    const backdrops = backdropTags(ui);
+    expect(backdrops.length, "non-vacuity: two backdrops located").toBe(2);
+    for (const b of backdrops)
+      for (const forbidden of ["onClick", "onDoubleClick", "onMouseUp", "onPointerUp"])
+        expect(b, `a backdrop must not dismiss on ${forbidden}`).not.toContain(forbidden);
   });
 
   it("focus enters the dialog, and the safe action holds it on the destructive one", () => {
@@ -590,6 +643,108 @@ describe("COST-DIALOG-01 §7 — no migration, no schema, no policy, no grant", 
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     expect(migrations.length, "the count production reports").toBe(82);
     expect(migrations.some((f) => f.startsWith("0083")), "no new migration").toBe(false);
+  });
+});
+
+/* ═══════════ §9 — COST-ESC-01: ESCAPE SURVIVES A BACKDROP CLICK ═══════════
+ *
+ * PR #183 shipped Escape on the backdrop and its own comment claimed that clicking the dark area
+ * "moves focus to the backdrop". It did not. A bare `<div role="presentation">` is not focusable,
+ * so the click left `document.activeElement` on `<body>` — one level ABOVE the handler — and a
+ * keydown on `<body>` does not travel down into a subtree it is not inside. The #183 production
+ * smoke reproduced it exactly and recorded `Escape->BODY` with the dialog still open: a money
+ * dialog that no key could dismiss, exitable only by finding one of its two buttons with a mouse.
+ *
+ * The fix is two attributes on the element that already carries the handler. Nothing about what
+ * either dialog DOES changes: same closers, same messages, same revert rules, same server actions.
+ *
+ * These are SOURCE pins, and this file says so out loud rather than implying more than it has.
+ * `vitest.config.ts` runs `environment: "node"` and `ReservationDetailClient.tsx` is a "use client"
+ * component with hooks and sixteen server-action imports, so there is no harness in this repo that
+ * can render it and press a key. Proving this at runtime would take a jsdom harness, and a jsdom
+ * harness is a config change, which this slice forbids. What closed the loop instead is the live
+ * production smoke recorded in the PR body.                                                     */
+
+describe("COST-ESC-01 §9 — a click on the dark area no longer strands the operator", () => {
+  it("the backdrop is a focus HOST — programmatic only, adding no tab stop", () => {
+    const backdrops = backdropTags(ui);
+    expect(backdrops.length, "non-vacuity: two backdrops located").toBe(2);
+    for (const b of backdrops) {
+      expect(b, "a backdrop that cannot hold focus cannot hear Escape after it is clicked")
+        .toContain("tabIndex={-1}");
+      expect(b, "…at -1 and never 0: the dark area of a modal is not a place Tab may stop")
+        .not.toMatch(/tabIndex=\{\s*\d/);
+    }
+    expect(ui, "the same -1 convention the fallback anchor already uses, unchanged")
+      .toContain('<h2 id="supplier-cost-lines-heading" tabIndex={-1}');
+  });
+
+  it("mousedown on the dark area moves focus THERE, and does nothing else", () => {
+    const backdrops = backdropTags(ui);
+    expect(backdrops.length, "non-vacuity: two backdrops located").toBe(2);
+    for (const b of backdrops)
+      // The guard is the whole safety of it. Without `e.target === e.currentTarget` a press
+      // anywhere INSIDE the card would rip focus off the control that was pressed.
+      expect(b, "focus is placed deterministically instead of trusting each browser's mousedown")
+        .toContain("onMouseDown={(e) => { if (e.target === e.currentTarget) e.currentTarget.focus(); }}");
+  });
+
+  it("Escape reaches the closer FROM THE BACKDROP — the #183 live-smoke failure, closed", () => {
+    const del = backdropTags(ui).find((b) => b.includes("closeDeleteDialog"));
+    const rsn = backdropTags(ui).find((b) => b.includes("cancelReasonDialog"));
+    expect(del, "non-vacuity: the delete backdrop located").toBeTruthy();
+    expect(rsn, "non-vacuity: the reason backdrop located").toBeTruthy();
+    expect(del ?? "", "the element focus lands on is the element the handler is on")
+      .toContain('onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog();');
+    expect(rsn ?? "", "…and the same for the correction reason")
+      .toContain('onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog();');
+    for (const b of [del ?? "", rsn ?? ""])
+      expect(b, "the focus host and the key handler must be ONE element, or the fix is theatre")
+        .toMatch(/tabIndex=\{-1\}[\s\S]*onKeyDown=/);
+  });
+
+  it("Escape from the backdrop WRITES NOTHING — it reaches the same two closers, not a new path", () => {
+    for (const b of backdropTags(ui)) {
+      const kd = b.slice(b.indexOf("onKeyDown="));
+      expect(kd.length, "non-vacuity: a key handler is present").toBeGreaterThan(30);
+      for (const forbidden of ["deleteCostLine", "updateCostLine", "addCostLine", "wrapMoney", "await", "run("])
+        expect(kd, `the backdrop's key handler must not ${forbidden}`).not.toContain(forbidden);
+    }
+    expect(bodyFrom(ui, "const closeDeleteDialog = () =>"), "closing is state and focus, nothing else")
+      .toContain("setDeleteDialog(null); restoreOpenerFocus();");
+    expect(bodyFrom(ui, "const cancelReasonDialog = () => {"), "cancel still contains no run at all")
+      .not.toMatch(/run/i);
+  });
+
+  it("a Tab that starts ON the backdrop is trapped too, and only then", () => {
+    for (const b of backdropTags(ui))
+      expect(b, "the backdrop delegates to the SAME trap, guarded so it fires only for its own key")
+        .toContain("else if (e.target === e.currentTarget) trapDialogTab(e);");
+    expect(count(ui, "onKeyDown={trapDialogTab}"), "and the two dialog CARDS keep their own trap, untouched").toBe(2);
+    const trap = bodyFrom(ui, "const trapDialogTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {");
+    expect(trap.length, "non-vacuity: the trap is located").toBeGreaterThan(300);
+    expect(trap, "focus parked on the root counts as OUTSIDE the ring, or Shift+Tab walks out of it")
+      .toContain("active === root");
+    expect(trap, "…without losing the case it already handled").toContain("!root.contains(active)");
+  });
+
+  it("the two exact-literal pins this fix broke were RESTATED, not deleted", () => {
+    const selfRaw = raw("app", "reservations", "costLineNativeDialogsCostDialog01.test.ts");
+    // COMMENT-STRIPPED, for the reason stated at the top of this file: both restatements above
+    // QUOTE the dead literal in order to explain what was wrong with it, and a raw search would
+    // find the epitaph and report it as the corpse. And the needles are assembled at runtime from
+    // two halves, because a needle written whole would be found in the very line looking for it.
+    const selfCode = strip(selfRaw);
+    expect(selfCode.length, "non-vacuity: stripping did not empty the file")
+      .toBeGreaterThan(selfRaw.length / 3);
+    expect(selfCode, "non-vacuity: the replacement extractor survives stripping")
+      .toContain("const backdropTags = (src: string): string[]");
+    expect(selfCode, "the frozen-attribute-order Escape literal is gone from the assertions")
+      .not.toContain('presentation" onKeyDown=' + '{(e) => { if (e.key === "Escape")');
+    expect(selfCode, "…and so is the 220-character slice that guessed where an opening tag ends")
+      .not.toContain("slice(0, " + "220)");
+    expect(count(selfRaw, "COST-ESC-01 — RESTATED"), "both restatements carry their reason — the third hit is this line")
+      .toBe(3);
   });
 });
 
