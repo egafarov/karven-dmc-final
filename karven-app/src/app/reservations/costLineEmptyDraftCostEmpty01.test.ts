@@ -606,10 +606,25 @@ describe("COST-EMPTY-01 §8 — no migration, no schema, no policy", () => {
    reader would have to take the assertion's word for what it is testing. */
 
 const cp = (...points: number[]): string => String.fromCodePoint(...points);
+const hex = (c: number): string => c.toString(16).toUpperCase().padStart(4, "0");
 const ZWSP = cp(0x200b);   // ZERO WIDTH SPACE
 const ZWNJ = cp(0x200c);   // ZERO WIDTH NON-JOINER
 const ZWJ = cp(0x200d);    // ZERO WIDTH JOINER
 const WJ = cp(0x2060);     // WORD JOINER
+
+/** COST-CTRL-01 — the class the module declares, written out here so a test can check the SHIPPED
+ *  rule against it by running the rule rather than by reading its source. Kept in code-point
+ *  order; U+2065 is absent because it is unassigned. */
+const DECLARED_INVISIBLE = [
+  0x00ad,                                          // SOFT HYPHEN
+  0x061c,                                          // ARABIC LETTER MARK
+  0x180e,                                          // MONGOLIAN VOWEL SEPARATOR
+  0x200b, 0x200c, 0x200d, 0x200e, 0x200f,          // ZWSP, ZWNJ, ZWJ, LRM, RLM
+  0x202a, 0x202b, 0x202c, 0x202d, 0x202e,          // LRE, RLE, PDF, LRO, RLO
+  0x2060, 0x2061, 0x2062, 0x2063, 0x2064,          // WJ + invisible math operators
+  0x2066, 0x2067, 0x2068, 0x2069,                  // LRI, RLI, FSI, PDI
+  0xfeff,                                          // ZERO WIDTH NO-BREAK SPACE
+];
 
 describe("COST-ZWSP-01 §9 — a description of only invisible characters is blank", () => {
   it("EXECUTED: each of the four characters the Revisor named, alone, is refused", () => {
@@ -702,14 +717,34 @@ describe("COST-ZWSP-01 §9 — a description of only invisible characters is bla
       .toBe(COST_LINE_NEEDS_DESCRIPTION);
   });
 
-  it("the class is stated, and every character the brief named is inside it", () => {
-    const cls = outcome.slice(outcome.indexOf("const INVISIBLE_DESCRIPTION"));
-    const line = cls.slice(0, cls.indexOf("\n")).toUpperCase();
-    for (const named of ["200B", "200F", "2060", "2064", "061C", "180E", "FEFF"])
-      expect(line, `U+${named} appears in the class`).toContain(named);
-    // U+200C and U+200D are covered by the 200B–200F range rather than named one by one, which
-    // the executed tests above prove is not a gap.
-    expect(line, "the ranges are ranges, not four separate literals").toContain("\\U200B-\\U200F");
+  it("EXECUTED: the covered set is DERIVED from the shipped rule, over the whole BMP", () => {
+    // COST-CTRL-01 replaced a source pin with this one. The old version read the class's own text
+    // and asserted substrings of it — a pin on SYNTAX, which said nothing about whether those
+    // characters are actually treated as blank, and which broke the moment the declaration wrapped
+    // onto a second line. This runs the rule over every code point in the Basic Multilingual Plane
+    // and reads the answer back, so it cannot be satisfied by a comment, a formatting change, or a
+    // regex that merely looks right.
+    const blank: number[] = [];
+    for (let c = 0; c <= 0xffff; c++)
+      if (costLineShapeRefusal(cp(c), "1") === COST_LINE_NEEDS_DESCRIPTION) blank.push(c);
+    // A code point counts as blank for one of exactly two reasons: `.trim()` already owned it as
+    // ECMAScript WhiteSpace, or this class strips it. Subtract the first and what is left must be
+    // the declared class EXACTLY — no member missing, and nothing extra sneaking in.
+    const isWhitespace = (c: number) => /\s/.test(cp(c));
+    const strippedByUs = blank.filter((c) => !isWhitespace(c));
+    const expected = DECLARED_INVISIBLE.filter((c) => !isWhitespace(c));
+    expect(strippedByUs.map(hex), "the rule covers exactly what it declares").toEqual(expected.map(hex));
+    expect(expected.length, "non-vacuity: the class is not empty").toBeGreaterThan(18);
+    // …and every declared member is blank, including the ones `.trim()` was already removing.
+    for (const c of DECLARED_INVISIBLE)
+      expect(costLineShapeRefusal(cp(c), "1"), `U+${hex(c)} is blank`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    // U+FEFF is the one member that is ALSO WhiteSpace, which is why it is filtered out above and
+    // why the comment in the module calls it belt-and-braces rather than a fix.
+    expect(isWhitespace(0xfeff), "U+FEFF is trimmed anyway").toBe(true);
+    expect(isWhitespace(0x200b), "…and U+200B is not, which is the whole slice").toBe(false);
+    // U+2065 sits between the two spans and is unassigned — there is no character to cover.
+    expect(DECLARED_INVISIBLE.includes(0x2065), "U+2065 is deliberately absent").toBe(false);
+    expect(costLineShapeRefusal(cp(0x2065), "1"), "…and it is not treated as blank").toBeNull();
   });
 
   it("THE BOUNDARY, stated rather than implied: blank-LOOKING letters are still not blank", () => {
@@ -755,5 +790,153 @@ describe("COST-ZWSP-01 §9 — a description of only invisible characters is bla
     const update = declSlice(actions, "export async function updateCostLine(");
     expect(update, "the existing-row path is a follow-up, not this slice").not.toContain("checkCostLineShape");
     expect(update, "…and it does not call the rule directly either").not.toContain("costLineShapeRefusal");
+  });
+});
+
+/* ═══════════ §10 — COST-CTRL-01: THE REST OF THE INVISIBLE FAMILY ═══════════
+   PR #180 Revisor, MINOR (non-blocking). The class covered the bidi MARKS but stopped there. The
+   marks are three characters out of a family: the EMBEDDING controls, the OVERRIDE controls, the
+   ISOLATE controls and the POPs that close them all draw nothing either, and neither does SOFT
+   HYPHEN standing on its own. A description made only of those still passed.
+
+   They are not exotic. LRE/RLE/PDF and LRI/RLI/PDI come in PAIRS in real bidirectional text, so
+   the realistic paste is not a lone control — it is `RLE` + `PDF`, a two-character description
+   with nothing in it. Both pairs are executed below. */
+
+describe("COST-CTRL-01 §10 — embeddings, overrides, isolates and the soft hyphen", () => {
+  const NAMED: [string, number][] = [
+    ["U+00AD SOFT HYPHEN", 0x00ad],
+    ["U+202A LEFT-TO-RIGHT EMBEDDING", 0x202a],
+    ["U+202B RIGHT-TO-LEFT EMBEDDING", 0x202b],
+    ["U+202C POP DIRECTIONAL FORMATTING", 0x202c],
+    ["U+202D LEFT-TO-RIGHT OVERRIDE", 0x202d],
+    ["U+202E RIGHT-TO-LEFT OVERRIDE", 0x202e],
+    ["U+2066 LEFT-TO-RIGHT ISOLATE", 0x2066],
+    ["U+2067 RIGHT-TO-LEFT ISOLATE", 0x2067],
+    ["U+2068 FIRST STRONG ISOLATE", 0x2068],
+    ["U+2069 POP DIRECTIONAL ISOLATE", 0x2069],
+  ];
+
+  it("EXECUTED: every newly covered character, alone, is refused", () => {
+    for (const [name, c] of NAMED)
+      expect(costLineShapeRefusal(cp(c), "100"), `${name} alone`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    // …and `.trim()` leaves every one of them standing, so the gap is reproduced before it closes.
+    for (const [name, c] of NAMED)
+      expect(cp(c).trim().length, `${name}: trim() alone does not remove it`).toBe(1);
+  });
+
+  it("EXECUTED: repeated, and in the pairs real bidirectional text produces", () => {
+    for (const [name, c] of NAMED)
+      expect(costLineShapeRefusal(cp(c).repeat(3), "100"), `${name} x3`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    // The realistic paste. A directional run that was opened and closed, with its contents lost
+    // somewhere between the source document and the description box.
+    for (const [what, value] of [
+      ["RLE + PDF", cp(0x202b) + cp(0x202c)],
+      ["LRE + PDF", cp(0x202a) + cp(0x202c)],
+      ["RLO + PDF", cp(0x202e) + cp(0x202c)],
+      ["RLI + PDI", cp(0x2067) + cp(0x2069)],
+      ["LRI + PDI", cp(0x2066) + cp(0x2069)],
+      ["FSI + PDI", cp(0x2068) + cp(0x2069)],
+      ["nested isolates, all popped", cp(0x2067) + cp(0x2066) + cp(0x2069) + cp(0x2069)],
+      ["an embedding wrapping a mark", cp(0x202b) + cp(0x200f) + cp(0x202c)],
+      ["soft hyphens between them", cp(0x00ad) + cp(0x202b) + cp(0x00ad) + cp(0x202c)],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(value, "100"), what).toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("EXECUTED: mixed with ordinary whitespace, and mixed with the PR #180 class", () => {
+    for (const [what, value] of [
+      ["spaces around an isolate pair", ` ${cp(0x2067)} ${cp(0x2069)} `],
+      ["tabs and newlines around an embedding", `\t${cp(0x202b)}\n ${cp(0x202c)}\r\n`],
+      ["a non-breaking space between overrides", `${cp(0x202d)}${cp(0x00a0)}${cp(0x202c)}`],
+      ["soft hyphen and a plain space", ` ${cp(0x00ad)} `],
+      ["the old class and the new one together", ZWSP + cp(0x202b) + WJ + cp(0x2069)],
+      ["everything at once", `${cp(0x00ad)} ${ZWNJ}\t${cp(0x202e)}${cp(0x2068)} ${ZWJ}`],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(value, "100"), what).toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("EXECUTED: PR #180's coverage is intact, and real text still passes", () => {
+    // The regression half. Widening a character class is exactly the kind of edit that silently
+    // drops a member of the old one.
+    for (const [name, ch] of [["U+200B", ZWSP], ["U+200C", ZWNJ], ["U+200D", ZWJ],
+      ["U+2060", WJ], ["U+200E", cp(0x200e)], ["U+200F", cp(0x200f)],
+      ["U+061C", cp(0x061c)], ["U+180E", cp(0x180e)], ["U+FEFF", cp(0xfeff)],
+      ["U+2061", cp(0x2061)], ["U+2064", cp(0x2064)]] as [string, string][])
+      expect(costLineShapeRefusal(ch, "100"), `${name} still refused`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    // And nothing readable was caught in the widening.
+    for (const [what, value] of [
+      ["plain", "Kempinski Baku — 3 nights"],
+      ["an embedding wrapping REAL text", cp(0x202b) + "دليل باكو" + cp(0x202c)],
+      ["an isolate wrapping REAL text", cp(0x2067) + "فندق" + cp(0x2069)],
+      ["a soft hyphen inside a long word", "Sup" + cp(0x00ad) + "plementary transfer"],
+      ["Azerbaijani", "Şəki bələdçisi"],
+      ["a single visible character", "X"],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(value, "100"), what).toBeNull();
+  });
+
+  it("the visible-blank family is STILL out of scope, and still passes", () => {
+    // Restated at the new boundary. Widening the format-control class must not quietly drag these
+    // in: they are letters and symbols, they occupy space, and refusing them is a different
+    // judgement with a real false-positive risk.
+    for (const [name, c] of [
+      ["U+3164 HANGUL FILLER", 0x3164],
+      ["U+115F HANGUL CHOSEONG FILLER", 0x115f],
+      ["U+1160 HANGUL JUNGSEONG FILLER", 0x1160],
+      ["U+2800 BRAILLE PATTERN BLANK", 0x2800],
+    ] as [string, number][])
+      expect(costLineShapeRefusal(cp(c), "100"), `${name} is out of scope`).toBeNull();
+    // …as are the other no-glyph families the module names as excluded, so the reader cannot
+    // infer a boundary the code does not have.
+    for (const [name, c] of [
+      ["U+034F COMBINING GRAPHEME JOINER", 0x034f],
+      ["U+FE0F VARIATION SELECTOR-16", 0xfe0f],
+      ["U+FE00 VARIATION SELECTOR-1", 0xfe00],
+    ] as [string, number][])
+      expect(costLineShapeRefusal(cp(c), "100"), `${name} is named as excluded`).toBeNull();
+    // The module says so IN WORDS, and the words are checked against the behaviour above. This
+    // one reads the RAW file on purpose: `outcome` is comment-stripped, because everywhere else in
+    // this file a claim about shipped CODE must not be satisfiable by prose about it. Here the
+    // prose IS the subject — an excluded character that nobody wrote down is an edge the next
+    // reader has to rediscover.
+    const prose = raw(...OUTCOME);
+    for (const said of ["U+3164", "U+2800", "U+034F", "VARIATION SELECTOR", "TAG characters"])
+      expect(prose, `the boundary paragraph names ${said}`).toContain(said);
+    expect(prose, "…and says plainly what the class is NOT")
+      .toContain('NOT "every character that draws nothing"');
+    expect(prose, "…and names the unassigned gap between the two spans").toContain("U+2065");
+  });
+
+  it("everything #179 and #180 established is unchanged", () => {
+    // Zero amount with a visible description: still legal.
+    expect(costLineShapeRefusal("Dinner — supplier to invoice", 0)).toBeNull();
+    expect(costLineShapeRefusal("Dinner — supplier to invoice", "")).toBeNull();
+    for (const bad of [-1, "abc", NaN, Infinity])
+      expect(costLineShapeRefusal("Guide", bad), `amount ${String(bad)}`).toBe(COST_LINE_AMOUNT_INVALID);
+    // Strip-before-trim: still the shipped order, and still load-bearing.
+    expect(outcome).toContain('String(value ?? "").replace(INVISIBLE_DESCRIPTION, "").trim()');
+    expect(costLineShapeRefusal(`${cp(0x202b)} ${cp(0x202c)}`, "100"),
+      "whitespace hiding between two controls").toBe(COST_LINE_NEEDS_DESCRIPTION);
+    // The class is still global — without /g only the first character would be stripped, and a
+    // two-character pair would survive as content.
+    expect(outcome, "the class is global").toMatch(/\]\/g;/);
+    // Still one rule, still both callers, still not on the edit path.
+    expect(actions).toContain("const message = costLineShapeRefusal(input.description, input.amount);");
+    expect(declSlice(actions, "export async function updateCostLine("),
+      "existing-row edits remain a follow-up").not.toContain("costLineShapeRefusal");
+    // Still decides blankness only; the operator's own string is what gets saved.
+    expect(ui).toContain("const res = await addCostLine(r.id, { description: d.description.trim(),");
+  });
+
+  it("EXECUTED: an override-only draft is refused in RED and never reaches the database", () => {
+    const p = newPanel();
+    pressAdd(p);
+    type(p, { description: cp(0x202e) + cp(0x202c), amount: "1200" });
+    pressSave(p, ACCEPT);
+    expect(p.inserts, "no request was made").toEqual([]);
+    expect(p.tone, "authored and decided, therefore red").toBe("err");
+    expect(p.text).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    expect(p.draft, "the row stays open so it can be fixed").not.toBeNull();
   });
 });
