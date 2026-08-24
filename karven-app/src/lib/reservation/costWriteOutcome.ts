@@ -102,7 +102,7 @@ export const COST_LINE_NEEDS_DESCRIPTION =
 export const COST_LINE_AMOUNT_INVALID =
   "The amount must be a number, and it cannot be negative. Type the supplier's cost — leave it at 0 if you do not know it yet — and press Save.";
 
-/** COST-ZWSP-01 — the characters that occupy no space on a cost sheet and survive `.trim()`.
+/** COST-CTRL-01 — the characters that occupy no space on a cost sheet and survive `.trim()`.
  *
  *  `.trim()` already removes everything Unicode calls WhiteSpace, which is more than it looks:
  *  U+00A0 NBSP, the U+2000–U+200A quad/em/thin spaces, U+3000 IDEOGRAPHIC SPACE and U+FEFF are all
@@ -115,23 +115,59 @@ export const COST_LINE_AMOUNT_INVALID =
  *      U+200D  ZERO WIDTH JOINER
  *      U+2060  WORD JOINER
  *
- *  This class deliberately covers a little more than those four, and the reason is a KARVEN one:
- *      U+200E  LEFT-TO-RIGHT MARK        ─┐ bidi marks. They arrive in pasted text from Arabic
- *      U+200F  RIGHT-TO-LEFT MARK        ─┤ and Hebrew sources as a matter of course, they draw
- *      U+061C  ARABIC LETTER MARK        ─┘ nothing, and a description of only these reads blank.
+ *  PR #180 added the bidi MARKS, and the Revisor's follow-up found the gap that left: the marks
+ *  are three characters out of a family, and the rest of the family — the EMBEDDING, OVERRIDE and
+ *  ISOLATE controls — draw nothing either. A description of only those still passed. COST-CTRL-01
+ *  closes the family, and the class is now stated in full.
+ *
+ *  WHAT IS STRIPPED, all of it Cf (FORMAT) except where noted, none of it drawing a glyph:
+ *      U+00AD  SOFT HYPHEN                 renders only at a line break the layout chooses; on its
+ *                                          own it is nothing at all
+ *      U+061C  ARABIC LETTER MARK        ─┐
+ *      U+200E  LEFT-TO-RIGHT MARK        ─┤ the bidi MARKS (PR #180). They arrive in text pasted
+ *      U+200F  RIGHT-TO-LEFT MARK        ─┘ from Arabic and Hebrew sources as a matter of course
+ *      U+200B  ZERO WIDTH SPACE          ─┐
+ *      U+200C  ZERO WIDTH NON-JOINER     ─┤ the four the Revisor named on PR #179
+ *      U+200D  ZERO WIDTH JOINER         ─┤
+ *      U+2060  WORD JOINER               ─┘
+ *      U+202A  LEFT-TO-RIGHT EMBEDDING   ─┐
+ *      U+202B  RIGHT-TO-LEFT EMBEDDING   ─┤ the bidi EMBEDDING and OVERRIDE controls, and the POP
+ *      U+202C  POP DIRECTIONAL FORMATTING─┤ that closes them. They come in pairs in real text and
+ *      U+202D  LEFT-TO-RIGHT OVERRIDE    ─┤ a pair on its own — RLE followed by PDF — is a
+ *      U+202E  RIGHT-TO-LEFT OVERRIDE    ─┘ two-character description with nothing in it
+ *      U+2066  LEFT-TO-RIGHT ISOLATE     ─┐
+ *      U+2067  RIGHT-TO-LEFT ISOLATE     ─┤ the ISOLATE controls, the modern replacement for the
+ *      U+2068  FIRST STRONG ISOLATE      ─┤ embeddings, and their POP. Same pairing, same result
+ *      U+2069  POP DIRECTIONAL ISOLATE   ─┘
  *      U+2061–U+2064                       invisible math operators — no glyph, ever
  *      U+180E  MONGOLIAN VOWEL SEPARATOR   reclassified Cf in Unicode 6.3, so no longer trimmed
  *      U+FEFF  ZERO WIDTH NO-BREAK SPACE   already trimmed today; named so a future engine or
  *                                          polyfill that stops trimming it cannot reopen the hole
  *
- *  Widening it costs nothing and risks nothing: every character listed renders as no glyph, so a
- *  description made only of them is unreadable BY CONSTRUCTION. There is no legitimate description
- *  this class can turn from valid into blank. What it does NOT attempt is the far larger family of
- *  characters that render as blank SPACE rather than nothing — U+3164 HANGUL FILLER, U+115F/U+1160
- *  Hangul choseong/jungseong fillers, U+2800 BRAILLE PATTERN BLANK. Those are letters and symbols,
- *  not format characters; treating them as blank is a different judgement with a real false-positive
- *  risk, and it is not this slice. */
-const INVISIBLE_DESCRIPTION = /[\u061C\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+ *  U+2065 sits inside the 2060..2069 span and is deliberately NOT in the class: it is unassigned,
+ *  so there is no character to have an opinion about. That is why the class is written as two
+ *  spans rather than one.
+ *
+ *  WHAT IS DELIBERATELY NOT STRIPPED, so no reader infers a boundary this does not have. This is
+ *  NOT "every character that draws nothing" — it is the format controls, and nothing else:
+ *      · the VISIBLE-BLANK family, which are letters and symbols rather than format characters:
+ *        U+3164 HANGUL FILLER, U+115F/U+1160 Hangul choseong/jungseong fillers, U+2800 BRAILLE
+ *        PATTERN BLANK. Refusing them is a different judgement with a real false-positive risk;
+ *      · U+034F COMBINING GRAPHEME JOINER and the other invisible COMBINING marks (Mn), which
+ *        attach to a base character and are not free-standing text;
+ *      · the VARIATION SELECTORS U+FE00–U+FE0F and U+E0100–U+E01EF, which modify a preceding
+ *        glyph rather than standing alone;
+ *      · the TAG characters U+E0000–U+E007F, deprecated and vanishingly unlikely in a paste;
+ *      · U+2028 LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR, which `.trim()` already removes as
+ *        WhiteSpace and which therefore never reach this class.
+ *
+ *  Every character IN the class renders as no glyph, so a description made only of them is
+ *  unreadable BY CONSTRUCTION and there is none this can turn from valid into blank. Every
+ *  character listed as OUT is named so the next reader knows the edge was seen and decided, not
+ *  missed. The executed enumeration in the test file derives the covered set from the shipped
+ *  rule itself, so this comment cannot drift away from the code beneath it. */
+const INVISIBLE_DESCRIPTION =
+  /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
 /** What an operator would actually be able to read. Used to DECIDE blankness and nowhere else. */
 const visibleText = (value: unknown): string =>
