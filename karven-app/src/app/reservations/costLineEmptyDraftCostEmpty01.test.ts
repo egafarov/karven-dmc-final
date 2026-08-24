@@ -438,7 +438,9 @@ describe("COST-EMPTY-01 §5 — saved rows keep the behaviour they had", () => {
   it("a saved row still edits and saves the way it always did", () => {
     expect(ui, "the row editor still writes through updateCostLine")
       .toContain("const res = await updateCostLine(l.id, r.id, { category: l.category, description: l.description,");
-    expect(ui, "…with its own amber sentence, not the add one").toContain("}, UNCONFIRMED_COST_LINE, true);");
+    // COST-DIALOG-01 — one level deeper inside `withCorrectionReason`'s `run` closure, hence the
+    // extra paren. The amber sentence it carries is the point, and that is unchanged.
+    expect(ui, "…with its own amber sentence, not the add one").toContain("}, UNCONFIRMED_COST_LINE, true));");
     const saveLine = bodyFrom(ui, "const saveLine = (l: Cost) =>");
     expect(saveLine.length, "non-vacuity: located").toBeGreaterThan(200);
     for (const forbidden of ["costDraft", "setCostDraft", "addCostLine"])
@@ -465,8 +467,15 @@ describe("COST-EMPTY-01 §5 — saved rows keep the behaviour they had", () => {
     expect(actions.split("checkCostLineShape(input)").length - 1, "one call, in addCostLine").toBe(1);
   });
 
-  it("the delete path and its confirm dialog are unchanged", () => {
-    expect(ui).toContain("const del = (id: string, what: string) => confirmWrapMoney(");
+  it("the delete path still asks first, and its write still carries the delete sentence", () => {
+    // COST-DIALOG-01 — the QUESTION moved from `window.confirm` into an in-page dialog, so ✕ now
+    // opens `deleteDialog` and the write lives in `runDeleteCostLine`. What §5 owns is unchanged
+    // and is asserted here in the new shape: ✕ still asks before deleting, and the write still
+    // carries UNCONFIRMED_COST_LINE_DELETE rather than the generic cost-line sentence.
+    expect(ui).toContain("const del = (id: string, what: string) => { rememberOpener(); setDeleteDialog({ id, what }); };");
+    expect(ui, "…and asking is all it does — no action call on the ✕ itself")
+      .not.toContain("const del = (id: string, what: string) => wrapMoney(");
+    expect(ui).toContain("const runDeleteCostLine = (id: string, what: string) => wrapMoney(");
     expect(ui).toContain("}, UNCONFIRMED_COST_LINE_DELETE);");
     // The draft's ✕ is NOT a delete and deliberately has no dialog — there is nothing to lose that
     // was ever written. Two controls, two behaviours, and the labels say which is which.

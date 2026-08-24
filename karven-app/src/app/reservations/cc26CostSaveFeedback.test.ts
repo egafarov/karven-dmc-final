@@ -361,8 +361,12 @@ describe("CC-26 · UI second — three tones, amber by default on a money row", 
     // UNCONTROLLED `defaultValue` — nothing this screen sets can move it back).
     const staleSites = allIndexes(ui, ", true)");
     expect(staleSites.length, "exactly three call sites may claim a stale screen value").toBe(3);
-    expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true);");
-    expect(ui).toContain("`Commission status saved: ${(c.description || \"Commission\").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)}");
+    // COST-DIALOG-01 — both of these now sit one level deeper, inside `withCorrectionReason`'s
+    // `run` closure, so the literal gained a closing paren. WHAT IS ASSERTED IS UNCHANGED: this
+    // call site still passes `staleOnRefusal`, and the gate cannot swallow it because it forwards
+    // the closure whole rather than re-deriving the call.
+    expect(ui).toContain("`Cost line saved: ${(l.description || \"Cost\").slice(0, 60)}. ${COST_TABLE_VERIFY}`); }, UNCONFIRMED_COST_LINE, true));");
+    expect(ui).toContain("`Commission status saved: ${(c.description || \"Commission\").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)); }}");
     // D1-A added the third: ONE helper behind all nine optional-row inputs. They are
     // uncontrolled too, and although that table re-renders from props after a refresh,
     // React does not reset an uncontrolled input whose key did not change - so a refused
