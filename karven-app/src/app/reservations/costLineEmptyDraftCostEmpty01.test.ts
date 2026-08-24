@@ -593,3 +593,167 @@ describe("COST-EMPTY-01 §8 — no migration, no schema, no policy", () => {
     expect(raw(...UI).startsWith('"use client";'), "…and the screen is a browser component").toBe(true);
   });
 });
+
+/* ═══════════ §9 — COST-ZWSP-01: INVISIBLE IS BLANK ═══════════
+   PR #179 Revisor, MINOR (non-blocking): `String(description ?? "").trim()` removes Unicode
+   WhiteSpace, and a zero-width character is not whitespace — it is a FORMAT character. A
+   description pasted as a run of them passed the rule, was written, and arrived on the cost sheet
+   as a row with no readable name: the same unexplainable line COST-EMPTY-01 exists to prevent,
+   through a different door. Blankness is now decided on the VISIBLE text.
+
+   EVERY CHARACTER BELOW IS BUILT FROM ITS CODE POINT, never pasted as a literal. A test file that
+   contains invisible characters cannot be read, cannot be reviewed and cannot be diffed — the
+   reader would have to take the assertion's word for what it is testing. */
+
+const cp = (...points: number[]): string => String.fromCodePoint(...points);
+const ZWSP = cp(0x200b);   // ZERO WIDTH SPACE
+const ZWNJ = cp(0x200c);   // ZERO WIDTH NON-JOINER
+const ZWJ = cp(0x200d);    // ZERO WIDTH JOINER
+const WJ = cp(0x2060);     // WORD JOINER
+
+describe("COST-ZWSP-01 §9 — a description of only invisible characters is blank", () => {
+  it("EXECUTED: each of the four characters the Revisor named, alone, is refused", () => {
+    for (const [name, ch] of [["U+200B ZWSP", ZWSP], ["U+200C ZWNJ", ZWNJ],
+      ["U+200D ZWJ", ZWJ], ["U+2060 WJ", WJ]] as [string, string][]) {
+      expect(costLineShapeRefusal(ch, "100"), `${name} alone`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+      expect(costLineShapeRefusal(ch.repeat(12), "100"), `${name} repeated`).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    }
+    // …and `.trim()` really does leave every one of them standing, so this is not a test of
+    // nothing: the gap the Revisor reported is reproduced here before it is closed.
+    for (const ch of [ZWSP, ZWNJ, ZWJ, WJ])
+      expect(ch.trim().length, "trim() alone leaves it standing").toBe(1);
+  });
+
+  it("EXECUTED: mixtures, and mixtures with real whitespace, are refused too", () => {
+    for (const [what, value] of [
+      ["all four in a row", ZWSP + ZWNJ + ZWJ + WJ],
+      ["interleaved", ZWJ + ZWSP + WJ + ZWNJ + ZWSP],
+      ["ordinary spaces between them", ` ${ZWSP} ${ZWNJ} `],
+      ["tabs and newlines around them", `\t${ZWJ}\n  ${WJ}\r\n`],
+      ["a non-breaking space in the mix", `${cp(0x00a0)}${ZWSP}${cp(0x00a0)}`],
+      ["an em space in the mix", `${cp(0x2003)}${WJ}`],
+      ["an ideographic space in the mix", `${cp(0x3000)}${ZWJ}`],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(value, "100"), what).toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("EXECUTED: the bidi marks and the other no-glyph format characters are refused as well", () => {
+    // Widened beyond the four the Revisor named, and the reason is a KARVEN one: bidi marks
+    // arrive in text pasted from Arabic and Hebrew sources as a matter of course, they draw
+    // nothing, and a description of only a right-to-left mark reads exactly as blank as one of
+    // only a zero-width space. Every character here has no glyph, so there is no legitimate
+    // description this can turn from valid into blank.
+    for (const [name, ch] of [
+      ["U+200E LEFT-TO-RIGHT MARK", cp(0x200e)],
+      ["U+200F RIGHT-TO-LEFT MARK", cp(0x200f)],
+      ["U+061C ARABIC LETTER MARK", cp(0x061c)],
+      ["U+2061 FUNCTION APPLICATION", cp(0x2061)],
+      ["U+2064 INVISIBLE PLUS", cp(0x2064)],
+      ["U+180E MONGOLIAN VOWEL SEPARATOR", cp(0x180e)],
+      ["U+FEFF ZERO WIDTH NO-BREAK SPACE", cp(0xfeff)],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(ch, "100"), name).toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("EXECUTED: a description with real text still passes, invisible characters and all", () => {
+    for (const [what, value] of [
+      ["plain", "Kempinski Baku — 3 nights"],
+      ["leading zero-width", ZWSP + "Kempinski Baku"],
+      ["trailing zero-width", "Kempinski Baku" + WJ],
+      ["zero-width INSIDE a word", "Kem" + ZWJ + "pinski"],
+      ["a single visible character", "X"],
+      ["a digit only", "7"],
+      ["visible punctuation only", "—"],
+      ["Azerbaijani", "Şəki bələdçisi"],
+      ["Turkish", "Şoför ve rehber"],
+      ["Cyrillic", "Гид по Баку"],
+      ["Arabic, carrying its own marks", cp(0x200f) + "دليل باكو" + cp(0x200f)],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(value, "100"), what).toBeNull();
+  });
+
+  it("the rule decides BLANKNESS only — it never rewrites what is stored", () => {
+    // The screen still sends the operator's own string. If this rule ever started normalising,
+    // a zero-width joiner inside a real supplier name would be deleted from the record in silence.
+    expect(ui).toContain("const res = await addCostLine(r.id, { description: d.description.trim(),");
+    expect(outcome, "the helper is named for what it is FOR")
+      .toContain("const visibleText = (value: unknown): string =>");
+    expect(outcome, "…and the rule asks it, rather than trimming by hand")
+      .toContain("if (!visibleText(description)) return COST_LINE_NEEDS_DESCRIPTION;");
+    expect(outcome, "strip first, then trim").toContain('String(value ?? "").replace(INVISIBLE_DESCRIPTION, "").trim()');
+    expect(outcome.split("INVISIBLE_DESCRIPTION").length - 1, "declared once, used once").toBe(2);
+  });
+
+  it("EXECUTED: strip-then-trim is not the same as trim-then-strip", () => {
+    // The order is load-bearing, and this executes the difference rather than asserting about it.
+    // Both regexes are built from the shipped class's own source, so neither can drift from it.
+    const source = outcome.slice(outcome.indexOf("const INVISIBLE_DESCRIPTION"));
+    const pattern = source.slice(source.indexOf("/[") + 1, source.indexOf("]/g") + 1);
+    expect(pattern.startsWith("[") && pattern.endsWith("]"), "the class was located").toBe(true);
+    const stripFirst = (s: string) => s.replace(new RegExp(pattern, "g"), "").trim();
+    const trimFirst = (s: string) => s.trim().replace(new RegExp(pattern, "g"), "");
+    // Where the two orders differ: ordinary whitespace hiding BETWEEN the invisibles. Trimming
+    // first cannot reach it, because the invisibles are still on the outside at that moment.
+    const worse = `${ZWSP} ${ZWNJ}`;
+    expect(stripFirst(worse), "strip first: nothing is left").toBe("");
+    expect(trimFirst(worse), "trim first: the inner space survives as content").toBe(" ");
+    expect(Boolean(trimFirst(worse)), "…and a truthy string is not blank").toBe(true);
+    expect(costLineShapeRefusal(worse, "100"), "the shipped rule refuses it")
+      .toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("the class is stated, and every character the brief named is inside it", () => {
+    const cls = outcome.slice(outcome.indexOf("const INVISIBLE_DESCRIPTION"));
+    const line = cls.slice(0, cls.indexOf("\n")).toUpperCase();
+    for (const named of ["200B", "200F", "2060", "2064", "061C", "180E", "FEFF"])
+      expect(line, `U+${named} appears in the class`).toContain(named);
+    // U+200C and U+200D are covered by the 200B–200F range rather than named one by one, which
+    // the executed tests above prove is not a gap.
+    expect(line, "the ranges are ranges, not four separate literals").toContain("\\U200B-\\U200F");
+  });
+
+  it("THE BOUNDARY, stated rather than implied: blank-LOOKING letters are still not blank", () => {
+    // These render as empty space, but they are letters and symbols, not format characters.
+    // Treating them as blank is a different judgement with a real false-positive risk, and it is
+    // NOT part of this slice. If someone widens the class later, this fails and they have to read
+    // the reasoning in the module before deciding that is what they meant.
+    for (const [name, ch] of [
+      ["U+3164 HANGUL FILLER", cp(0x3164)],
+      ["U+115F HANGUL CHOSEONG FILLER", cp(0x115f)],
+      ["U+2800 BRAILLE PATTERN BLANK", cp(0x2800)],
+    ] as [string, string][])
+      expect(costLineShapeRefusal(ch, "100"), `${name} is OUT of scope today`).toBeNull();
+  });
+
+  it("EXECUTED: the amount half of the rule is untouched by this slice", () => {
+    // PR #179's decision stands: zero with a real description is legal, because that is what the
+    // quotation drafter writes and what an operator writes when the supplier has not invoiced yet.
+    expect(costLineShapeRefusal("Dinner — supplier to invoice", 0), "zero still allowed").toBeNull();
+    expect(costLineShapeRefusal("Dinner — supplier to invoice", ""), "…and an empty box too").toBeNull();
+    for (const bad of [-1, "abc", NaN, Infinity, "-0.01"])
+      expect(costLineShapeRefusal("Guide", bad), `amount ${String(bad)}`).toBe(COST_LINE_AMOUNT_INVALID);
+    // …and the description is still judged FIRST, so an invisible description with a bad amount
+    // is answered with the sentence about the description.
+    expect(costLineShapeRefusal(ZWSP, -1)).toBe(COST_LINE_NEEDS_DESCRIPTION);
+  });
+
+  it("EXECUTED: an invisible draft is refused in RED and never reaches the database", () => {
+    const p = newPanel();
+    pressAdd(p);
+    type(p, { description: ZWSP + ZWNJ + ZWJ, amount: "500" });
+    pressSave(p, ACCEPT);
+    expect(p.inserts, "no request was made").toEqual([]);
+    expect(p.tone, "authored and decided, therefore red").toBe("err");
+    expect(p.text).toBe(COST_LINE_NEEDS_DESCRIPTION);
+    expect(p.draft, "the row stays open so it can be fixed").not.toBeNull();
+  });
+
+  it("the server runs the same widened rule, and updateCostLine still does not", () => {
+    // One function, two callers — the whole point of the shared rule. This fix reached the server
+    // the moment it reached the module: no second edit, and no chance of the two drifting.
+    expect(actions).toContain("const message = costLineShapeRefusal(input.description, input.amount);");
+    const update = declSlice(actions, "export async function updateCostLine(");
+    expect(update, "the existing-row path is a follow-up, not this slice").not.toContain("checkCostLineShape");
+    expect(update, "…and it does not call the rule directly either").not.toContain("costLineShapeRefusal");
+  });
+});

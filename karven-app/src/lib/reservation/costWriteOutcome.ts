@@ -102,6 +102,41 @@ export const COST_LINE_NEEDS_DESCRIPTION =
 export const COST_LINE_AMOUNT_INVALID =
   "The amount must be a number, and it cannot be negative. Type the supplier's cost — leave it at 0 if you do not know it yet — and press Save.";
 
+/** COST-ZWSP-01 — the characters that occupy no space on a cost sheet and survive `.trim()`.
+ *
+ *  `.trim()` already removes everything Unicode calls WhiteSpace, which is more than it looks:
+ *  U+00A0 NBSP, the U+2000–U+200A quad/em/thin spaces, U+3000 IDEOGRAPHIC SPACE and U+FEFF are all
+ *  gone before this class is consulted. What survives `.trim()` is the FORMAT (Cf) block, whose
+ *  members are not spaces at all — they are instructions to the renderer, and they draw nothing.
+ *
+ *  The Revisor named four of them on PR #179:
+ *      U+200B  ZERO WIDTH SPACE
+ *      U+200C  ZERO WIDTH NON-JOINER
+ *      U+200D  ZERO WIDTH JOINER
+ *      U+2060  WORD JOINER
+ *
+ *  This class deliberately covers a little more than those four, and the reason is a KARVEN one:
+ *      U+200E  LEFT-TO-RIGHT MARK        ─┐ bidi marks. They arrive in pasted text from Arabic
+ *      U+200F  RIGHT-TO-LEFT MARK        ─┤ and Hebrew sources as a matter of course, they draw
+ *      U+061C  ARABIC LETTER MARK        ─┘ nothing, and a description of only these reads blank.
+ *      U+2061–U+2064                       invisible math operators — no glyph, ever
+ *      U+180E  MONGOLIAN VOWEL SEPARATOR   reclassified Cf in Unicode 6.3, so no longer trimmed
+ *      U+FEFF  ZERO WIDTH NO-BREAK SPACE   already trimmed today; named so a future engine or
+ *                                          polyfill that stops trimming it cannot reopen the hole
+ *
+ *  Widening it costs nothing and risks nothing: every character listed renders as no glyph, so a
+ *  description made only of them is unreadable BY CONSTRUCTION. There is no legitimate description
+ *  this class can turn from valid into blank. What it does NOT attempt is the far larger family of
+ *  characters that render as blank SPACE rather than nothing — U+3164 HANGUL FILLER, U+115F/U+1160
+ *  Hangul choseong/jungseong fillers, U+2800 BRAILLE PATTERN BLANK. Those are letters and symbols,
+ *  not format characters; treating them as blank is a different judgement with a real false-positive
+ *  risk, and it is not this slice. */
+const INVISIBLE_DESCRIPTION = /[\u061C\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+
+/** What an operator would actually be able to read. Used to DECIDE blankness and nowhere else. */
+const visibleText = (value: unknown): string =>
+  String(value ?? "").replace(INVISIBLE_DESCRIPTION, "").trim();
+
 /** THE RULE ITSELF, in one place, so the browser and the server cannot drift apart.
  *
  *  Both callers need it and they need it to agree: `ReservationDetailClient` runs it on the
@@ -114,9 +149,21 @@ export const COST_LINE_AMOUNT_INVALID =
  *  input bound to a number rewrites a half-typed "1." under the operator's fingers), the server
  *  holds it as a number, and an empty box means "not filled in yet" rather than NaN.
  *
+ *  COST-ZWSP-01 — BLANKNESS IS DECIDED ON THE VISIBLE TEXT, NOT ON `.trim()` ALONE.
+ *
+ *  `String.prototype.trim` removes Unicode WhiteSpace and line terminators. It does NOT remove
+ *  FORMAT characters, which render as nothing at all. A description pasted as a run of zero-width
+ *  characters therefore passed this rule, was written, and appeared on the cost sheet as a row
+ *  with no readable name — the same unexplainable line COST-EMPTY-01 exists to prevent, arriving
+ *  by a different door. `INVISIBLE_DESCRIPTION` is stripped BEFORE the emptiness test.
+ *
+ *  IT IS USED ONLY TO DECIDE BLANK. The description that is SAVED is the operator's own string,
+ *  untouched — a zero-width joiner inside a real supplier name is meaningful text and this rule
+ *  has no business rewriting it. Nothing here normalises what is stored.
+ *
  *  Returns the sentence to show, or `null` when the row may be written. */
 export function costLineShapeRefusal(description: unknown, amount: unknown): string | null {
-  if (!String(description ?? "").trim()) return COST_LINE_NEEDS_DESCRIPTION;
+  if (!visibleText(description)) return COST_LINE_NEEDS_DESCRIPTION;
   const blank = amount === "" || amount === null || amount === undefined;
   const n = Number(blank ? 0 : amount);
   if (!Number.isFinite(n) || n < 0) return COST_LINE_AMOUNT_INVALID;
