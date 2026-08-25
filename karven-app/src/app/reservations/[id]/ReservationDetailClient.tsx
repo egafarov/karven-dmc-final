@@ -475,7 +475,37 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
    *  ADDENDUM — AND IT SAYS SO. Closing in silence was defensible only on the two selects, which
    *  snap back where the operator can see it. Everywhere else the control keeps displaying a value
    *  that was never written, so those call sites get the cost sheet's existing stale-screen
-   *  sentence appended rather than a new one invented for them. */
+   *  sentence appended rather than a new one invented for them.
+   *
+   *  COST-TONE-01 — AND THE TWO OUTCOMES ARE NOT THE SAME OUTCOME, SO THEY STOP SHARING A COLOUR.
+   *  Both branches used to land in the neutral box, which is the box this screen uses for "done,
+   *  nothing to see". That is honest for a revertible site: the select snapped back, the screen and
+   *  the record agree, and the sentence is a receipt. It is NOT honest for the other one. There the
+   *  control is still displaying a number nobody stored — an uncontrolled commission select keeps
+   *  the option that was picked, a segment field keeps the text that was typed — and the operator
+   *  is being told, in the same grey as a success, that the screen in front of them is wrong. That
+   *  is the definition of the amber box: something needs your attention before you trust this.
+   *
+   *  AMBER, NEVER RED, and the words do not change. Red is this screen's decided-refusal colour —
+   *  it means the server said no. Nobody said no here; the operator declined to give a reason and
+   *  the edit was dropped, which is a normal, chosen outcome. Painting it red would teach operators
+   *  that a cancelled edit is an error, and the next real refusal would read as more of the same.
+   *
+   *  BOTH FLAGS ARE SET ON BOTH BRANCHES, and that is the actual fix rather than a decoration.
+   *  `setMsg` alone changes the words and leaves the colour of whatever was in the box before — so
+   *  cancelling right after a red refusal painted the cancel sentence RED, and cancelling right
+   *  after an amber lost-answer painted it amber, both of them already, in production. Every other
+   *  writer of this box goes through `wrap`, which opens by clearing both flags; cancel never
+   *  touches `wrap`, so it has to clear them itself or inherit a tone that belongs to an earlier
+   *  action. The tone of this box is now a statement, not a leftover.
+   *
+   *  The BOX ITSELF is untouched: the role/aria-live expression, the two colour classes and the
+   *  glyph line are pinned verbatim by the S3e-2/S3e-3 hold guards and are not this slice's to
+   *  edit. Amber's existing screen-reader word, "Not confirmed.", is reached as-is — it lands
+   *  immediately before "Cancelled — no reason was given, so nothing was written.", which says
+   *  exactly what happened, so the pair reads as a warning followed by its explanation. Giving the
+   *  stale-screen case a word of its own would mean editing that pinned expression, and that is a
+   *  slice which may edit it. */
   const cancelReasonDialog = () => {
     const d = reasonDialog;
     setReasonDialog(null);
@@ -483,8 +513,10 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     setReasonError(null);
     restoreOpenerFocus();
     if (!d) return;
-    if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); return; }
+    if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); setMsgErr(false); setMsgWarn(false); return; }
     setMsg(`${CORRECTION_REASON_CANCELLED} ${REFUSED_SCREEN_VALUE_STALE}`);
+    setMsgErr(false);
+    setMsgWarn(true);
   };
   /** Submit. Refuses locally on an empty reason and STAYS OPEN — the thing `prompt` could not do.
    *

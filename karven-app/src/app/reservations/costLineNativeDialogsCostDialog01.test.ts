@@ -511,7 +511,21 @@ describe("COST-DIALOG-01 §8 MAJOR-1 — cancelling the reason dialog is never s
 
   it("a call site that CAN revert gets the plain sentence — the control snapped back in front of them", () => {
     const cancel = bodyFrom(ui, "const cancelReasonDialog = () => {");
-    expect(cancel).toContain("if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); return; }");
+    // COST-TONE-01 — RESTATED. This pin was one frozen statement:
+    //   'if (d.revert) { d.revert(); setMsg(CORRECTION_REASON_CANCELLED); return; }'
+    // It asserted three things — the control is snapped back, the PLAIN sentence is what is shown,
+    // and the branch RETURNS so the stale-screen branch below cannot also run — and, by accident, a
+    // fourth: that nothing else may ever appear on that line. Setting the box's TONE there is the
+    // whole of COST-TONE-01, and it broke the literal without touching any of the three. Restated
+    // as those three, measured against the branch itself.
+    const at = cancel.indexOf("if (d.revert) {");
+    expect(at, "non-vacuity: the revertible branch is present").toBeGreaterThan(-1);
+    const branch = cancel.slice(at, cancel.indexOf("}", at) + 1);
+    expect(branch, "the control is snapped back").toContain("d.revert();");
+    expect(branch, "…and the PLAIN sentence is what it says").toContain("setMsg(CORRECTION_REASON_CANCELLED);");
+    expect(branch, "…without the stale-screen sentence, which does not apply when the control snapped back")
+      .not.toContain("REFUSED_SCREEN_VALUE_STALE");
+    expect(branch, "…and it RETURNS, so the branch below cannot also fire").toContain("return;");
     // Office and variance-reason are the two that can, and they still do.
     expect(count(ui, "() => setField(i, { office_id: prev }));"), "office supplies a revert").toBe(1);
     expect(count(ui, "() => setField(i, { variance_reason: prev }));"), "variance supplies a revert").toBe(1);
@@ -745,6 +759,126 @@ describe("COST-ESC-01 §9 — a click on the dark area no longer strands the ope
       .not.toContain("slice(0, " + "220)");
     expect(count(selfRaw, "COST-ESC-01 — RESTATED"), "both restatements carry their reason — the third hit is this line")
       .toBe(3);
+  });
+});
+
+/* ═══════════ §10 — COST-TONE-01: THE TWO CANCELS STOP SHARING A COLOUR ═══════════
+ *
+ * PR #183 gave cancel a sentence. Both branches then landed in the NEUTRAL box — the box this
+ * screen uses for "done, nothing to see". That is honest for a revertible site: the select snapped
+ * back, screen and record agree, the sentence is a receipt. It is not honest for the other one,
+ * where the control is still showing a value nobody stored and the operator is told so in the same
+ * grey as a success. Amber is this screen's "look at this before you trust it" box, and that is
+ * exactly the claim being made, so the no-revert branch goes amber and the revertible one stays
+ * neutral.
+ *
+ * NEVER RED. Red on this screen means the SERVER decided no. Nobody decided no here — the operator
+ * declined to give a reason. Red would file a normal, chosen outcome under "error" and devalue the
+ * next real refusal.
+ *
+ * The second half of the fix is the one that is easy to miss: `setMsg` writes WORDS, not tone. Both
+ * branches previously left the colour of whatever was in the box before, so cancelling after a red
+ * refusal painted the cancel sentence red and cancelling after an amber lost answer painted it
+ * amber — already, in production, before this slice. Every other writer of this box enters through
+ * `wrap`, which opens by clearing both flags; cancel never touches `wrap`. So both branches now
+ * state both flags, and the assertions below are counted rather than merely present.
+ *
+ * THE BOX IS NOT TOUCHED. Its role/aria-live expression, its two colour classes and its glyph line
+ * are pinned verbatim by the S3e-2/S3e-3 hold guards. They are re-pinned here too, from this
+ * slice's side, so "we changed the tone" can never quietly become "we edited the box".            */
+
+describe("COST-TONE-01 §10 — cancel says which kind of cancel it was, in colour", () => {
+  const cancel = () => bodyFrom(ui, "const cancelReasonDialog = () => {");
+
+  it("the REVERTIBLE cancel stays neutral — it clears both tones rather than inheriting one", () => {
+    const c = cancel();
+    const at = c.indexOf("if (d.revert) {");
+    expect(at, "non-vacuity: the revertible branch is present").toBeGreaterThan(-1);
+    const branch = c.slice(at, c.indexOf("}", at) + 1);
+    expect(branch, "no refusal colour on a cancelled edit").toContain("setMsgErr(false)");
+    expect(branch, "and no warning colour either — the control snapped back, there is nothing to check")
+      .toContain("setMsgWarn(false)");
+    expect(branch, "…and never the warning colour").not.toContain("setMsgWarn(true)");
+    expect(branch, "…and never the refusal colour").not.toContain("setMsgErr(true)");
+  });
+
+  it("the NO-REVERT cancel goes AMBER, because the screen is still showing what was not written", () => {
+    const c = cancel();
+    const at = c.indexOf("setMsg(`${CORRECTION_REASON_CANCELLED} ${REFUSED_SCREEN_VALUE_STALE}`)");
+    expect(at, "non-vacuity: the stale branch is present").toBeGreaterThan(-1);
+    const tail = c.slice(at);
+    expect(tail, "the stale-screen outcome is a warning, not a receipt").toContain("setMsgWarn(true)");
+    expect(tail, "…and it is NOT a refusal").toContain("setMsgErr(false)");
+    expect(tail, "…and must never be painted as one").not.toContain("setMsgErr(true)");
+  });
+
+  it("cancel can never turn the box red, in any branch", () => {
+    // The single claim the owner stated as a hard NO. Asserted over the whole function, not one
+    // branch, so a future third branch cannot quietly introduce it.
+    expect(cancel(), "red is the SERVER's decided refusal; a cancelled edit is not one")
+      .not.toContain("setMsgErr(true)");
+  });
+
+  it("every branch that writes the box also states its tone — no colour is inherited", () => {
+    const c = cancel();
+    expect(count(c, "setMsg("), "two branches write the box").toBe(2);
+    expect(count(c, "setMsgErr(false)"), "…and both of them state the refusal flag").toBe(2);
+    expect(count(c, "setMsgWarn("), "…and both of them state the warning flag").toBe(2);
+    // The reason this matters, kept next to the count: `wrap` is where every other writer clears
+    // these, and cancel does not go through `wrap`.
+    expect(ui, "the wrapper that cancel bypasses is still the one that clears both")
+      .toContain("setMsg(null); setMsgErr(false); setMsgWarn(false);");
+  });
+
+  it("the WORDS are unchanged — this slice moved colour, not language", () => {
+    expect(CORRECTION_REASON_CANCELLED, "the cancel sentence is frozen for this slice")
+      .toBe("Cancelled — no reason was given, so nothing was written.");
+    expect(ui, "…and so is the stale-screen sentence it reuses")
+      .toContain('"The value on screen was not saved — reload the page to see the saved value."');
+    expect(COST_LINE_DIALOG_MESSAGES.length, "no sentence was added or removed").toBe(10);
+    expect(COST_LINE_DIALOG_MESSAGES, "the cancel sentence is still one of the authored ten")
+      .toContain(CORRECTION_REASON_CANCELLED);
+    // Tone is set with flags, never by smuggling a colour word into the sentence.
+    for (const forbidden of ["amber", "red-", "text-", "border-", "bg-"])
+      expect(cancel(), `the message must not carry styling (${forbidden})`).not.toContain(forbidden);
+  });
+
+  it("the message BOX itself was not edited — those expressions belong to the hold guards", () => {
+    expect(ui, "the announcement expression is untouched")
+      .toContain('role={msgErr || msgWarn ? "alert" : "status"} aria-live={msgErr || msgWarn ? "assertive" : "polite"}');
+    expect(ui, "the refusal colour is untouched").toMatch(/msgErr \? "border-red-300 bg-red-50/);
+    expect(ui, "the warning colour is untouched").toMatch(/msgWarn \? "border-amber-300 bg-amber-50/);
+    expect(ui, "the glyph line is untouched").toContain('{msgErr ? "⛔ " : msgWarn ? "⚠️ " : ""}{msg}');
+    expect(ui, "and both flags are still plain useState booleans")
+      .toContain("const [msgWarn, setMsgWarn] = useState(false);");
+    expect(ui).toContain("const [msgErr, setMsgErr] = useState(false);");
+  });
+
+  it("nothing this slice was told to leave alone was touched", () => {
+    // Backdrop Escape (COST-ESC-01), the third lock, and focus-after-success are all explicitly out
+    // of scope. Pinned here so "only the tone" is a checkable claim rather than a promise.
+    for (const b of backdropTags(ui)) {
+      expect(b, "COST-ESC-01: the focus host stands").toContain("tabIndex={-1}");
+      expect(b, "COST-ESC-01: the guarded mousedown stands")
+        .toContain("onMouseDown={(e) => { if (e.target === e.currentTarget) e.currentTarget.focus(); }}");
+    }
+    expect(bodyFrom(ui, "const withCorrectionReason = (what: string, run: () => void, revert?: () => void) => {"),
+      "the third lock is untouched").toContain("if (reasonDialog) { revert?.(); return; }");
+    expect(bodyFrom(ui, "const submitReasonDialog = () => {"), "the success path is untouched")
+      .toContain("restoreOpenerFocus();");
+    expect(cancel(), "cancel still writes nothing, and still cannot even spell the stashed change")
+      .not.toMatch(/run/i);
+  });
+
+  it("the one exact-literal pin this fix broke was RESTATED, not deleted", () => {
+    const selfCode = strip(raw("app", "reservations", "costLineNativeDialogsCostDialog01.test.ts"));
+    expect(selfCode.length, "non-vacuity: stripping did not empty the file").toBeGreaterThan(4000);
+    expect(selfCode, "the frozen one-line revertible branch is gone from the assertions")
+      .not.toContain("{ d.revert(); setMsg(CORRECTION_REASON_CANCELLED); " + "return; }");
+    expect(selfCode, "…and the claim it carried is measured against the branch instead")
+      .toContain('const branch = cancel.slice(at, cancel.indexOf("}", at) + 1);');
+    expect(count(raw("app", "reservations", "costLineNativeDialogsCostDialog01.test.ts"), "COST-TONE-01 — RESTATED"),
+      "the restatement carries its reason — the second hit is this line").toBe(2);
   });
 });
 
