@@ -29,6 +29,13 @@
 //     assertion message.
 // Section 2 deliberately runs the REAL filter over the REAL parsed tile list, so the role × tile
 // matrix is executed rather than described.
+//
+// AND THE RULE THAT MAKES `[source]` MEAN SOMETHING. Every source-derived claim in this file reads
+// COMMENT-STRIPPED text, through `code()`. A commented-out `redirect("/login")` is prose that spells
+// a session check; it is not a session check, and a guard that cannot tell the two apart is not
+// pinning shipped behaviour — it is pinning the presence of a string. The ONE deliberate exception
+// is §5's non-vacuity guard, which compares stripped against raw precisely to prove the stripping
+// removed prose and not code; it says so at the assertion.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -42,6 +49,9 @@ import { canSeeProfit, canSeeAllOfficeFinance } from "../lib/finance/visibility"
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..");
+/** File bytes, newline-normalised. Deliberately NOT used by any assertion: `code()` is the only
+ *  reader this file's claims are allowed to go through. The one comparison that legitimately needs
+ *  un-stripped text — §5's non-vacuity guard — carries its own copy as `rawSrc` and says why. */
 const raw = (...p: string[]): string => readFileSync(join(SRC, ...p), "utf8").replace(/\r\n/g, "\n");
 /** Comment-stripped, for the reason every guard file in this repo strips: this codebase explains
  *  itself at length, and a claim about SHIPPED CODE must never be satisfied by prose about it. */
@@ -66,14 +76,25 @@ function navCardHrefs(): string[] {
   return Array.from(dash.slice(at, end).matchAll(/href:\s*"([^"]+)"/g)).map((m) => m[1]);
 }
 
-/** Every `page.tsx` under `src/app`, as a route path. */
-function allPages(): { route: string; src: string }[] {
-  const out: { route: string; src: string }[] = [];
+/** Every `page.tsx` under `src/app`, as a route path.
+ *
+ *  `src` is COMMENT-STRIPPED, and that is the point. §5 asks this list which routes check the
+ *  session and which gate on a role — both are claims about SHIPPED CODE. A page whose
+ *  `if (!user) redirect("/login");` has been commented out no longer checks the session, however
+ *  plainly the comment still spells one, and it must read as unauthenticated here.
+ *
+ *  `rawSrc` is kept beside it for exactly one use: §5's non-vacuity guard compares the two lengths
+ *  to prove the stripping removed prose and not code. Nothing else may assert on `rawSrc`. */
+function allPages(): { route: string; src: string; rawSrc: string }[] {
+  const out: { route: string; src: string; rawSrc: string }[] = [];
   const walk = (dir: string, rel: string[]): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
       if (e.isDirectory()) walk(p, [...rel, e.name]);
-      else if (e.name === "page.tsx") out.push({ route: "/" + rel.join("/"), src: readFileSync(p, "utf8").replace(/\r\n/g, "\n") });
+      else if (e.name === "page.tsx") {
+        const rawSrc = readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+        out.push({ route: "/" + rel.join("/"), src: strip(rawSrc), rawSrc });
+      }
     }
   };
   walk(join(SRC, "app"), []);
@@ -238,8 +259,8 @@ describe("ROLE-PIN-01 §4 — /partners is gated at all three layers", () => {
       expect(src, `[source] ${p.join("/")} refuses in place`)
         .toContain("if (!canUsePartnerCatalogue(role)) return <CatalogueDenied />;");
     }
-    const denied = raw("app", "partners", "CatalogueDenied.tsx");
-    expect(denied, "[source] the panel names who to ask rather than the mechanism")
+    const denied = code("app", "partners", "CatalogueDenied.tsx");
+    expect(denied, "[source, comment-stripped] the panel names who to ask rather than the mechanism")
       .toContain("PARTNER_CATALOGUE_DENIED");
   });
 
@@ -262,15 +283,39 @@ describe("ROLE-PIN-01 §4 — /partners is gated at all three layers", () => {
 /* ═══════════ §5 — ROUTE-GATE INVENTORY ═══════════ */
 
 describe("ROLE-PIN-01 §5 — where role gating lives today", () => {
+  // `p.src` is comment-stripped (see `allPages`). Every claim in this section is a claim about code
+  // that RUNS, so a commented-out guard must never be allowed to answer for a guard.
   const pages = allPages();
+  const AUTH = 'redirect("/login")';
+  const AUTH_STATEMENT = 'if (!user) redirect("/login");';
 
-  it("37 routes exist, 34 check the session", () => {
+  it("37 routes exist, 34 check the session — in code, not in a comment", () => {
     expect(pages.length, "[source] page.tsx files under src/app").toBe(37);
-    const authed = pages.filter((p) => p.src.includes('redirect("/login")'));
-    expect(authed.length, "[source] pages with their own auth check").toBe(34);
-    expect(pages.filter((p) => !p.src.includes('redirect("/login")')).map((p) => p.route).sort(),
-      "[source] the three without one: the login screen, the root redirect, and the pricing sandbox")
+    const authed = pages.filter((p) => p.src.includes(AUTH));
+    expect(authed.length, "[source, comment-stripped] pages that actually run an auth check").toBe(34);
+    expect(pages.filter((p) => !p.src.includes(AUTH)).map((p) => p.route).sort(),
+      "[source, comment-stripped] the three without one: the login screen, the root redirect, and the pricing sandbox")
       .toEqual(["/", "/login", "/pricing"]);
+    // All 34 spell it as the same executable statement. Comment that statement out anywhere and the
+    // page drops out of `authed` and the count above fails — which is exactly the intent.
+    for (const p of authed)
+      expect(p.src, `[source, comment-stripped] ${p.route} RUNS the check, it does not merely mention it`)
+        .toContain(AUTH_STATEMENT);
+  });
+
+  it("NON-VACUITY — the stripping removed prose, not code", () => {
+    // The ONLY raw-source comparison in this file, and it exists solely to keep the claims above
+    // honest: a stripper that ate the file would make every `.not.toContain` above pass vacuously.
+    for (const p of pages) {
+      expect(p.src, `${p.route}: a page cannot declare its component inside a comment`).toContain("export default");
+      expect(p.src.length / p.rawSrc.length,
+        `${p.route}: comments must be a minority of the file (lowest observed today: 0.58)`)
+        .toBeGreaterThan(0.4);
+    }
+    const stripped = pages.reduce((n, p) => n + p.src.length, 0);
+    const rawTotal = pages.reduce((n, p) => n + p.rawSrc.length, 0);
+    expect(stripped / rawTotal, "across all 37 pages comments are roughly 15% of the bytes").toBeGreaterThan(0.7);
+    expect(stripped, "…and the corpus these claims read is not empty").toBeGreaterThan(100000);
   });
 
   it("exactly TWO routes gate on a role, and both are the partner catalogue", () => {
@@ -353,18 +398,25 @@ describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work 
 /* ═══════════ §7 — /pricing: UNAUTHENTICATED, AND ON EVERY DASHBOARD ═══════════ */
 
 describe("ROLE-PIN-01 §7 — /pricing current state (a defect, pinned)", () => {
-  const page = raw("app", "pricing", "page.tsx");
+  // Comment-stripped, because "this page has no auth check" is a claim about code that runs. If a
+  // later slice leaves `// redirect("/login")` behind while fixing something else, the page is still
+  // unauthenticated and this section must still say so; only real code may move this pin.
+  const page = code("app", "pricing", "page.tsx");
 
   it("is a client-side sandbox that reads no tenant data", () => {
-    expect(page.startsWith('"use client"'), "[source]").toBe(true);
-    expect(page, "[source] no server client").not.toContain("createClient");
-    expect(page, "[source] it computes from a local constant").toContain("DEMO_INPUT");
+    expect(page.startsWith('"use client"'), "[source, comment-stripped]").toBe(true);
+    expect(page, "[source, comment-stripped] no server client").not.toContain("createClient");
+    expect(page, "[source, comment-stripped] it computes from a local constant").toContain("DEMO_INPUT");
   });
 
   it("has NO authentication check of any kind", () => {
-    expect(page, "[source] CURRENT BEHAVIOUR, NOT DESIRED: no session is required to open the pricing engine")
+    // Non-vacuity first: the two refusals below are `.not.toContain`, which an empty string would
+    // satisfy. Anchor them to something the real page must still contain.
+    expect(page.length, "non-vacuity: the stripped page is still a substantial file").toBeGreaterThan(10000);
+    expect(page, "non-vacuity: …and it is still the pricing sandbox").toContain("DEMO_INPUT");
+    expect(page, "[source, comment-stripped] CURRENT BEHAVIOUR, NOT DESIRED: no session is required to open the pricing engine")
       .not.toContain('redirect("/login")');
-    expect(page, "[source] …and none is obtained either").not.toContain("auth.getUser");
+    expect(page, "[source, comment-stripped] …and none is obtained either").not.toContain("auth.getUser");
   });
 
   it("is nevertheless offered to every role from the Dashboard", () => {
@@ -377,7 +429,9 @@ describe("ROLE-PIN-01 §7 — /pricing current state (a defect, pinned)", () => 
 /* ═══════════ §8 — WHERE THE ROLE RULES ACTUALLY LIVE ═══════════ */
 
 describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
-  /** Every non-test source file that spells a role list inline, e.g. `["admin", "master"]`. */
+  /** Every non-test source file that spells a role list inline, e.g. `["admin", "master"]`.
+   *  Comment-stripped for the same reason as everywhere else here: a role list quoted in a comment
+   *  is documentation, not a scattered rule, and must not inflate the consolidation argument. */
   function filesWithRoleLiteral(): string[] {
     const out: string[] = [];
     const walk = (dir: string, rel: string[]): void => {
@@ -385,7 +439,7 @@ describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
         const p = join(dir, e.name);
         if (e.isDirectory()) { walk(p, [...rel, e.name]); continue; }
         if (!/\.tsx?$/.test(e.name) || /\.test\./.test(e.name)) continue;
-        if (readFileSync(p, "utf8").includes('["admin"')) out.push([...rel, e.name].join("/"));
+        if (strip(readFileSync(p, "utf8")).includes('["admin"')) out.push([...rel, e.name].join("/"));
       }
     };
     walk(SRC, []);
@@ -454,7 +508,10 @@ describe("ROLE-PIN-01 §9 — three owner decisions are still open", () => {
   });
 
   it("DECISION 3 — /pricing: admin-only internal tool, authenticated all-role tool, or off the dashboard?", () => {
-    expect(raw("app", "pricing", "page.tsx"), "hinge A: still unauthenticated").not.toContain('redirect("/login")');
+    const price = code("app", "pricing", "page.tsx");
+    expect(price, "non-vacuity: the hinge below reads the real page").toContain("DEMO_INPUT");
+    expect(price, "hinge A: still unauthenticated — in code; a commented redirect would not change that")
+      .not.toContain('redirect("/login")');
     expect(navCardHrefs(), "hinge B: still offered to every role").toContain("/pricing");
   });
 });
@@ -471,10 +528,12 @@ describe("ROLE-PIN-01 §10 — tests only", () => {
   it("this file reads the repository and never writes to it", () => {
     // Expressed as the IMPORT SURFACE rather than as a list of forbidden call names: a list of
     // forbidden names written inside the assertion is a list this assertion then finds in itself.
-    const self = raw("app", "roleNavMatrixRolePin01.test.ts");
-    const fsImport = self.match(/import \{([^}]*)\} from "node:fs";/);
-    expect(fsImport, "non-vacuity: the node:fs import is present").toBeTruthy();
-    expect(fsImport![1].split(",").map((s) => s.trim()).sort(),
+    // Comment-stripped like every other source claim here, so a write API named in prose cannot be
+    // mistaken for one that is imported, nor an import cancelled by being described.
+    const self = code("app", "roleNavMatrixRolePin01.test.ts");
+    const fsImports = Array.from(self.matchAll(/import \{([^}]*)\} from "node:fs";/g));
+    expect(fsImports.length, "non-vacuity: exactly one node:fs import statement is present").toBe(1);
+    expect(fsImports[0][1].split(",").map((s) => s.trim()).sort(),
       "a pinning test may read the tree and nothing more").toEqual(["readFileSync", "readdirSync"]);
   });
 });
