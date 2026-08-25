@@ -431,7 +431,15 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     const first = items[0];
     const last = items[items.length - 1];
     const active = typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
-    const outside = !active || !root.contains(active);
+    // COST-ESC-01 — THE ROOT ITSELF COUNTS AS OUTSIDE. A backdrop click now parks focus on the
+    // backdrop (see the dialogs at the bottom of this file), and the backdrop is a legal `root`
+    // for this trap. `root.contains(active)` is then TRUE while `active` is not one of the ring's
+    // stops at all, so the arithmetic below would read "somewhere in the middle" and let the
+    // browser move — forwards into the card, which is harmless, but BACKWARDS onto the live money
+    // controls behind the dialog, which is the thing this trap exists to prevent. Stated as its
+    // own clause because `contains` answers a different question and cannot be made to answer
+    // this one. Dead when the trap runs from a dialog CARD: a card is not focusable.
+    const outside = !active || active === root || !root.contains(active);
     if (e.shiftKey ? (outside || active === first) : (outside || active === last)) {
       e.preventDefault();
       (e.shiftKey ? last : first).focus();
@@ -2434,14 +2442,35 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
           panel that opened it. Both are deliberately plain: a bordered card, a question, the two
           things that can happen. This is an operational money control, not a marketing surface —
           no illustration, no colour beyond the one destructive verb, nothing to look at twice. */}
-      {/* THE BACKDROP carries Escape, not the dialog card. A click on the dark area moves focus to
-          the backdrop, and a handler that lived only on the card would stop hearing the key from
-          that moment on. It carries NO onClick: dismissing a money dialog by clicking near it is
-          how a delete gets cancelled — or worse, how a pending correction gets dropped — by a
-          misplaced click nobody remembers making. The two named buttons and Escape are the ways
-          out, and they are the only ways out. */}
+      {/* THE BACKDROP carries Escape, not the dialog card. It carries NO onClick: dismissing a
+          money dialog by clicking near it is how a delete gets cancelled — or worse, how a pending
+          correction gets dropped — by a misplaced click nobody remembers making. The two named
+          buttons and Escape are the ways out, and they are the only ways out.
+
+          COST-ESC-01 — AND NOW ESCAPE ACTUALLY SURVIVES A BACKDROP CLICK. This comment used to
+          assert that clicking the dark area "moves focus to the backdrop". It did not. A bare
+          `<div role="presentation">` is not focusable, so the click left `document.activeElement`
+          on `<body>`, one level ABOVE this handler — and a keydown on `<body>` never travels down
+          into a subtree it is not inside. The result was a dialog that no key could dismiss: the
+          production smoke for #183 reproduced it and recorded `Escape->BODY` with the dialog still
+          open. Two attributes close it, and neither changes what the dialog DOES:
+
+            tabIndex={-1}   makes the backdrop a legal focus host. -1 and not 0 on purpose: this is
+                            programmatic focus only and adds NO tab stop to the page, the same
+                            device already used by the Supplier cost lines heading above.
+            onMouseDown     puts focus there, deterministically, instead of trusting each browser's
+                            own mousedown-focus behaviour. Guarded by `e.target === e.currentTarget`
+                            so a press INSIDE the card never steals focus from the control pressed.
+
+          `outline-none` because a focus ring around the whole viewport is not a signal anyone
+          asked for, and this element can never be reached by keyboard to need one.
+
+          The same guard hands a Tab that starts ON the backdrop to `trapDialogTab`: focus that sits
+          on the backdrop is focus that is one Shift+Tab away from the money controls behind the
+          dialog. A press inside the card is already trapped by the card's own handler, and the
+          guard is what stops the two from both firing on one key. */}
       {deleteDialog && (
-        <div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div role="presentation" tabIndex={-1} onMouseDown={(e) => { if (e.target === e.currentTarget) e.currentTarget.focus(); }} onKeyDown={(e) => { if (e.key === "Escape") closeDeleteDialog(); else if (e.target === e.currentTarget) trapDialogTab(e); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 outline-none">
           <div
             role="dialog"
             aria-modal="true"
@@ -2464,7 +2493,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
       )}
 
       {reasonDialog && (
-        <div role="presentation" onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <div role="presentation" tabIndex={-1} onMouseDown={(e) => { if (e.target === e.currentTarget) e.currentTarget.focus(); }} onKeyDown={(e) => { if (e.key === "Escape") cancelReasonDialog(); else if (e.target === e.currentTarget) trapDialogTab(e); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 outline-none">
           <div
             role="dialog"
             aria-modal="true"
