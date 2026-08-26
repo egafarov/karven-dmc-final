@@ -11,6 +11,7 @@ import {
   G1_PRE_0032_TABLES, HARMONIZED_G1_TABLES, G2_MONEY_WRITE_NO_ROLE_GATE, G2_HYBRID_WRITE_TABLES, G2_DELETE_DENIED_TABLES, G2_PHASE_GATED_TABLES, G2_GC_DELETE_AMF_TABLES,
   G3_TENANT_WIDE_AUDIT, G4_SHARED_CATALOGUES, TENANT_WIDE_SETTINGS,
   G5_TENANT_WIDE_BLACKOUT, CORE_SUBTREE_EXPECTATIONS,
+  HOTEL_CATALOGUE_WRITE_TABLES,
 } from "./policySpec";
 
 const byTable = (t: string) => POLICIES.filter((p) => p.table === t);
@@ -88,15 +89,26 @@ describe("G1 — harmonized by migration 0053 (B2.2, owner Q1–Q7)", () => {
     expect(G1_PRE_0032_TABLES).toEqual([]);
   });
 
-  it("the 10 harmonized tables use can_see (SELECT) and can_manage (WRITE) with mirrored WITH CHECK", () => {
+  it("the 10 harmonized tables keep can_see (SELECT); six keep plain can_manage and the four hotel catalogue tables gained 0083's role gate", () => {
     expect(HARMONIZED_G1_TABLES.length).toBe(10);
+    const hotel = [...HOTEL_CATALOGUE_WRITE_TABLES] as string[];
+    expect(HARMONIZED_G1_TABLES.filter((t) => hotel.includes(t)).length, "all four are inside the ten").toBe(4);
     for (const t of HARMONIZED_G1_TABLES) {
       expect(classifyQual(selectOf(t)!.qual!)).toBe("can_see");
-      expect(classifyQual(writeOf(t)!.qual!)).toBe("can_manage");
       expect(writeOf(t)!.withCheck).toBe(writeOf(t)!.qual);
-      // no role list left inside the predicates — subtree helpers only
+      // reads were never widened by 0083 — no role list on ANY of the ten SELECT predicates
       expect(selectOf(t)!.qual).not.toContain("'finance'::text");
-      expect(writeOf(t)!.qual).not.toContain("'master'::text");
+      if (hotel.includes(t)) {
+        // 0083: office scope KEPT, role term ADDED. These four are no longer plain can_manage.
+        expect(classifyQual(writeOf(t)!.qual!)).toBe("can_manage_hotel_role");
+        expect(writeOf(t)!.qual).toContain("private.auth_can_manage_office(office_id)");
+        expect(writeOf(t)!.qual).toContain("'supervisor'::text");
+        expect(writeOf(t)!.qual).not.toContain("'finance'::text");
+      } else {
+        expect(classifyQual(writeOf(t)!.qual!)).toBe("can_manage");
+        // no role list left inside the predicates — subtree helpers only
+        expect(writeOf(t)!.qual).not.toContain("'master'::text");
+      }
     }
   });
 });

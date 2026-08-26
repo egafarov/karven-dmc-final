@@ -8,6 +8,15 @@
  * `policySpec.test.ts` pins today's classification so risk flags cannot change
  * silently. Future migration slices (B2.2+) must update this spec on purpose.
  *
+ * ── Re-captures since that dump ─────────────────────────────────────────────
+ * HOTEL-RLS-01 (migration 0083, applied to PRODUCTION 26 August 2026; DB head
+ * 20260826185133 / 0083_hotel_catalogue_role_write): the four hotel catalogue WRITE
+ * predicates — supplier_write, hotel_rate_write, stop_sale_write, supplier_contact_write —
+ * were re-read verbatim from production pg_policies on 26 August 2026 and appear below in
+ * that rendered form. Their four _select siblings were re-read at the same time and are
+ * UNCHANGED. Nothing else in this file was re-captured, so every other row still carries
+ * the 2 July staging text.
+ *
  * ── Office model (owner decisions D2–D6; F1 canonical upgrade in migration 0066) ──
  * Role decides capability; office membership decides record scope.
  * Offices: AZ (real), GE (real), AM = "Armenia (virtual)" with
@@ -76,6 +85,21 @@ const AM = ["admin", "master"];
 const AMF = ["admin", "master", "finance"];
 const AMS = ["admin", "master", "supervisor"];
 
+/** HOTEL-RLS-01 (0083, APPLIED to production 26 August 2026) — the hotel catalogue write ROLE.
+ *  Both forms keep the 0053 tenant and office terms byte-identical and ADD a role gate that
+ *  fires ONLY on hotel rows: supplier decides hotel-ness on its own category, while the three
+ *  child tables ask their PARENT supplier and are deny-by-default — a parent that is a hotel,
+ *  sits in another tenant, or cannot be read at all yields false and the write is refused.
+ *  Both strings reproduce production pg_policies byte-for-byte, read 26 August 2026. */
+const Q_HOTEL_SUPPLIER_WRITE =
+  "(" + T + " AND private.auth_can_manage_office(office_id)"
+  + " AND ((category <> 'hotel'::text) OR " + roleAny(AMS) + "))";
+const Q_HOTEL_CHILD_WRITE = (table: string): string =>
+  "(" + T + " AND private.auth_can_manage_office(office_id) AND (" + roleAny(AMS)
+  + " OR (EXISTS ( SELECT 1\n   FROM supplier s\n  WHERE ((s.id = " + table
+  + ".supplier_id) AND (s.tenant_id = private.auth_tenant_id())"
+  + " AND (s.category <> 'hotel'::text))))))";
+
 const sel = (table: string, qual: string, policy = `${table}_select`): PolicyRow => ({ table, policy, cmd: "SELECT", qual, withCheck: null });
 const all = (table: string, qual: string, policy = `${table}_write`): PolicyRow => ({ table, policy, cmd: "ALL", qual, withCheck: qual });
 // B2.3.2 (0054): payment/invoice writes are split — INSERT + UPDATE, NO DELETE policy.
@@ -112,7 +136,7 @@ export const POLICIES: PolicyRow[] = [
   // B2.3.4.3a (0056): FOR ALL split; INSERT/UPDATE byte-preserved; DELETE gains the AMF role gate
   del("guide_cash", Q_SEE_AMF(AMF)), ins("guide_cash", Q_SEE), sel("guide_cash", Q_SEE), upd("guide_cash", Q_SEE),
   sel("guide_rate", T), all("guide_rate", qRole(AMS)),
-  sel("hotel_rate", Q_SEE), all("hotel_rate", Q_MANAGE),
+  sel("hotel_rate", Q_SEE), all("hotel_rate", Q_HOTEL_CHILD_WRITE("hotel_rate")), // 0083
   // 0054: DELETE denied · 0058: INSERT AMF-only · UPDATE deliberately broad (deferred — syncInvoicePaidStatus)
   ins("invoice", Q_SEE_AMF(AMF)), sel("invoice", Q_SEE), upd("invoice", Q_SEE),
   sel("itinerary_day", Q_SEE), all("itinerary_day", Q_MANAGE),
@@ -148,9 +172,9 @@ export const POLICIES: PolicyRow[] = [
   sel("restaurant", T), all("restaurant", qRole(AMS)),
   sel("restaurant_contact", T), all("restaurant_contact", qRole(AMS)),
   sel("restaurant_menu", T), all("restaurant_menu", qRole(AMS)),
-  sel("stop_sale", Q_SEE), all("stop_sale", Q_MANAGE),
-  sel("supplier", Q_SEE), all("supplier", Q_MANAGE),
-  sel("supplier_contact", Q_SEE), all("supplier_contact", Q_MANAGE),
+  sel("stop_sale", Q_SEE), all("stop_sale", Q_HOTEL_CHILD_WRITE("stop_sale")), // 0083
+  sel("supplier", Q_SEE), all("supplier", Q_HOTEL_SUPPLIER_WRITE), // 0083
+  sel("supplier_contact", Q_SEE), all("supplier_contact", Q_HOTEL_CHILD_WRITE("supplier_contact")), // 0083
   sel("tenant", "(id = private.auth_tenant_id())"),
   sel("tenant_settings", T), all("tenant_settings", qRole(AM)),
   sel("transport_company", T), all("transport_company", qRole(AMS)),
@@ -201,6 +225,7 @@ export type PolicyClass =
   | "custom_identity"       // profile / reservation_note — auth.uid()-based
   | "money_phase"           // B2.3.3: office scope AND auth_can_edit_money(reservation_id)
   | "can_see_amf"           // B2.3.4.3a: office scope AND admin/master/finance role
+  | "can_manage_hotel_role"    // 0083: manage-office scope AND admin/master/supervisor on HOTEL rows
   | "can_manage_via_parent"
   | "can_see_via_parent"
   | "can_see_hybrid"        // reservation_segment: subtree OR own-reservation segments
@@ -217,7 +242,12 @@ export function classifyQual(q: string): PolicyClass {
   const viaParent = q.startsWith("(EXISTS");
   if (q.includes("auth.uid()")) return "custom_identity";
   if (q.includes("auth_can_edit_money")) return "money_phase";
-  if (q.includes("auth_can_manage_office")) return viaParent ? "can_manage_via_parent" : "can_manage";
+  if (q.includes("auth_can_manage_office")) {
+    // 0083: the four hotel catalogue write policies keep the office scope and ADD a role term.
+    // Nothing else in POLICIES carries both, so this branch is exactly those four.
+    if (q.includes("auth_role")) return "can_manage_hotel_role";
+    return viaParent ? "can_manage_via_parent" : "can_manage";
+  }
   if (q.includes("auth_can_see_office")) {
     if (viaParent) return "can_see_via_parent";
     if (q.includes("reservation_id IN")) return "can_see_hybrid";
@@ -234,7 +264,10 @@ export function classifyQual(q: string): PolicyClass {
  *  (empty) so the structural test keeps proving no table regresses to the old rule. */
 export const G1_PRE_0032_TABLES: string[] = [];
 
-/** The 10 tables migrated by 0053 to the subtree helpers (B2.2, owner Q1–Q7). */
+/** The 10 tables migrated by 0053 to the subtree helpers (B2.2, owner Q1–Q7).
+ *  Four of them — the HOTEL_CATALOGUE_WRITE_TABLES — kept that SELECT rule but had a role term
+ *  ADDED to their WRITE rule by 0083, so they are no longer plain can_manage. The other six
+ *  still are. Both halves are asserted in policySpec.test.ts. */
 export const HARMONIZED_G1_TABLES = [
   "allotment", "allotment_movement", "hotel_rate", "partner", "partner_contact",
   "program_template", "program_template_version", "stop_sale", "supplier", "supplier_contact",
@@ -356,84 +389,61 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   // B2.2 (0053): the harmonized G1 families now follow the same subtree helpers.
   { table: "allotment", select: "can_see", write: "can_manage" },
   { table: "allotment_movement", select: "can_see", write: "can_manage" },
-  { table: "hotel_rate", select: "can_see", write: "can_manage" },
+  { table: "hotel_rate", select: "can_see", write: "can_manage_hotel_role" }, // 0083
   { table: "partner", select: "can_see", write: "can_manage" },
   { table: "partner_contact", select: "can_see", write: "can_manage" },
   { table: "program_template", select: "can_see", write: "can_manage" },
   { table: "program_template_version", select: "can_see", write: "can_manage" },
-  { table: "stop_sale", select: "can_see", write: "can_manage" },
-  { table: "supplier", select: "can_see", write: "can_manage" },
-  { table: "supplier_contact", select: "can_see", write: "can_manage" },
+  { table: "stop_sale", select: "can_see", write: "can_manage_hotel_role" }, // 0083
+  { table: "supplier", select: "can_see", write: "can_manage_hotel_role" }, // 0083
+  { table: "supplier_contact", select: "can_see", write: "can_manage_hotel_role" }, // 0083
 ];
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * HOTEL-RLS-01 (0083, COMMITTED BUT NOT APPLIED) — the hotel catalogue's write ROLE.
+ * HOTEL-RLS-01 (migration 0083) — APPLIED TO PRODUCTION 26 August 2026.
  *
- * WHAT 0083 DOES. It replaces four write policies — supplier_write, hotel_rate_write,
- * stop_sale_write, supplier_contact_write — keeping their NAMES and keeping the tenant and
- * office terms byte-identical to the 0053 form pinned in POLICIES above, and ADDING a role
- * term so Finance and Regular can no longer write hotel catalogue rows inside their own
- * office. Reads are untouched: all four `_select` policies stay exactly as POLICIES records.
+ * WHAT 0083 DID. It replaced four write policies — supplier_write, hotel_rate_write,
+ * stop_sale_write and supplier_contact_write — keeping their NAMES, keeping the 0053 tenant and
+ * office terms byte-identical, and ADDING a role term so Finance and Regular can no longer write
+ * hotel catalogue rows inside their own office. Reads were untouched: all four _select policies
+ * still carry the plain can_see predicate, verified byte-unchanged after the apply.
  *
- * WHY IT IS NOT FOLDED INTO `POLICIES`. That array holds pg_policies-RENDERED text captured
- * from a live dump, and it still describes the LIVE database: production reports DB head
- * 20260809170931 / 0082_old_write_rpcs_anon_revoke and 0083 has not been applied. Editing
- * POLICIES now would make the checked-in baseline claim a state that does not exist, and drift
- * detection would then be measuring against fiction. So the new predicates are pinned in
- * MIGRATION-SOURCE form here instead — exactly the shape F3.1D used for 0059 above — and
- * `hotelCatalogueWriteRlsHotelRls01.test.ts` cross-checks them against the committed file.
+ * WHERE THE TRUTH LIVES NOW. In POLICIES above, in verbatim pg_policies form, re-read from
+ * PRODUCTION on 26 August 2026. Between commit and apply this file also carried those predicates
+ * a SECOND time in migration-SOURCE form, because POLICIES was then still describing a database
+ * where 0083 did not exist. That temporary section is RETIRED: one policy, one truth. The
+ * source-form fragments that cross-check the migration FILE now live in
+ * hotelCatalogueWriteRlsHotelRls01.test.ts, which is the guard that reads that file — a
+ * different question from what the database currently runs.
  *
- * WHEN 0083 IS APPLIED, the next audit slice must: replace `all("supplier", Q_MANAGE)` and its
- * three siblings in POLICIES with the verbatim pg_policies text, move those four tables out of
- * CORE_SUBTREE_EXPECTATIONS' plain "can_manage" classification, and retire this section.
+ * WHAT REMAINS BELOW is the small set of facts about the applied baseline that more than one
+ * test needs, plus the honest record of what 0083 did NOT do.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/** The migration that made the four write predicates in POLICIES true. */
 export const HOTEL_CATALOGUE_WRITE_MIGRATION = "0083_hotel_catalogue_role_write.sql";
 
 /** The roles 0083 admits — the same three src/lib/hotel/editAccess.ts holds for the screen. */
 export const HOTEL_CATALOGUE_WRITE_ROLES = ["admin", "master", "supervisor"] as const;
 
-/** The four tables 0083 touches, and nothing else. */
+/** The four tables 0083 touched, and nothing else. */
 export const HOTEL_CATALOGUE_WRITE_TABLES = [
   "hotel_rate", "stop_sale", "supplier", "supplier_contact",
 ] as const;
 
-/* 0083-source predicate fragments. The tenant and office halves are quoted from the file so a
- * later edit that widens either one fails the cross-check rather than passing quietly. */
-export const H_TENANT = "tenant_id = private.auth_tenant_id()";
-export const H_OFFICE = "private.auth_can_manage_office(office_id)";
-export const H_ROLE = "private.auth_role() in ('admin','master','supervisor')";
-/** The same term as it appears inside the `format()` string that builds the three child
- *  policies, where every SQL quote is doubled. Same rule, one escaping level deeper. */
-export const H_ROLE_QUOTED = "private.auth_role() in (''admin'',''master'',''supervisor'')";
-/** The parent-supplier probe used by the three child tables — deny-by-default: a Finance or
- *  Regular writer must PROVE the parent is NOT a hotel, so an unreadable or missing parent
- *  denies rather than admits. */
-export const H_PARENT_NOT_HOTEL =
-  "exists (select 1 from public.supplier s where s.id = supplier_id "
-  + "and s.tenant_id = private.auth_tenant_id() and s.category <> ''hotel'')";
+/** Their write policies by name. 0083 was a predicate change, not a rename, so pg_policies kept
+ *  the same rows and drift detection kept its anchors. */
+export const HOTEL_CATALOGUE_WRITE_POLICY_NAMES = [
+  "hotel_rate_write", "stop_sale_write", "supplier_contact_write", "supplier_write",
+] as const;
 
-export interface HotelCataloguePolicySpec {
-  readonly table: string;
-  readonly policy: string;
-  /** is the row's hotel-ness decided on the row itself, or on its parent supplier? */
-  readonly hotelTest: "own_category" | "parent_category";
-  /** fragments that MUST appear in the policy's 0083 SOURCE text */
-  readonly mustContain: readonly string[];
-}
-
-export const HOTEL_CATALOGUE_WRITE_POLICIES: readonly HotelCataloguePolicySpec[] = [
-  { table: "supplier", policy: "supplier_write", hotelTest: "own_category",
-    mustContain: [H_TENANT, H_OFFICE, H_ROLE, "category <> 'hotel'"] },
-  { table: "hotel_rate", policy: "hotel_rate_write", hotelTest: "parent_category",
-    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
-  { table: "stop_sale", policy: "stop_sale_write", hotelTest: "parent_category",
-    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
-  { table: "supplier_contact", policy: "supplier_contact_write", hotelTest: "parent_category",
-    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
-];
-
-/** The four `_select` policies 0083 must NOT touch. Reads stay open to every role in scope. */
+/** The four _select policies 0083 did NOT touch. Reads stay open to every role in scope. */
 export const HOTEL_CATALOGUE_READ_POLICIES = [
   "hotel_rate_select", "stop_sale_select", "supplier_select", "supplier_contact_select",
 ] as const;
+
+/** CARRIED FORWARD — NOT FIXED by 0083. These two still use the plain office-only write
+ *  predicate (no role gate) that 0053 gave them, so Finance and Regular can still write allotment
+ *  rows inside their own office. 0083 deliberately left them alone and this file does not claim
+ *  otherwise; whether allotment writes should be role-gated too is a future owner decision. */
+export const HOTEL_RLS_CARRIED_FORWARD_OLD_SHAPE = ["allotment", "allotment_movement"] as const;
