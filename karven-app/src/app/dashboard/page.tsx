@@ -11,6 +11,7 @@ import { holdDeadlineAlert, holdAlertText, holdDeadlineActionable, type HoldDead
 import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { filterPartnerNav } from "@/lib/partner/catalogueAccess";
+import { filterUsersNav } from "@/lib/users/manageAccess";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 
 export const dynamic = "force-dynamic";
@@ -131,7 +132,14 @@ export default async function Dashboard() {
   // discoverability, NOT access control: the route guard on /partners and the 0079 policies are
   // what actually refuse. A hidden link on a page whose URL is guessable would be theatre on its
   // own, which is why the same predicate is asserted at all three layers.
-  const modules = filterPartnerNav(navCards, (profile?.role as string) ?? "regular");
+  //
+  // ROLE-USERS-01 — and the Users tile is removed for roles that may not open the Team screen,
+  // by the same argument and with the same second layer: /users now refuses in place rather than
+  // rendering an empty table. Two independent filters, composed rather than merged into one
+  // "hide what this role cannot edit" pass — that pass is the wrong fix and roleNavMatrixRolePin01
+  // pins the read-only pages it would wrongly take away.
+  const role = (profile?.role as string) ?? "regular";
+  const modules = filterUsersNav(filterPartnerNav(navCards, role), role);
 
   return (
     <main className="min-h-screen bg-slate-50 p-8">
