@@ -21,7 +21,14 @@
 // forbidden to decide, and the sharpest of them was not on anybody's list:
 //   · /hotels computes `canEdit` from a list of ALL FIVE roles, so it is always true. A role check
 //     that checks nothing, guarding supplier rate data. Pinned in §8 as a defect, not fixed here.
-//   · /offices and /holds derive no rights from role at all — every role has identical rights.
+//   · /holds derives no rights from role at all — every authenticated role has identical rights.
+//     CORRECTED IN THE ADDENDUM: this bullet originally said "/offices and /holds", which was
+//     wrong about /offices. `offices/page.tsx` computes `isAdmin` and hands it to OfficesClient,
+//     which disables every field, hides Save / Delete / Deactivate / + New office, and prints
+//     "Offices are managed by Admin only. You can view but not edit." So /offices IS role-derived
+//     — read-only for everyone but Admin — and PR #186's baseline had it right all along. The
+//     mistake came from a discovery pass that looked for `can*` predicates and never for
+//     `isAdmin`; §8 now checks with a wide net so the same blind spot cannot recur.
 //   · /suppliers gates per ROW rather than per role, a different and already-authored pattern.
 //
 // THE RULE THIS SLICE CONTRIBUTES. Not a hide — an invariant. §3 pins ROUTE-GATE PARITY: the set of
@@ -146,8 +153,8 @@ const CLASSIFICATION: readonly Tile[] = [
     why: "GUARD RAIL: degrades by role rather than refusing; profit columns gate, the report does not" },
   { href: "/settings", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
     why: "GUARD RAIL: brand and requisites; read-only roles are told so in words and still see the content" },
-  { href: "/offices", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "none-asked", action: "KEEP VISIBLE",
-    why: "GUARD RAIL: real and virtual offices; no role-derived rights on this screen at all" },
+  { href: "/offices", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
+    why: "GUARD RAIL: read-only for every role except Admin, tells the reader so in product copy, and is still worth opening" },
   { href: "/users", group: "module", hiddenFor: HIDDEN_FROM_THREE, routeGate: true, usefulReadOnly: false, editPolicy: "settled", action: "ALREADY HANDLED",
     why: "ROLE-USERS-01: the dead door this whole line of work started from" },
   { href: "/pricing", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "none-asked", action: "OWNER DECISION NEEDED",
@@ -280,9 +287,34 @@ describe("ROLE-AFF-01 §3 — a hidden tile and a gated route are one decision, 
 /* ═══════════ §4 — THERE IS NO SECOND DEAD DOOR ═══════════ */
 
 describe("ROLE-AFF-01 §4 — the dead-door sweep, and why this slice hides nothing", () => {
-  /** Every non-test source file whose text answers a role test with an EMPTY collection — the
-   *  mechanical signature of the /users defect. Comment-stripped, so prose about the shape does
-   *  not count as the shape. */
+  /** THE THREE SHAPES A DEAD DOOR CAN TAKE, spelled out precisely.
+   *
+   *  The first version of this sweep only knew the LOADER shape — `return { users: [] }` — because
+   *  that is the one /users happened to use. A page-level dead door does not look like that. It
+   *  looks like a role-guarded return of a client component whose collection props are empty:
+   *
+   *      if (role !== "admin") return <OptionalsClient optionals={[]} costs={[]} />;
+   *
+   *  which renders a complete screen containing nothing. THAT is the shape this guard exists to
+   *  prevent, and S3 is the reason it now can.
+   *
+   *  What this deliberately is NOT is a broad `/return[^;]*\[\]/`. That pattern matches
+   *  `return [...items]`, `return [a, b]` and every other array literal, and the false positives
+   *  drown the signal. Each shape below matches an EMPTY collection and nothing else. */
+  const EMPTY_COLLECTION = [
+    /return\s*\{[^}]*:\s*\[\s*\]/,                    // S1 — loader:  return { users: [] }
+    /return\s*\[\s*\]\s*;/,                           // S2 — helper:  return [];
+    /return\s*<[A-Z][\w.]*[^>]*=\{\s*\[\s*\]\s*\}/,   // S3 — page:    return <Client rows={[]} />
+  ];
+  /** The guard must be a CONDITION, and it must be about a ROLE — `if (!user)` is a session check,
+   *  not a dead door. Both parts are required, and both must appear on the return's own line or on
+   *  the line immediately above it. The window is two lines on purpose: a wider one paired returns
+   *  with role mentions that had nothing to do with them. */
+  const ROLE_CONDITION = /\bif\s*\(/;
+  const ROLE_TOKEN = /\b(role|isAdmin|isMaster|can[A-Z]\w*)\b/;
+
+  /** Every non-test source file that answers a role test with an EMPTY collection. Comment-stripped,
+   *  so prose about the shape never counts as the shape. */
   function deadDoorFiles(): string[] {
     const out: string[] = [];
     const walk = (dir: string, rel: string[]): void => {
@@ -290,12 +322,11 @@ describe("ROLE-AFF-01 §4 — the dead-door sweep, and why this slice hides noth
         const p = join(dir, e.name);
         if (e.isDirectory()) { walk(p, [...rel, e.name]); continue; }
         if (!/\.tsx?$/.test(e.name) || /\.test\./.test(e.name)) continue;
-        const src = strip(readFileSync(p, "utf8").replace(/\r\n/g, "\n"));
-        const lines = src.split("\n");
+        const lines = strip(readFileSync(p, "utf8").replace(/\r\n/g, "\n")).split("\n");
         const hit = lines.some((l, i) => {
-          if (!/return\s*\{[^}]*\[\]/.test(l) && !/return\s*\[\]\s*;/.test(l)) return false;
-          const ctx = lines.slice(Math.max(0, i - 3), i + 1).join(" ");
-          return /\brole\b|isAdmin|canUse|canManage|canSee/.test(ctx);
+          if (!EMPTY_COLLECTION.some((re) => re.test(l))) return false;
+          const window = (i > 0 ? lines[i - 1] : "") + "\n" + l;
+          return ROLE_CONDITION.test(window) && ROLE_TOKEN.test(window);
         });
         if (hit) out.push([...rel, e.name].join("/"));
       }
@@ -304,9 +335,37 @@ describe("ROLE-AFF-01 §4 — the dead-door sweep, and why this slice hides noth
     return out.sort();
   }
 
+  /** The signature's contract, exercised directly. A sweep is only as good as what it refuses. */
+  const fires = (prev: string, line: string): boolean => {
+    if (!EMPTY_COLLECTION.some((re) => re.test(line))) return false;
+    const window = prev + "\n" + line;
+    return ROLE_CONDITION.test(window) && ROLE_TOKEN.test(window);
+  };
+
+  it("SIGNATURE CONTRACT — it catches all three shapes, including the page-level one", () => {
+    expect(fires("", '  if (!isAdmin) return { isAdmin: false, users: [] };'), "S1 loader").toBe(true);
+    expect(fires("", '  if (!canManageUsers(role)) return [];'), "S2 helper").toBe(true);
+    expect(fires("", '  if (role !== "admin") return <OptionalsClient optionals={[]} costs={[]} />;'), "S3 page").toBe(true);
+    // …and the two-line form, because a long guard often wraps.
+    expect(fires('  if (role !== "admin")', '    return <OptionalsClient optionals={[]} costs={[]} />;'), "S3, guard on the line above").toBe(true);
+  });
+
+  it("SIGNATURE CONTRACT — and it refuses the false positives a broad pattern would swallow", () => {
+    // Each of these is real, shipped code or close to it. A `/return[^;]*\[\]/` pattern flags them all.
+    expect(fires("", "  if (canUsePartnerCatalogue(role)) return [...items];"), "a spread is not empty").toBe(false);
+    expect(fires("", "  if (canManageUsers(role)) return [...items];"), "nor is this one").toBe(false);
+    expect(fires("", "  if (x) return [1, 2];"), "a populated literal is not empty").toBe(false);
+    expect(fires("", "  if (!user) return { data: [] };"), "a SESSION check is not a role check").toBe(false);
+    expect(fires("", "  return [];"), "an unguarded empty return is not a dead door").toBe(false);
+    expect(fires("", "  return <Client rows={rows} />;"), "a page that renders real rows is fine").toBe(false);
+    // The window is two lines, not three: a role mention further up must not adopt an unrelated return.
+    expect(fires("  const x = 1;", "    return <OptionalsClient optionals={[]} costs={[]} />;"), "guard too far away").toBe(false);
+  });
+
   it("the signature occurs in exactly ONE file, and that door is already gated", () => {
     // THE FINDING OF THIS SLICE, as an assertion. If a future screen grows a role test that
-    // empties its own list, this fails and that screen has to be gated or justified.
+    // empties its own list — loader-shaped or page-shaped — this fails and that screen has to be
+    // gated or justified.
     expect(deadDoorFiles(), "[source] the only place a role test empties a collection")
       .toEqual(["lib/users/list.ts"]);
     expect(ROLE_GATE.test(code("app", "users", "page.tsx")),
@@ -454,16 +513,42 @@ describe("ROLE-AFF-01 §8 — three edit-policy questions this slice was forbidd
     expect(byHref("/pricing").action).toBe("OWNER DECISION NEEDED");
   });
 
-  it("two screens derive NO rights from role at all — recorded, not judged", () => {
-    // /offices and /holds give every authenticated role identical rights. That may be correct, or
-    // it may be an unasked question. It is not this slice's to answer; it is written down so the
-    // next policy pass starts from a fact instead of a guess.
-    for (const href of ["/offices", "/holds"]) {
-      const s = screenOf(href);
-      expect(s.page, `[source] /${href} derives no edit right from role`).not.toContain("const canEdit =");
-      expect(byHref(href).editPolicy, `${href}`).toBe("none-asked");
-      expect(byHref(href).hiddenFor, `${href} stays visible regardless`).toEqual([]);
-    }
+  /** ANY right derived from role, however it is spelled. The first version of this section asked
+   *  only whether a screen contained `const canEdit =`, which is one spelling out of several — and
+   *  that narrow question is exactly how /offices was misclassified: it uses `isAdmin`. */
+  const ROLE_DERIVED_RIGHT = /\b(const\s+(is|can)[A-Z]\w*\s*=|(is|can)[A-Z]\w*=\{|\]\.includes\(role\)|role\s*[=!]==)/;
+
+  it("CORRECTED — /offices IS role-derived: read-only for everyone but Admin, and it says so", () => {
+    // The PR originally claimed /offices derives no rights from role. That was wrong, the Revisor
+    // caught it, and PR #186's baseline had it right from the start. The evidence, from source:
+    const page = code("app", "offices", "page.tsx");
+    const client = code("app", "offices", "OfficesClient.tsx");
+    expect(page, "[source] the page computes an Admin-only right")
+      .toContain('const isAdmin = ((prof?.role as string) ?? "regular") === "admin";');
+    expect(page, "[source] …and hands it to the screen").toContain("isAdmin={isAdmin}");
+    expect(client, "[source] every field is disabled for a non-Admin").toContain("const ro = !isAdmin;");
+    expect(client, "[source] …and the reader is TOLD, in product copy, not left to guess")
+      .toContain("Offices are managed by <b>Admin</b> only. You can view but not edit.");
+    // Which is the whole argument for keeping it visible: a page that explains its own read-only
+    // state is the opposite of a dead door.
+    expect(byHref("/offices").editPolicy, "settled, not unasked").toBe("settled");
+    expect(byHref("/offices").action).toBe("KEEP VISIBLE");
+    expect(byHref("/offices").hiddenFor, "visible to every role").toEqual([]);
+    for (const role of ALL_ROLES) expect(offered(role), `${role}`).toContain("/offices");
+  });
+
+  it("ONE screen derives no rights from role at all: /holds — recorded, not judged", () => {
+    // /holds gives every authenticated role identical rights. That may be correct, or it may be an
+    // unasked question. Not this slice's to answer; written down so the next policy pass starts
+    // from a fact. Checked with the WIDE net, so the /offices blind spot cannot repeat here.
+    const s = screenOf("/holds");
+    expect(s.both.length, "non-vacuity: the screen was read").toBeGreaterThan(1000);
+    expect(ROLE_DERIVED_RIGHT.test(s.both), "[source] /holds derives no right from role, in any spelling").toBe(false);
+    expect(byHref("/holds").editPolicy).toBe("none-asked");
+    expect(byHref("/holds").hiddenFor, "and stays visible regardless").toEqual([]);
+    // Non-vacuity for the net itself: it must fire on a screen that DOES derive a right.
+    expect(ROLE_DERIVED_RIGHT.test(code("app", "offices", "page.tsx")), "the net is live").toBe(true);
+    expect(ROLE_DERIVED_RIGHT.test(code("app", "landmarks", "page.tsx")), "…on more than one spelling").toBe(true);
   });
 });
 
