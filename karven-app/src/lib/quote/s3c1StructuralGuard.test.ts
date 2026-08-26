@@ -60,6 +60,7 @@ describe("S3c-1 structural guard — additive, app-only, owner-office gated, NO 
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3c-1.
       "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT S3c-1.
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT S3c-1.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT S3c-1.
     ]);
   });
 });

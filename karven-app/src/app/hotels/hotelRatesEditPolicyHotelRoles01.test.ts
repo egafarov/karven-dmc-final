@@ -422,6 +422,7 @@ describe("HOTEL-ROLES-01 §7 — /hotels and nothing else", () => {
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "HOTEL-ROLES-01 adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT HOTEL-ROLES-01.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT HOTEL-ROLES-01.
     ]);
     expect(ACCESS, "and the policy module touches no database at all").not.toContain("supabase");
   });

@@ -405,6 +405,7 @@ describe("§4 — the role and office-tree rules are exactly what they were", ()
     expect(MIGRATION_FILES.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(MIGRATION_FILES.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT this slice.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT this slice.
     ]);
   });
 });

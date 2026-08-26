@@ -610,6 +610,7 @@ describe("A008-GUARD-01 §6 — what the scanner can and cannot see, pinned rath
     // named with its owning slice, and one from this guard would still be unnamed and still fail.
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT A008-GUARD-01.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT A008-GUARD-01.
     ]);
   });
 });

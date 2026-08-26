@@ -93,25 +93,33 @@ const HOTEL_CATALOGUE_WRITE_POLICIES: readonly HotelCataloguePolicySpec[] = [
     mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
 ];
 
+/** HOTEL-AUDIT-01 took 0084 after this slice shipped. Naming it here is the REGISTER idiom the
+ *  repo uses instead of pinning an absolute ceiling: an UNREGISTERED file still fails. */
+const HOTEL_AUDIT_MIGRATION = "0084_hotel_catalogue_audit.sql";
 /* ═══════════ §1 — THE MIGRATION IS EXACTLY 0083, AND EXACTLY ONE FILE ═══════════ */
 
 
 describe("HOTEL-RLS-01 §1 — one migration, numbered 0083", () => {
-  it("the file exists, is named 0083, and there is no 0084", () => {
+  it("the file exists, is named 0083, and 0084 belongs to a different slice", () => {
     expect(migrations(), "the file is committed").toContain(HOTEL_CATALOGUE_WRITE_MIGRATION);
     expect(HOTEL_CATALOGUE_WRITE_MIGRATION.startsWith("0083_"), "numbered 0083").toBe(true);
-    expect(migrations().filter((f) => f.startsWith("0084")), "this slice adds no 0084").toEqual([]);
+    // HOTEL-AUDIT-01 took 0084 later. The absence check became a register: 0084 exists, it is
+    // named, and it is NOT this slice's file. An unregistered 0085 would still fail below.
+    expect(migrations().filter((f) => f.startsWith("0084")), "0084 is HOTEL-AUDIT-01")
+      .toEqual([HOTEL_AUDIT_MIGRATION]);
+    expect(HOTEL_AUDIT_MIGRATION, "and it is not this slice").not.toBe(HOTEL_CATALOGUE_WRITE_MIGRATION);
+    expect(migrations().filter((f) => f.startsWith("0085")), "nothing above 0084").toEqual([]);
   });
 
-  it("HOTEL-RLS-01 owns exactly one file above 0082", () => {
+  it("HOTEL-RLS-01 owns exactly one file above 0082, and every other one is registered", () => {
     expect(migrations().filter((f) => Number(f.slice(0, 4)) > 82))
-      .toEqual([HOTEL_CATALOGUE_WRITE_MIGRATION]);
+      .toEqual([HOTEL_CATALOGUE_WRITE_MIGRATION, HOTEL_AUDIT_MIGRATION]);
   });
 
-  it("the numbering has no duplicates and 0083 is the ceiling", () => {
+  it("the numbering has no duplicates and 0084 is the ceiling", () => {
     const nums = migrations().map((f) => Number(f.slice(0, 4)));
     expect(new Set(nums).size, "no duplicate prefix").toBe(nums.length);
-    expect(Math.max(...nums)).toBe(83);
+    expect(Math.max(...nums), "0084 — HOTEL-AUDIT-01").toBe(84);
   });
 
   it("non-vacuity: the file was really read, and stripping left executable SQL behind", () => {

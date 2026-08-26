@@ -680,6 +680,7 @@ describe("ROLE-PIN-01 §10 — tests only", () => {
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "ROLE-PIN-01 adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT ROLE-PIN-01.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT ROLE-PIN-01.
     ]);
   });
 
