@@ -11,8 +11,16 @@
 // connection, and this slice is forbidden to apply anything to production. So every claim here is
 // SOURCE-DERIVED from the committed migration, read COMMENT-STRIPPED, and cross-checked against
 // the checked-in spec in policySpec.ts — the same shape F3.1D used for 0059. Claims about the pure
-// role list are EXECUTED against the shipped module. NOTHING in this file contacts a database, and
-// no assertion here should be read as proof that 0083 has been APPLIED: it has not.
+// role list are EXECUTED against the shipped module. NOTHING in this file contacts a database.
+//
+// WHAT CHANGED AFTER THE APPLY (HOTEL-RLS-POLICYSPEC-01). 0083 is now applied to production — DB
+// head 20260826185133, 26 August 2026 — and policySpec.POLICIES records the four predicates in
+// verbatim pg_policies form. The migration-SOURCE fragments this file used to import from
+// policySpec were retired there and now live HERE, where they belong: this file's question is
+// "does the committed FILE say the right thing", which is still worth asking after the apply and
+// is a DIFFERENT question from "what does the database run today". Nothing below reads a
+// database, and nothing below re-verifies the live policies — that check belongs to
+// hotelRlsPolicySpecPostApplyHotelRlsSpec01.test.ts and to the apply report.
 //
 // WHY COMMENT-STRIPPED MATTERS MORE THAN USUAL HERE. 0083's header carries a ROLLBACK BLOCK that
 // quotes the OLD, un-narrowed policy verbatim. A test that searched the raw file would find the
@@ -24,8 +32,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   HOTEL_CATALOGUE_WRITE_MIGRATION, HOTEL_CATALOGUE_WRITE_ROLES, HOTEL_CATALOGUE_WRITE_TABLES,
-  HOTEL_CATALOGUE_WRITE_POLICIES, HOTEL_CATALOGUE_READ_POLICIES,
-  H_TENANT, H_OFFICE, H_ROLE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL,
+  HOTEL_CATALOGUE_WRITE_POLICY_NAMES, HOTEL_CATALOGUE_READ_POLICIES,
 } from "./policySpec";
 import { HOTEL_CATALOGUE_EDIT_ROLES, canEditHotelCatalogue } from "../hotel/editAccess";
 import { ALL_ROLES } from "../auth/capabilities";
@@ -48,7 +55,46 @@ const count = (hay: string, needle: string): number => hay.split(needle).length 
  *  in which a whole predicate can honestly be asserted as a continuous phrase. */
 const FOLDED = SQL.replace(/'\s*\|\|\s*'/g, "");
 
+/* ── Migration-SOURCE fragments, moved here from policySpec by HOTEL-RLS-POLICYSPEC-01 ───────
+ *  These say what the 0083 FILE contains, in the file's own escaping. policySpec now says what
+ *  the DATABASE runs, in pg_policies rendering. Two forms of two different facts: keeping the
+ *  source form next to the guard that reads the source is what stops them being mistaken for
+ *  one truth stated twice. */
+const H_TENANT = "tenant_id = private.auth_tenant_id()";
+const H_OFFICE = "private.auth_can_manage_office(office_id)";
+const H_ROLE = "private.auth_role() in ('admin','master','supervisor')";
+/** The same term as it appears inside the format() string that builds the three child policies,
+ *  where every SQL quote is doubled. Same rule, one escaping level deeper. */
+const H_ROLE_QUOTED = "private.auth_role() in (''admin'',''master'',''supervisor'')";
+/** The parent-supplier probe used by the three child tables — deny-by-default: a Finance or
+ *  Regular writer must PROVE the parent is NOT a hotel, so an unreadable or missing parent
+ *  denies rather than admits. */
+const H_PARENT_NOT_HOTEL =
+  "exists (select 1 from public.supplier s where s.id = supplier_id "
+  + "and s.tenant_id = private.auth_tenant_id() and s.category <> ''hotel'')";
+
+interface HotelCataloguePolicySpec {
+  readonly table: string;
+  readonly policy: string;
+  /** is the row's hotel-ness decided on the row itself, or on its parent supplier? */
+  readonly hotelTest: "own_category" | "parent_category";
+  /** fragments that MUST appear in the policy's 0083 SOURCE text */
+  readonly mustContain: readonly string[];
+}
+
+const HOTEL_CATALOGUE_WRITE_POLICIES: readonly HotelCataloguePolicySpec[] = [
+  { table: "supplier", policy: "supplier_write", hotelTest: "own_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE, "category <> 'hotel'"] },
+  { table: "hotel_rate", policy: "hotel_rate_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+  { table: "stop_sale", policy: "stop_sale_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+  { table: "supplier_contact", policy: "supplier_contact_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+];
+
 /* ═══════════ §1 — THE MIGRATION IS EXACTLY 0083, AND EXACTLY ONE FILE ═══════════ */
+
 
 describe("HOTEL-RLS-01 §1 — one migration, numbered 0083", () => {
   it("the file exists, is named 0083, and there is no 0084", () => {
@@ -181,6 +227,10 @@ describe("HOTEL-RLS-01 §4 — every role still reads the whole hotel catalogue 
     // the same rows and policySpec's drift detection keeps its anchors.
     expect(HOTEL_CATALOGUE_WRITE_POLICIES.map((p) => p.policy).sort())
       .toEqual(["hotel_rate_write", "stop_sale_write", "supplier_contact_write", "supplier_write"]);
+    // HOTEL-RLS-POLICYSPEC-01: the applied baseline names the same four, so the source-form spec
+    // here and the live-form record in policySpec cannot drift apart unnoticed.
+    expect([...HOTEL_CATALOGUE_WRITE_POLICY_NAMES].sort())
+      .toEqual(HOTEL_CATALOGUE_WRITE_POLICIES.map((p) => p.policy).sort());
     expect([...HOTEL_CATALOGUE_WRITE_TABLES].sort())
       .toEqual(["hotel_rate", "stop_sale", "supplier", "supplier_contact"]);
   });
@@ -252,7 +302,7 @@ describe("HOTEL-RLS-01 §6 — no schema, no data, no grant, no function", () =>
     for (const needle of forbidden)
       expect(`this spec uses ${needle}: ${self.includes(needle)}`)
         .toBe(`this spec uses ${needle}: false`);
-    // …and the live baseline is deliberately still the PRE-0083 one, because 0083 is not applied.
+    // …and the source-form spec still describes exactly the four write policies 0083 rewrote.
     expect(HOTEL_CATALOGUE_WRITE_POLICIES.length, "four write policies specified").toBe(4);
   });
 });
