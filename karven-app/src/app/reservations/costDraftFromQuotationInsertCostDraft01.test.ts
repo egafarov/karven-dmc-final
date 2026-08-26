@@ -518,8 +518,12 @@ describe("§7 — a payload-shape cure touched no schema and no other drafter", 
   it("this slice added no migration, no policy and no grant", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations"))
       .filter((f) => f.endsWith(".sql")).sort();
-    expect(migrations).toHaveLength(82);
-    expect(migrations[migrations.length - 1]).toBe("0082_old_write_rpcs_anon_revoke.sql");
+    // HOTEL-RLS-01 took 0083, so the count and the fixed head become a REGISTER: every file above
+    // 0082 is named with its owning slice, and one from THIS slice would still be unnamed.
+    expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82), "this slice adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT this slice.
+    ]);
     for (const f of [ACTIONS, ROWS] as const) {
       const s = code(...f).toLowerCase();
       for (const banned of ["alter table", "create policy", "grant ", "drop ", "service_role"])

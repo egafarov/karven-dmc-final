@@ -399,9 +399,13 @@ describe("§4 — the role and office-tree rules are exactly what they were", ()
   });
 
   it("no migration was added or changed by this slice", () => {
-    expect(MIGRATION_FILES).toHaveLength(82);
-    expect(MIGRATION_FILES.some((f) => f.startsWith("0083")), "no 0083").toBe(false);
-    expect(MIGRATION_FILES[MIGRATION_FILES.length - 1]).toBe("0082_old_write_rpcs_anon_revoke.sql");
+    // HOTEL-RLS-01 took 0083. The absolute count and the fixed head are replaced by the REGISTER
+    // this repo already prefers (staySnapshotHotelIdGuard NIT-2): name every file above 0082 with
+    // its owning slice. A migration from THIS slice would still be unnamed here and still fail.
+    expect(MIGRATION_FILES.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(MIGRATION_FILES.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT this slice.
+    ]);
   });
 });
 

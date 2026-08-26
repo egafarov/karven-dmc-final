@@ -588,9 +588,11 @@ describe("COST-EMPTY-01 §8 — no migration, no schema, no policy", () => {
   it("this slice adds no 0083 and touches no SQL", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     expect(migrations.length, "the directory was really read").toBeGreaterThan(50);
-    expect(migrations.filter((f) => f.startsWith("0083")), "no new migration").toEqual([]);
-    expect(migrations[migrations.length - 1], "the head is where production is")
-      .toBe("0082_old_write_rpcs_anon_revoke.sql");
+    // HOTEL-RLS-01 took 0083, so this becomes a REGISTER: every file above 0082 is named with its
+    // owning slice, and a migration from COST-EMPTY-01 would still be unnamed here and still fail.
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "COST-EMPTY-01 adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT COST-EMPTY-01.
+    ]);
   });
 
   it("the fix is three files, and two of them are one rule and its caller", () => {

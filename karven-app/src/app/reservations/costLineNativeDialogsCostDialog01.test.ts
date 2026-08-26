@@ -653,10 +653,14 @@ describe("COST-DIALOG-01 §7 — no migration, no schema, no policy, no grant", 
         expect(src.toLowerCase(), `no ${forbidden} may appear in a UI slice`).not.toContain(forbidden);
   });
 
-  it("the migrations directory is untouched by this slice — 82 files, no 0083", () => {
+  it("the migrations directory is untouched by this slice — every file above 0082 is another slice's", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(migrations.length, "the count production reports").toBe(82);
-    expect(migrations.some((f) => f.startsWith("0083")), "no new migration").toBe(false);
+    // HOTEL-RLS-01 took 0083, so the count becomes a REGISTER: every file above 0082 is named with
+    // its owning slice, and one from COST-DIALOG-01 would still be unnamed here and still fail.
+    expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "COST-DIALOG-01 adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT COST-DIALOG-01.
+    ]);
   });
 });
 

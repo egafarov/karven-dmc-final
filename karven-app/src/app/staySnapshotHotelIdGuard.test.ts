@@ -558,7 +558,11 @@ describe("MANUAL-HOTEL-02 §5 — nothing was normalised, migrated or moved", ()
     // from passing on a directory it failed to read.
     const files = readdirSync(join(APP_ROOT, "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     expect(files.length, "the migrations directory was really read").toBeGreaterThan(50);
-    expect(files.filter((f) => f.includes("0083")), "this slice adds no 0083").toEqual([]);
+    // 0083 has now arrived (HOTEL-RLS-01), which is exactly the case NIT-2 above anticipated: the
+    // absence check becomes a REGISTER, so a legitimate migration passes and an unnamed one fails.
+    expect(files.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT MANUAL-HOTEL-02.
+    ]);
   });
 
   it("this guard is tests only — it ships no runtime module of its own", () => {

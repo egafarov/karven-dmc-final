@@ -571,6 +571,7 @@ describe("DR-C · nothing else moved", () => {
         "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT DR-C.
         "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT DR-C.
         "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT DR-C.
+        "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT DR-C.
       ]);
     for (const ddl of ["alter table", "create table", "create policy", "drop column"])
       for (const [name, src] of [["ReservationDetailClient.tsx", ui], ["rowSaveState.ts", mod]] as const)

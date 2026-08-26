@@ -414,10 +414,15 @@ describe("HOTEL-ROLES-01 §7 — /hotels and nothing else", () => {
     expect(count(DASH, 'href: "/hotels"'), "[source] once, not twice").toBe(1);
   });
 
-  it("no migration was written — this is an application-only change", () => {
+  it("HOTEL-ROLES-01 wrote no migration — the database half came later, as its own slice", () => {
+    // This slice (PR #190) was application-only and remains so. HOTEL-RLS-01 then took 0083 to
+    // close the database half of the same policy, which is why the absolute count is now a
+    // REGISTER: a migration authored by THIS slice would still be unnamed here and still fail.
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(migrations.length, "the count production reports").toBe(82);
-    expect(migrations.some((f) => f.startsWith("0083")), "no new migration").toBe(false);
+    expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "HOTEL-ROLES-01 adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT HOTEL-ROLES-01.
+    ]);
     expect(ACCESS, "and the policy module touches no database at all").not.toContain("supabase");
   });
 });

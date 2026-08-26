@@ -234,8 +234,12 @@ describe("DFB-DIRECT-02 §4 — scope", () => {
 
   it("no migration came with this slice", () => {
     const files = readdirSync(join(process.cwd(), "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(files.length, "82 migrations, no 0083").toBe(82);
-    expect(files.filter((f) => f.includes("0083"))).toEqual([]);
+    // HOTEL-RLS-01 took 0083, so the count becomes a REGISTER: every file above 0082 is named with
+    // its owning slice, and one from DFB-DIRECT-02 would still be unnamed here and still fail.
+    expect(files.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(files.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "DFB-DIRECT-02 adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT DFB-DIRECT-02.
+    ]);
   });
 
   it("quote conversion and the cost sheet were not touched by this slice", () => {

@@ -491,8 +491,12 @@ describe("§5c — no other outcome vocabulary was touched by this slice", () =>
   it("this slice added no migration, no schema and no policy", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations"))
       .filter((f) => f.endsWith(".sql")).sort();
-    expect(migrations).toHaveLength(82);
-    expect(migrations[migrations.length - 1]).toBe("0082_old_write_rpcs_anon_revoke.sql");
+    // HOTEL-RLS-01 took 0083, so the count and the fixed head become a REGISTER: every file above
+    // 0082 is named with its owning slice, and one from THIS slice would still be unnamed.
+    expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82), "this slice adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT this slice.
+    ]);
     const a = code(...ACTIONS).toLowerCase();
     for (const banned of ["alter table", "create policy", "grant ", "drop "])
       expect(`costActions contains ${banned}: ${a.includes(banned)}`).toBe(`costActions contains ${banned}: false`);
