@@ -16,9 +16,18 @@
 // rather than in production.
 //
 // WHAT THIS FILE IS NOT. It is not a statement that the current matrix is correct. Several pins
-// below describe defects on purpose — `/users` is a dead door, `/pricing` has no authentication —
-// and say so in the assertion message. A pin that fails after a fix is a pin doing its job: update
-// the baseline in the same slice that changes the behaviour.
+// below describe defects on purpose — `/pricing` has no authentication — and say so in the
+// assertion message. A pin that fails after a fix is a pin doing its job: update the baseline in
+// the same slice that changes the behaviour.
+//
+// WHAT HAS MOVED SINCE THE BASELINE WAS WRITTEN.
+//   · ROLE-USERS-01 closed the dead door. `/users` is now filtered out of the Dashboard for
+//     Supervisor, Finance and Regular, and the route refuses in place with an authored panel
+//     instead of rendering an empty table. The matrix line for those three roles moved 20 → 19,
+//     the route-gate inventory moved 2 → 3, and §9's DECISION 1 is taken rather than open.
+//     Every one of those edits is here because a pin failed first — four of them did — which is
+//     the mechanism this file exists to provide. The one thing that slice deliberately did NOT do
+//     is relocate the read-only capability matrix; §9 still pins that as open.
 //
 // EVIDENCE CLASS, STATED ONCE. `vitest.config.ts` runs `environment: "node"`, and the Dashboard is
 // an async server component that reads Supabase. No harness in this repo can render it for a role
@@ -27,8 +36,8 @@
 //     canSeeProfit, ITINERARIES_NAV_ITEMS, CAPABILITIES) is EXECUTED against the shipped code;
 //   · every claim about a PAGE or a CLIENT COMPONENT is SOURCE-DERIVED and marked `[source]` in its
 //     assertion message.
-// Section 2 deliberately runs the REAL filter over the REAL parsed tile list, so the role × tile
-// matrix is executed rather than described.
+// Section 2 deliberately runs the REAL filters over the REAL parsed tile list — the whole shipped
+// composition, not one half of it — so the role × tile matrix is executed rather than described.
 //
 // AND THE RULE THAT MAKES `[source]` MEAN SOMETHING. Every source-derived claim in this file reads
 // COMMENT-STRIPPED text, through `code()`. A commented-out `redirect("/login")` is prose that spells
@@ -43,6 +52,9 @@ import { fileURLToPath } from "node:url";
 // Relative, not "@/" — itinerariesNav.ts records that the alias does not resolve under vitest.
 import { ITINERARIES_NAV_ITEMS, ITINERARIES_LABEL } from "../lib/nav/itinerariesNav";
 import { filterPartnerNav, canUsePartnerCatalogue, isPartnerCatalogueHref, PARTNER_CATALOGUE_ROLES } from "../lib/partner/catalogueAccess";
+// ROLE-USERS-01 — the second nav predicate. Imported here so the matrix below runs the SHIPPED
+// composition of both filters rather than one of them.
+import { filterUsersNav, canManageUsers, isUsersHref, USER_MANAGEMENT_ROLES, USER_MANAGEMENT_DENIED } from "../lib/users/manageAccess";
 import { ALL_ROLES, CAPABILITIES, roleHas, type Role } from "../lib/auth/capabilities";
 import { canMaintainUser, USER_MAINTENANCE_ROLES } from "../lib/users/teamWriteOutcome";
 import { canSeeProfit, canSeeAllOfficeFinance } from "../lib/finance/visibility";
@@ -128,12 +140,18 @@ describe("ROLE-PIN-01 §1 — the Dashboard's navigation inventory", () => {
     expect(navCardHrefs().length + ITINERARIES_NAV_ITEMS.length).toBe(21);
   });
 
-  it("exactly ONE of the 21 is role-filtered today, and it is /partners", () => {
-    // The whole of the role logic on this page is a single call. Pinning the CALL and the ABSENCE
-    // of any other filtering is what makes "role-blind" a checkable claim rather than an opinion.
-    expect(count(dash, "filterPartnerNav("), "[source] one filter call").toBe(1);
-    expect(dash, "[source] …and it is the one that produces the rendered list")
-      .toContain("const modules = filterPartnerNav(navCards,");
+  it("TWO of the 21 are role-filtered — /partners since PCL-01, /users since ROLE-USERS-01", () => {
+    // The whole of the role logic on this page is two composed calls. Pinning the CALLS and the
+    // ABSENCE of any other filtering is what keeps "which tiles vary by role" a checkable claim
+    // rather than an opinion.
+    expect(count(dash, "filterPartnerNav("), "[source] the catalogue filter, once").toBe(1);
+    expect(count(dash, "filterUsersNav("), "[source] the team filter, once").toBe(1);
+    expect(dash, "[source] …and their composition is what produces the rendered list")
+      .toContain("const modules = filterUsersNav(filterPartnerNav(navCards, role), role);");
+    // COMPOSED, NOT MERGED. Two named predicates, each with its own route gate and its own
+    // authored refusal — deliberately not one general "hide what this role cannot edit" pass,
+    // which is the wrong fix and which §6 exists to make fail here rather than in production.
+    expect(count(dash, "filterNav("), "[source] no third, general-purpose role filter appeared").toBe(0);
     expect(count(dash, "navCards.filter("), "[source] navCards is not filtered any other way").toBe(0);
     expect(dash, "[source] the Modules group renders the filtered list").toContain("modules.map(");
     expect(dash, "[source] the Itineraries group renders the model with NO filter at all")
@@ -150,8 +168,13 @@ describe("ROLE-PIN-01 §1 — the Dashboard's navigation inventory", () => {
 /* ═══════════ §2 — THE ROLE × TILE MATRIX, EXECUTED ═══════════ */
 
 describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
-  // The REAL predicate over the REAL parsed list. Not a description of the matrix: the matrix.
-  const modulesFor = (role: string): string[] => filterPartnerNav(navCardHrefs().map((href) => ({ href })), role).map((x) => x.href);
+  // The REAL predicates over the REAL parsed list, composed exactly as the Dashboard composes
+  // them. Not a description of the matrix: the matrix. ROLE-USERS-01 corrected this helper — it
+  // used to run filterPartnerNav ALONE, so it kept answering "20" for three roles after the
+  // Dashboard had already stopped offering them /users. A matrix that runs half the shipped
+  // pipeline is a description again.
+  const modulesFor = (role: string): string[] =>
+    filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
   const totalFor = (role: string): number => modulesFor(role).length + ITINERARIES_NAV_ITEMS.length;
 
   it("Admin and Master see all 21, including Partners and Users", () => {
@@ -162,22 +185,36 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
     }
   });
 
-  it("Supervisor, Finance and Regular see 20 — Partners is gone, Users is NOT", () => {
+  it("Supervisor, Finance and Regular see 19 — both Partners and Users are gone", () => {
     for (const role of ["supervisor", "finance", "regular"]) {
-      expect(totalFor(role), `${role} total`).toBe(20);
-      expect(modulesFor(role), `${role} correctly loses the partner catalogue`).not.toContain("/partners");
-      // THE DEFECT, PINNED AS CURRENT BEHAVIOUR. This expectation is the one the first fix slice
-      // must invert; it is written this way on purpose so that fixing it is a visible edit here.
-      expect(modulesFor(role), `CURRENT BEHAVIOUR, NOT DESIRED: ${role} is still offered /users, which shows them nothing`)
-        .toContain("/users");
+      expect(totalFor(role), `${role} total`).toBe(19);
+      expect(modulesFor(role), `${role} loses the partner catalogue`).not.toContain("/partners");
+      // ROLE-USERS-01 — this line used to read `.toContain("/users")` with a comment saying
+      // "CURRENT BEHAVIOUR, NOT DESIRED". The dead door is closed: the tile is gone AND /users
+      // now refuses in place, so the two halves of the fix are pinned together (see §3).
+      expect(modulesFor(role), `${role} is no longer offered a door that shows them nothing`)
+        .not.toContain("/users");
     }
   });
 
-  it("every other tile is identical for all five roles", () => {
-    const withoutPartners = navCardHrefs().filter((h) => !isPartnerCatalogueHref(h));
+  it("exactly two tiles vary by role, and every other tile is identical for all five", () => {
+    const varies = (h: string): boolean => isPartnerCatalogueHref(h) || isUsersHref(h);
+    const invariant = navCardHrefs().filter((h) => !varies(h));
+    expect(invariant.length, "14 of the 16 module tiles are the same for everyone").toBe(14);
     for (const role of ALL_ROLES)
-      expect(modulesFor(role).filter((h) => !isPartnerCatalogueHref(h)), `${role}: no tile but Partners varies`)
-        .toEqual(withoutPartners);
+      expect(modulesFor(role).filter((h) => !varies(h)), `${role}: no tile but Partners and Users varies`)
+        .toEqual(invariant);
+  });
+
+  it("an unrecognised role is offered neither of the two", () => {
+    // Deny by default, end to end: a null/absent/future role reaches the Dashboard as the string
+    // fallback "regular" today, but the predicates must refuse the raw values too.
+    for (const role of [null, undefined, "", "auditor", "Admin", {}, []] as unknown[]) {
+      const hrefs = filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
+      expect(hrefs, "unknown role: no catalogue").not.toContain("/partners");
+      expect(hrefs, "unknown role: no team door").not.toContain("/users");
+      expect(hrefs.length, "…and nothing else is taken away either").toBe(14);
+    }
   });
 
   it("the five roles are the five this matrix covers", () => {
@@ -185,32 +222,53 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
   });
 });
 
-/* ═══════════ §3 — /users: THE DEAD DOOR, AS IT IS TODAY ═══════════ */
+/* ═══════════ §3 — /users: THE DEAD DOOR, CLOSED ═══════════ */
 
-describe("ROLE-PIN-01 §3 — /users current behaviour (a defect, pinned so the fix is visible)", () => {
+describe("ROLE-PIN-01 §3 — /users after ROLE-USERS-01 (the defect this baseline was written for)", () => {
   const page = code("app", "users", "page.tsx");
   const list = code("lib", "users", "list.ts");
   const client = code("app", "users", "UsersClient.tsx");
   const actions = code("app", "users", "actions.ts");
+  const GATE = "if (!canManageUsers(role)) return <TeamDenied />;";
 
-  it("the tile is offered to every role", () => {
-    expect(navCardHrefs(), "[source] /users is an unconditional entry in navCards").toContain("/users");
+  it("the tile is still authored ONCE — the filter decides, not a second literal", () => {
+    expect(navCardHrefs(), "[source] /users is still one unconditional entry in navCards").toContain("/users");
+    expect(count(dash, 'href: "/users"'), "[source] authored once, not once per audience").toBe(1);
+    // What changed is the pipeline, not the list. A tile authored twice — one copy per audience —
+    // is how two descriptions of the same door start to disagree.
+    for (const role of ["admin", "master"]) expect(canManageUsers(role), `${role} keeps it`).toBe(true);
+    for (const role of ["supervisor", "finance", "regular"])
+      expect(canManageUsers(role), `${role} is filtered out`).toBe(false);
   });
 
-  it("the ROUTE has an auth check and NO role gate", () => {
-    expect(page, '[source] signed-out users are sent to /login').toContain('redirect("/login")');
-    expect(ROLE_GATE.test(page), "[source] CURRENT BEHAVIOUR: nothing refuses a wrong-role user at the route").toBe(false);
-    expect(page, "[source] the page does not even read the role").not.toContain("role");
+  it("the ROUTE has an auth check AND a role gate, in that order", () => {
+    expect(page, "[source] signed-out users are still sent to /login").toContain('redirect("/login")');
+    expect(ROLE_GATE.test(page), "[source] a wrong-role user is now refused AT THE ROUTE").toBe(true);
+    expect(page, "[source] …by the named predicate, not by a fresh role literal").toContain(GATE);
+    expect(page, "[source] and no inline role list appeared on the page").not.toContain('["admin"');
+    const authAt = page.indexOf('redirect("/login")');
+    const gateAt = page.indexOf(GATE);
+    const loadAt = page.indexOf("loadUsers(");
+    expect(authAt, "[source] non-vacuity: the session check is present").toBeGreaterThan(-1);
+    expect(loadAt, "[source] non-vacuity: the loader call is present").toBeGreaterThan(-1);
+    expect(gateAt, "[source] session first").toBeGreaterThan(authAt);
+    // THE POINT OF THE WHOLE SLICE. A refused reader's request never reaches the team listing.
+    expect(loadAt, "[source] …then the gate, and only then the team listing").toBeGreaterThan(gateAt);
   });
 
-  it("the loader returns an EMPTY result for anyone outside admin/master", () => {
+  it("the loader STILL refuses on its own — the gate did not replace it", () => {
+    // Defence in depth, deliberately redundant: deleting the route gate must not silently open
+    // the data path. This is the assertion that makes the redundancy a rule instead of an accident.
     expect(list, "[source] the admit set").toContain('const isAdmin = ["admin", "master"].includes(me?.role ?? "");');
-    expect(list, "[source] and everyone else gets nothing to look at")
+    expect(list, "[source] and everyone else still gets nothing to look at")
       .toContain("if (!isAdmin) return { isAdmin: false, serviceKey: false, canMaintain: false, users: [] };");
   });
 
-  it("the screen then shows one sentence, and the useful table is locked behind admin/master", () => {
-    expect(client, "[source] the whole of what a Supervisor sees")
+  it("the screen behind the gate is unchanged — the matrix stays where it was, on purpose", () => {
+    // ROLE-USERS-01 deliberately did NOT relocate the capability matrix; that is a separate
+    // decision. What changed is WHO reaches this component at all: the sentence below is now seen
+    // only by an Admin/Master whose service key is missing, not by a Supervisor.
+    expect(client, "[source] the sentence is still in the component, unedited")
       .toContain("Only Admin/Master can manage users.");
     // The role-capability matrix — "what may my role do?" — is genuinely useful to every role and is
     // currently unreachable for three of them. Pinned by ORDER, not by quoting the JSX block.
@@ -235,12 +293,34 @@ describe("ROLE-PIN-01 §3 — /users current behaviour (a defect, pinned so the 
     expect(canMaintainUser("admin")).toBe(true);
   });
 
-  it("the capability matrix already says Supervisor may not manage users", () => {
+  it("the capability matrix said Supervisor may not manage users — and now the door IS that row", () => {
     const manage = CAPABILITIES.find((c) => c.key === "manage_users");
     expect(manage, "non-vacuity: the row exists").toBeTruthy();
     expect(manage!.roles.slice().sort()).toEqual(["admin", "master"]);
     for (const role of ["supervisor", "finance", "regular"] as Role[])
-      expect(roleHas(manage!, role), `${role} has no user management — yet is offered the tile`).toBe(false);
+      expect(roleHas(manage!, role), `${role} has no user management, and is no longer offered the tile`).toBe(false);
+    // ROLE-USERS-01 — the matrix used to DESCRIBE a rule the navigation ignored. The door is now
+    // derived from this exact row, so the table an operator reads and the door they meet cannot
+    // disagree; and if the row ever vanishes the derived set is empty and everyone is refused.
+    expect([...USER_MANAGEMENT_ROLES], "the door is the row").toEqual([...manage!.roles]);
+    expect(code("lib", "users", "manageAccess.ts"), "[source] derived, not re-typed")
+      .toContain("CAPABILITIES.find((c) => c.key === MANAGE_USERS_CAPABILITY)?.roles");
+  });
+
+  it("a refused reader gets an authored panel, not an empty table and not raw technical text", () => {
+    const denied = code("app", "users", "TeamDenied.tsx");
+    expect(page, "[source] the gate returns a panel, it does not redirect away").toContain("<TeamDenied />");
+    expect(denied, "[source] which renders the authored sentence from the pure module")
+      .toContain("{USER_MANAGEMENT_DENIED}");
+    expect(denied, "[source] and offers a way out of the dead end").toContain('href="/dashboard"');
+    expect(denied, "[source] the refusal path reads no team data at all").not.toContain("loadUsers");
+    // The standing UI rule, applied to the one new sentence this slice ships.
+    for (const term of ["digest", "Application error", "PGRST", "42501", "permission denied",
+      "row-level", "constraint", "foreign key", "TypeError", "Failed to fetch",
+      "client-side exception", "server-side exception", "Internal Server Error"])
+      expect(USER_MANAGEMENT_DENIED.toLowerCase(), `the refusal must not say "${term}"`)
+        .not.toContain(term.toLowerCase());
+    expect(USER_MANAGEMENT_DENIED, "it names who to ask").toContain("ask your Admin or office Master");
   });
 });
 
@@ -318,10 +398,19 @@ describe("ROLE-PIN-01 §5 — where role gating lives today", () => {
     expect(stripped, "…and the corpus these claims read is not empty").toBeGreaterThan(100000);
   });
 
-  it("exactly TWO routes gate on a role, and both are the partner catalogue", () => {
+  it("exactly THREE routes gate on a role: the partner catalogue and, since ROLE-USERS-01, the team", () => {
     const gated = pages.filter((p) => ROLE_GATE.test(p.src)).map((p) => p.route).sort();
     expect(gated, "[source] CURRENT STATE — this is the whole of route-level role gating")
-      .toEqual(["/partners", "/partners/[id]"]);
+      .toEqual(["/partners", "/partners/[id]", "/users"]);
+    // Both shapes are the same shape, deliberately: a named predicate, negated, returning an
+    // authored panel. A fourth gate written any other way will not be counted here, which is
+    // itself the point — the inventory pins the PATTERN, not a list of file names.
+    for (const route of ["/partners", "/partners/[id]", "/users"]) {
+      const p = pages.find((x) => x.route === route);
+      expect(p, `non-vacuity: ${route} was found`).toBeTruthy();
+      expect(p!.src, `[source] ${route} refuses in place rather than redirecting`)
+        .not.toContain('redirect("/dashboard")');
+    }
   });
 
   it("no route bounces a wrong-role user to the dashboard", () => {
@@ -341,9 +430,42 @@ describe("ROLE-PIN-01 §5 — where role gating lives today", () => {
 /* ═══════════ §6 — READ-ONLY IS NOT A DEAD DOOR ═══════════ */
 
 describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work starts", () => {
-  // The guard rail for the next slice. Each of these is read-only or degraded for at least one role
-  // and each still carries information that role needs. A "hide everything the role cannot edit"
-  // implementation fails HERE, not in production.
+  // The guard rail. Each of these is read-only or degraded for at least one role and each still
+  // carries information that role needs. A "hide everything the role cannot edit" implementation
+  // fails HERE, not in production. ROLE-USERS-01 is the first slice that actually hid something,
+  // which is what makes the executed pin below the load-bearing one from now on.
+
+  /** The pages a broad hiding pass would wrongly take away. `/reservations` stands in for the
+   *  reservation detail screen, which has no tile of its own and is reached through it. */
+  const MUST_STAY = ["/settings", "/offices", "/reports", "/suppliers", "/reservations"] as const;
+
+  it("REGRESSION PIN — no role loses a useful read-only page, run through the SHIPPED filters", () => {
+    // Executed, not described: the same composition the Dashboard renders. If a later slice adds
+    // a third filter that sweeps by "can this role edit it", every line below fails at once.
+    for (const role of [...ALL_ROLES, null, undefined, "", "auditor"] as unknown[]) {
+      const offered = filterUsersNav(
+        filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role,
+      ).map((x) => x.href);
+      for (const href of MUST_STAY)
+        expect(offered, `${String(role) || "(empty role)"} must still be offered ${href}`).toContain(href);
+      // …and the reservation DETAIL route stays reachable, since its only door is that tile.
+      expect(offered, "the detail screen is reached through /reservations").toContain("/reservations");
+    }
+  });
+
+  it("REGRESSION PIN — none of those pages has acquired a role gate", () => {
+    // The other half of the same guard: hiding the tile is one way to take a page away, and
+    // gating the route is the other. Neither may happen to these five.
+    for (const parts of [["app", "settings"], ["app", "offices"], ["app", "reports"], ["app", "suppliers"], ["app", "reservations"]]) {
+      const src = code(...parts, "page.tsx");
+      expect(src.length, `non-vacuity: ${parts.join("/")}/page.tsx was read`).toBeGreaterThan(200);
+      expect(ROLE_GATE.test(src), `[source] /${parts[1]} must refuse nobody at the route`).toBe(false);
+    }
+    const detail = code("app", "reservations", "[id]", "page.tsx");
+    expect(detail.length, "non-vacuity: the reservation detail page was read").toBeGreaterThan(200);
+    expect(ROLE_GATE.test(detail), "[source] reservation detail must refuse nobody at the route").toBe(false);
+  });
+
   it("/settings — read-only for Finance and Regular, editable in part for Supervisor", () => {
     const client = code("app", "settings", "SettingsClient.tsx");
     const page = code("app", "settings", "page.tsx");
@@ -477,25 +599,40 @@ describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
       .toContain('["admin", "master", "finance"].includes(role)');
   });
 
-  it("capabilities.ts documents the intent but enforces nothing", () => {
+  it("capabilities.ts is still a table, not an enforcer — but ONE row is now load-bearing", () => {
     const cap = code("lib", "auth", "capabilities.ts");
-    expect(cap, "[source] it says so itself, in the export name and shape").toContain("export const CAPABILITIES");
-    expect(cap, "[source] no page or action is imported here").not.toContain("import ");
+    expect(cap, "[source] it is a data table").toContain("export const CAPABILITIES");
+    expect(cap, "[source] and it still imports nothing, so by itself it can enforce nothing")
+      .not.toContain("import ");
     expect(CAPABILITIES.length, "13 documented capabilities").toBe(13);
+    // ROLE-USERS-01 — twelve of the thirteen rows still only DESCRIBE a rule that lives elsewhere,
+    // which is what the scattering in this section is about. `manage_users` is now the exception:
+    // lib/users/manageAccess.ts reads it, so the /users door IS that row. The direction of the
+    // dependency is the safeguard — this table is imported FROM and never imports.
+    const derived = CAPABILITIES.filter((c) => c.key === "manage_users");
+    expect(derived.length, "exactly one row is read as a rule").toBe(1);
+    expect([...USER_MANAGEMENT_ROLES], "…and the door is exactly that row").toEqual([...derived[0].roles]);
   });
 });
 
 /* ═══════════ §9 — THE OPEN DECISIONS, PINNED BY THEIR HINGE FACTS ═══════════ */
 
-describe("ROLE-PIN-01 §9 — three owner decisions are still open", () => {
+describe("ROLE-PIN-01 §9 — one decision taken, two still open", () => {
   // Written as assertions on the FACTS each decision turns on, not as comments: when a decision is
   // taken and implemented, the corresponding test fails and must be rewritten in that same slice.
-  it("DECISION 1 — /users: hide it for supervisor/finance/regular, or keep it and show the read-only capability matrix?", () => {
+  it("DECISION 1 — TAKEN by ROLE-USERS-01: /users is hidden and gated. What stays open is the matrix.", () => {
     const client = code("app", "users", "UsersClient.tsx");
-    expect(navCardHrefs(), "hinge A: the tile is still offered to everyone").toContain("/users");
-    expect(ROLE_GATE.test(code("app", "users", "page.tsx")), "hinge B: the route still has no role gate").toBe(false);
-    expect(client.indexOf("{result.isAdmin && result.serviceKey && ("), "hinge C: the matrix is still admin-only")
+    // THE DECISION, as taken: hide it entirely for the three roles, rather than keep the tile and
+    // move the read-only capability matrix out to meet the people who were finding nothing there.
+    for (const role of ["supervisor", "finance", "regular"])
+      expect(canManageUsers(role), `decided: ${role} is neither offered nor admitted`).toBe(false);
+    expect(ROLE_GATE.test(code("app", "users", "page.tsx")), "decided: the route refuses in place").toBe(true);
+    // WHAT IS STILL OPEN, pinned by the fact it turns on. "What may my role do?" is useful to all
+    // five roles and reachable by two. This slice deliberately did not move it — the next decision
+    // is whether it gets a home every role can open, or stays behind the Admin branch.
+    expect(client.indexOf("{result.isAdmin && result.serviceKey && ("), "hinge A: the matrix is still admin-only")
       .toBeLessThan(client.indexOf("CAPABILITIES.map("));
+    expect(count(dash, 'href: "/capabilities"'), "hinge B: no separate home for it has appeared").toBe(0);
   });
 
   it("DECISION 2 — catalogue editing: admin/master/supervisor only, or every role in its own office?", () => {

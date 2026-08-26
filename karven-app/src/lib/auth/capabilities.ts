@@ -1,8 +1,15 @@
-// P1-B1 — role capability matrix (DISPLAY ONLY — changes no rule anywhere).
+// P1-B1 — role capability matrix.
 // Single source for the /users matrix card. Every row mirrors the ACTUAL rule in
 // code; capabilities.test.ts asserts equality against the live helpers/guards so
 // this table can never silently drift from enforcement. Roles are global; office
 // visibility is separate and enforced server-side by RLS (HANDOFF §8).
+//
+// ROLE-USERS-01 — this header used to say DISPLAY ONLY. That is no longer true of ONE row.
+// `manage_users` is now READ by lib/users/manageAccess.ts, which decides who may open the Team
+// screen at all, so the matrix an operator is shown and the door they meet cannot disagree.
+// Every other row remains a description of a rule that lives elsewhere. Renaming or removing
+// `manage_users` closes that door for everyone — fail-closed by design — and fails a pin that
+// says so out loud.
 
 export const ALL_ROLES = ["admin", "master", "supervisor", "regular", "finance"] as const;
 export type Role = (typeof ALL_ROLES)[number];
