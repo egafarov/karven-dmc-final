@@ -365,3 +365,75 @@ export const CORE_SUBTREE_EXPECTATIONS: Array<{ table: string; select: PolicyCla
   { table: "supplier", select: "can_see", write: "can_manage" },
   { table: "supplier_contact", select: "can_see", write: "can_manage" },
 ];
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * HOTEL-RLS-01 (0083, COMMITTED BUT NOT APPLIED) — the hotel catalogue's write ROLE.
+ *
+ * WHAT 0083 DOES. It replaces four write policies — supplier_write, hotel_rate_write,
+ * stop_sale_write, supplier_contact_write — keeping their NAMES and keeping the tenant and
+ * office terms byte-identical to the 0053 form pinned in POLICIES above, and ADDING a role
+ * term so Finance and Regular can no longer write hotel catalogue rows inside their own
+ * office. Reads are untouched: all four `_select` policies stay exactly as POLICIES records.
+ *
+ * WHY IT IS NOT FOLDED INTO `POLICIES`. That array holds pg_policies-RENDERED text captured
+ * from a live dump, and it still describes the LIVE database: production reports DB head
+ * 20260809170931 / 0082_old_write_rpcs_anon_revoke and 0083 has not been applied. Editing
+ * POLICIES now would make the checked-in baseline claim a state that does not exist, and drift
+ * detection would then be measuring against fiction. So the new predicates are pinned in
+ * MIGRATION-SOURCE form here instead — exactly the shape F3.1D used for 0059 above — and
+ * `hotelCatalogueWriteRlsHotelRls01.test.ts` cross-checks them against the committed file.
+ *
+ * WHEN 0083 IS APPLIED, the next audit slice must: replace `all("supplier", Q_MANAGE)` and its
+ * three siblings in POLICIES with the verbatim pg_policies text, move those four tables out of
+ * CORE_SUBTREE_EXPECTATIONS' plain "can_manage" classification, and retire this section.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+export const HOTEL_CATALOGUE_WRITE_MIGRATION = "0083_hotel_catalogue_role_write.sql";
+
+/** The roles 0083 admits — the same three src/lib/hotel/editAccess.ts holds for the screen. */
+export const HOTEL_CATALOGUE_WRITE_ROLES = ["admin", "master", "supervisor"] as const;
+
+/** The four tables 0083 touches, and nothing else. */
+export const HOTEL_CATALOGUE_WRITE_TABLES = [
+  "hotel_rate", "stop_sale", "supplier", "supplier_contact",
+] as const;
+
+/* 0083-source predicate fragments. The tenant and office halves are quoted from the file so a
+ * later edit that widens either one fails the cross-check rather than passing quietly. */
+export const H_TENANT = "tenant_id = private.auth_tenant_id()";
+export const H_OFFICE = "private.auth_can_manage_office(office_id)";
+export const H_ROLE = "private.auth_role() in ('admin','master','supervisor')";
+/** The same term as it appears inside the `format()` string that builds the three child
+ *  policies, where every SQL quote is doubled. Same rule, one escaping level deeper. */
+export const H_ROLE_QUOTED = "private.auth_role() in (''admin'',''master'',''supervisor'')";
+/** The parent-supplier probe used by the three child tables — deny-by-default: a Finance or
+ *  Regular writer must PROVE the parent is NOT a hotel, so an unreadable or missing parent
+ *  denies rather than admits. */
+export const H_PARENT_NOT_HOTEL =
+  "exists (select 1 from public.supplier s where s.id = supplier_id "
+  + "and s.tenant_id = private.auth_tenant_id() and s.category <> ''hotel'')";
+
+export interface HotelCataloguePolicySpec {
+  readonly table: string;
+  readonly policy: string;
+  /** is the row's hotel-ness decided on the row itself, or on its parent supplier? */
+  readonly hotelTest: "own_category" | "parent_category";
+  /** fragments that MUST appear in the policy's 0083 SOURCE text */
+  readonly mustContain: readonly string[];
+}
+
+export const HOTEL_CATALOGUE_WRITE_POLICIES: readonly HotelCataloguePolicySpec[] = [
+  { table: "supplier", policy: "supplier_write", hotelTest: "own_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE, "category <> 'hotel'"] },
+  { table: "hotel_rate", policy: "hotel_rate_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+  { table: "stop_sale", policy: "stop_sale_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+  { table: "supplier_contact", policy: "supplier_contact_write", hotelTest: "parent_category",
+    mustContain: [H_TENANT, H_OFFICE, H_ROLE_QUOTED, H_PARENT_NOT_HOTEL] },
+];
+
+/** The four `_select` policies 0083 must NOT touch. Reads stay open to every role in scope. */
+export const HOTEL_CATALOGUE_READ_POLICIES = [
+  "hotel_rate_select", "stop_sale_select", "supplier_select", "supplier_contact_select",
+] as const;

@@ -45,6 +45,7 @@ describe("S3e-3 is APP-ONLY — it adds no migration", () => {
       "0080_partner_binding_visibility.sql", // PCL-02 — partner binding visibility. NOT S3e-3.
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3e-3.
       "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT S3e-3.
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT S3e-3.
     ]);
     for (const f of files) {
       expect(f, `unexpected S3e-3 migration ${f}`).not.toMatch(/s3e[_-]?3|refresh|row[_-]?edit/i);

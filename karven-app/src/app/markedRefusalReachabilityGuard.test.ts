@@ -606,7 +606,11 @@ describe("A008-GUARD-01 §6 — what the scanner can and cannot see, pinned rath
   it("this slice adds no migration, no schema and no policy", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
-    expect(migrations.filter((f) => f.includes("0083")), "this slice adds no 0083").toEqual([]);
+    // HOTEL-RLS-01 took 0083, so the absence check becomes a REGISTER: every file above 0082 is
+    // named with its owning slice, and one from this guard would still be unnamed and still fail.
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT A008-GUARD-01.
+    ]);
   });
 });
 

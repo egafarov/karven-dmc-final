@@ -326,6 +326,7 @@ describe("SEC-01 §7 — one migration, registered", () => {
     expect(migrations().filter((f) => Number(f.slice(0, 4)) > 80)).toEqual([
       FIX,                                    // SEC-01 — this slice's one and only migration.
       "0082_old_write_rpcs_anon_revoke.sql",  // SEC-02 — anon revoke on the four write RPCs. NOT SEC-01.
+      "0083_hotel_catalogue_role_write.sql",  // HOTEL-RLS-01 — hotel catalogue write RLS. NOT SEC-01.
     ]);
   });
 

@@ -675,8 +675,12 @@ describe("ROLE-PIN-01 §9 — one decision taken, two still open", () => {
 describe("ROLE-PIN-01 §10 — tests only", () => {
   it("no migration was added", () => {
     const migrations = readdirSync(resolve(SRC, "..", "supabase", "migrations")).filter((f) => f.endsWith(".sql"));
-    expect(migrations.length, "the count production reports").toBe(82);
-    expect(migrations.some((f) => f.startsWith("0083")), "no new migration").toBe(false);
+    // HOTEL-RLS-01 took 0083. The count becomes a REGISTER: every file above 0082 is named with
+    // its owning slice, so a migration from ROLE-PIN-01 would still be unnamed here and still fail.
+    expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
+    expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "ROLE-PIN-01 adds no migration").toEqual([
+      "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT ROLE-PIN-01.
+    ]);
   });
 
   it("this file reads the repository and never writes to it", () => {
