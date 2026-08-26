@@ -572,6 +572,12 @@ describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
     // Deliberately a COUNT plus a named floor rather than a full frozen list: the exact set will
     // churn, but a consolidation slice that quietly drops one of the named predicates below — or
     // that adds a new scattered literal — has to come back here and say so.
+    //
+    // HOTEL-ROLES-01 — this number did NOT move, and the reason is worth writing down rather than
+    // leaving a future reader to wonder. That slice took one literal OUT of a page
+    // (app/hotels/page.tsx, which spelled all five roles inline) and put one INTO a library
+    // (lib/hotel/editAccess.ts, behind `canEditHotelCatalogue`). One out, one in: 29 either way.
+    // The count is therefore NOT the guard for that change — the named floor below is.
     expect(filesWithRoleLiteral().length, "[source] CURRENT STATE — the argument for ROLE_PREDICATE_CONSOLIDATION_01").toBe(29);
   });
 
@@ -585,9 +591,20 @@ describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
       "app/users/actions.ts",             // teamContext
       "lib/users/list.ts",                // isAdmin
     ]) expect(files, `[source] ${f} still decides a role rule with a literal`).toContain(f);
-    // …and the two that already did it properly are libraries, not pages.
-    for (const f of ["lib/finance/visibility.ts", "lib/partner/catalogueAccess.ts"])
+    // …and the three that do it properly are libraries, not pages.
+    for (const f of ["lib/finance/visibility.ts", "lib/partner/catalogueAccess.ts", "lib/hotel/editAccess.ts"])
       expect(files, `[source] ${f} holds its literal behind a named predicate`).toContain(f);
+
+    // HOTEL-ROLES-01 — the pin for the decision the owner took. `app/hotels/page.tsx` used to
+    // belong to the list above it, spelling ["admin","master","supervisor","regular","finance"]
+    // inline; every role was in the list, so the check decided nothing and Finance and Regular
+    // could rewrite room rates. The policy now lives in lib/hotel/editAccess.ts and the page
+    // imports it. BOTH halves are asserted, because either one alone can be reverted quietly:
+    // put a literal back on the page and this fails; delete the library and the loop above fails.
+    expect(files, "[source] the hotel page no longer decides its own role policy")
+      .not.toContain("app/hotels/page.tsx");
+    expect(code("app", "hotels", "page.tsx"), "[source] …it asks the named predicate instead")
+      .toContain("const canEdit = canEditHotelCatalogue(prof?.role);");
   });
 
   it("the same idea is spelled more than once", () => {

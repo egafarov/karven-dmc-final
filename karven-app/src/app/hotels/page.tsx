@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import HotelsManager from "./HotelsManager";
 import { operationalToday } from "@/lib/time/operationalDay";
+import { canEditHotelCatalogue } from "@/lib/hotel/editAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,12 @@ export default async function HotelsPage() {
   // a client component renders on the server and again in the browser, so an own clock is two
   // clocks. Only WHICH day string is fed in changes here — no status rule is touched.
   const today = operationalToday();
-  const canEdit = ["admin", "master", "supervisor", "regular", "finance"].includes((prof?.role as string) ?? "regular");
+  // HOTEL-ROLES-01 — the edit right is a NAMED predicate now, not a role list that happened to
+  // contain every role. Nothing about LOADING this screen changes: the six reads below still run
+  // for every authenticated role and the page still renders in full. What narrows is the WRITE
+  // right, here and again inside all ten server actions, so a hidden button is the courtesy and
+  // the action guard is the door.
+  const canEdit = canEditHotelCatalogue(prof?.role);
 
   // All scoped by RLS to the signed-in user's tenant/office.
   const [{ data: hotels }, { data: rates }, { data: stops }, { data: allotments }, { data: movements }, { data: contacts }] =
