@@ -19,8 +19,12 @@
 //
 // WHAT DISCOVERY DID TURN UP. Three edit-policy questions, all of which this slice was explicitly
 // forbidden to decide, and the sharpest of them was not on anybody's list:
-//   · /hotels computes `canEdit` from a list of ALL FIVE roles, so it is always true. A role check
-//     that checks nothing, guarding supplier rate data. Pinned in §8 as a defect, not fixed here.
+//   · /hotels computed `canEdit` from a list of ALL FIVE roles, so it was always true. A role check
+//     that checked nothing, guarding supplier rate data. SETTLED SINCE by HOTEL-ROLES-01, which is
+//     the one row of this table a later slice has moved: the owner kept /hotels readable for every
+//     authenticated role and narrowed every mutation — hotel profile, rates, stop-sales and
+//     contacts alike — to Admin, Master and Supervisor, in the page AND in all ten server actions.
+//     §8 DECISION A now records the answer instead of the open question.
 //   · /holds derives no rights from role at all — every authenticated role has identical rights.
 //     CORRECTED IN THE ADDENDUM: this bullet originally said "/offices and /holds", which was
 //     wrong about /offices. `offices/page.tsx` computes `isAdmin` and hands it to OfficesClient,
@@ -135,8 +139,8 @@ const CLASSIFICATION: readonly Tile[] = [
     why: "PCL-01: commercially sensitive, filtered and gated on the same predicate" },
   { href: "/suppliers", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
     why: "who KARVEN pays; editability is decided per ROW with an authored reason, not per role" },
-  { href: "/hotels", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "open", action: "OWNER DECISION NEEDED",
-    why: "rate catalogue readable by all; its canEdit lists all five roles, so it is always true - see S8" },
+  { href: "/hotels", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
+    why: "rate catalogue readable by every role; HOTEL-ROLES-01 narrowed every write to admin/master/supervisor - see S8 DECISION A" },
   { href: "/landmarks", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
     why: "museums and sights; read-only below admin/master/supervisor and still worth reading" },
   { href: "/restaurants", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
@@ -198,11 +202,17 @@ describe("ROLE-AFF-01 §1 — the classification is complete and current", () =>
   it("this slice hides nothing new — 19 keep-visible-or-open, 2 already handled", () => {
     // The headline finding, as an assertion. If a later slice hides a tile, this count moves and
     // the author has to come back here and say which row changed and on whose decision.
+    //
+    // HOTEL-ROLES-01 SAID SO. /hotels left the open list and joined KEEP VISIBLE (16 → 17) when the
+    // owner settled its edit policy. Note what did NOT move: `hiddenFor` is still empty and
+    // ALREADY HANDLED is still exactly the two gated tiles. Settling who may EDIT a screen is not
+    // the same act as hiding it, and this test is where the difference is kept honest — a slice
+    // that tried to hide /hotels instead would have to change a different line.
     expect(CLASSIFICATION.filter((t) => t.action === "ALREADY HANDLED").map((t) => t.href))
       .toEqual(["/partners", "/users"]);
     expect(CLASSIFICATION.filter((t) => t.action === "OWNER DECISION NEEDED").map((t) => t.href).sort())
-      .toEqual(["/hotels", "/optionals", "/pricing"]);
-    expect(CLASSIFICATION.filter((t) => t.action === "KEEP VISIBLE").length).toBe(16);
+      .toEqual(["/optionals", "/pricing"]);
+    expect(CLASSIFICATION.filter((t) => t.action === "KEEP VISIBLE").length).toBe(17);
   });
 });
 
@@ -468,28 +478,52 @@ describe("ROLE-AFF-01 §7 — deny by default, all the way out to the edge", () 
   });
 });
 
-/* ═══════════ §8 — THE OPEN OWNER DECISIONS, PINNED BY THEIR HINGE FACTS ═══════════ */
+/* ═══════════ §8 — THE EDIT-POLICY DECISIONS, PINNED BY THEIR HINGE FACTS ═══════════ */
 
-describe("ROLE-AFF-01 §8 — three edit-policy questions this slice was forbidden to answer", () => {
+describe("ROLE-AFF-01 §8 — the three edit-policy questions, and what has become of them", () => {
   // Written as assertions on the FACT each decision turns on. Taking a decision breaks the test
   // that assumed it was open, which is how the next slice is forced to come back here and say so.
+  // DECISION A is the proof that the mechanism works: it broke, and this is what it was replaced by.
 
-  it("DECISION A — /hotels: canEdit lists ALL FIVE roles, so it is always true", () => {
-    // THE SHARPEST FINDING OF THIS DISCOVERY, and it was on nobody's candidate list.
-    // A role check whose list is every role is not a role check. Supplier rate data — cost data —
-    // is editable by Finance and by Regular today. Every neighbouring catalogue draws the line at
-    // admin/master/supervisor. Whether /hotels should join them is an EDIT-POLICY decision, which
-    // this slice was explicitly told not to take, so it is recorded here and left alone.
+  it("DECISION A — /hotels: TAKEN. Read for every role, write for admin/master/supervisor", () => {
+    // THE SHARPEST FINDING OF THIS DISCOVERY, and it was on nobody's candidate list: a role check
+    // whose list is every role is not a role check. Supplier rate data — cost data — was editable
+    // by Finance and by Regular. ROLE-AFF-01 was forbidden to decide it and so recorded it; the
+    // owner then decided it and HOTEL-ROLES-01 carried it out. The ANSWER now stands exactly where
+    // the question stood, so the two can never be mistaken for one another.
     const page = code("app", "hotels", "page.tsx");
-    expect(page, "[source] CURRENT BEHAVIOUR, NOT DESIRED: the list is all five roles")
-      .toContain('const canEdit = ["admin", "master", "supervisor", "regular", "finance"].includes((prof?.role as string) ?? "regular");');
-    // The neighbours, for contrast — this is the line /hotels does not draw.
+    const actions = code("app", "hotels", "hotelActions.ts");
+    const access = code("lib", "hotel", "editAccess.ts");
+    expect(page.length + actions.length + access.length, "non-vacuity: all three files were read").toBeGreaterThan(2000);
+
+    // ONE — the always-true list is gone from the page, and a named predicate stands in its place.
+    expect(page, "[source] the five-role list is gone").not.toContain('"regular", "finance"');
+    expect(page, "[source] …replaced by the named predicate")
+      .toContain("const canEdit = canEditHotelCatalogue(prof?.role);");
+    expect(access, "[source] which draws the same line the neighbours draw")
+      .toContain('["admin", "master", "supervisor"]');
+
+    // TWO — the tile is still visible and the route still refuses nobody. Settling who may EDIT a
+    // screen is not the same act as hiding it, and this slice's whole argument depends on that.
+    expect(byHref("/hotels").hiddenFor, "not a visibility question — it never was").toEqual([]);
+    expect(byHref("/hotels").editPolicy, "the decision is taken").toBe("settled");
+    expect(byHref("/hotels").action).toBe("KEEP VISIBLE");
+    expect(ROLE_GATE.test(page), "[source] /hotels refuses nobody at the door").toBe(false);
+    for (const role of ALL_ROLES) expect(offered(role), `${role}`).toContain("/hotels");
+
+    // THREE — and the real door is the SERVER, not a button the page declined to render. All ten
+    // writes guard, and the refusal is RETURNED rather than thrown, which is the A-008 lesson.
+    // The two counts are asserted together so an eleventh, unguarded write fails here.
+    expect(count(actions, "export async function"), "[source] ten writes").toBe(10);
+    expect(count(actions, 'if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);'),
+      "[source] …and ten guards").toBe(10);
+    expect(count(actions, "HOTEL_CATALOGUE_WRITE_DENIED"),
+      "[source] the sentence appears ELEVEN times: one import plus the ten guards, and nowhere else").toBe(11);
+
+    // The neighbours, for contrast — the line /hotels now draws WITH them rather than against them.
     for (const href of ["landmarks", "restaurants", "transport", "extra-services"])
       expect(code("app", href, "page.tsx"), `[source] /${href} draws the line at three roles`)
         .toContain('["admin", "master", "supervisor"].includes(');
-    // And the tile stays visible either way: reading rates is useful to every role.
-    expect(byHref("/hotels").hiddenFor, "not a visibility question").toEqual([]);
-    expect(byHref("/hotels").editPolicy).toBe("open");
   });
 
   it("DECISION B — /optionals: the screen restricts editing, the action does not", () => {

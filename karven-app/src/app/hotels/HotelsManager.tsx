@@ -13,6 +13,8 @@ import {
 } from "./hotelActions";
 import NumberField from "@/components/ui/NumberField";
 import { currencyOptions, currencyValue } from "@/lib/money/currencies";
+import { isSaveResult } from "@/lib/ui/saveResult";
+import { HOTEL_CATALOGUE_READ_ONLY_NOTE } from "@/lib/hotel/editAccess";
 
 type H = { id: string; name: string; city: string | null; country: string | null; stars: number | null; currency: string; website: string | null; phone: string | null; address: string | null; contract_until: string | null; room_types: string[]; occupancy: string[]; child_policy: string | null; notes: string | null; active: boolean };
 type Rate = { id: string; supplier_id: string; market: string; board: string; currency: string; sgl: number; dbl_twin: number; trpl: number | null; exb: number; chd_no_bed: number | null; chd_bed: number | null; valid_from: string; valid_to: string; contract_ref: string | null; active: boolean };
@@ -36,7 +38,23 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
   const [top, setTop] = useState<"manage" | "resolver">("manage");
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null); const [creating, setCreating] = useState(false);
-  async function wrap(fn: () => Promise<unknown>) { setBusy(true); setMsg(null); try { await fn(); router.refresh(); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
+  // HOTEL-ROLES-01 — a DECIDED refusal now arrives as a RETURN VALUE, not as a throw (A-008), so
+  // `wrap` has to READ the answer as well as catch it. Three outcomes, three different endings:
+  //   · a refusal     → print the authored sentence, and do NOT refresh: nothing changed.
+  //   · a lost answer → still thrown, still caught, still reported. Untouched by this slice.
+  //   · anything else → the write went through; refresh so the screen shows it.
+  // The check is `isSaveResult`, the TOTAL guard from saveResult.ts, and not `outcome.ok === false`
+  // — that spelling reads a malformed answer as SUCCESS, which on a screen that edits cost data is
+  // a silent lie. Anything this function does not recognise is treated as a completed write only
+  // because the ten actions behind it all answer SaveResult; nothing else is called through here.
+  async function wrap(fn: () => Promise<unknown>) {
+    setBusy(true); setMsg(null);
+    try {
+      const outcome = await fn();
+      if (isSaveResult(outcome) && !outcome.ok) { setMsg(outcome.message); return; }
+      router.refresh();
+    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
 
   const [q, setQ] = useState(""); const [fCity, setFCity] = useState(""); const [fStar, setFStar] = useState(""); const [fActive, setFActive] = useState("");
   const cities = useMemo(() => [...new Set(props.hotels.map((h) => h.city).filter(Boolean))] as string[], [props.hotels]);
@@ -71,10 +89,14 @@ export default function HotelsManager(props: { hotels: H[]; rates: Rate[]; stops
           ))}
         </div>
         {msg && <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{msg}</div>}
+        {/* HOTEL-ROLES-01 — a reader who cannot edit is TOLD so, in product copy, the way /offices
+            does it. Without this line Finance simply finds the buttons missing and has to guess
+            whether that is a permission or a bug; with it, the screen explains itself. */}
+        {!props.canEdit && <p className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-600">{HOTEL_CATALOGUE_READ_ONLY_NOTE}</p>}
 
         {top === "resolver" && <HotelsClient today={props.today} hotels={props.hotels as never} rates={props.rates as never} stops={props.stops as never} allotments={props.allotments as never} movements={props.movements as never} />}
 
-        {top === "manage" && creating && <HotelForm initial={{ name: "", country: "Azerbaijan", currency: "USD", stars: 4, roomTypes: ["STD"], occupancy: ["SGL", "DBL", "TWN", "DBL+EXB"] }} title="New hotel" busy={busy} onCancel={() => setCreating(false)} onSave={(f) => wrap(async () => { const id = await createHotel(f); setCreating(false); setSel(id); })} />}
+        {top === "manage" && creating && <HotelForm initial={{ name: "", country: "Azerbaijan", currency: "USD", stars: 4, roomTypes: ["STD"], occupancy: ["SGL", "DBL", "TWN", "DBL+EXB"] }} title="New hotel" busy={busy} onCancel={() => setCreating(false)} onSave={(f) => wrap(async () => { const r = await createHotel(f); if (!r.ok) return r; setCreating(false); setSel(r.data); })} />}
 
         {top === "manage" && current && !creating && (
           <HotelDetail today={props.today} h={current} rates={ratesOf(current.id)} stops={props.stops.filter((s) => s.supplier_id === current.id)} contacts={props.contacts.filter((c) => c.supplier_id === current.id)} canEdit={props.canEdit} busy={busy} wrap={wrap} onBack={() => setSel(null)} />
@@ -175,7 +197,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
       </div>
 
       {tab === "main" && (editMain
-        ? <HotelForm initial={toInput(h)} title="Edit hotel" busy={busy} onCancel={() => setEditMain(false)} onSave={(f) => wrap(async () => { await updateHotel(h.id, f); setEditMain(false); })} />
+        ? <HotelForm initial={toInput(h)} title="Edit hotel" busy={busy} onCancel={() => setEditMain(false)} onSave={(f) => wrap(async () => { const r = await updateHotel(h.id, f); if (!r.ok) return r; setEditMain(false); })} />
         : <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
             <div className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
               <F k="Country / City" v={`${h.country ?? "—"} / ${h.city ?? "—"}`} /><F k="Category" v={h.stars ? `${h.stars}★` : "—"} /><F k="Default currency" v={h.currency} />
@@ -244,7 +266,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
                   <label className="text-xs text-slate-600">Contract ref<input value={rf.contractRef ?? ""} onChange={(e) => setRf({ ...rf, contractRef: e.target.value })} className={inp + " w-full"} /></label>
                 </div>
                 <div className="mt-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600">Preview (2 nts): DBL pp <b>{prev.dblPP}</b> · Single suppl <b>{prev.ss}</b> · DBL+EXB pp <b>{prev.exbPP}</b></div>
-                <div className="mt-2 flex gap-2"><button onClick={() => wrap(async () => { await saveHotelRate(rEdit || null, { ...rf, single: Math.max(0, rf.single ?? 0), doubleSuppl: Math.max(0, rf.doubleSuppl ?? 0), extraBed: Math.max(0, rf.extraBed ?? 0) }); setREdit(null); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save rate</button><button onClick={() => setREdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
+                <div className="mt-2 flex gap-2"><button onClick={() => wrap(async () => { const r = await saveHotelRate(rEdit || null, { ...rf, single: Math.max(0, rf.single ?? 0), doubleSuppl: Math.max(0, rf.doubleSuppl ?? 0), extraBed: Math.max(0, rf.extraBed ?? 0) }); if (!r.ok) return r; setREdit(null); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Save rate</button><button onClick={() => setREdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
               </div>
             : <button onClick={rNew} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add rate</button>)}
           <p className="mt-2 text-xs text-slate-400">Stored as Single + Double-supplement + Extra bed. The engine prices each night by the rate valid that night (newest wins on overlap). Group rate auto-applies from 10 rooms.</p>
@@ -266,7 +288,7 @@ function StopForm({ hotelId, roomTypes, busy, wrap }: { hotelId: string; roomTyp
       <select value={f.roomType ?? ""} onChange={(e) => setF({ ...f, roomType: e.target.value || null })} className={inp} aria-label="Room type"><option value="">all room types</option>{roomTypes.map((rt) => <option key={rt} value={rt}>{rt}</option>)}</select>
       <select value={f.market ?? ""} onChange={(e) => setF({ ...f, market: e.target.value || null })} className={inp} aria-label="Market"><option value="">all markets</option><option value="group">group</option><option value="individual">individual</option></select>
       <input placeholder="Reason" aria-label="Reason" onChange={(e) => setF({ ...f, reason: e.target.value })} className={inp} />
-      <div className="flex gap-2"><button onClick={() => { if (!f.dateFrom || !f.dateTo) return; wrap(async () => { await saveStopSale(f); setOpen(false); setF({ hotelId, dateFrom: "", dateTo: "" }); }); }} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add</button><button onClick={() => setOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
+      <div className="flex gap-2"><button onClick={() => { if (!f.dateFrom || !f.dateTo) return; wrap(async () => { const r = await saveStopSale(f); if (!r.ok) return r; setOpen(false); setF({ hotelId, dateFrom: "", dateTo: "" }); }); }} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add</button><button onClick={() => setOpen(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
     </div>
   ) : <button onClick={() => setOpen(true)} className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stop-sale</button>;
 }
@@ -296,7 +318,7 @@ function ContactsTab({ hotelId, contacts, canEdit, busy, wrap }: { hotelId: stri
             <input placeholder="Email" onChange={(e) => setF({ ...f, email: e.target.value })} className={inp} />
             <input type="date" onChange={(e) => setF({ ...f, dob: e.target.value })} className={inp} />
             <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" onChange={(e) => setF({ ...f, birthdayRemind: e.target.checked })} /> Birthday reminder</label>
-            <div className="flex gap-2"><button onClick={() => wrap(async () => { await saveHotelContact(null, f); setAdd(false); setF({ hotelId }); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add</button><button onClick={() => setAdd(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
+            <div className="flex gap-2"><button onClick={() => wrap(async () => { const r = await saveHotelContact(null, f); if (!r.ok) return r; setAdd(false); setF({ hotelId }); })} disabled={busy} className="rounded-lg bg-[#16a9c7] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Add</button><button onClick={() => setAdd(false)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">Cancel</button></div>
           </div>
         : <button onClick={() => setAdd(true)} className="mt-2 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add contact</button>)}
     </div>

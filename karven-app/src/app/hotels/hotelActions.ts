@@ -3,6 +3,29 @@
 import { revalidatePath } from "next/cache";
 import { actionContext as context } from "@/lib/supabase/actionContext";
 import { nonNeg, cap, oneOf } from "@/lib/validate";
+import { type SaveResult, saved, deny } from "@/lib/ui/saveResult";
+import { canEditHotelCatalogue, HOTEL_CATALOGUE_WRITE_DENIED } from "@/lib/hotel/editAccess";
+
+// HOTEL-ROLES-01 — ALL TEN hotel writes now ask WHO is asking, before they touch anything.
+//
+// Until this slice not one of them had a role check: the only thing standing between a Finance or
+// Regular user and a rewritten room rate was a button the page chose to render, and a hidden button
+// is not a door. Every action below refuses on the FIRST line after its context, before a single
+// row is read, so a refusal is a statement of fact — nothing was attempted, let alone written.
+//
+// THE REFUSAL IS RETURNED, NEVER THROWN. That is A-008, and it is the difference between an honest
+// answer and a lie about money. `saveResult.ts` records the mechanism in full: in a production
+// build Next replaces a thrown server-action message with a generic sentence plus a digest, so a
+// thrown refusal reaches the operator as "we do not know" over a write that certainly never
+// happened — and "we do not know" is the sentence that sends someone hunting for a row that cannot
+// exist. A returned value is ordinary serialized data; Next does not rewrite it.
+//
+// WHAT DELIBERATELY STILL THROWS, unchanged by this slice: a LOST answer. A driver error, or a
+// row that came back empty, may or may not have landed, and amber is already the right default for
+// it. Only the DECIDED refusal was converted here — the scope this slice was given.
+//
+// `actionContext()` already selects `role` alongside tenant and office, so none of these guards
+// costs an extra query.
 
 const MARKETS = ["group", "individual"] as const;
 const BOARDS = ["RO", "BB", "HB", "FB"] as const;
@@ -20,8 +43,9 @@ export interface HotelInput {
   website?: string; phone?: string; address?: string; contractUntil?: string | null;
   roomTypes?: string[]; occupancy?: string[]; childPolicy?: string; notes?: string;
 }
-export async function createHotel(input: HotelInput): Promise<string> {
-  const { supabase, userId, tenantId, officeId } = await context();
+export async function createHotel(input: HotelInput): Promise<SaveResult<string>> {
+  const { supabase, userId, tenantId, officeId, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   if (!input.name?.trim()) throw new Error("Hotel name is required.");
   const { data, error } = await supabase.from("supplier").insert({
     tenant_id: tenantId, office_id: officeId, category: "hotel", name: cap(input.name, 160),
@@ -34,10 +58,11 @@ export async function createHotel(input: HotelInput): Promise<string> {
   }).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/hotels");
-  return data.id as string;
+  return saved(data.id as string);
 }
-export async function updateHotel(id: string, input: HotelInput): Promise<void> {
-  const { supabase } = await context();
+export async function updateHotel(id: string, input: HotelInput): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.from("supplier").update({
     name: cap(input.name, 160) || "Hotel", city: cap(input.city, 80) || null, country: cap(input.country, 80) || null,
     stars: input.stars ? Math.min(5, Math.max(1, Math.round(Number(input.stars)))) : null,
@@ -49,12 +74,15 @@ export async function updateHotel(id: string, input: HotelInput): Promise<void> 
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath("/hotels");
+  return saved(undefined);
 }
-export async function setHotelActive(id: string, active: boolean): Promise<void> {
-  const { supabase } = await context();
+export async function setHotelActive(id: string, active: boolean): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.from("supplier").update({ active }).eq("id", id).select("id");
   if (error) throw new Error(error.message); if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath("/hotels");
+  return saved(undefined);
 }
 
 /* ---- rates (stored on hotel_rate; engine derives suppl = dbl_twin - sgl) ---- */
@@ -63,8 +91,9 @@ export interface RateInput {
   single?: number; doubleSuppl?: number; extraBed?: number; triple?: number | null;
   chdNoBed?: number | null; chdBed?: number | null; validFrom: string; validTo: string; contractRef?: string; notes?: string;
 }
-export async function saveHotelRate(id: string | null, input: RateInput): Promise<void> {
-  const { supabase, userId } = await context();
+export async function saveHotelRate(id: string | null, input: RateInput): Promise<SaveResult> {
+  const { supabase, userId, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   if (!input.validFrom || !input.validTo) throw new Error("Rate validity dates are required.");
   if (input.validTo < input.validFrom) throw new Error("Valid-to must be on or after valid-from.");
   const single = nonNeg(input.single);
@@ -84,24 +113,30 @@ export async function saveHotelRate(id: string | null, input: RateInput): Promis
     if (error) throw new Error(error.message);
   }
   revalidatePath("/hotels");
+  return saved(undefined);
 }
-export async function setRateActive(id: string, active: boolean): Promise<void> {
-  const { supabase } = await context();
+export async function setRateActive(id: string, active: boolean): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { data, error } = await supabase.from("hotel_rate").update({ active }).eq("id", id).select("id");
   if (error) throw new Error(error.message); if (!data?.length) throw new Error("Not found or not permitted.");
   revalidatePath("/hotels");
+  return saved(undefined);
 }
-export async function deleteHotelRate(id: string): Promise<void> {
-  const { supabase } = await context();
+export async function deleteHotelRate(id: string): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { error } = await supabase.from("hotel_rate").delete().eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath("/hotels");
+  return saved(undefined);
 }
 
 /* ---- stop-sale ---- */
 export interface StopInput { hotelId: string; roomType?: string | null; market?: string | null; dateFrom: string; dateTo: string; reason?: string }
-export async function saveStopSale(input: StopInput): Promise<void> {
-  const { supabase, userId } = await context();
+export async function saveStopSale(input: StopInput): Promise<SaveResult> {
+  const { supabase, userId, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   if (!input.dateFrom || !input.dateTo) throw new Error("Stop-sale dates are required.");
   const o = await hotelOwner(supabase, input.hotelId);
   const { error } = await supabase.from("stop_sale").insert({
@@ -111,18 +146,22 @@ export async function saveStopSale(input: StopInput): Promise<void> {
   });
   if (error) throw new Error(error.message);
   revalidatePath("/hotels");
+  return saved(undefined);
 }
-export async function deleteStopSale(id: string): Promise<void> {
-  const { supabase } = await context();
+export async function deleteStopSale(id: string): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { error } = await supabase.from("stop_sale").delete().eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath("/hotels");
+  return saved(undefined);
 }
 
 /* ---- contacts ---- */
 export interface HotelContactInput { hotelId: string; firstName?: string; lastName?: string; position?: string; mobile?: string; email?: string; dob?: string | null; birthdayRemind?: boolean; note?: string }
-export async function saveHotelContact(id: string | null, input: HotelContactInput): Promise<void> {
-  const { supabase, userId } = await context();
+export async function saveHotelContact(id: string | null, input: HotelContactInput): Promise<SaveResult> {
+  const { supabase, userId, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const row = { first_name: cap(input.firstName, 80) || null, last_name: cap(input.lastName, 80) || null, position: cap(input.position, 80) || null, mobile: cap(input.mobile, 80) || null, email: cap(input.email, 160) || null, dob: input.dob || null, birthday_remind: !!input.birthdayRemind, note: cap(input.note, 300) || null };
   if (id) {
     const { data, error } = await supabase.from("supplier_contact").update(row).eq("id", id).select("id");
@@ -133,10 +172,13 @@ export async function saveHotelContact(id: string | null, input: HotelContactInp
     if (error) throw new Error(error.message);
   }
   revalidatePath("/hotels");
+  return saved(undefined);
 }
-export async function deleteHotelContact(id: string): Promise<void> {
-  const { supabase } = await context();
+export async function deleteHotelContact(id: string): Promise<SaveResult> {
+  const { supabase, role } = await context();
+  if (!canEditHotelCatalogue(role)) return deny("NOT_PERMITTED", HOTEL_CATALOGUE_WRITE_DENIED);
   const { error } = await supabase.from("supplier_contact").delete().eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath("/hotels");
+  return saved(undefined);
 }
