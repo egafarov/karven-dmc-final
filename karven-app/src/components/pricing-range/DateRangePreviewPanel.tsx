@@ -173,7 +173,8 @@ export default function DateRangePreviewPanel({
           KARVEN divides the offer validity window into date ranges. The division comes from the hotel rate periods.
           You can join two ranges that follow each other (Merge), take a joined range apart again (Unmerge), and type
           your own label. An Admin or Master of the owner office must approve, and approving saves the price of each
-          range with the quotation.
+          range with the quotation. Departure days counts the departure dates inside a range, both ends included. It is
+          not the length of the tour: the tour nights are shown at the top of the page, next to the start date.
         </p>
       </div>
 
@@ -242,7 +243,7 @@ export default function DateRangePreviewPanel({
               <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
                 <th className="py-1.5 pr-2">Merge</th>
                 <th className="py-1.5 pr-2">Date range</th>
-                <th className="py-1.5 pr-2">Nights</th>
+                <th className="py-1.5 pr-2" title="How many departure dates this range covers, both ends included. It is not the length of the tour.">Departure days</th>
                 <th className="py-1.5 pr-2">Partner pays / pp</th>
                 <th className="py-1.5 pr-2">Hotel cost / pp (first period)</th>
                 <th className="py-1.5 pr-2">vs first range</th>
@@ -282,7 +283,8 @@ export default function DateRangePreviewPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5 pr-2 tabular-nums text-slate-600">{inclusiveDays(r) ?? "—"}</td>
+                    <td className="py-1.5 pr-2 tabular-nums text-slate-600"
+                      aria-label={`${inclusiveDays(r) ?? 0} departure days in ${r.start} to ${r.end}`}>{inclusiveDays(r) ?? "—"}</td>
                     <td className="py-1.5 pr-2 tabular-nums font-semibold text-[#0c6f84]">
                       {a.dearest ? usd(a.dearest.sell) : "-"}
                       {a.merged && a.dearest && a.upliftUSD > 0 && (
