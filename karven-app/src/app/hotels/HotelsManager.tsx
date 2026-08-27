@@ -19,6 +19,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
   DELETE_STOP_SALE_TITLE, deleteStopSaleQuestion, DELETE_STOP_SALE_BODY,
   DELETE_STOP_SALE_CONFIRM, DELETE_STOP_SALE_CANCEL,
+  DELETE_HOTEL_RATE_TITLE, deleteHotelRateQuestion, DELETE_HOTEL_RATE_BODY,
+  DELETE_HOTEL_RATE_CONFIRM, DELETE_HOTEL_RATE_CANCEL,
   DELETE_HOTEL_CONTACT_TITLE, deleteHotelContactQuestion, DELETE_HOTEL_CONTACT_BODY,
   DELETE_HOTEL_CONTACT_CONFIRM, DELETE_HOTEL_CONTACT_CANCEL,
 } from "@/lib/ui/catalogueDialogs";
@@ -190,6 +192,8 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
   // NATIVE-CATALOGUE-DIALOGS-01 — the row awaiting confirmation. null = no dialog, and no write
   // has been started: the destructive call lives ONLY in the dialog's confirm handler.
   const [stopDialog, setStopDialog] = useState<Stop | null>(null);
+  // NIT-1 — the rate delete was the last native confirm on this screen. Same shape as the others.
+  const [rateDialog, setRateDialog] = useState<Rate | null>(null);
 
   return (
     <div className="space-y-3">
@@ -202,7 +206,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
       </div>
       <div className="flex flex-wrap gap-1 border-b border-slate-200">
         {([["main", "Main"], ["contacts", `Contacts (${contacts.length})`], ["rooms", "Rooms & occupancy"], ["rates", `Rates (${rates.length})`], ["policy", "Policies & stop-sale"]] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm font-semibold ${tab === k ? "border-b-2 border-[#16a9c7] text-[#0c6f84]" : "text-slate-500"}`}>{l}</button>
+          <button key={k} id={`hotel-tab-${k}`} onClick={() => setTab(k)} className={`px-3 py-2 text-sm font-semibold ${tab === k ? "border-b-2 border-[#16a9c7] text-[#0c6f84]" : "text-slate-500"}`}>{l}</button>
         ))}
       </div>
 
@@ -255,7 +259,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
                     <td className="py-1.5" title={st}><span className={`inline-block h-2 w-2 rounded-full ${statusColor[st]}`} /></td>
                     <td>{r.valid_from}</td><td>{r.valid_to}</td><td>{r.board}</td><td>{r.market}</td>
                     <td className="text-right tabular-nums">{num(r.sgl)}</td><td className="text-right tabular-nums">{num(r.dbl_twin) - num(r.sgl)}</td><td className="text-right tabular-nums">{num(r.exb)}</td><td>{r.currency}</td>
-                    <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => rEditOpen(r)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><button onClick={() => wrap(() => setRateActive(r.id, !r.active))} className="text-slate-500 hover:underline">{r.active ? "off" : "on"}</button><button onClick={() => { if (confirm("Delete rate?")) wrap(() => deleteHotelRate(r.id)); }} className="text-slate-400 hover:text-red-600">✕</button></span>}</td>
+                    <td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => rEditOpen(r)} className="font-semibold text-[#0c6f84] hover:underline">edit</button><button onClick={() => wrap(() => setRateActive(r.id, !r.active))} className="text-slate-500 hover:underline">{r.active ? "off" : "on"}</button><button onClick={() => setRateDialog(r)} className="text-slate-400 hover:text-red-600">✕</button></span>}</td>
                   </tr>
                 );
               })}
@@ -282,6 +286,20 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
           <p className="mt-2 text-xs text-slate-400">Stored as Single + Double-supplement + Extra bed. The engine prices each night by the rate valid that night (newest wins on overlap). Group rate auto-applies from 10 rooms.</p>
         </div>
       )}
+      {rateDialog && (
+        <ConfirmDialog
+          id="hotel-rate-delete"
+          title={DELETE_HOTEL_RATE_TITLE}
+          question={deleteHotelRateQuestion(rateDialog.market, rateDialog.board, rateDialog.currency, rateDialog.valid_from, rateDialog.valid_to)}
+          body={DELETE_HOTEL_RATE_BODY}
+          confirmLabel={DELETE_HOTEL_RATE_CONFIRM}
+          cancelLabel={DELETE_HOTEL_RATE_CANCEL}
+          busy={busy}
+          fallbackFocusId="hotel-tab-rates"
+          onCancel={() => setRateDialog(null)}
+          onConfirm={() => { if (!canEdit) return; const r = rateDialog; setRateDialog(null); wrap(() => deleteHotelRate(r.id)); }}
+        />
+      )}
       {stopDialog && (
         <ConfirmDialog
           id="hotel-stop-sale-delete"
@@ -291,6 +309,7 @@ function HotelDetail({ h, rates, stops, contacts, canEdit, busy, wrap, onBack, t
           confirmLabel={DELETE_STOP_SALE_CONFIRM}
           cancelLabel={DELETE_STOP_SALE_CANCEL}
           busy={busy}
+          fallbackFocusId="hotel-tab-policy"
           onCancel={() => setStopDialog(null)}
           onConfirm={() => { if (!canEdit) return; const s = stopDialog; setStopDialog(null); wrap(() => deleteStopSale(s.id)); }}
         />
@@ -355,6 +374,7 @@ function ContactsTab({ hotelId, contacts, canEdit, busy, wrap }: { hotelId: stri
           confirmLabel={DELETE_HOTEL_CONTACT_CONFIRM}
           cancelLabel={DELETE_HOTEL_CONTACT_CANCEL}
           busy={busy}
+          fallbackFocusId="hotel-tab-contacts"
           onCancel={() => setContactDialog(null)}
           onConfirm={() => { if (!canEdit) return; const c = contactDialog; setContactDialog(null); wrap(() => deleteHotelContact(c.id)); }}
         />

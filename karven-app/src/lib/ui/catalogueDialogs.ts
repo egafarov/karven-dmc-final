@@ -57,6 +57,27 @@ export const DELETE_STOP_SALE_BODY =
 export const DELETE_STOP_SALE_CONFIRM = "Delete stop-sale";
 export const DELETE_STOP_SALE_CANCEL = "Keep it";
 
+/* ── DELETE A HOTEL RATE ───────────────────────────────────────────────────────────────────── */
+
+export const DELETE_HOTEL_RATE_TITLE = "Delete this rate?";
+
+/** Names the row by what the pricing engine matches on. The rate table is the densest on the
+ *  screen - five near-identical validity windows per hotel is normal - so "are you sure?"
+ *  beside one of them is a question the operator cannot answer. */
+export function deleteHotelRateQuestion(market: string | null | undefined, board: string | null | undefined, currency: string | null | undefined, from: string, to: string): string {
+  const what = `${label(market, "any market")} ${label(board, "any board")} ${label(currency, "")}`.trim();
+  return `Delete the ${what} rate valid ${label(from, "?")} to ${label(to, "?")}?`;
+}
+
+/** The consequence an operator actually needs: this rate priced nights, and after this it will
+ *  not. It does NOT promise that quotations already made will change, because they will not -
+ *  a stored quotation keeps its snapshot. */
+export const DELETE_HOTEL_RATE_BODY =
+  "The engine stops pricing those nights from this rate and it cannot be brought back. Quotations already saved keep the prices they were given.";
+
+export const DELETE_HOTEL_RATE_CONFIRM = "Delete rate";
+export const DELETE_HOTEL_RATE_CANCEL = "Keep it";
+
 /* ── DELETE A HOTEL CONTACT ────────────────────────────────────────────────────────────────── */
 
 export const DELETE_HOTEL_CONTACT_TITLE = "Delete this contact?";
@@ -94,6 +115,7 @@ export const HIDE_SUPPLIER_CANCEL = "Leave it visible";
  *  in the diff of this array rather than hidden in a JSX attribute. */
 export const CATALOGUE_DIALOG_MESSAGES: readonly string[] = [
   DELETE_STOP_SALE_TITLE, DELETE_STOP_SALE_BODY, DELETE_STOP_SALE_CONFIRM, DELETE_STOP_SALE_CANCEL,
+  DELETE_HOTEL_RATE_TITLE, DELETE_HOTEL_RATE_BODY, DELETE_HOTEL_RATE_CONFIRM, DELETE_HOTEL_RATE_CANCEL,
   DELETE_HOTEL_CONTACT_TITLE, DELETE_HOTEL_CONTACT_BODY, DELETE_HOTEL_CONTACT_CONFIRM, DELETE_HOTEL_CONTACT_CANCEL,
   HIDE_SUPPLIER_TITLE, HIDE_SUPPLIER_BODY, HIDE_SUPPLIER_CONFIRM, HIDE_SUPPLIER_CANCEL,
 ] as const;

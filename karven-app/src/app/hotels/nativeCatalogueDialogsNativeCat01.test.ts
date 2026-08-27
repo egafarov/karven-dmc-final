@@ -19,7 +19,7 @@
 // dialog COST-DIALOG-01 already ships — including the COST-ESC-01 backdrop fix — and §6 pins that
 // the inheritance is real rather than a lookalike.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -27,6 +27,8 @@ import {
   DELETE_STOP_SALE_CONFIRM, DELETE_STOP_SALE_CANCEL,
   DELETE_HOTEL_CONTACT_TITLE, deleteHotelContactQuestion, DELETE_HOTEL_CONTACT_BODY,
   DELETE_HOTEL_CONTACT_CONFIRM, DELETE_HOTEL_CONTACT_CANCEL,
+  DELETE_HOTEL_RATE_TITLE, deleteHotelRateQuestion, DELETE_HOTEL_RATE_BODY,
+  DELETE_HOTEL_RATE_CONFIRM, DELETE_HOTEL_RATE_CANCEL,
   HIDE_SUPPLIER_TITLE, hideSupplierQuestion, HIDE_SUPPLIER_BODY,
   HIDE_SUPPLIER_CONFIRM, HIDE_SUPPLIER_CANCEL,
   CATALOGUE_DIALOG_MESSAGES,
@@ -48,6 +50,7 @@ const COST_DIALOG_UI = strip(read("app", "reservations", "[id]", "ReservationDet
 /** The three paths this slice owns, and nothing else. */
 const IN_SCOPE = [
   { path: "hotel stop-sale delete", file: "HotelsManager.tsx", src: () => MANAGER, action: "deleteStopSale(", state: "stopDialog", id: "hotel-stop-sale-delete" },
+  { path: "hotel rate delete", file: "HotelsManager.tsx", src: () => MANAGER, action: "deleteHotelRate(", state: "rateDialog", id: "hotel-rate-delete" },
   { path: "hotel contact delete", file: "HotelsManager.tsx", src: () => MANAGER, action: "deleteHotelContact(", state: "contactDialog", id: "hotel-contact-delete" },
   { path: "payable supplier hide", file: "PayableSuppliersClient.tsx", src: () => SUPPLIERS, action: "runToggle(", state: "hideDialog", id: "payable-supplier-hide" },
 ] as const;
@@ -71,14 +74,14 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §1 — the browser is no longer asked", (
   });
 
   it("[source] neither hotel dialog asks the browser any more", () => {
-    // MUTATION TARGETS 1 and 2. HotelsManager still holds ONE bare confirm — the RATE delete,
-    // which this slice was explicitly told not to touch — so the assertion names the survivor
-    // rather than pretending the file is clean. If the rate delete is ever converted, this count
-    // drops to 0 and this test fails LOUDLY, which is the correct way to notice.
+    // MUTATION TARGETS 1, 2 and (addendum, NIT-1) the rate delete. PR #194 left one bare confirm
+    // here on purpose and this test named it; the addendum converted it, so the count is now ZERO
+    // and /hotels holds no native dialog of any kind.
     expect(MANAGER, "the stop-sale no longer asks the browser").not.toContain('confirm("Delete stop-sale?")');
     expect(MANAGER, "the contact no longer asks the browser").not.toContain('confirm("Delete contact?")');
-    expect(count(MANAGER, "confirm("), "exactly one native call left: the RATE delete, out of scope here").toBe(1);
-    expect(MANAGER, "…and that is the one it is").toContain('confirm("Delete rate?")');
+    expect(MANAGER, "and neither does the rate — NIT-1").not.toContain('confirm("Delete rate?")');
+    expect(count(MANAGER, "confirm("), "no native dialog survives on /hotels").toBe(0);
+    expect(/(^|[^.\w])(confirm|prompt|alert)\s*\(/m.test(MANAGER), "no bare call either").toBe(false);
     for (const native of ["window.confirm", "window.prompt", "window.alert"])
       expect(`HotelsManager uses ${native}: ${MANAGER.includes(native)}`)
         .toBe(`HotelsManager uses ${native}: false`);
@@ -141,6 +144,10 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §3 — the server sees exactly what it sa
     expect(MANAGER).toContain("const c = contactDialog; setContactDialog(null); wrap(() => deleteHotelContact(c.id));");
   });
 
+  it("[source] the rate delete still receives the row id it always did", () => {
+    expect(MANAGER).toContain("const r = rateDialog; setRateDialog(null); wrap(() => deleteHotelRate(r.id));");
+  });
+
   it("[source] hide still calls the same action with the same two arguments", () => {
     expect(SUPPLIERS).toContain("const r = hideDialog; setHideDialog(null); void runToggle(r);");
     expect(SUPPLIERS, "and runToggle still flips the stored flag, unchanged")
@@ -159,7 +166,7 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §3 — the server sees exactly what it sa
   it("[source] the hotel deletes still travel through `wrap`, so a refusal is still shown", () => {
     // `wrap` is what turns a returned SaveResult refusal into the screen's message. Bypassing it
     // would make a Finance refusal silent — the exact failure A-008 exists to prevent.
-    for (const call of ["deleteStopSale(", "deleteHotelContact("]) {
+    for (const call of ["deleteStopSale(", "deleteHotelRate(", "deleteHotelContact("]) {
       const lines = MANAGER.split("\n").filter((l) => l.includes(call) && l.includes("onConfirm"));
       expect(lines[0], `${call} goes through wrap`).toContain("wrap(() =>");
     }
@@ -177,7 +184,7 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §4 — PR #190's permission rules are unt
   it("[source] both hotel confirm handlers carry the role gate, on their own line", () => {
     // MUTATION TARGET 10: bypassing or weakening the guard. The ✕ is already behind canEdit; this
     // is the second gate, on the handler itself, so no route to the action skips it.
-    for (const call of ["deleteStopSale(", "deleteHotelContact("]) {
+    for (const call of ["deleteStopSale(", "deleteHotelRate(", "deleteHotelContact("]) {
       const lines = MANAGER.split("\n").filter((l) => l.includes(call) && l.includes("onConfirm"));
       expect(lines.length, `non-vacuity: ${call} located`).toBe(1);
       expect(lines[0], `${call} refuses without canEdit`).toContain("if (!canEdit) return;");
@@ -214,6 +221,8 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §5 — the dialogs say authored sentences
     expect(deleteHotelContactQuestion("Aygun Mammadova")).toBe('Delete the contact "Aygun Mammadova"?');
     expect(deleteHotelContactQuestion("  ")).toBe('Delete the contact "this person"?');
     expect(hideSupplierQuestion("Baku Transfer LLC")).toBe('Hide "Baku Transfer LLC" from the supplier lists?');
+    expect(deleteHotelRateQuestion("group", "BB", "USD", "2027-01-01", "2027-12-31"))
+      .toBe("Delete the group BB USD rate valid 2027-01-01 to 2027-12-31?");
   });
 
   it("EXECUTED: a pasted value cannot stretch the dialog off the screen", () => {
@@ -225,6 +234,7 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §5 — the dialogs say authored sentences
   it("EXECUTED: every primary action repeats the verb — never \"OK\"", () => {
     expect(DELETE_STOP_SALE_CONFIRM).toMatch(/delete/i);
     expect(DELETE_HOTEL_CONTACT_CONFIRM).toMatch(/delete/i);
+    expect(DELETE_HOTEL_RATE_CONFIRM).toMatch(/delete/i);
     expect(HIDE_SUPPLIER_CONFIRM, "hide is not delete, and must not say delete").toMatch(/^Hide /);
     for (const w of [...CATALOGUE_DIALOG_MESSAGES]) expect(w).not.toBe("OK");
   });
@@ -232,6 +242,8 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §5 — the dialogs say authored sentences
   it("EXECUTED: the destructive bodies say whether the loss is permanent", () => {
     expect(DELETE_STOP_SALE_BODY).toMatch(/cannot be brought back/i);
     expect(DELETE_HOTEL_CONTACT_BODY).toMatch(/cannot be brought back/i);
+    expect(DELETE_HOTEL_RATE_BODY).toMatch(/cannot be brought back/i);
+    expect(DELETE_HOTEL_RATE_BODY, "and it is honest about stored quotations").toMatch(/keep the prices/i);
     expect(HIDE_SUPPLIER_BODY, "hiding is reversible and must say so").toMatch(/show it again/i);
   });
 
@@ -240,20 +252,23 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §5 — the dialogs say authored sentences
       "foreign key", "TypeError", "Failed to fetch", "Internal Server Error", "RLS", "NOT_PERMITTED"])
       for (const m of CATALOGUE_DIALOG_MESSAGES)
         expect(m.toLowerCase(), `no raw technical text: ${raw}`).not.toContain(raw.toLowerCase());
-    expect(CATALOGUE_DIALOG_MESSAGES.length, "twelve authored sentences, all listed").toBe(12);
+    expect(CATALOGUE_DIALOG_MESSAGES.length, "sixteen authored sentences, all listed").toBe(16);
   });
 
   it("[source] the screens render the words module rather than inline strings", () => {
     for (const w of ["DELETE_STOP_SALE_TITLE", "DELETE_STOP_SALE_CONFIRM", "DELETE_STOP_SALE_CANCEL",
+      "DELETE_HOTEL_RATE_TITLE", "DELETE_HOTEL_RATE_CONFIRM", "DELETE_HOTEL_RATE_CANCEL",
       "DELETE_HOTEL_CONTACT_TITLE", "DELETE_HOTEL_CONTACT_CONFIRM", "DELETE_HOTEL_CONTACT_CANCEL"])
       expect(MANAGER, `the screen uses ${w}`).toContain(w);
     for (const w of ["HIDE_SUPPLIER_TITLE", "HIDE_SUPPLIER_CONFIRM", "HIDE_SUPPLIER_CANCEL", "HIDE_SUPPLIER_BODY"])
       expect(SUPPLIERS, `the screen uses ${w}`).toContain(w);
     expect(DELETE_STOP_SALE_TITLE).toBe("Delete this stop-sale?");
     expect(DELETE_HOTEL_CONTACT_TITLE).toBe("Delete this contact?");
+    expect(DELETE_HOTEL_RATE_TITLE).toBe("Delete this rate?");
     expect(HIDE_SUPPLIER_TITLE).toBe("Hide this supplier?");
     expect(DELETE_STOP_SALE_CANCEL).toBe("Keep it");
     expect(DELETE_HOTEL_CONTACT_CANCEL).toBe("Keep it");
+    expect(DELETE_HOTEL_RATE_CANCEL).toBe("Keep it");
     expect(HIDE_SUPPLIER_CANCEL).toBe("Leave it visible");
   });
 });
@@ -302,7 +317,43 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §6 — the dialog is the one the cost she
     expect(DIALOG).toContain('aria-labelledby={`${id}-title`}');
     expect(DIALOG).toContain('aria-describedby={`${id}-body`}');
     for (const s of IN_SCOPE) expect(s.src(), `${s.path} passes a stable id`).toContain(`id="${s.id}"`);
-    expect(new Set(IN_SCOPE.map((s) => s.id)).size, "no two dialogs share an aria target").toBe(3);
+    expect(new Set(IN_SCOPE.map((s) => s.id)).size, "no two dialogs share an aria target").toBe(4);
+  });
+
+  it("MINOR-1 — focus goes back to the control that opened the dialog", () => {
+    // MUTATION TARGET A1. Captured with a LAZY useState initializer, which runs during the first
+    // render — before React commits and therefore before autoFocus moves focus onto Cancel. An
+    // effect would capture the Cancel button instead and restore focus to a dead control.
+    expect(DIALOG).toContain("const [opener] = useState<HTMLElement | null>(");
+    expect(DIALOG).toContain('typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null');
+    expect(DIALOG, "and it is handed back when the dialog goes away")
+      .toContain("opener.focus();");
+    expect(DIALOG, "…guarded on the opener still being in the document")
+      .toContain("document.contains(opener)");
+    expect(DIALOG, "…on unmount, which is the one place that sees cancel, Escape, backdrop AND confirm")
+      .toContain("useEffect(() => () => {");
+  });
+
+  it("MINOR-1 — after a CONFIRMED delete focus skips the opener and takes the fallback", () => {
+    // The cost sheet learned this: the ✕ still exists at unmount and vanishes a frame later when
+    // the row goes, so focusing it drops the operator on <body> — the exact failure being fixed.
+    expect(DIALOG).toContain("const confirmed = useRef(false);");
+    expect(DIALOG).toContain("confirmed.current = true;");
+    expect(DIALOG).toContain("if (!confirmed.current && opener");
+    expect(DIALOG, "the fallback is optional and looked up at hand-back time")
+      .toContain("if (fallbackFocusId) document.getElementById(fallbackFocusId)?.focus();");
+  });
+
+  it("MINOR-1 — the three /hotels dialogs pass a fallback; hide does not need one", () => {
+    for (const [dialogId, tab] of [["hotel-stop-sale-delete", "policy"], ["hotel-rate-delete", "rates"],
+      ["hotel-contact-delete", "contacts"]] as const) {
+      expect(MANAGER, `${dialogId} has a fallback`).toContain(`fallbackFocusId="hotel-tab-${tab}"`);
+    }
+    expect(MANAGER, "and the tab buttons carry the ids the fallbacks name")
+      .toContain("id={`hotel-tab-${k}`}");
+    // Hiding a payable supplier leaves the row on the page, so the opener survives and a
+    // fallback would be dead weight. Its absence is a decision, recorded here.
+    expect(SUPPLIERS, "the hide dialog needs no fallback").not.toContain("fallbackFocusId");
   });
 
   it("this is the SAME pattern the cost sheet ships, not a lookalike", () => {
@@ -310,6 +361,11 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §6 — the dialog is the one the cost she
     for (const shared of ['role="presentation"', "tabIndex={-1}", 'aria-modal="true"',
       "onMouseDown={(e) => { if (e.target === e.currentTarget) e.currentTarget.focus(); }}"])
       expect(COST_DIALOG_UI, `the cost sheet still has ${shared}`).toContain(shared);
+    // NIT-2 — the lookalike gap: PR #194 copied the markup but not the focus restoration, so
+    // this list now names the BEHAVIOUR the cost sheet has and the shared dialog must match.
+    for (const idea of ["document.activeElement", "document.contains", ".focus()"])
+      expect(COST_DIALOG_UI, `the cost sheet restores focus using ${idea}`).toContain(idea);
+    expect(COST_DIALOG_UI, "…and skips the opener after a confirmed delete").toContain("focusAfterDelete");
   });
 
   it("no new UI system was introduced — one small component, local classes only", () => {
@@ -325,11 +381,33 @@ describe("NATIVE-CATALOGUE-DIALOGS-01 §6 — the dialog is the one the cost she
 /* ═══════════ §7 — NOTHING ELSE WAS TOUCHED ═══════════ */
 
 describe("NATIVE-CATALOGUE-DIALOGS-01 §7 — the out-of-scope dialogs are inventoried, not changed", () => {
-  it("the hotel RATE delete is deliberately left alone, and named here so it is not forgotten", () => {
-    // The prompt scoped this slice to three paths. The rate delete sits two rows away in the same
-    // table and is the obvious next one; leaving it is a decision, not an oversight, and this
-    // assertion is where that decision is recorded.
-    expect(MANAGER).toContain('confirm("Delete rate?")');
+  it("NIT-1 — all FOUR catalogue paths are in-page dialogs now", () => {
+    // PR #194 converted three and recorded the rate delete as a deliberate omission. The addendum
+    // closed it, so /hotels and /suppliers hold no native dialog between them.
+    expect(IN_SCOPE.length, "stop-sale, rate, contact, hide").toBe(4);
+    for (const s of IN_SCOPE) expect(s.src(), `${s.path} renders a ConfirmDialog`).toContain(`id="${s.id}"`);
+    expect(count(MANAGER, "<ConfirmDialog"), "three dialogs on /hotels").toBe(3);
+    expect(count(SUPPLIERS, "<ConfirmDialog"), "one on /suppliers").toBe(1);
+  });
+
+  it("NIT-3 — the app-wide inventory now catches a bare alert( too", () => {
+    const inv = read("app", "reservations", "costLineNativeDialogsCostDialog01.test.ts");
+    expect(inv, "alert joins confirm and prompt in the bare-call predicate")
+      .toContain('/(^|[^.\\w])(confirm|prompt|alert)\\s*\\(/.test(src)');
+    expect(inv, "and the window.-prefixed form is still matched as well")
+      .toContain('src.includes("window.alert")');
+    expect(inv, "/hotels has left the inventory entirely").not.toContain("app/hotels/HotelsManager.tsx");
+  });
+
+  it("NIT-3 — no SHIPPED file calls alert() at all today", () => {
+    const walk = (dir: string, rel: string[]): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) return walk(p, [...rel, e.name]);
+        if (!/\.tsx?$/.test(e.name) || /\.test\./.test(e.name)) return [];
+        return /(^|[^.\w])alert\s*\(/m.test(readFileSync(p, "utf8")) ? [[...rel, e.name].join("/")] : [];
+      });
+    expect(walk(SRC, []), "if one ever appears it must be classified, not discovered later").toEqual([]);
   });
 
   it("no migration, no schema, no policy came with this slice", () => {

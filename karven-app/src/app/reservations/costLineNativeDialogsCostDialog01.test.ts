@@ -240,14 +240,17 @@ describe("COST-DIALOG-01 §2 — no native dialog is reachable from the cost-lin
       // WIDENED by NATIVE-CATALOGUE-DIALOGS-01: the three /hotels dialogs called bare
       // `confirm(...)`, with no `window.` prefix, and were therefore invisible to this
       // inventory for as long as they existed. A bare call is the same native dialog.
-      if (src.includes("window.confirm") || src.includes("window.prompt")
-          || /(^|[^.\w])(confirm|prompt)\s*\(/.test(src)) owners.add(rel(f).join("/"));
+      // WIDENED AGAIN by the NATIVE-CATALOGUE-DIALOGS-01 addendum (NIT-3): `alert` is the third
+      // native dialog and was the one form this inventory never looked for. A bare alert( is as
+      // page-freezing as a bare confirm(, and `setAlert(` is safely excluded by the word-char
+      // guard because this regex is case-sensitive.
+      if (src.includes("window.confirm") || src.includes("window.prompt") || src.includes("window.alert")
+          || /(^|[^.\w])(confirm|prompt|alert)\s*\(/.test(src)) owners.add(rel(f).join("/"));
     }
     expect([...owners].sort()).toEqual([
       "app/constructor/ConstructorClient.tsx",               // discard the constructor draft
       "app/extra-services/ExtraServicesClient.tsx",          // deactivate an extra service
       "app/guides/GuidesClient.tsx",                         // delete a guide rate
-      "app/hotels/HotelsManager.tsx",                        // delete a RATE — see below
       "app/invoices/[id]/InvoiceClient.tsx",                 // void a payment; cancel an invoice
       "app/offices/OfficesClient.tsx",                       // deactivate an office
       "app/optionals/OptionalsClient.tsx",                   // delete an optional

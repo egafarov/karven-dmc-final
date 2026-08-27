@@ -3,7 +3,7 @@
 /* ── NATIVE-CATALOGUE-DIALOGS-01 — ONE DESTRUCTIVE-CONFIRM DIALOG, SHARED BY THE CATALOGUE ────
  *
  * This is NOT a new UI system. It is the dialog ReservationDetailClient already renders for
- * "Delete this cost line?", moved into one place so that three catalogue screens do not each
+ * "Delete this cost line?", moved into one place so that four catalogue screens do not each
  * re-implement a focus trap — and, more to the point, so they do not each re-discover COST-ESC-01
  * the hard way.
  *
@@ -12,13 +12,19 @@
  * one level ABOVE the keydown handler, and a keydown on `<body>` never travels down into a subtree
  * it is not inside. The result is a dialog no key can dismiss: the production smoke for #183
  * reproduced exactly that and recorded `Escape->BODY` with the dialog still open. Copying the
- * markup without copying those two attributes would have shipped the same bug three more times.
+ * markup without copying those two attributes would have shipped the same bug four more times.
  *
  * `aria-modal` tells a screen reader the rest of the page is inert. It does NOT stop Tab, which is
  * why the trap is here: without it a keyboard operator tabs straight out of a confirmation and
- * onto the live controls behind it. */
+ * onto the live controls behind it.
+ *
+ * ADDENDUM (MINOR-1) — FOCUS GOES BACK WHERE IT CAME FROM. The first version of this component
+ * copied the cost sheet's markup but not its `dialogOpenerRef`, so closing any catalogue dialog
+ * dropped focus to `<body>`: a keyboard operator who cancelled landed at the top of the page
+ * instead of on the ✕ they had just pressed. The same idea is ported below, with the same
+ * distinction the cost sheet draws between CANCELLING and CONFIRMING — see `restore`. */
 
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 export interface ConfirmDialogProps {
   /** Stable id root, so two dialogs on one screen never share an aria target. */
@@ -35,6 +41,11 @@ export interface ConfirmDialogProps {
   /** Performs the destructive action. The dialog calls this AT MOST ONCE per opening. */
   onConfirm: () => void;
   busy?: boolean;
+  /** MINOR-1 — where focus goes when the opener will not survive the action, which is exactly what
+   *  a successful delete does to the ✕ that opened the dialog. An element id, looked up at the
+   *  moment focus is handed back. Optional: a screen whose row SURVIVES the action (hiding a
+   *  payable supplier leaves the row on the page) needs no fallback and passes none. */
+  fallbackFocusId?: string;
 }
 
 /** A minimal, local focus trap — the same one the cost sheet uses. */
@@ -59,16 +70,43 @@ function trapDialogTab(e: ReactKeyboardEvent<HTMLDivElement>) {
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
-  const { id, title, question, body, confirmLabel, cancelLabel, onCancel, onConfirm, busy } = props;
+  const { id, title, question, body, confirmLabel, cancelLabel, onCancel, onConfirm, busy, fallbackFocusId } = props;
+
+  /* MINOR-1 — THE OPENER, CAPTURED ONCE. A lazy useState initializer runs during the FIRST render,
+     which is before React commits the DOM and therefore before `autoFocus` moves focus onto the
+     cancel button. Capturing in an effect instead would record the cancel button as the opener and
+     restore focus to a control that no longer exists. */
+  const [opener] = useState<HTMLElement | null>(
+    () => (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null),
+  );
+
   /* ONE ACTION PER OPENING. Two fast clicks on the destructive button used to be two calls to the
      server action; the dialog closing is React state and does not land before the second click.
      The latch is a ref, not state, for the same reason. */
   const fired = useRef(false);
+  /** Whether this closing followed a CONFIRM. See `restore`. */
+  const confirmed = useRef(false);
   const confirmOnce = () => {
     if (fired.current) return;
     fired.current = true;
+    confirmed.current = true;
     onConfirm();
   };
+
+  /* MINOR-1 — HANDING FOCUS BACK, ON UNMOUNT, WHICH IS EVERY WAY OUT: cancel, Escape, backdrop and
+     confirm all close by clearing the caller's state, so the cleanup below is the one place that
+     sees all four.
+     After a CONFIRMED delete focus deliberately SKIPS the opener and takes the fallback. The cost
+     sheet learned this: the ✕ still exists at unmount and vanishes a frame later when the row goes,
+     so focusing it drops the operator on `body` — the exact place this fix exists to avoid. */
+  useEffect(() => () => {
+    if (typeof document === "undefined") return;
+    if (!confirmed.current && opener && typeof opener.focus === "function" && document.contains(opener)) {
+      opener.focus();
+      return;
+    }
+    if (fallbackFocusId) document.getElementById(fallbackFocusId)?.focus();
+  }, [opener, fallbackFocusId]);
 
   return (
     <div
