@@ -53,8 +53,20 @@ export default function OptionalsClient({ optionals, costs, canEdit, showProfit 
               <select value={fType} onChange={(e) => setFType(e.target.value)} className={inp}><option value="">Type: all</option><option value="excursion">Excursion</option><option value="meal">Meal</option></select>
               <span className="ml-auto text-xs text-slate-500">{rows.length} of {optionals.length}</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            {/* This card is the only one on the page with NO padding of its own (the filter bar and
+                the footnote each carry their own px-3), so the table sat flush against the card
+                border: the first column had px-3 but the LAST column had none, leaving the
+                right-most value with ~0px of breathing room at EVERY width. That asymmetry — 12px
+                of air on the left, none on the right — is what the alpha screenshot shows.
+                The cure is the right EDGE only. Padding every cell instead (the first attempt at
+                this addendum) would have raised the table's min-content by 24px PER COLUMN, which
+                is a width increase this list never needed and which pushes narrow viewports into
+                sideways scrolling. last-child:pr-3 adds 12px to exactly one column, so every other
+                column keeps its base width and the wrapping behaviour at 430/375 stays as close to
+                base as it can be. No min-width is used here on purpose: unlike the dense cost
+                table, this is a name-led list that should WRAP rather than scroll. */}
+            <div tabIndex={0} role="region" aria-label="Optionals catalogue" className="overflow-x-auto">
+              <table className="w-full text-sm [&_th:last-child]:pr-3 [&_td:last-child]:pr-3">
                 <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Optional</th><th>City</th><th>Type</th><th className="text-right">Price pp</th><th className="text-right">Min</th>{showProfit && <><th className="text-right">Cost pp*</th><th className="text-right">Margin pp*</th></>}</tr></thead>
                 <tbody>
                   {rows.map((o) => {
@@ -100,11 +112,11 @@ function OptForm({ initial, title, showProfit, busy, onSave, onCancel }: { initi
       {showProfit && (
         <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3">
           <div className="text-xs font-semibold text-slate-600">Commissions (each % of price or fixed $/pp)</div>
-          <div className="mt-1 grid grid-cols-3 gap-2">
+          <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {(["guide", "tl", "op"] as const).map((k) => (
-              <div key={k} className="flex items-center gap-1"><span className="w-10 text-xs text-slate-500">{k === "tl" ? "TL" : k === "op" ? "Op" : "Guide"}</span>
-                <select value={f[`${k}Kind` as keyof OptionalInput] as string} onChange={(e) => set({ [`${k}Kind`]: e.target.value } as Partial<OptionalInput>)} className={inp + " w-16"}><option value="pct">%</option><option value="fixed">$pp</option></select>
-                <input type="number" step="any" value={(f[`${k}Val` as keyof OptionalInput] as number) ?? 0} onChange={(e) => set({ [`${k}Val`]: parseFloat(e.target.value) || 0 } as Partial<OptionalInput>)} className={inp + " w-20"} />
+              <div key={k} className="flex min-w-0 items-center gap-1"><span className="w-10 shrink-0 text-xs text-slate-500">{k === "tl" ? "TL" : k === "op" ? "Op" : "Guide"}</span>
+                <select value={f[`${k}Kind` as keyof OptionalInput] as string} onChange={(e) => set({ [`${k}Kind`]: e.target.value } as Partial<OptionalInput>)} className={inp + " w-16 shrink-0"}><option value="pct">%</option><option value="fixed">$pp</option></select>
+                <input type="number" step="any" value={(f[`${k}Val` as keyof OptionalInput] as number) ?? 0} onChange={(e) => set({ [`${k}Val`]: parseFloat(e.target.value) || 0 } as Partial<OptionalInput>)} className={inp + " min-w-0 flex-1"} />
               </div>
             ))}
           </div>
@@ -159,15 +171,17 @@ function Detail({ o, costs, canEdit, showProfit, busy, wrap, onBack }: { o: O; c
           {/* cost lines */}
           <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-wide text-slate-500">🔒 Net cost lines (internal)</div>
-            <table className="mt-1 w-full text-sm">
-              <thead><tr className="text-left text-[11px] uppercase text-slate-400"><th className="py-1">Item</th><th>Supplier</th><th>Basis</th><th className="text-right">Amount</th><th>Cur</th><th></th></tr></thead>
-              <tbody>
-                {costs.map((c) => (
-                  <tr key={c.id} className="border-t border-slate-100"><td className="py-1.5">{c.label ?? "—"}</td><td>{c.supplier ?? "—"}</td><td>{c.basis === "pp" ? "per person" : "per group"}</td><td className="text-right tabular-nums">{Number(c.amount)}</td><td>{c.currency}</td><td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => cOpen(c)} className="text-[#0c6f84] hover:underline">edit</button><button onClick={() => wrap(() => deleteOptCost(c.id))} className="text-slate-400 hover:text-red-600">✕</button></span>}</td></tr>
-                ))}
-                {costs.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-400">No cost lines yet.</td></tr>}
-              </tbody>
-            </table>
+            <div tabIndex={0} role="region" aria-label="Net cost lines" className="overflow-x-auto">
+              <table className="mt-1 w-full min-w-[560px] text-sm">
+                <thead><tr className="text-left text-[11px] uppercase text-slate-400"><th className="py-1">Item</th><th>Supplier</th><th>Basis</th><th className="text-right">Amount</th><th>Cur</th><th></th></tr></thead>
+                <tbody>
+                  {costs.map((c) => (
+                    <tr key={c.id} className="border-t border-slate-100"><td className="py-1.5">{c.label ?? "—"}</td><td>{c.supplier ?? "—"}</td><td>{c.basis === "pp" ? "per person" : "per group"}</td><td className="text-right tabular-nums">{Number(c.amount)}</td><td>{c.currency}</td><td className="text-right">{canEdit && <span className="flex justify-end gap-2 text-xs"><button onClick={() => cOpen(c)} className="text-[#0c6f84] hover:underline">edit</button><button onClick={() => wrap(() => deleteOptCost(c.id))} className="text-slate-400 hover:text-red-600">✕</button></span>}</td></tr>
+                  ))}
+                  {costs.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-400">No cost lines yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
             {canEdit && (cEdit !== null
               ? <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
                   <input placeholder="Item" value={cf.label ?? ""} onChange={(e) => setCf({ ...cf, label: e.target.value })} className={inp + " sm:col-span-2"} />
