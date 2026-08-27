@@ -1,40 +1,73 @@
 // OPTIONALS-LAYOUT-OVERFLOW-01 — THE RIGHT SIDE OF /optionals NOW FITS.
 //
 // WHAT WAS REPORTED. Alpha test, /optionals: "Yerləşmir (sağ tərəf)" — it does not fit on the
-// right side. Content ran past the right edge of its white card.
+// right side.
 //
-// WHAT WAS MEASURED, NOT GUESSED. The layout was probed in the live production page by cloning
-// the exact shipped markup into an off-screen sandbox at a series of container widths and reading
-// getBoundingClientRect / scrollWidth. Four blocks were suspected; two were cleared and two were
-// caught:
+// ─── ADDENDUM: THE FIRST PASS FIXED THE WRONG SCREEN REGION ───────────────────────────────────
 //
-//   CLEARED — the catalogue list table already sits in an overflow-x-auto wrapper and shrinks
-//   cleanly from 1152px down to 430px (it never scrolls and never spills). The New/Edit optional
-//   grid is fine because every input carries w-full, so the inputs follow their tracks. The
-//   cost-line EDITOR grid is fine because Tailwind's grid-cols-N is repeat(N, minmax(0,1fr)),
-//   which lets the tracks — and the auto-width inputs inside them — shrink.
+// The original alpha screenshot was located and measured (image2.png, 1497x394, extracted from
+// `beta program.docx`). It changes the diagnosis, so the superseded claims are RESTATED here
+// rather than deleted:
 //
-//   CAUGHT 1 — the internal "Net cost lines" table was the only table on the screen with NO
-//   horizontal-overflow wrapper. With a realistic long supplier (an email address) its
-//   min-content is ~399px, so inside a 342px card interior (a 430px viewport) it spilled, and at
-//   a 360px card it overflowed by 57px with the right-hand edit / ✕ cell landing 72px OUTSIDE
-//   the card. That is literally the reported symptom, on the exact controls that "did not fit".
+//   WHAT THE SCREENSHOT ACTUALLY SHOWS. The TOP "Optionals Catalog" list table, in the
+//   NON-finance view (columns Optional / City / Type / Price pp / Min — no Cost pp*, no
+//   Margin pp*, so showProfit === false). It does NOT show the Net cost lines table or the
+//   commissions row. Both blocks the first pass fixed are Finance-only and were never on screen.
 //
-//   CAUGHT 2 — the commissions row is three cells of FIXED widths (w-10 + w-16 + w-20 = 192px
-//   each) in a fixed grid-cols-3. It needs ~592px and cannot shrink by even a pixel. At a 640px
-//   viewport its box is ~528px wide, so it overflowed by ~64px and pushed past the form card.
+//   IT IS A DESKTOP CAPTURE, NOT A PHONE. Pixel-measured: the white card spans x=295..1452, i.e.
+//   1158px wide — the max-w-6xl (1152px) column at 1:1, no browser zoom. Page background is
+//   visible on BOTH sides of the card, so the card is complete and the image is not cropped at
+//   the card edge; it is a horizontal crop of a window about 1742 CSS px wide.
 //
-// THE FIX REUSES THIS REPO'S OWN IDIOMS. The wrapper + min-w-[…] pattern is TransportClient's
-// dense-table treatment; min-w-0 / flex-1 / shrink-0 is the ConstructorClient and
-// DirectDraftBar treatment for a control that must give way. No new UI system, no redesign,
-// no information removed, no control removed.
+//   THE REAL DEFECT WAS NOT OVERFLOW AT ALL. Re-measured in Chromium at 1742 / 1497 / 1440 /
+//   1280 / 1024 / 768 / 640 / 600 / 430 / 375: document scrollWidth NEVER exceeded clientWidth,
+//   the card never clipped, and no column was ever hidden. What the screenshot shows is
+//   ASYMMETRIC PADDING. This card is the only one on the page with no padding of its own, and in
+//   its table only the FIRST cell carried px-3. Measured on the screenshot itself: 15-17px of air
+//   to the left of the first column's text, 3-4px to the right of the last column's — the "Min"
+//   values sat flush against the card border at every width, desktop included. Reproduced
+//   exactly: 12px left, 0px right (the 3-4px difference is glyph side-bearing).
 //
-// EVIDENCE CLASS, STATED HONESTLY. vitest runs in a NODE environment here — vitest.config.ts
-// sets environment: "node" and this repo ships no jsdom, Playwright or visual-diff harness — so
-// these are SOURCE-TEXT tests over the shipped component. What they CANNOT prove is a rendered
-// pixel; that was established separately by the live-page measurements quoted above and recorded
-// in the PR. What they DO prove is that the structures those measurements validated are the
-// structures still shipping, and that the right-hand controls were not deleted to make the
+//   SUPERSEDED NUMBERS. Three figures asserted in the first pass did not survive measurement and
+//   are corrected here: the commissions row does NOT need "~592px" and does NOT overflow "by
+//   ~64px at a 640px viewport" (at 640px it spills ZERO; it first spills at 600px, by 10px — the
+//   fixed-width cells do compress toward min-content). The cost table's min-content with an email
+//   supplier is 459px, not "~399px". The two fixes were still correct and are retained; only the
+//   quantities and the SCOPE were wrong — they close narrow-viewport defects (600px and below),
+//   not the desktop complaint that was actually filed.
+//
+// ─── WHAT EACH CHANGE NOW DOES ────────────────────────────────────────────────────────────────
+//
+//   TOP CATALOGUE TABLE (this addendum) — every cell is padded via [&_th]:px-3 [&_td]:px-3, which
+//   is TransportClient's idiom, so the right-most column gets the same 12px the left one always
+//   had. Deliberately NO min-w-[…] here: this is a name-led list whose first column SHOULD wrap on
+//   a phone, and a minimum would force horizontal scrolling where today there is none.
+//
+//   NET COST LINES (first pass) — gained the overflow wrapper it never had, plus min-w-[560px].
+//   That table is short codes and numbers, so scrolling beats wrapping. Closes a real spill at
+//   430px and below.
+//
+//   COMMISSIONS ROW (first pass) — grid-cols-1 sm:grid-cols-3 with min-w-0 / shrink-0 / flex-1, so
+//   it stacks instead of spilling. Closes a real spill at 600px and below.
+//
+//   BOTH SCROLL REGIONS — now tabIndex={0} role="region" with an accessible name. A bare
+//   overflow-x-auto div is keyboard-scrollable in Chrome and Firefox but not in WebKit, and it
+//   announces nothing. This matters most for the `finance` role, which sees the cost table with
+//   canEdit === false and therefore with NO focusable control inside it. Idiom already present at
+//   suppliers/PayableSuppliersClient.tsx. Accepted trade: the region is focusable even when it is
+//   not scrolling.
+//
+// NOTHING WAS REMOVED TO MAKE ANY OF THIS FIT. No column, no control, no data.
+//
+// EVIDENCE CLASS, STATED HONESTLY. vitest runs in a NODE environment here (vitest.config.ts sets
+// environment: "node"), so these are SOURCE-TEXT tests over the shipped component. The repo DOES
+// ship a DOM shim — happy-dom, used by lib/export/stripNoPrint.test.ts — but happy-dom implements
+// no CSS layout engine, so getBoundingClientRect and scrollWidth cannot measure overflow there
+// either. (An earlier version of this header claimed the repo "ships no jsdom, Playwright"; that
+// was false as written, and the corrected reason is recorded here instead.) What these tests
+// CANNOT prove is a rendered pixel; that was established by the browser measurements quoted above
+// and recorded in the PR. What they DO prove is that the structures those measurements validated
+// are the structures still shipping, and that no right-hand control was deleted to make the
 // overflow go away.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -58,12 +91,18 @@ describe("OPTIONALS-LAYOUT-OVERFLOW-01 §1 — no table on /optionals can spill 
     expect(count(OPTIONALS, "overflow-x-auto")).toBe(2);
   });
 
+  // RESTATED by the addendum, not deleted. Both pins below were written against a BARE
+  // `<div className="overflow-x-auto">`. The addendum gives both wrappers tabIndex / role /
+  // aria-label (see §9), so the old exact strings can no longer match. The guarantee each pin
+  // exists to defend — that THIS table sits inside THAT wrapper, with that minimum — is
+  // unchanged and is re-expressed against the new markup.
   it("[source] the net-cost-lines table is the one that gained the wrapper, with a readable minimum", () => {
-    expect(OPTIONALS).toContain('<div className="overflow-x-auto">\n              <table className="mt-1 w-full min-w-[560px] text-sm">');
+    expect(OPTIONALS).toContain('aria-label="Net cost lines" className="overflow-x-auto">\n              <table className="mt-1 w-full min-w-[560px] text-sm">');
   });
 
-  it("[source] the catalogue list table keeps the wrapper it always had", () => {
-    expect(OPTIONALS).toContain('<div className="overflow-x-auto">\n              <table className="w-full text-sm">');
+  it("[source] the catalogue list table keeps the wrapper it always had, and now pads every column", () => {
+    // The class list changed too: [&_th]:px-3 [&_td]:px-3 is the addendum's actual fix. See §8.
+    expect(OPTIONALS).toContain('aria-label="Optionals catalogue" className="overflow-x-auto">\n              <table className="w-full text-sm [&_th]:px-3 [&_td]:px-3">');
   });
 
   it("[source] the pre-fix bare table is gone", () => {
@@ -249,5 +288,83 @@ describe("OPTIONALS-LAYOUT-OVERFLOW-01 §7 — the same defect elsewhere is name
 
   it("[source] the remaining list is exactly the known screens plus the print routes", () => {
     expect(offenders).toEqual([...KNOWN_UNWRAPPED_SCREENS, ...PRINT_ROUTES].sort());
+  });
+});
+
+/* ═══════════ §8 — THE TOP CATALOGUE TABLE: THE BLOCK THE ALPHA SCREENSHOT ACTUALLY SHOWS ═══════════ */
+
+/** The filed complaint was about THIS table, at desktop width, in the NON-finance view. The card
+ *  it lives in carries no padding of its own, so before the addendum only the first cell had
+ *  px-3 and the right-most column's text sat flush against the card border. */
+describe("OPTIONALS-LAYOUT-OVERFLOW-01 §8 — every column of the catalogue list is padded, not just the first", () => {
+  it("[source] the list table pads every th and every td", () => {
+    // MUTATION TARGET 5: drop the padding and the right edge goes flush again.
+    expect(OPTIONALS).toContain('<table className="w-full text-sm [&_th]:px-3 [&_td]:px-3">');
+  });
+
+  it("[source] the pre-addendum shape — padding on the FIRST cell only — is gone", () => {
+    // Non-vacuity: these two exact strings were the shipped defect. If either comes back, the
+    // last column loses its breathing room again and the alpha screenshot reproduces.
+    expect(OPTIONALS.includes('<table className="w-full text-sm">'), "bare list table").toBe(false);
+    expect(OPTIONALS.includes('<th className="px-3 py-2">Optional</th>'), "px-3 on the first th only").toBe(false);
+    expect(OPTIONALS.includes('<td className="px-3 py-2 font-semibold text-[#1b2c46]">'), "px-3 on the first td only").toBe(false);
+  });
+
+  it("[source] the per-cell padding replaced the first-cell padding rather than stacking on it", () => {
+    expect(OPTIONALS).toContain('<th className="py-2">Optional</th>');
+    expect(OPTIONALS).toContain('<td className="py-2 font-semibold text-[#1b2c46]">');
+    expect(OPTIONALS).toContain('className="py-6 text-center text-slate-400"');
+  });
+
+  it("[source] NO min-width was added to the list table — a name-led list must wrap, not scroll", () => {
+    // Deliberate asymmetry with the cost table, which DOES carry min-w-[560px]. Recorded so a
+    // future 'consistency' pass cannot quietly force phone users to scroll this list sideways.
+    const listTable = OPTIONALS.slice(OPTIONALS.indexOf('<table className="w-full text-sm'));
+    expect(listTable.slice(0, 120).includes("min-w-["), "the list table must have no min-width").toBe(false);
+    expect(OPTIONALS, "the cost table keeps its own minimum").toContain('min-w-[560px]');
+  });
+
+  it("[source] the right-hand columns the screenshot showed are all still authored", () => {
+    // The complaint was that the right side did not fit. The cure must not be to remove it.
+    for (const h of ['<th className="text-right">Price pp</th>', '<th className="text-right">Min</th>',
+      '<th className="text-right">Cost pp*</th>', '<th className="text-right">Margin pp*</th>'])
+      expect(OPTIONALS, `right-side header ${h}`).toContain(h);
+    expect(OPTIONALS, "the Min value cell").toContain('<td className="text-right tabular-nums">{o.min_pax}</td>');
+    expect(OPTIONALS, "both finance value cells").toContain("{usd(pl.cost)}");
+    expect(OPTIONALS, "both finance value cells").toContain("{usd(pl.net)}");
+  });
+
+  it("[source] the non-finance view is still the 5-column view the screenshot shows", () => {
+    // showProfit === false must keep Optional / City / Type / Price pp / Min and nothing else.
+    expect(OPTIONALS).toContain("colSpan={showProfit ? 7 : 5}");
+    expect(OPTIONALS).toContain('{showProfit && <><th className="text-right">Cost pp*</th>');
+  });
+});
+
+/* ═══════════ §9 — BOTH SCROLL REGIONS ARE REACHABLE AND ANNOUNCE THEMSELVES ═══════════ */
+
+/** A bare overflow-x-auto div is keyboard-scrollable in Chrome and Firefox but not in WebKit, and
+ *  it announces nothing to a screen reader. The `finance` role sees the cost table with
+ *  canEdit === false — no buttons inside — so there is no focusable child to reach it by. */
+describe("OPTIONALS-LAYOUT-OVERFLOW-01 §9 — no scroll container is an unreachable, unnamed box", () => {
+  it("[source] neither wrapper is a bare div any more", () => {
+    // MUTATION TARGET 6: revert either wrapper to a bare div.
+    expect(OPTIONALS.includes('<div className="overflow-x-auto">'), "a bare scroll wrapper survives").toBe(false);
+  });
+
+  it("[source] both wrappers are focusable, labelled regions", () => {
+    expect(count(OPTIONALS, 'tabIndex={0} role="region"')).toBe(2);
+    expect(OPTIONALS).toContain('aria-label="Optionals catalogue"');
+    expect(OPTIONALS).toContain('aria-label="Net cost lines"');
+  });
+
+  it("[source] the count of wrappers still matches the count of tables", () => {
+    expect(count(OPTIONALS, "<table")).toBe(2);
+    expect(count(OPTIONALS, "overflow-x-auto")).toBe(2);
+    expect(count(OPTIONALS, 'aria-label="')).toBeGreaterThanOrEqual(2);
+  });
+
+  it("[source] this is the idiom PayableSuppliersClient already established", () => {
+    expect(strip(read("app", "suppliers", "PayableSuppliersClient.tsx"))).toContain('tabIndex={0}');
   });
 });

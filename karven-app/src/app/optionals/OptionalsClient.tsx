@@ -53,15 +53,22 @@ export default function OptionalsClient({ optionals, costs, canEdit, showProfit 
               <select value={fType} onChange={(e) => setFType(e.target.value)} className={inp}><option value="">Type: all</option><option value="excursion">Excursion</option><option value="meal">Meal</option></select>
               <span className="ml-auto text-xs text-slate-500">{rows.length} of {optionals.length}</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="px-3 py-2">Optional</th><th>City</th><th>Type</th><th className="text-right">Price pp</th><th className="text-right">Min</th>{showProfit && <><th className="text-right">Cost pp*</th><th className="text-right">Margin pp*</th></>}</tr></thead>
+            {/* This card is the only one on the page with NO padding of its own (the filter bar and
+                the footnote each carry their own px-3), so the table sat flush against the card
+                border: the first column had px-3 but every other cell had none, leaving the
+                right-most column with ~0px of breathing room at EVERY width. That asymmetry — 12px
+                of air on the left, none on the right — is what the alpha screenshot shows. Padding
+                every cell (TransportClient's idiom) fixes it without a min-width, which would force
+                phone users to scroll a name-led list that currently wraps correctly. */}
+            <div tabIndex={0} role="region" aria-label="Optionals catalogue" className="overflow-x-auto">
+              <table className="w-full text-sm [&_th]:px-3 [&_td]:px-3">
+                <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-2">Optional</th><th>City</th><th>Type</th><th className="text-right">Price pp</th><th className="text-right">Min</th>{showProfit && <><th className="text-right">Cost pp*</th><th className="text-right">Margin pp*</th></>}</tr></thead>
                 <tbody>
                   {rows.map((o) => {
                     const cl = costsOf(o.id); const pl = optionalPL(o, cl, o.min_pax, "onsite");
                     return (
                       <tr key={o.id} onClick={() => setSel(o.id)} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${o.active ? "" : "opacity-50"}`}>
-                        <td className="px-3 py-2 font-semibold text-[#1b2c46]">{o.name}{!o.active && <span className="ml-1 text-[10px] text-slate-400">(off)</span>}</td>
+                        <td className="py-2 font-semibold text-[#1b2c46]">{o.name}{!o.active && <span className="ml-1 text-[10px] text-slate-400">(off)</span>}</td>
                         <td>{o.city ?? "—"} <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">{o.country ?? "—"}</span></td>
                         <td><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{o.type}</span></td>
                         <td className="text-right font-semibold tabular-nums">{usd(Number(o.price_pp))}</td><td className="text-right tabular-nums">{o.min_pax}</td>
@@ -69,7 +76,7 @@ export default function OptionalsClient({ optionals, costs, canEdit, showProfit 
                       </tr>
                     );
                   })}
-                  {rows.length === 0 && <tr><td colSpan={showProfit ? 7 : 5} className="px-3 py-6 text-center text-slate-400">No optionals match.</td></tr>}
+                  {rows.length === 0 && <tr><td colSpan={showProfit ? 7 : 5} className="py-6 text-center text-slate-400">No optionals match.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -159,7 +166,7 @@ function Detail({ o, costs, canEdit, showProfit, busy, wrap, onBack }: { o: O; c
           {/* cost lines */}
           <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-wide text-slate-500">🔒 Net cost lines (internal)</div>
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Net cost lines" className="overflow-x-auto">
               <table className="mt-1 w-full min-w-[560px] text-sm">
                 <thead><tr className="text-left text-[11px] uppercase text-slate-400"><th className="py-1">Item</th><th>Supplier</th><th>Basis</th><th className="text-right">Amount</th><th>Cur</th><th></th></tr></thead>
                 <tbody>
