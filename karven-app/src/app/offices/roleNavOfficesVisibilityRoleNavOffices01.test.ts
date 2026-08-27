@@ -196,11 +196,30 @@ describe("ROLE-NAV-OFFICES-01 §3 — typing /offices into the address bar", () 
 /* ═══════════ §4 — THE WORDS THE OPERATOR READS ═══════════ */
 
 describe("ROLE-NAV-OFFICES-01 §4 — the refusal is written for an operator", () => {
-  it("it says who looks after Offices, and who to ask for a change", () => {
+  it("it says who sets Offices up, and who to ask for a change", () => {
+    // RESTATED by the COPY ADDENDUM (MINOR-1). This pinned "Offices are managed by Admin and
+    // Master users." — a sentence borrowed from the /users refusal, where it is true. Here it was
+    // false: opening the section is Admin and Master, but MANAGING an office is Admin alone.
     expect(OFFICE_SECTION_DENIED_TITLE).toBe("Offices");
-    expect(OFFICE_SECTION_DENIED).toContain("Offices are managed by Admin and Master users.");
+    expect(OFFICE_SECTION_DENIED).toContain("Offices are set up by your Admin.");
     expect(OFFICE_SECTION_DENIED, "the ask names the role that can actually do it").toContain("ask your Admin");
-    expect(OFFICE_SECTION_DENIED, "…for the changes an operator would want").toMatch(/added, renamed or closed/);
+    expect(OFFICE_SECTION_DENIED, "…for the changes an operator would want").toMatch(/added or changed/);
+  });
+
+  it("it does NOT claim that Master manages offices — the defect this addendum closes", () => {
+    // NON-VACUITY for MINOR-1. The withdrawn sentence is asserted ABSENT, and the three facts that
+    // make it false are read from the shipped source so the copy cannot drift back on its own.
+    expect(OFFICE_SECTION_DENIED.includes("Admin and Master"), "the false claim is gone").toBe(false);
+    expect(OFFICE_SECTION_DENIED.includes("Master"), "Master is not named as a manager at all").toBe(false);
+    expect(code("app", "offices", "page.tsx"), "the edit right is Admin alone")
+      .toContain('const isAdmin = role === "admin";');
+    expect(OFFICES_CLIENT, "…and OfficesClient tells a Master reader exactly that")
+      .toContain("Offices are managed by <b>Admin</b> only. You can view but not edit.");
+    expect(code("app", "offices", "actions.ts"), "…and the server refuses a non-Admin write")
+      .toContain('ctx.role !== "admin"');
+    // The SAME sentence is still correct where it came from: /users really is Admin and Master.
+    expect(code("lib", "users", "manageAccess.ts"), "the /users copy is untouched and still true")
+      .toContain("managed by Admin and Master users");
   });
 
   it("it tells the reader where the office they were looking for already is", () => {

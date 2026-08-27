@@ -71,11 +71,22 @@ export function filterOfficesNav<T extends { href: string }>(items: readonly T[]
 /* ── THE AUTHORED REFUSAL ─────────────────────────────────────────────────────────────────────
  * Written for an operator, like the two refusals it is modelled on. It names no table, no policy,
  * no role check and no mechanism, and it says who to ask — because the reader cannot fix this by
- * themselves. It names ADMIN for the ask, because Admin is who can actually make the change. */
+ * themselves.
+ *
+ * IT NAMES ADMIN, AND ONLY ADMIN. The first draft of this sentence read "Offices are managed by
+ * Admin and Master users", borrowed from the /users refusal where that sentence is TRUE —
+ * canManageUsers is Admin and Master. Here it was false in a way that would have cost somebody a
+ * wasted conversation: opening the section is Admin and Master, but MANAGING an office is Admin
+ * alone. `offices/page.tsx` computes `isAdmin`, OfficesClient disables every field without it and
+ * tells a Master reader so in its own banner, and `offices/actions.ts` refuses on
+ * `ctx.role !== "admin"`. A refusal that sends the reader to somebody who also cannot help is
+ * worse than no refusal at all, so this one names the role that can actually do the work.
+ *
+ * The door and the deed are two different questions, and this module only answers the door. */
 
 /** The heading on the refusal panel for /offices. */
 export const OFFICE_SECTION_DENIED_TITLE = "Offices";
 
 /** The body of that panel. Every clause is something the reader can act on. */
 export const OFFICE_SECTION_DENIED =
-  "Offices are managed by Admin and Master users. The office a quotation, reservation or supplier belongs to is already shown on those screens. If an office needs to be added, renamed or closed, ask your Admin.";
+  "Offices are set up by your Admin. The office a quotation, reservation or supplier belongs to is already shown on those screens. If office details need to be added or changed, ask your Admin.";
