@@ -237,17 +237,27 @@ describe("COST-DIALOG-01 §2 — no native dialog is reachable from the cost-lin
     for (const f of walk(SRC)) {
       if (/\.test\.tsx?$/.test(f)) continue;
       const src = code(...rel(f));
-      if (src.includes("window.confirm") || src.includes("window.prompt")) owners.add(rel(f).join("/"));
+      // WIDENED by NATIVE-CATALOGUE-DIALOGS-01: the three /hotels dialogs called bare
+      // `confirm(...)`, with no `window.` prefix, and were therefore invisible to this
+      // inventory for as long as they existed. A bare call is the same native dialog.
+      if (src.includes("window.confirm") || src.includes("window.prompt")
+          || /(^|[^.\w])(confirm|prompt)\s*\(/.test(src)) owners.add(rel(f).join("/"));
     }
     expect([...owners].sort()).toEqual([
+      "app/constructor/ConstructorClient.tsx",               // discard the constructor draft
+      "app/extra-services/ExtraServicesClient.tsx",          // deactivate an extra service
+      "app/guides/GuidesClient.tsx",                         // delete a guide rate
+      "app/hotels/HotelsManager.tsx",                        // delete a RATE — see below
       "app/invoices/[id]/InvoiceClient.tsx",                 // void a payment; cancel an invoice
+      "app/offices/OfficesClient.tsx",                       // deactivate an office
+      "app/optionals/OptionalsClient.tsx",                   // delete an optional
       "app/reservations/[id]/DirectDraftBar.tsx",            // discard / delete / cancel a reservation
       "app/reservations/[id]/DirectServicesPanel.tsx",       // cancel a service line
       "app/reservations/[id]/ReservationDetailClient.tsx",   // the two helpers pinned above
       "app/reservations/[id]/SupplierAssignmentPanel.tsx",   // supplier assignment
       "app/reservations/new/NewDirectReservationForm.tsx",   // dates in the past
-      "app/suppliers/PayableSuppliersClient.tsx",            // registration second step
       "app/templates/TemplatesClient.tsx",                   // delete a template
+      "app/transport/TransportClient.tsx",                   // delete a contact; delete a route
       "app/users/UsersClient.tsx",                           // deactivate / reactivate a user
     ]);
   });

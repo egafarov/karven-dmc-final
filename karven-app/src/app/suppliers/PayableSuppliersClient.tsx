@@ -27,6 +27,11 @@ import {
   type PayableSupplierCategory,
 } from "@/lib/supplier/payable";
 import { registerPayableSupplier, updatePayableSupplier, setPayableSupplierActive } from "./actions";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import {
+  HIDE_SUPPLIER_TITLE, hideSupplierQuestion, HIDE_SUPPLIER_BODY,
+  HIDE_SUPPLIER_CONFIRM, HIDE_SUPPLIER_CANCEL,
+} from "@/lib/ui/catalogueDialogs";
 
 export interface PayableSupplierRow {
   id: string;
@@ -245,16 +250,20 @@ export default function PayableSuppliersClient(props: {
     }
   }
 
-  async function toggle(row: PayableSupplierRow) {
+  /** The row awaiting confirmation. null = no dialog, and no write has been started. */
+  const [hideDialog, setHideDialog] = useState<PayableSupplierRow | null>(null);
+
+  /* NATIVE-CATALOGUE-DIALOGS-01 — hiding now asks IN THE PAGE. Showing again still does not ask
+     at all: the old native confirm was guarded by `row.active` too, because making a supplier
+     choosable again is not destructive and interrupting it would be noise. */
+  function toggle(row: PayableSupplierRow) {
     if (busy) return;
-    if (
-      row.active &&
-      !window.confirm(
-        `Hide “${row.name}” from the supplier lists?\n\n` +
-          `Costs and payments you already saved keep this supplier. Only new service lines are affected. ` +
-          `You can show it again at any time.`,
-      )
-    ) return;
+    if (row.active) { setHideDialog(row); return; }
+    void runToggle(row);
+  }
+
+  async function runToggle(row: PayableSupplierRow) {
+    if (busy) return;
     setBusy(true); clearMessages();
     try {
       await setPayableSupplierActive(row.id, !row.active);
@@ -560,6 +569,19 @@ export default function PayableSuppliersClient(props: {
           </div>
         </section>
       </div>
+      {hideDialog && (
+        <ConfirmDialog
+          id="payable-supplier-hide"
+          title={HIDE_SUPPLIER_TITLE}
+          question={hideSupplierQuestion(hideDialog.name)}
+          body={HIDE_SUPPLIER_BODY}
+          confirmLabel={HIDE_SUPPLIER_CONFIRM}
+          cancelLabel={HIDE_SUPPLIER_CANCEL}
+          busy={busy}
+          onCancel={() => setHideDialog(null)}
+          onConfirm={() => { const r = hideDialog; setHideDialog(null); void runToggle(r); }}
+        />
+      )}
     </main>
   );
 }

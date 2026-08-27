@@ -263,7 +263,11 @@ describe("W3-003 — un-registering never destroys money history", () => {
   });
 
   it("the operator is told existing references survive", () => {
-    expect(client).toContain("Costs and payments you already saved keep this supplier. Only new service lines are affected.");
+    // NATIVE-CATALOGUE-DIALOGS-01 — the hide confirmation is now an in-page dialog, so the
+    // sentence lives in the words module the dialog reads, exactly as COST-DIALOG-01 does.
+    const words = stripComments(read("../../lib/ui/catalogueDialogs.ts"));
+    expect(words).toContain("Costs and payments you already saved keep this supplier. Only new service lines are affected.");
+    expect(client).toContain("HIDE_SUPPLIER_BODY");
   });
 
   it("uses words an operator of this product cannot misread as a client quotation", () => {
