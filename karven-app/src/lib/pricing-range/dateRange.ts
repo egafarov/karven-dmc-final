@@ -31,7 +31,19 @@ export function addDaysStr(s: string, days: number): string | null {
 export const dayAfter = (s: string): string | null => addDaysStr(s, 1);
 export const dayBefore = (s: string): string | null => addDaysStr(s, -1);
 
-/** Whole days start->end inclusive ('[]'): end - start + 1. Null on invalid/negative span. */
+/** Whole days start->end inclusive ('[]'): end - start + 1. Null on invalid/negative span.
+ *
+ *  QUOTE-DATE-RANGE-NIGHTS-01 — THIS IS A DAY COUNT. IT IS NOT A NIGHT COUNT.
+ *  A DateRange in this module is a span of DEPARTURE DATES inside the offer validity window,
+ *  never a hotel stay. `departuresInRange` (mergeAdjacent.ts) enumerates exactly this many
+ *  dates and the quote builder prices EVERY one of them, so 2026-09-10 -> 2026-09-12 really
+ *  is 3 departures: the 10th, the 11th and the 12th. Removing the `+ 1` to make the end
+ *  "check-out exclusive" would silently drop the LAST departure from every price scan and
+ *  from the frozen per-range prices the owner office approves.
+ *
+ *  For LODGING nights - check-in inclusive, check-out exclusive - use `dateSpanNights` in
+ *  lib/quote/duration.ts, which is end - start with no `+ 1`. The two helpers answer two
+ *  different questions; neither is a fixed version of the other. */
 export function inclusiveDays(r: DateRange): number | null {
   const a = parseUtcDate(r.start);
   const b = parseUtcDate(r.end);
