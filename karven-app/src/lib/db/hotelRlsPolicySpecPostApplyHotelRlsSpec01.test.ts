@@ -190,24 +190,30 @@ describe("HOTEL-RLS-POLICYSPEC-01 §4 — this slice claims nothing it did not d
   });
 });
 
-/* ═══════════ §5 — NO MIGRATION: 0083 IS STILL THE CEILING ═══════════ */
+/** HOTEL-AUDIT-01 took 0084 after this slice shipped. Naming it here is the REGISTER idiom the
+ *  repo uses instead of pinning an absolute ceiling: an UNREGISTERED file still fails. */
+const HOTEL_AUDIT_MIGRATION = "0084_hotel_catalogue_audit.sql";
+/* ═══════════ §5 — NO MIGRATION OF ITS OWN ═══════════ */
 
 describe("HOTEL-RLS-POLICYSPEC-01 §5 — a spec-only slice adds no SQL", () => {
-  it("0083 is committed and is still the newest migration file", () => {
+  it("0083 is committed, and every file above it is registered to its owning slice", () => {
     expect(migrations(), "the applied migration is committed").toContain(HOTEL_CATALOGUE_WRITE_MIGRATION);
     // The REGISTER idiom: name every file above 0082 rather than pin an absolute count, so a
     // later slice that adds its own migration declares itself here instead of silently passing.
-    expect(migrations().filter((f) => Number(f.slice(0, 4)) > 82), "nothing above 0082 but 0083")
-      .toEqual([HOTEL_CATALOGUE_WRITE_MIGRATION]);
+    // HOTEL-AUDIT-01 is the first to do so.
+    expect(migrations().filter((f) => Number(f.slice(0, 4)) > 82), "0083 here, 0084 HOTEL-AUDIT-01")
+      .toEqual([HOTEL_CATALOGUE_WRITE_MIGRATION, HOTEL_AUDIT_MIGRATION]);
   });
 
-  it("this slice adds no 0084 and no duplicate number", () => {
-    // M6: a rogue migration would make this a database change wearing a spec change's clothes.
-    expect(migrations().filter((f) => f.startsWith("0084")), "no 0084").toEqual([]);
+  it("0084 is HOTEL-AUDIT-01, nothing is above it, and no number repeats", () => {
+    // M6: a rogue migration would make a spec change into a database change wearing its clothes.
+    expect(migrations().filter((f) => f.startsWith("0084")), "0084 is HOTEL-AUDIT-01")
+      .toEqual([HOTEL_AUDIT_MIGRATION]);
+    expect(migrations().filter((f) => f.startsWith("0085")), "nothing above 0084").toEqual([]);
     const nums = migrations().map((f) => Number(f.slice(0, 4)));
     expect(nums.every((n) => Number.isInteger(n)), "every file is numbered").toBe(true);
     expect(new Set(nums).size, "no duplicate prefix").toBe(nums.length);
-    expect(Math.max(...nums), "0083 is the ceiling").toBe(83);
+    expect(Math.max(...nums), "0084 is the ceiling").toBe(84);
   });
 
   it("the 0083 file itself was not edited by this slice — it stays a policy-only migration", () => {

@@ -592,6 +592,7 @@ describe("COST-EMPTY-01 §8 — no migration, no schema, no policy", () => {
     // owning slice, and a migration from COST-EMPTY-01 would still be unnamed here and still fail.
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "COST-EMPTY-01 adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT COST-EMPTY-01.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT COST-EMPTY-01.
     ]);
   });
 

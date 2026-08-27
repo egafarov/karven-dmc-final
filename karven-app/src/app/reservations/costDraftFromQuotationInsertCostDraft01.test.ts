@@ -523,6 +523,7 @@ describe("§7 — a payload-shape cure touched no schema and no other drafter", 
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82), "this slice adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT this slice.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT this slice.
     ]);
     for (const f of [ACTIONS, ROWS] as const) {
       const s = code(...f).toLowerCase();

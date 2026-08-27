@@ -672,6 +672,7 @@ describe("CC-26 · app-only", () => {
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT CC-26.
       "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT CC-26.
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT CC-26.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT CC-26.
     ]);
     expect(files).toContain("0078_reservation_hold_lines.sql");
   });

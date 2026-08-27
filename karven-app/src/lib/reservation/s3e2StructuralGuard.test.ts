@@ -27,6 +27,7 @@ describe("S3e-2 structural guard — app-only hold guards, ZERO migrations", () 
       "0081_itinerary_readview_anon_revoke.sql", // SEC-01 — anon EXECUTE revoke. NOT S3e-2.
       "0082_old_write_rpcs_anon_revoke.sql", // SEC-02 — anon revoke, four write RPCs. NOT S3e-2.
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT S3e-2.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT S3e-2.
     ]);
     // The ceiling assertion is retired in favour of the register above: it said the same thing
     // less precisely, and it is the half that cannot survive ANY legitimate migration — which the

@@ -239,6 +239,7 @@ describe("DFB-DIRECT-02 §4 — scope", () => {
     expect(files.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(files.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "DFB-DIRECT-02 adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT DFB-DIRECT-02.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT DFB-DIRECT-02.
     ]);
   });
 

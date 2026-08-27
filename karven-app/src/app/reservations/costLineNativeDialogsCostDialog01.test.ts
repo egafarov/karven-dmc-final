@@ -660,6 +660,7 @@ describe("COST-DIALOG-01 §7 — no migration, no schema, no policy, no grant", 
     expect(migrations.length, "the migrations directory was really read").toBeGreaterThan(50);
     expect(migrations.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "COST-DIALOG-01 adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT COST-DIALOG-01.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT COST-DIALOG-01.
     ]);
   });
 });

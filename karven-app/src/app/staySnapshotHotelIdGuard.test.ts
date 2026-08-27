@@ -562,6 +562,7 @@ describe("MANUAL-HOTEL-02 §5 — nothing was normalised, migrated or moved", ()
     // absence check becomes a REGISTER, so a legitimate migration passes and an unnamed one fails.
     expect(files.filter((f) => Number(f.slice(0, 4)) > 82).sort(), "this slice adds no migration").toEqual([
       "0083_hotel_catalogue_role_write.sql", // HOTEL-RLS-01 — hotel catalogue write RLS. NOT MANUAL-HOTEL-02.
+      "0084_hotel_catalogue_audit.sql", // HOTEL-AUDIT-01 — hotel catalogue audit trail. NOT MANUAL-HOTEL-02.
     ]);
   });
 
