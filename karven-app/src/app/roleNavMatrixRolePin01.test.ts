@@ -55,6 +55,7 @@ import { filterPartnerNav, canUsePartnerCatalogue, isPartnerCatalogueHref, PARTN
 // ROLE-USERS-01 — the second nav predicate. Imported here so the matrix below runs the SHIPPED
 // composition of both filters rather than one of them.
 import { filterUsersNav, canManageUsers, isUsersHref, USER_MANAGEMENT_ROLES, USER_MANAGEMENT_DENIED } from "../lib/users/manageAccess";
+import { filterOfficesNav, canOpenOffices, isOfficesHref, OFFICE_SECTION_ROLES, OFFICE_SECTION_DENIED } from "../lib/office/manageAccess";
 import { ALL_ROLES, CAPABILITIES, roleHas, type Role } from "../lib/auth/capabilities";
 import { canMaintainUser, USER_MAINTENANCE_ROLES } from "../lib/users/teamWriteOutcome";
 import { canSeeProfit, canSeeAllOfficeFinance } from "../lib/finance/visibility";
@@ -140,18 +141,20 @@ describe("ROLE-PIN-01 §1 — the Dashboard's navigation inventory", () => {
     expect(navCardHrefs().length + ITINERARIES_NAV_ITEMS.length).toBe(21);
   });
 
-  it("TWO of the 21 are role-filtered — /partners since PCL-01, /users since ROLE-USERS-01", () => {
+  it("THREE of the 21 are role-filtered — /partners (PCL-01), /users (ROLE-USERS-01), /offices (ROLE-NAV-OFFICES-01)", () => {
     // The whole of the role logic on this page is two composed calls. Pinning the CALLS and the
     // ABSENCE of any other filtering is what keeps "which tiles vary by role" a checkable claim
     // rather than an opinion.
     expect(count(dash, "filterPartnerNav("), "[source] the catalogue filter, once").toBe(1);
     expect(count(dash, "filterUsersNav("), "[source] the team filter, once").toBe(1);
+    // RESTATED by ROLE-NAV-OFFICES-01 — the third named filter, added the same way as the first two.
+    expect(count(dash, "filterOfficesNav("), "[source] the offices filter, once").toBe(1);
     expect(dash, "[source] …and their composition is what produces the rendered list")
-      .toContain("const modules = filterUsersNav(filterPartnerNav(navCards, role), role);");
+      .toContain("const modules = filterOfficesNav(filterUsersNav(filterPartnerNav(navCards, role), role), role);");
     // COMPOSED, NOT MERGED. Two named predicates, each with its own route gate and its own
     // authored refusal — deliberately not one general "hide what this role cannot edit" pass,
     // which is the wrong fix and which §6 exists to make fail here rather than in production.
-    expect(count(dash, "filterNav("), "[source] no third, general-purpose role filter appeared").toBe(0);
+    expect(count(dash, "filterNav("), "[source] no general-purpose role filter appeared").toBe(0);
     expect(count(dash, "navCards.filter("), "[source] navCards is not filtered any other way").toBe(0);
     expect(dash, "[source] the Modules group renders the filtered list").toContain("modules.map(");
     expect(dash, "[source] the Itineraries group renders the model with NO filter at all")
@@ -174,7 +177,9 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
   // Dashboard had already stopped offering them /users. A matrix that runs half the shipped
   // pipeline is a description again.
   const modulesFor = (role: string): string[] =>
-    filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
+    filterOfficesNav(
+      filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role), role,
+    ).map((x) => x.href);
   const totalFor = (role: string): number => modulesFor(role).length + ITINERARIES_NAV_ITEMS.length;
 
   it("Admin and Master see all 21, including Partners and Users", () => {
@@ -185,9 +190,13 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
     }
   });
 
-  it("Supervisor, Finance and Regular see 19 — both Partners and Users are gone", () => {
+  it("Supervisor, Finance and Regular see 18 — Partners, Users and now Offices are gone", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — was 19, with two doors closed. The third closed on the
+    // owner's decision that a page they cannot edit and get nothing operational from should not
+    // be offered. Each of the three closures has its own predicate and its own authored refusal.
     for (const role of ["supervisor", "finance", "regular"]) {
-      expect(totalFor(role), `${role} total`).toBe(19);
+      expect(totalFor(role), `${role} total`).toBe(18);
+      expect(modulesFor(role), `${role} loses the offices catalogue`).not.toContain("/offices");
       expect(modulesFor(role), `${role} loses the partner catalogue`).not.toContain("/partners");
       // ROLE-USERS-01 — this line used to read `.toContain("/users")` with a comment saying
       // "CURRENT BEHAVIOUR, NOT DESIRED". The dead door is closed: the tile is gone AND /users
@@ -197,12 +206,15 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
     }
   });
 
-  it("exactly two tiles vary by role, and every other tile is identical for all five", () => {
-    const varies = (h: string): boolean => isPartnerCatalogueHref(h) || isUsersHref(h);
+  it("exactly three tiles vary by role, and every other tile is identical for all five", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — was two. The shape of the claim is what matters and it
+    // holds: each varying tile is named by its OWN predicate, so "which tiles vary" stays a
+    // checkable list rather than the output of a general "can this role edit it" sweep.
+    const varies = (h: string): boolean => isPartnerCatalogueHref(h) || isUsersHref(h) || isOfficesHref(h);
     const invariant = navCardHrefs().filter((h) => !varies(h));
-    expect(invariant.length, "14 of the 16 module tiles are the same for everyone").toBe(14);
+    expect(invariant.length, "13 of the 16 module tiles are the same for everyone").toBe(13);
     for (const role of ALL_ROLES)
-      expect(modulesFor(role).filter((h) => !varies(h)), `${role}: no tile but Partners and Users varies`)
+      expect(modulesFor(role).filter((h) => !varies(h)), `${role}: no tile but Partners, Users and Offices varies`)
         .toEqual(invariant);
   });
 
@@ -210,10 +222,14 @@ describe("ROLE-PIN-01 §2 — what each role can currently click", () => {
     // Deny by default, end to end: a null/absent/future role reaches the Dashboard as the string
     // fallback "regular" today, but the predicates must refuse the raw values too.
     for (const role of [null, undefined, "", "auditor", "Admin", {}, []] as unknown[]) {
-      const hrefs = filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
+      const hrefs = filterOfficesNav(
+        filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role), role,
+      ).map((x) => x.href);
       expect(hrefs, "unknown role: no catalogue").not.toContain("/partners");
       expect(hrefs, "unknown role: no team door").not.toContain("/users");
-      expect(hrefs.length, "…and nothing else is taken away either").toBe(14);
+      expect(hrefs, "unknown role: no offices either").not.toContain("/offices");
+      // RESTATED by ROLE-NAV-OFFICES-01: was 14. Three doors close for an unknown role now, not two.
+      expect(hrefs.length, "…and nothing else is taken away either").toBe(13);
     }
   });
 
@@ -398,14 +414,16 @@ describe("ROLE-PIN-01 §5 — where role gating lives today", () => {
     expect(stripped, "…and the corpus these claims read is not empty").toBeGreaterThan(100000);
   });
 
-  it("exactly THREE routes gate on a role: the partner catalogue and, since ROLE-USERS-01, the team", () => {
+  it("exactly FOUR routes gate on a role: the partner catalogue, the team, and now Offices", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — was THREE. /offices joined by the same shape: a named
+    // predicate, negated, returning an authored panel, placed before any read of the data.
     const gated = pages.filter((p) => ROLE_GATE.test(p.src)).map((p) => p.route).sort();
     expect(gated, "[source] CURRENT STATE — this is the whole of route-level role gating")
-      .toEqual(["/partners", "/partners/[id]", "/users"]);
+      .toEqual(["/offices", "/partners", "/partners/[id]", "/users"]);
     // Both shapes are the same shape, deliberately: a named predicate, negated, returning an
     // authored panel. A fourth gate written any other way will not be counted here, which is
     // itself the point — the inventory pins the PATTERN, not a list of file names.
-    for (const route of ["/partners", "/partners/[id]", "/users"]) {
+    for (const route of ["/offices", "/partners", "/partners/[id]", "/users"]) {
       const p = pages.find((x) => x.route === route);
       expect(p, `non-vacuity: ${route} was found`).toBeTruthy();
       expect(p!.src, `[source] ${route} refuses in place rather than redirecting`)
@@ -437,14 +455,19 @@ describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work 
 
   /** The pages a broad hiding pass would wrongly take away. `/reservations` stands in for the
    *  reservation detail screen, which has no tile of its own and is reached through it. */
-  const MUST_STAY = ["/settings", "/offices", "/reports", "/suppliers", "/reservations"] as const;
+  // RESTATED by ROLE-NAV-OFFICES-01: /offices has left this list. It was here as a page a broad
+  // "hide what this role cannot edit" pass would wrongly take away — and that pass would still be
+  // the wrong fix. What changed is that the owner examined THIS page on its own merits and found
+  // no operational information behind it for the three roles. A considered removal is not the
+  // broad pass this list exists to refuse; the other four still hold the line.
+  const MUST_STAY = ["/settings", "/reports", "/suppliers", "/reservations"] as const;
 
   it("REGRESSION PIN — no role loses a useful read-only page, run through the SHIPPED filters", () => {
     // Executed, not described: the same composition the Dashboard renders. If a later slice adds
     // a third filter that sweeps by "can this role edit it", every line below fails at once.
     for (const role of [...ALL_ROLES, null, undefined, "", "auditor"] as unknown[]) {
-      const offered = filterUsersNav(
-        filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role,
+      const offered = filterOfficesNav(
+        filterUsersNav(filterPartnerNav(navCardHrefs().map((href) => ({ href })), role), role), role,
       ).map((x) => x.href);
       for (const href of MUST_STAY)
         expect(offered, `${String(role) || "(empty role)"} must still be offered ${href}`).toContain(href);
@@ -456,7 +479,7 @@ describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work 
   it("REGRESSION PIN — none of those pages has acquired a role gate", () => {
     // The other half of the same guard: hiding the tile is one way to take a page away, and
     // gating the route is the other. Neither may happen to these five.
-    for (const parts of [["app", "settings"], ["app", "offices"], ["app", "reports"], ["app", "suppliers"], ["app", "reservations"]]) {
+    for (const parts of [["app", "settings"], ["app", "reports"], ["app", "suppliers"], ["app", "reservations"]]) {
       const src = code(...parts, "page.tsx");
       expect(src.length, `non-vacuity: ${parts.join("/")}/page.tsx was read`).toBeGreaterThan(200);
       expect(ROLE_GATE.test(src), `[source] /${parts[1]} must refuse nobody at the route`).toBe(false);
@@ -478,12 +501,22 @@ describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work 
     expect(navCardHrefs(), "so the tile must remain").toContain("/settings");
   });
 
-  it("/offices — read-only for everyone but Admin, and still worth opening", () => {
+  it("/offices — SUPERSEDED: Admin and Master only, and the tile goes with the gate", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01. This used to read "read-only for everyone but Admin, and
+    // still worth opening", and it was the weakest member of this section: unlike /settings it
+    // named no content a non-editor needs, it simply asserted that the list renders. The owner
+    // asked what a Supervisor actually gets from it and the answer was nothing operational.
     const client = code("app", "offices", "OfficesClient.tsx");
-    expect(code("app", "offices", "page.tsx"), "[source]").toContain('=== "admin"');
-    expect(client, "[source] the read-only mode is explicit").toContain("const ro = !isAdmin;");
-    expect(client, "[source] and the office list itself renders for everyone").toContain("offices={offices}");
-    expect(navCardHrefs(), "so the tile must remain").toContain("/offices");
+    const page = code("app", "offices", "page.tsx");
+    expect(page, "[source] the Admin edit right is unchanged").toContain('const isAdmin = role === "admin";');
+    expect(client, "[source] the read-only mode for Master is unchanged").toContain("const ro = !isAdmin;");
+    expect(page, "[source] and the section is gated before the office read")
+      .toContain("if (!canOpenOffices(role)) return <OfficesDenied />;");
+    expect([...OFFICE_SECTION_ROLES], "the two roles the section is for").toEqual(["admin", "master"]);
+    for (const role of ["supervisor", "finance", "regular"]) expect(canOpenOffices(role), role).toBe(false);
+    expect(OFFICE_SECTION_DENIED, "the refusal names who to ask").toContain("ask your Admin");
+    // The tile is still AUTHORED once in navCards — it is the filter that removes it per role.
+    expect(navCardHrefs(), "authored once, filtered per role").toContain("/offices");
   });
 
   it("/reports — degrades by role rather than refusing", () => {
@@ -578,7 +611,12 @@ describe("ROLE-PIN-01 §8 — the scattered role-literal inventory", () => {
     // (app/hotels/page.tsx, which spelled all five roles inline) and put one INTO a library
     // (lib/hotel/editAccess.ts, behind `canEditHotelCatalogue`). One out, one in: 29 either way.
     // The count is therefore NOT the guard for that change — the named floor below is.
-    expect(filesWithRoleLiteral().length, "[source] CURRENT STATE — the argument for ROLE_PREDICATE_CONSOLIDATION_01").toBe(29);
+    // ROLE-NAV-OFFICES-01 — this number DID move, from 29 to 30, and the reason belongs here:
+    // that slice added one new library, lib/office/manageAccess.ts, which spells ["admin",
+    // "master"] inline exactly as lib/partner/catalogueAccess.ts does. It took no literal out of
+    // a page, so the count rose by one. A literal in a named, tested predicate is the shape this
+    // inventory is arguing FOR, not against.
+    expect(filesWithRoleLiteral().length, "[source] CURRENT STATE — the argument for ROLE_PREDICATE_CONSOLIDATION_01").toBe(30);
   });
 
   it("the six the audit named are all still inline", () => {

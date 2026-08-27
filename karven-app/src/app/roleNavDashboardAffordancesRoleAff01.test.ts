@@ -49,6 +49,7 @@ import { fileURLToPath } from "node:url";
 import { ITINERARIES_NAV_ITEMS } from "../lib/nav/itinerariesNav";
 import { filterPartnerNav } from "../lib/partner/catalogueAccess";
 import { filterUsersNav } from "../lib/users/manageAccess";
+import { filterOfficesNav } from "../lib/office/manageAccess";
 import { ALL_ROLES } from "../lib/auth/capabilities";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -104,7 +105,9 @@ function allPages(): { route: string; src: string }[] {
 
 /** What the Dashboard actually offers a role — the shipped composition, executed. */
 const offered = (role: unknown): string[] =>
-  filterUsersNav(filterPartnerNav(moduleHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
+  filterOfficesNav(
+    filterUsersNav(filterPartnerNav(moduleHrefs().map((href) => ({ href })), role), role), role,
+  ).map((x) => x.href);
 
 /* ═══════════ THE CLASSIFICATION TABLE ═══════════
  * The deliverable of this slice, written as DATA so the tests below can execute it rather than
@@ -157,8 +160,15 @@ const CLASSIFICATION: readonly Tile[] = [
     why: "GUARD RAIL: degrades by role rather than refusing; profit columns gate, the report does not" },
   { href: "/settings", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
     why: "GUARD RAIL: brand and requisites; read-only roles are told so in words and still see the content" },
-  { href: "/offices", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "settled", action: "KEEP VISIBLE",
-    why: "GUARD RAIL: read-only for every role except Admin, tells the reader so in product copy, and is still worth opening" },
+  // RESTATED by ROLE-NAV-OFFICES-01. This row used to read hiddenFor: [], routeGate: false,
+  // usefulReadOnly: true, action: "KEEP VISIBLE" — "still worth opening". That was this slice's
+  // general principle (degrade, don't refuse) applied WITHOUT asking what a non-admin actually
+  // gets from the page. The owner asked, from alpha feedback, and the answer was: nothing. Office
+  // identity already reaches every screen where it is operationally needed, as a prop; what is
+  // left here for a reader who cannot edit is the co-work explainer and the company's legal,
+  // contact, address and bank details. So the row flips.
+  { href: "/offices", group: "module", hiddenFor: HIDDEN_FROM_THREE, routeGate: true, usefulReadOnly: false, editPolicy: "settled", action: "ALREADY HANDLED",
+    why: "ROLE-NAV-OFFICES-01: Admin and Master only; the other three get an authored refusal, not a read-only catalogue" },
   { href: "/users", group: "module", hiddenFor: HIDDEN_FROM_THREE, routeGate: true, usefulReadOnly: false, editPolicy: "settled", action: "ALREADY HANDLED",
     why: "ROLE-USERS-01: the dead door this whole line of work started from" },
   { href: "/pricing", group: "module", hiddenFor: [], routeGate: false, usefulReadOnly: true, editPolicy: "none-asked", action: "OWNER DECISION NEEDED",
@@ -199,7 +209,7 @@ describe("ROLE-AFF-01 §1 — the classification is complete and current", () =>
     }
   });
 
-  it("this slice hides nothing new — 19 keep-visible-or-open, 2 already handled", () => {
+  it("this slice hides nothing new — 18 keep-visible-or-open, 3 already handled", () => {
     // The headline finding, as an assertion. If a later slice hides a tile, this count moves and
     // the author has to come back here and say which row changed and on whose decision.
     //
@@ -208,11 +218,15 @@ describe("ROLE-AFF-01 §1 — the classification is complete and current", () =>
     // ALREADY HANDLED is still exactly the two gated tiles. Settling who may EDIT a screen is not
     // the same act as hiding it, and this test is where the difference is kept honest — a slice
     // that tried to hide /hotels instead would have to change a different line.
+    // RESTATED by ROLE-NAV-OFFICES-01: /offices joined the handled list when the owner decided
+    // it. Note what the restatement does NOT do — it does not widen `hiddenFor` anywhere else,
+    // so the distinction this test defends (settling an edit policy is not hiding a screen) is
+    // intact; one row moved, on a named decision, exactly as the comment above demands.
     expect(CLASSIFICATION.filter((t) => t.action === "ALREADY HANDLED").map((t) => t.href))
-      .toEqual(["/partners", "/users"]);
+      .toEqual(["/partners", "/offices", "/users"]);
     expect(CLASSIFICATION.filter((t) => t.action === "OWNER DECISION NEEDED").map((t) => t.href).sort())
       .toEqual(["/optionals", "/pricing"]);
-    expect(CLASSIFICATION.filter((t) => t.action === "KEEP VISIBLE").length).toBe(17);
+    expect(CLASSIFICATION.filter((t) => t.action === "KEEP VISIBLE").length).toBe(16);
   });
 });
 
@@ -269,8 +283,10 @@ describe("ROLE-AFF-01 §3 — a hidden tile and a gated route are one decision, 
   const top = (route: string): string => "/" + route.split("/").filter(Boolean)[0];
 
   it("the two sets agree today", () => {
-    expect(hiddenTiles(), "executed through the shipped filters").toEqual(["/partners", "/users"]);
-    expect(gatedRoutes(), "[source] every route that refuses on a role").toEqual(["/partners", "/partners/[id]", "/users"]);
+    // RESTATED by ROLE-NAV-OFFICES-01: /offices joined both lists on the same day, which is
+    // exactly what RULE A and RULE B below demand — a hidden tile and a gated route, together.
+    expect(hiddenTiles(), "executed through the shipped filters").toEqual(["/offices", "/partners", "/users"]);
+    expect(gatedRoutes(), "[source] every route that refuses on a role").toEqual(["/offices", "/partners", "/partners/[id]", "/users"]);
   });
 
   it("RULE A — no hidden tile without a gate: hiding a link is discoverability, not access control", () => {
@@ -402,7 +418,11 @@ describe("ROLE-AFF-01 §4 — the dead-door sweep, and why this slice hides noth
 /* ═══════════ §5 — THE GUARD RAILS ═══════════ */
 
 describe("ROLE-AFF-01 §5 — the pages the owner named must stay reachable", () => {
-  const GUARD_RAILS = ["/settings", "/offices", "/reports", "/suppliers", "/reservations", "/pricing"] as const;
+  // RESTATED by ROLE-NAV-OFFICES-01. /offices was a guard rail here — a page no hiding pass was
+  // allowed to take away. The owner has now taken it away deliberately, for three roles, having
+  // answered the question this list assumed: what does a non-editing reader GET from it. The
+  // other five are untouched and the rail still holds for them.
+  const GUARD_RAILS = ["/settings", "/reports", "/suppliers", "/reservations", "/pricing"] as const;
 
   it("offered to every role, including roles that do not exist yet", () => {
     for (const role of [...ALL_ROLES, null, undefined, "", "auditor", {}] as unknown[])
@@ -443,19 +463,26 @@ describe("ROLE-AFF-01 §6 — /partners and /users are exactly where PR #186/#18
       .toContain("if (!canManageUsers(role)) return <TeamDenied />;");
   });
 
-  it("the dashboard pipeline is still the same two composed filters, and nothing else", () => {
+  it("the dashboard pipeline is now THREE composed filters, and nothing else", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — this said "the same two composed filters". A third was
+    // added, by the same shape: a named predicate in its own pure module, one call, composed
+    // rather than merged into a general "hide what this role cannot edit" pass.
     expect(count(dash, "filterPartnerNav("), "[source]").toBe(1);
     expect(count(dash, "filterUsersNav("), "[source]").toBe(1);
+    expect(count(dash, "filterOfficesNav("), "[source]").toBe(1);
     expect(dash, "[source] composed, in this order")
-      .toContain("const modules = filterUsersNav(filterPartnerNav(navCards, role), role);");
-    expect(count(dash, "navCards.filter("), "[source] no fourth filtering path appeared").toBe(0);
+      .toContain("const modules = filterOfficesNav(filterUsersNav(filterPartnerNav(navCards, role), role), role);");
+    expect(count(dash, "navCards.filter("), "[source] no other filtering path appeared").toBe(0);
   });
 
-  it("the matrix totals are unchanged by this slice: 21 / 21 / 19 / 19 / 19", () => {
+  it("the matrix totals now read 21 / 21 / 18 / 18 / 18", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — was 19 for the three. One tile left their dashboard and
+    // it is the same one for all three, which is what makes this a single decision rather than
+    // three coincidences. Admin and Master are untouched.
     const total = (role: string): number => offered(role).length + ITINERARIES_NAV_ITEMS.length;
     expect(total("admin")).toBe(21);
     expect(total("master")).toBe(21);
-    for (const role of HIDDEN_FROM_THREE) expect(total(role), role).toBe(19);
+    for (const role of HIDDEN_FROM_THREE) expect(total(role), role).toBe(18);
   });
 });
 
@@ -466,7 +493,9 @@ describe("ROLE-AFF-01 §7 — deny by default, all the way out to the edge", () 
     for (const role of [null, undefined, "", "Admin", "MASTER", "auditor", "owner", 0, {}, []] as unknown[]) {
       expect(offered(role), "no catalogue").not.toContain("/partners");
       expect(offered(role), "no team door").not.toContain("/users");
-      expect(offered(role).length, "…and nothing else is taken away either").toBe(14);
+      expect(offered(role), "no offices either").not.toContain("/offices");
+      // RESTATED by ROLE-NAV-OFFICES-01: was 14. Deny-by-default now closes three doors, not two.
+      expect(offered(role).length, "…and nothing else is taken away either").toBe(13);
     }
   });
 
@@ -552,23 +581,31 @@ describe("ROLE-AFF-01 §8 — the three edit-policy questions, and what has beco
    *  that narrow question is exactly how /offices was misclassified: it uses `isAdmin`. */
   const ROLE_DERIVED_RIGHT = /\b(const\s+(is|can)[A-Z]\w*\s*=|(is|can)[A-Z]\w*=\{|\]\.includes\(role\)|role\s*[=!]==)/;
 
-  it("CORRECTED — /offices IS role-derived: read-only for everyone but Admin, and it says so", () => {
-    // The PR originally claimed /offices derives no rights from role. That was wrong, the Revisor
-    // caught it, and PR #186's baseline had it right from the start. The evidence, from source:
+  it("SUPERSEDED — /offices is role-derived AND now role-gated: Admin and Master only", () => {
+    // RESTATED TWICE, and both restatements are worth keeping in view.
+    //   1. This slice first claimed /offices derived no rights from role. Wrong — it uses
+    //      `isAdmin`, the Revisor caught it, and the assertion was corrected to "read-only for
+    //      everyone but Admin, and it says so… which is the whole argument for keeping it visible".
+    //   2. ROLE-NAV-OFFICES-01 now retires that argument. Explaining your own read-only state is
+    //      better than a silent dead door, but it is not a reason to offer a page whose remaining
+    //      content — the co-work explainer plus the company's legal, contact, address and bank
+    //      details — is of no operational use to the reader. The owner made that call from alpha
+    //      feedback. The edit right below is UNCHANGED; only the door moved.
     const page = code("app", "offices", "page.tsx");
     const client = code("app", "offices", "OfficesClient.tsx");
-    expect(page, "[source] the page computes an Admin-only right")
-      .toContain('const isAdmin = ((prof?.role as string) ?? "regular") === "admin";');
-    expect(page, "[source] …and hands it to the screen").toContain("isAdmin={isAdmin}");
-    expect(client, "[source] every field is disabled for a non-Admin").toContain("const ro = !isAdmin;");
-    expect(client, "[source] …and the reader is TOLD, in product copy, not left to guess")
+    expect(page, "[source] the page still computes the same Admin-only edit right")
+      .toContain('const isAdmin = role === "admin";');
+    expect(page, "[source] …and still hands it to the screen").toContain("isAdmin={isAdmin}");
+    expect(client, "[source] every field is still disabled for a non-Admin").toContain("const ro = !isAdmin;");
+    expect(client, "[source] …and a Master reader is still TOLD, in product copy")
       .toContain("Offices are managed by <b>Admin</b> only. You can view but not edit.");
-    // Which is the whole argument for keeping it visible: a page that explains its own read-only
-    // state is the opposite of a dead door.
+    expect(page, "[source] and the section itself is now gated before any office is read")
+      .toContain("if (!canOpenOffices(role)) return <OfficesDenied />;");
     expect(byHref("/offices").editPolicy, "settled, not unasked").toBe("settled");
-    expect(byHref("/offices").action).toBe("KEEP VISIBLE");
-    expect(byHref("/offices").hiddenFor, "visible to every role").toEqual([]);
-    for (const role of ALL_ROLES) expect(offered(role), `${role}`).toContain("/offices");
+    expect(byHref("/offices").action).toBe("ALREADY HANDLED");
+    expect(byHref("/offices").hiddenFor, "hidden from the three").toEqual(HIDDEN_FROM_THREE);
+    for (const role of ["admin", "master"]) expect(offered(role), `${role}`).toContain("/offices");
+    for (const role of HIDDEN_FROM_THREE) expect(offered(role), `${role}`).not.toContain("/offices");
   });
 
   it("ONE screen derives no rights from role at all: /holds — recorded, not judged", () => {
@@ -592,8 +629,10 @@ describe("ROLE-AFF-01 §9 — classification only", () => {
   it("no new role predicate, no new filter, no new gate was introduced", () => {
     // The dashboard pipeline, the gate inventory and the predicate surface are all exactly as
     // ROLE-USERS-01 left them. If a later slice adds a third filter or a fourth gate, these fail.
-    expect(count(dash, "Nav("), "[source] two filter calls, unchanged").toBe(2);
-    expect(allPages().filter((p) => ROLE_GATE.test(p.src)).length, "[source] three gated routes, unchanged").toBe(3);
+    // RESTATED by ROLE-NAV-OFFICES-01: a third filter and a fourth gate WERE introduced, as one
+    // decision, by the owner. The numbers move together — which is the property §3 enforces.
+    expect(count(dash, "Nav("), "[source] three filter calls").toBe(3);
+    expect(allPages().filter((p) => ROLE_GATE.test(p.src)).length, "[source] four gated routes").toBe(4);
     expect(allPages().length, "[source] 37 routes, unchanged").toBe(37);
   });
 

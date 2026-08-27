@@ -24,6 +24,7 @@ import {
 } from "./manageAccess";
 import { canMaintainUser, USER_MAINTENANCE_ROLES } from "./teamWriteOutcome";
 import { filterPartnerNav, PARTNER_CATALOGUE_ROLES } from "../partner/catalogueAccess";
+import { filterOfficesNav } from "../office/manageAccess";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -47,7 +48,7 @@ function navCards(): { href: string }[] {
 
 /** What each role is actually offered, running the SHIPPED composition of the two filters. */
 const offered = (role: unknown): string[] =>
-  filterUsersNav(filterPartnerNav(navCards(), role), role).map((x) => x.href);
+  filterOfficesNav(filterUsersNav(filterPartnerNav(navCards(), role), role), role).map((x) => x.href);
 
 /* ═══════════ §1 — THE PREDICATE, DERIVED AND EXECUTED ═══════════ */
 
@@ -142,11 +143,15 @@ describe("ROLE-USERS-01 §3 — what each role is offered on the Dashboard", () 
     }
   });
 
-  it("the two filters are composed, not merged, and the Dashboard calls each exactly once", () => {
+  it("the filters are composed, not merged, and the Dashboard calls each exactly once", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — was "the two filters". A third joined them, composed the
+    // same way. What this test defends is the SHAPE — one named predicate per decision, never a
+    // single general pass — and that shape is intact.
     expect(count(dash, "filterPartnerNav("), "[source]").toBe(1);
     expect(count(dash, "filterUsersNav("), "[source]").toBe(1);
-    expect(dash, "[source] the rendered list is the composition of both")
-      .toContain("const modules = filterUsersNav(filterPartnerNav(navCards, role), role);");
+    expect(count(dash, "filterOfficesNav("), "[source]").toBe(1);
+    expect(dash, "[source] the rendered list is the composition of all three")
+      .toContain("const modules = filterOfficesNav(filterUsersNav(filterPartnerNav(navCards, role), role), role);");
     expect(count(dash, "navCards.filter("), "[source] and navCards is not filtered any other way").toBe(0);
   });
 });
@@ -282,8 +287,11 @@ describe("ROLE-USERS-01 §6 — the guards and neighbours that must not move", (
   it("the useful read-only pages are still offered to every role — the wrong fix, refused", () => {
     // "Hide everything this role cannot edit" would take these away. Each is read-only or
     // degraded for at least one role and each still carries information that role needs.
+    // RESTATED by ROLE-NAV-OFFICES-01: /offices left this list when the owner found no
+    // operational information behind it for Supervisor, Finance or Regular. The four that remain
+    // each still carry something the role needs, which is the test this list is really applying.
     for (const role of ALL_ROLES)
-      for (const href of ["/settings", "/offices", "/reports", "/suppliers", "/reservations"])
+      for (const href of ["/settings", "/reports", "/suppliers", "/reservations"])
         expect(offered(role), `${role} must still be offered ${href}`).toContain(href);
   });
 

@@ -33,6 +33,7 @@ import { deny, isSaveResult, saved } from "../../lib/ui/saveResult";
 import { ALL_ROLES } from "../../lib/auth/capabilities";
 import { filterPartnerNav } from "../../lib/partner/catalogueAccess";
 import { filterUsersNav } from "../../lib/users/manageAccess";
+import { filterOfficesNav } from "../../lib/office/manageAccess";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, "..", "..");
@@ -81,7 +82,9 @@ function moduleHrefs(): string[] {
   return Array.from(DASH.slice(at, end).matchAll(/href:\s*"([^"]+)"/g)).map((m) => m[1]);
 }
 const offered = (role: unknown): string[] =>
-  filterUsersNav(filterPartnerNav(moduleHrefs().map((href) => ({ href })), role), role).map((x) => x.href);
+  filterOfficesNav(
+    filterUsersNav(filterPartnerNav(moduleHrefs().map((href) => ({ href })), role), role), role,
+  ).map((x) => x.href);
 
 /* ═══════════ §1 — THE PREDICATE, EXECUTED ═══════════ */
 
@@ -406,10 +409,14 @@ describe("HOTEL-ROLES-01 §7 — /hotels and nothing else", () => {
       .not.toContain("canEditHotelCatalogue");
   });
 
-  it("[source] the dashboard pipeline is untouched: two filters, no third", () => {
-    expect(DASH, "[source] composed exactly as ROLE-USERS-01 left it")
-      .toContain("const modules = filterUsersNav(filterPartnerNav(navCards, role), role);");
-    expect(count(DASH, "Nav("), "[source] two filter calls").toBe(2);
+  it("[source] the dashboard pipeline is untouched BY THIS SLICE: three filters, none of them ours", () => {
+    // RESTATED by ROLE-NAV-OFFICES-01 — this read "two filters, no third". A third arrived, from
+    // a different slice. The claim HOTEL-ROLES-01 actually makes is that IT added none, so the
+    // pin is re-expressed against the current composition rather than a frozen count of two.
+    expect(DASH, "[source] composed as ROLE-NAV-OFFICES-01 left it")
+      .toContain("const modules = filterOfficesNav(filterUsersNav(filterPartnerNav(navCards, role), role), role);");
+    expect(count(DASH, "Nav("), "[source] three filter calls").toBe(3);
+    expect(count(DASH, "filterHotel"), "[source] and none of them is a hotel filter").toBe(0);
     expect(DASH, "[source] and the hotel tile is still authored once").toContain('href: "/hotels"');
     expect(count(DASH, 'href: "/hotels"'), "[source] once, not twice").toBe(1);
   });
