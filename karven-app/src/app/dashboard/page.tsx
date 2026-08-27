@@ -12,6 +12,7 @@ import { deriveOptionRelease, type Hold } from "@/lib/reservation/holds";
 import { operationalToday } from "@/lib/time/operationalDay";
 import { filterPartnerNav } from "@/lib/partner/catalogueAccess";
 import { filterUsersNav } from "@/lib/users/manageAccess";
+import { filterOfficesNav } from "@/lib/office/manageAccess";
 import { QUOTATION_LABEL, type QuotationStatus, RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 
 export const dynamic = "force-dynamic";
@@ -138,8 +139,14 @@ export default async function Dashboard() {
   // rendering an empty table. Two independent filters, composed rather than merged into one
   // "hide what this role cannot edit" pass — that pass is the wrong fix and roleNavMatrixRolePin01
   // pins the read-only pages it would wrongly take away.
+  //
+  // ROLE-NAV-OFFICES-01 — a THIRD filter, composed the same way. Offices is the one page where
+  // the owner answered the question the general rule leaves open: a role that cannot edit an
+  // office also gets nothing operational from reading one, because the office a quotation,
+  // reservation or supplier belongs to is already shown on those screens. So Offices is offered
+  // to Admin and Master only. The route gate on /offices is what actually refuses.
   const role = (profile?.role as string) ?? "regular";
-  const modules = filterUsersNav(filterPartnerNav(navCards, role), role);
+  const modules = filterOfficesNav(filterUsersNav(filterPartnerNav(navCards, role), role), role);
 
   return (
     <main className="min-h-screen bg-slate-50 p-8">
