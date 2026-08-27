@@ -100,9 +100,12 @@ describe("OPTIONALS-LAYOUT-OVERFLOW-01 §1 — no table on /optionals can spill 
     expect(OPTIONALS).toContain('aria-label="Net cost lines" className="overflow-x-auto">\n              <table className="mt-1 w-full min-w-[560px] text-sm">');
   });
 
-  it("[source] the catalogue list table keeps the wrapper it always had, and now pads every column", () => {
-    // The class list changed too: [&_th]:px-3 [&_td]:px-3 is the addendum's actual fix. See §8.
-    expect(OPTIONALS).toContain('aria-label="Optionals catalogue" className="overflow-x-auto">\n              <table className="w-full text-sm [&_th]:px-3 [&_td]:px-3">');
+  it("[source] the catalogue list table keeps the wrapper it always had, and now pads its right EDGE", () => {
+    // RESTATED (addendum 2). The earlier claim here was "now pads every column", pinned against
+    // [&_th]:px-3 [&_td]:px-3. That was withdrawn as MAJOR-1: it cured the reported right edge but
+    // raised the table's min-content by 24px per column, buying a narrow-width scroll regression
+    // the defect never required. The pin now names the right-edge-only cure. See §8.
+    expect(OPTIONALS).toContain('aria-label="Optionals catalogue" className="overflow-x-auto">\n              <table className="w-full text-sm [&_th:last-child]:pr-3 [&_td:last-child]:pr-3">');
   });
 
   it("[source] the pre-fix bare table is gone", () => {
@@ -294,26 +297,51 @@ describe("OPTIONALS-LAYOUT-OVERFLOW-01 §7 — the same defect elsewhere is name
 /* ═══════════ §8 — THE TOP CATALOGUE TABLE: THE BLOCK THE ALPHA SCREENSHOT ACTUALLY SHOWS ═══════════ */
 
 /** The filed complaint was about THIS table, at desktop width, in the NON-finance view. The card
- *  it lives in carries no padding of its own, so before the addendum only the first cell had
- *  px-3 and the right-most column's text sat flush against the card border. */
-describe("OPTIONALS-LAYOUT-OVERFLOW-01 §8 — every column of the catalogue list is padded, not just the first", () => {
-  it("[source] the list table pads every th and every td", () => {
-    // MUTATION TARGET 5: drop the padding and the right edge goes flush again.
-    expect(OPTIONALS).toContain('<table className="w-full text-sm [&_th]:px-3 [&_td]:px-3">');
+ *  it lives in carries no padding of its own, so the first cell had px-3 and the right-most
+ *  column's text sat flush against the card border.
+ *
+ *  ADDENDUM 2 — WHY THIS SECTION WAS REWRITTEN. Addendum 1 cured that edge with
+ *  [&_th]:px-3 [&_td]:px-3 — padding on EVERY cell. It closed the reported defect but was
+ *  strictly wider than it: 24px of extra min-content per column, on a table that already fit,
+ *  which buys a narrow-width scrolling regression nobody asked for. The cure is now the right
+ *  EDGE only — 12px on one column — and the first column simply keeps the px-3 it always had.
+ *  Net change against production: ONE column gains 12px. Nothing else moves. */
+describe("OPTIONALS-LAYOUT-OVERFLOW-01 §8 — the catalogue list is padded at its right EDGE, not in every cell", () => {
+  it("[source] the last cell of every row and of the header carries the right-edge padding", () => {
+    // MUTATION TARGET 5: drop it and the right edge goes flush against the card again.
+    expect(OPTIONALS).toContain("[&_th:last-child]:pr-3");
+    expect(OPTIONALS).toContain("[&_td:last-child]:pr-3");
+    expect(OPTIONALS).toContain('<table className="w-full text-sm [&_th:last-child]:pr-3 [&_td:last-child]:pr-3">');
   });
 
-  it("[source] the pre-addendum shape — padding on the FIRST cell only — is gone", () => {
-    // Non-vacuity: these two exact strings were the shipped defect. If either comes back, the
-    // last column loses its breathing room again and the alpha screenshot reproduces.
+  it("[source] the WITHDRAWN broad per-cell padding is gone (MAJOR-1)", () => {
+    // RESTATED, not deleted. Addendum 1 asserted these two strings as the fix; they are now
+    // asserted ABSENT. Broad padding raises min-content on every column, so a narrow viewport
+    // starts scrolling a list that used to wrap. Non-vacuity: if either string returns, this
+    // fails, which is the mutant-style proof that all-cell padding is refused on purpose.
+    expect(OPTIONALS.includes("[&_th]:px-3"), "broad header padding must not come back").toBe(false);
+    expect(OPTIONALS.includes("[&_td]:px-3"), "broad cell padding must not come back").toBe(false);
+  });
+
+  it("[source] the FIRST column keeps the left padding it has always had", () => {
+    // RESTATED. Addendum 1 asserted these three strings ABSENT, because the broad rule had
+    // absorbed them. With the broad rule withdrawn they are restored to their base shape, so the
+    // claim flips back: the left edge is untouched by this slice, exactly as before the PR.
+    expect(OPTIONALS).toContain('<th className="px-3 py-2">Optional</th>');
+    expect(OPTIONALS).toContain('<td className="px-3 py-2 font-semibold text-[#1b2c46]">');
+    expect(OPTIONALS).toContain('className="px-3 py-6 text-center text-slate-400"');
+  });
+
+  it("[source] no OTHER column was given padding it did not have in production", () => {
+    // The City / Type / Price pp / Cost pp* cells are bare <td> and bare <th> in base and must
+    // stay that way — that is what keeps this cure narrower than addendum 1's.
+    expect(OPTIONALS).toContain("<th>City</th><th>Type</th>");
+    expect(OPTIONALS).toContain('<td>{o.city ?? "—"} ');
+    expect(OPTIONALS).toContain('<td className="text-right font-semibold tabular-nums">{usd(Number(o.price_pp))}</td>');
+  });
+
+  it("[source] the pre-fix bare list table is still gone", () => {
     expect(OPTIONALS.includes('<table className="w-full text-sm">'), "bare list table").toBe(false);
-    expect(OPTIONALS.includes('<th className="px-3 py-2">Optional</th>'), "px-3 on the first th only").toBe(false);
-    expect(OPTIONALS.includes('<td className="px-3 py-2 font-semibold text-[#1b2c46]">'), "px-3 on the first td only").toBe(false);
-  });
-
-  it("[source] the per-cell padding replaced the first-cell padding rather than stacking on it", () => {
-    expect(OPTIONALS).toContain('<th className="py-2">Optional</th>');
-    expect(OPTIONALS).toContain('<td className="py-2 font-semibold text-[#1b2c46]">');
-    expect(OPTIONALS).toContain('className="py-6 text-center text-slate-400"');
   });
 
   it("[source] NO min-width was added to the list table — a name-led list must wrap, not scroll", () => {
