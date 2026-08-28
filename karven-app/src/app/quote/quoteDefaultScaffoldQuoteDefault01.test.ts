@@ -278,9 +278,18 @@ describe("QUOTEDEFAULT01 §4 — the screen already knows how to be empty", () =
     expect(draftProgramme(withOne)).toHaveLength(5); // days = nights + 1, the CORE-2B identity
   });
 
-  it("\"+ Add stay\" is still there — the operator's explicit route to a first row", () => {
+  // RESTATED by QUOTEADDSTAY01. When this was written, "+ Add stay" was the operator's explicit
+  // route to a first row — but the row it produced was pre-selected to props.hotels[0], which this
+  // slice's PR body recorded as an ADJACENT FINDING left for a later slice. That slice has now
+  // happened, so the pin is widened rather than left describing open debt: the button is still
+  // there, and what it inserts is now blank.
+  it("\"+ Add stay\" is still there, and now it adds a BLANK row", () => {
     expect(CLIENT()).toContain("+ Add stay");
     expect(CODE()).toContain("setStays((p) => [...p, {");
+    expect(CODE(), "no catalogue hotel is chosen for the operator").not.toContain("props.hotels[0]?.id");
+    expect(CODE(), "…and none is named for them either").not.toContain("props.hotels[0]?.name");
+    expect(CODE(), "the row opens on the picker's own manual sentinel")
+      .toContain('setStays((p) => [...p, { hotelId: MANUAL, hotelName: "", nights: 1,');
   });
 });
 

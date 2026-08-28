@@ -1,12 +1,16 @@
 // MC-1 — WHICH HOTEL, AND WHERE IT IS. Pure, import-free.
 //
 // THE DEFECT THIS EXISTS FOR. /quote's hotel picker printed the supplier NAME and nothing else,
-// and `+ Add stay` defaults to `props.hotels[0]` — the first row of a list the server orders by
+// and `+ Add stay` DEFAULTED to `props.hotels[0]` — the first row of a list the server orders by
 // name. For an admin, who sees the tenant tenant-wide, that first row can be a hotel in another
 // country: production holds `Episode Tbilisi 4*` (city Tbilisi, GEL, office GE) alongside the Baku
 // catalogue. Nothing on screen said so, so a Georgian hotel could be priced into an Azerbaijani
 // itinerary in silence. The city and the country were already fetched — the picker simply never
 // showed them.
+//
+// THAT DEFAULT IS GONE (QUOTEADDSTAY01): `+ Add stay` now creates a blank MANUAL row and the
+// operator picks. This module is not obsolete because of it — the opposite. Nothing is chosen
+// for the operator any more, so the label is the whole of what makes their choice informed.
 //
 // WHAT THIS DOES NOT DO. It does not change which hotels exist, which are visible (that is RLS and
 // only RLS), what the server asks for, or what is saved. A label is a label and a filter is a view

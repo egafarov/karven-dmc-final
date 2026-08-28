@@ -1,9 +1,14 @@
 // MC-1 — the /quote hotel picker says WHERE the hotel is, and lets you search for it.
 //
-// WHY THIS SLICE EXISTS, in one sentence: `+ Add stay` defaults to props.hotels[0] — the first row
+// WHY THIS SLICE EXISTS, in one sentence: `+ Add stay` DEFAULTED to props.hotels[0] — the first row
 // of a list the server orders by NAME — and for an admin, who sees the tenant tenant-wide, that can
 // be `Episode Tbilisi 4*` while the picker printed nothing but names. A Georgian hotel could be
 // priced into an Azerbaijani itinerary with nothing on screen to contradict it.
+//
+// THAT DEFAULT IS CLOSED (QUOTEADDSTAY01): `+ Add stay` now creates a blank MANUAL row, so no
+// hotel is chosen for anyone. Every pin below still holds — the picker, its labels and its filter
+// are unchanged, and they are now the ONLY way a catalogue hotel enters a stay, which makes the
+// place labels this file protects more load-bearing than they were, not less.
 //
 // WHAT IS DELIBERATELY NOT CHANGED, and is pinned below so it cannot drift: which hotels the server
 // returns, in what order, and what the snapshot freezes. Visibility is RLS's job and stays RLS's
