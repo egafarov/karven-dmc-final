@@ -13,6 +13,14 @@ import { quoteNumberFromSnapshot } from "@/lib/settings/numbering";
 import { salesTourDurationLabel } from "./tourDuration";
 import { priceBlocksForDocument } from "@/lib/quote/saleRanges";
 import { hasStartDate, START_DATE_REQUIRED_DOCUMENT } from "@/lib/quote/startDate";
+// QUOTESALESDOC01 — the SAME rule PR #201 gates Send, Convert and save-as-Sent with. Imported, not
+// restated: a document that disagreed with the write gates about which night is unpriced would be
+// the worst of both, refusing offers the app lets you send and printing ones it does not.
+import { snapshotHasUnpricedNights } from "@/lib/quote/unpricedNightsGate";
+import {
+  SALES_ITINERARY_UNPRICED_TITLE, SALES_ITINERARY_UNPRICED_BODY,
+  SALES_ITINERARY_LIST_HREF, salesItineraryEditHref,
+} from "@/lib/quote/salesItineraryDoc";
 
 export const dynamic = "force-dynamic";
 const BOARD: Record<string, string> = { RO: "Room only", BB: "Bed & breakfast", HB: "Half board", FB: "Full board", any: "Bed & breakfast" };
@@ -52,6 +60,36 @@ export default async function SalesItineraryPage({ params }: { params: Promise<{
           <div className="mt-4 flex gap-2">
             <Link href="/quotations" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">← Quotations</Link>
             <Link href="/quote" className="rounded-lg border border-[#16a9c7] bg-white px-3 py-1.5 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">Quotation builder</Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+  // QUOTESALESDOC01 — AND THE SECOND REASON THIS DOCUMENT MUST NOT BE PRODUCED.
+  //
+  // An unpriced night contributes ZERO to the frozen `results` printed below, so the page did not
+  // merely look unfinished — it printed a real, lower, entirely plausible price under our own logo,
+  // on a page with a Print button, for any status including Won. A warning beside the table would
+  // not have helped: the part that leaves the building is the part with the price on it.
+  //
+  // SO NOTHING IS RENDERED. This returns before the branding, the price table, the totals and the
+  // print control, on the SERVER — the document HTML is never produced at all, so there is nothing
+  // to screenshot and nothing to flash on screen before hydration takes it away.
+  //
+  // It sits BELOW the start-date refusal on purpose: a quotation with no date cannot be priced per
+  // night in the first place, so naming the missing date is the more useful of the two answers, and
+  // an operator should be sent to fix one thing at a time. It sits BELOW `if (!q) notFound()` for a
+  // different reason: somebody who may not read this quotation must not learn from us whether it
+  // has unpriced nights.
+  if (snapshotHasUnpricedNights(q.snapshot)) {
+    return (
+      <main className="min-h-screen bg-slate-50 p-6">
+        <div className="mx-auto max-w-2xl rounded-2xl border border-amber-300 bg-amber-50 p-6 shadow-sm">
+          <h1 className="text-lg font-bold text-amber-900">{SALES_ITINERARY_UNPRICED_TITLE}</h1>
+          <p className="mt-2 text-sm text-amber-900">{SALES_ITINERARY_UNPRICED_BODY}</p>
+          <div className="mt-4 flex gap-2">
+            <Link href={salesItineraryEditHref(id)} className="rounded-lg border border-[#16a9c7] bg-white px-3 py-1.5 text-sm font-semibold text-[#0c6f84] hover:bg-[#e7f6f9]">Back to quotation</Link>
+            <Link href={SALES_ITINERARY_LIST_HREF} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-[#16a9c7]">Back to Quotations</Link>
           </div>
         </div>
       </main>
