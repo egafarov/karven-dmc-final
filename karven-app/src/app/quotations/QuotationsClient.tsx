@@ -18,6 +18,9 @@ import { convertQuotationScreenMessage, type ConvertSuccessText } from "@/lib/qu
 // are EXECUTED in tests rather than read out of a "use client" file no test can import.
 import { quotationActionScreenMessage, QUOTATION_ACTION_UNCONFIRMED } from "@/lib/quote/quotationWriteOutcome";
 import { type ScreenTone } from "@/lib/ui/saveOutcome";
+// QUOTEMULTIRES-UI-01 — the shape and the label rule live in a pure module, so a test executes
+// them instead of reading them out of this "use client" file.
+import { linkedReservationLabel, type LinkedReservation } from "@/lib/quote/linkedReservations";
 import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
@@ -25,7 +28,9 @@ type Row = {
   start_date: string | null; end_date: string | null; status: QuotationStatus;
   version: number; created_at: string; from_pp: number | null; value: number | null;
   valid_until: string | null; follow_up_date: string | null; sent_at: string | null;
-  reservation_code: string | null;
+  // QUOTEMULTIRES-UI-01 — a LIST, because a quotation may have more than one reservation.
+  // Empty, never null, when it has none.
+  linked_reservations: LinkedReservation[];
   // P0-1: convert-modal choices (hotel NAMES only; null when no stay has alternates)
   stay_options: { lead: string; alts: string[] }[] | null;
   quote_number: string | null; // P1-A3 (old quotes → null)
@@ -266,8 +271,12 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                         ) : <span className="text-xs text-slate-400">—</span>}
                       </td>
                       <td>
-                        {r.reservation_code ? (
-                          <span className="text-xs font-semibold text-emerald-700">→ {r.reservation_code}</span>
+                        {r.linked_reservations.length > 0 ? (
+                          <span className="flex flex-col items-start gap-0.5">
+                            {r.linked_reservations.map((res) => (
+                              <span key={res.id} className="text-xs font-semibold text-emerald-700">→ {linkedReservationLabel(res)}</span>
+                            ))}
+                          </span>
                         ) : canConvert(r.status) ? (
                           <button disabled={busy === r.id}
                             onClick={() => openPick(r)}
