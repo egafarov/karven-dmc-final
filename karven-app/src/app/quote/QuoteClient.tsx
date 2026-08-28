@@ -194,13 +194,35 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
   // P1-C — quotation header/meta fields (operational, client-safe; stored in snapshot)
   const [meta, setMeta] = useState(() => headerMetaFromSnapshot(loaded?.snapshot));
   const setMetaField = (k: keyof typeof meta, v: string) => setMeta((p) => ({ ...p, [k]: v }));
+  // QUOTEDEFAULT01 — A NEW QUOTATION STARTS WITH NO HOTEL STAYS.
+  //
+  // This initializer used to scaffold a brand-new quote out of the live catalogue:
+  //
+  //     const seed = props.hotels.slice(0, 3);
+  //     const nightsSeq = [2, 1, 3];
+  //
+  // so every new quotation opened with the first three hotels the server's `order("name")`
+  // happened to return, already SELECTED, at 2 / 1 / 3 nights. Alphabetical position is not a
+  // reason to be in somebody's tour. In the AZ Supervisor office scope that list begins Macara
+  // Sheki 4*, Wyndham Baku 4*, ZZ ALPHA TEST El Resort Sheki — so a real quotation for a real
+  // partner started life containing a TEST fixture, and stayed that way unless the operator
+  // noticed and deleted it. Pricing, the programme draft and the converted reservation all read
+  // those stays, so the invented itinerary was not cosmetic.
+  //
+  // The empty-catalogue branch was no better: it invented a manual "Hotel 1" at 100 / 20 / 30 in
+  // USD — a price nobody quoted, in a currency nobody contracted.
+  //
+  // Zero stays is NOT a new state. It is the one CORE-2B B2 already gives a Constructor import,
+  // and the screen is authored for it: the itinerary card renders "No accommodation added yet."
+  // and lib/quote/duration.ts answers with the `no_hotels` info notice rather than a refusal. So
+  // both paths now return the same empty array and `props.hotels` is reachable from this
+  // initializer by no route at all — which is what the QUOTEDEFAULT01 tests pin.
+  //
+  // LOADED quotations, versions and templates are untouched: `init` is still parsed from the
+  // frozen snapshot and its stays are restored verbatim, on the line below.
   const [stays, setStays] = useState<UIStay[]>(() => {
     if (init) return init.stays.map((s) => ({ hotelId: s.hotelId || MANUAL, hotelName: s.hotelName, nights: s.nights, board: boardOf(s.board), useManual: s.useManual, mCur: s.mCur, mSingle: s.mSingle, mSuppl: s.mSuppl, mExb: s.mExb, alts: s.alts, orSimilar: s.orSimilar }));
-    if (isConstructor) return []; // CORE-2B B2: an imported draft starts with NO hotels (no placeholder stays)
-    const seed = props.hotels.slice(0, 3);
-    const nightsSeq = [2, 1, 3];
-    if (seed.length === 0) return [{ hotelId: MANUAL, hotelName: "Hotel 1", nights: 2, board: "any", useManual: true, mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }];
-    return seed.map((h, i) => ({ hotelId: h.id, hotelName: h.name, nights: nightsSeq[i] ?? 1, board: "any" as const, useManual: false, mCur: h.currency, mSingle: 0, mSuppl: 0, mExb: 0, alts: [] as HotelAlt[], orSimilar: true }));
+    return [];
   });
   // MC-1 — the hotel-picker filter, one box per STAY ROW. Deliberately NOT global: an operator
   // hunting a Tbilisi hotel for stay 2 would otherwise see stay 1's and stay 3's dropdowns narrow

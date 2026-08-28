@@ -11,8 +11,12 @@
 //       return seedProgram(totalN + 1);
 //     });
 //
-// At that instant `stays` is still the PLACEHOLDER seed — `props.hotels.slice(0, 3)` with nights
-// [2, 1, 3]. The tester's tenant showed TWO hotels, so every new quote froze at 2 + 1 = 3 nights
+// At that instant `stays` was still the PLACEHOLDER seed — `props.hotels.slice(0, 3)` with nights
+// [2, 1, 3]. (QUOTEDEFAULT01 has since removed that seed outright: a new quotation now starts with
+// ZERO stays, because the first three catalogue hotels included a ZZ ALPHA TEST fixture. None of
+// the DR-A arithmetic below depends on it — these tests ask what the frozen-at-mount programme did
+// with a GIVEN set of stays, and that is unchanged.)
+// The tester's tenant showed TWO hotels, so every new quote froze at 2 + 1 = 3 nights
 // and stayed there no matter what itinerary was then built, because CORE-2B makes the programme
 // the sole authority for duration. The saved end_date, the reservation converted from it and the
 // header summary all reported a number computed before any real data existed. A three-hotel
@@ -54,8 +58,12 @@ type Stay = { hotelId?: string; hotelName: string; nights: number };
 const stay = (hotelName: string, nights: number, hotelId = hotelName.toLowerCase()): Stay =>
   ({ hotelId, hotelName, nights });
 
-/** The placeholder seed a NEW quote mounts with, reproduced from QuoteClient's own initializer:
- *  the first three catalogue hotels at nights [2, 1, 3]. Source-pinned further down. */
+/** The placeholder seed a NEW quote USED TO mount with, reproduced from QuoteClient's own
+ *  initializer as it stood when DR-A was written: the first three catalogue hotels at nights
+ *  [2, 1, 3]. QUOTEDEFAULT01 removed that seed, so this is now a HISTORICAL fixture — kept, not
+ *  deleted, because every DR-A assertion it drives is about the arithmetic the frozen programme
+ *  performed on a given set of stays, which this slice does not touch. The source pin further
+ *  down is inverted to match: it now asserts the seed's ABSENCE. */
 const placeholderStays = (catalogueSize: number): Stay[] =>
   Array.from({ length: Math.min(3, catalogueSize) }, (_, i) =>
     stay(`Catalogue hotel ${i + 1}`, [2, 1, 3][i] ?? 1, `cat${i + 1}`));
@@ -551,10 +559,30 @@ describe("DR-A · structural pins", () => {
       .toContain("return fromSnap.length ? fromSnap : null;");
   });
 
-  it("the placeholder seed this test reproduces is still the one the builder mounts with", () => {
-    const src = client();
-    expect(src).toContain("props.hotels.slice(0, 3)");
-    expect(src).toContain("const nightsSeq = [2, 1, 3]");
+  // RESTATED by QUOTEDEFAULT01, not deleted. This used to pin the placeholder seed as SHIPPED
+  // behaviour, so that the reproduction above could claim to describe today's mount state. The
+  // seed is gone: a brand-new quotation was opening with the first three catalogue hotels already
+  // SELECTED, which in the AZ Supervisor office meant every new quotation began life holding
+  // `ZZ ALPHA TEST El Resort Sheki`. Inverting the assertion keeps this file's grip on the same
+  // two lines — they cannot come back without THIS named test failing — while telling the truth
+  // about which direction is correct. Comments are stripped first, because QuoteClient's new
+  // initializer quotes both removed lines verbatim while explaining why they went. LINE comments
+  // are stripped FIRST here, unlike the helper used earlier in this file: QuoteClient carries a
+  // line comment ending in the path "lib/pricing-range/" followed by a star, which a block-first
+  // stripper reads as the opening of a block comment and then runs 396 lines to a later JSX
+  // comment's closer — deleting the seed this test is about, and passing on nothing. The guard
+  // below proves the stripper still leaves the file's code behind.
+  it("the placeholder seed this test reproduces is GONE from the builder (QUOTEDEFAULT01)", () => {
+    const strip = (s: string) => s.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    const src = strip(client());
+    expect(src, "the stripper did not swallow the component").toContain("const apiStays: Stay[] = stays.map(");
+    expect(src, "no live-catalogue seed").not.toContain("props.hotels.slice(0, 3)");
+    expect(src, "no invented night sequence").not.toContain("const nightsSeq = [2, 1, 3]");
+    expect(src, "no invented manual placeholder either").not.toContain('hotelName: "Hotel 1"');
+    expect(src, "a NEW quotation starts with no stays at all").toContain("return [];");
+    // and the one path that DOES restore stays is still there, untouched by that removal
+    expect(src, "loaded quotations/versions/templates still restore their own stays")
+      .toContain("if (init) return init.stays.map(");
   });
 
   it("the draft module stays pure — no React, no server, no database", () => {
