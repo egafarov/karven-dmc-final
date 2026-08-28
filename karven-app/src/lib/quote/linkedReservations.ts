@@ -113,3 +113,28 @@ export function linkedReservationsFor(
 /** What the screen prints for one linked reservation. */
 export const linkedReservationLabel = (linked: LinkedReservation): string =>
   linked.code.trim() || LINKED_RESERVATION_NO_CODE;
+
+// ── QUOTEMULTIRES-UI-02 ──────────────────────────────────────────────────────────────────────
+// The code stopped being decoration and became a way IN to the reservation. Both of the rules
+// that needs live here, pure, so a test executes them instead of reading them off a screen.
+
+/**
+ * The reservation's own screen, or `null` when the row carries no id.
+ *
+ * `null` matters. `id` is the primary key and is never absent in a row the query returned, but
+ * this type is built from untyped PostgREST values, and the failure mode of assuming otherwise is
+ * a link to `/reservations/undefined` — a control that looks live, is reachable by keyboard, and
+ * lands on a 404. A reservation with no id is still SHOWN; it simply is not a link.
+ *
+ * The id is percent-encoded, the way `salesItineraryDoc` and `constructorOriginUi` build their
+ * URLs, so a value that is not the uuid we expect cannot alter the path.
+ */
+export const linkedReservationHref = (linked: LinkedReservation): string | null => {
+  const id = linked.id.trim();
+  return id ? `/reservations/${encodeURIComponent(id)}` : null;
+};
+
+/** What a screen reader announces for that link. "R-260801-9F2C" alone says nothing about where
+ *  the link goes, and a column of bare codes gives a link-list no way to tell them apart. */
+export const linkedReservationAccessibleName = (linked: LinkedReservation): string =>
+  `Open reservation ${linkedReservationLabel(linked)}`;

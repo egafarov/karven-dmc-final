@@ -16,6 +16,8 @@ import {
   groupLinkedReservations,
   linkedReservationsFor,
   linkedReservationLabel,
+  linkedReservationHref,
+  linkedReservationAccessibleName,
   compareLinkedReservations,
   LINKED_RESERVATION_NO_CODE,
   type LinkedReservation,
@@ -265,5 +267,69 @@ describe("QUOTEMULTIRES-UI-01 — nothing raw reaches the screen", () => {
 
   it("the id is never what the screen prints", () => {
     expect(linkedReservationLabel({ id: Q1, code: "R-A", status: "option", created_at: "" })).toBe("R-A");
+  });
+});
+
+/* ── QUOTEMULTIRES-UI-02 ─────────────────────────────────────────────────────────────────────
+   The code became a way IN to the reservation. Both rules for that are pure, so they are run. */
+
+describe("QUOTEMULTIRES-UI-02 — the destination", () => {
+  const res = (over: Partial<LinkedReservation> = {}): LinkedReservation =>
+    ({ id: "3f1c9a7e-2b44", code: "R-260801-9F2C", status: "option", created_at: "2026-08-01T10:00:00Z", ...over });
+
+  it("is built from the ID, not from the code", () => {
+    expect(linkedReservationHref(res())).toBe("/reservations/3f1c9a7e-2b44");
+    expect(linkedReservationHref(res())).not.toContain("R-260801");
+  });
+
+  it("changing only the code does not change where the link goes", () => {
+    expect(linkedReservationHref(res({ code: "R-OTHER" }))).toBe(linkedReservationHref(res()));
+  });
+
+  it("is null when there is no id — a link to nowhere is worse than no link", () => {
+    for (const id of ["", "   "]) expect(linkedReservationHref(res({ id })), JSON.stringify(id)).toBeNull();
+  });
+
+  it("never spells a broken path", () => {
+    for (const id of ["", "   ", "undefined", "null"]) {
+      const href = linkedReservationHref(res({ id }));
+      expect(href === null || href === `/reservations/${id.trim()}`).toBe(true);
+      if (href !== null) expect(href.split("/").filter(Boolean)).toHaveLength(2);
+    }
+    expect(linkedReservationHref(res({ id: "" }))).not.toBe("/reservations/undefined");
+  });
+
+  it("percent-encodes the id, so a value that is not a uuid cannot alter the path", () => {
+    expect(linkedReservationHref(res({ id: "a/b" }))).toBe("/reservations/a%2Fb");
+    expect(linkedReservationHref(res({ id: "x?y=1" }))).toBe("/reservations/x%3Fy%3D1");
+    expect(linkedReservationHref(res({ id: "../admin" }))).toBe("/reservations/..%2Fadmin");
+  });
+});
+
+describe("QUOTEMULTIRES-UI-02 — what a screen reader hears", () => {
+  const res = (over: Partial<LinkedReservation> = {}): LinkedReservation =>
+    ({ id: "id-1", code: "R-260801-9F2C", status: "option", created_at: "2026-08-01T10:00:00Z", ...over });
+
+  it("names the reservation and the action, not just the code", () => {
+    expect(linkedReservationAccessibleName(res())).toBe("Open reservation R-260801-9F2C");
+  });
+
+  it("uses the SAME authored fallback the screen prints when there is no code", () => {
+    expect(linkedReservationAccessibleName(res({ code: "" })))
+      .toBe(`Open reservation ${LINKED_RESERVATION_NO_CODE}`);
+  });
+
+  it("is never technical", () => {
+    for (const code of ["", "   ", "R-A"]) {
+      const name = linkedReservationAccessibleName(res({ code }));
+      expect(name).not.toMatch(/null|undefined|href|uuid/i);
+      expect(name.startsWith("Open reservation ")).toBe(true);
+      expect(name.length).toBeGreaterThan("Open reservation ".length);
+    }
+  });
+
+  it("two reservations get two different names", () => {
+    expect(linkedReservationAccessibleName(res({ code: "R-A" })))
+      .not.toBe(linkedReservationAccessibleName(res({ code: "R-B" })));
   });
 });
