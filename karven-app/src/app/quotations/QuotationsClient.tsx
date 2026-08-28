@@ -20,7 +20,10 @@ import { quotationActionScreenMessage, QUOTATION_ACTION_UNCONFIRMED } from "@/li
 import { type ScreenTone } from "@/lib/ui/saveOutcome";
 // QUOTEMULTIRES-UI-01 — the shape and the label rule live in a pure module, so a test executes
 // them instead of reading them out of this "use client" file.
-import { linkedReservationLabel, type LinkedReservation } from "@/lib/quote/linkedReservations";
+import { type LinkedReservation } from "@/lib/quote/linkedReservations";
+// QUOTEMULTIRES-UI-02 — the code is a real link and carries the reservation's own status.
+// The whole item is one presentational component so a test can RENDER it.
+import LinkedReservationLink from "@/components/reservation/LinkedReservationLink";
 import { formatDMY, formatDMYRange } from "@/lib/format/date";
 
 type Row = {
@@ -272,9 +275,9 @@ export default function QuotationsClient({ rows, today }: { rows: Row[]; today: 
                       </td>
                       <td>
                         {r.linked_reservations.length > 0 ? (
-                          <span className="flex flex-col items-start gap-0.5">
+                          <span className="flex flex-col items-start gap-1">
                             {r.linked_reservations.map((res) => (
-                              <span key={res.id} className="text-xs font-semibold text-emerald-700">→ {linkedReservationLabel(res)}</span>
+                              <LinkedReservationLink key={res.id} linked={res} />
                             ))}
                           </span>
                         ) : canConvert(r.status) ? (

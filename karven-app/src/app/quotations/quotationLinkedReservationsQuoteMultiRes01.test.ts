@@ -134,7 +134,10 @@ describe("QUOTEMULTIRES-UI-01 — the query asks for order and for the columns t
 describe("QUOTEMULTIRES-UI-01 — the screen renders all of them", () => {
   it("the row type is a list, not a single nullable code", () => {
     expect(UI()).toContain("linked_reservations: LinkedReservation[];");
-    expect(UI()).toContain('import { linkedReservationLabel, type LinkedReservation } from "@/lib/quote/linkedReservations";');
+    // QUOTEMULTIRES-UI-02 moved the ITEM into its own component, so the screen imports the type
+    // and the component instead of the label rule. Pinned by MEANING now, not by one import line:
+    // the shape still comes from the pure module, and it is still that module's `LinkedReservation`.
+    expect(UI()).toMatch(/import \{[^}]*type LinkedReservation[^}]*\} from "@\/lib\/quote\/linkedReservations";/);
     expect(UI()).not.toContain("reservation_code");
   });
 
@@ -142,7 +145,11 @@ describe("QUOTEMULTIRES-UI-01 — the screen renders all of them", () => {
     const cell = resultCell();
     expect(cell).toContain("{r.linked_reservations.map((res) => (");
     expect(cell).toContain("key={res.id}");
-    expect(cell).toContain("linkedReservationLabel(res)");
+    // UI-02: the whole reservation — its code, its link and its status — is one component, and
+    // the map hands it the WHOLE row. The label rule is still executed; it moved one file down,
+    // where `linkedReservationStatusLinkQuoteMultiRes02.test.tsx` renders it.
+    expect(cell).toContain("<LinkedReservationLink key={res.id} linked={res} />");
+    expect(UI()).toContain('import LinkedReservationLink from "@/components/reservation/LinkedReservationLink";');
   });
 
   it("it never takes just one of them", () => {
