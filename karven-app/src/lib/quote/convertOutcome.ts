@@ -75,6 +75,12 @@ export type ConvertQuotationResult =
   | { kind: "quotation_unreadable" }
   /** A stopped night is in the snapshot. Selling it is refused; nothing was written. */
   | { kind: "stop_sale" }
+  /** QUOTEUNPRICED01 - a night in the SAVED snapshot carries no price at all. Converting would
+   *  turn a hole in a quotation into a booking priced at zero, where it stops looking like a hole
+   *  and starts looking like a figure somebody agreed. A deliberate sibling of stop_sale: both are
+   *  read off the stored snapshot, both decide before any preparation runs, and both may therefore
+   *  say nothing was created as a fact rather than a hope. */
+  | { kind: "unpriced_nights" }
   /** The database ANSWERED and refused the insert. Nothing was written — proven, not assumed. */
   | { kind: "not_created" }
   /** No answer came back from the insert. The reservation may or may not exist. NEVER claim it
@@ -101,7 +107,7 @@ export const CONVERT_QUOTATION_KINDS: readonly ConvertQuotationKind[] =
   Object.freeze([
     "converted", "already_converted", "not_convertible", "quotation_unreadable",
     "stop_sale", "not_created", "creation_unconfirmed", "converted_not_marked_won",
-    "not_permitted", "picks_invalid", "not_prepared",
+    "not_permitted", "picks_invalid", "not_prepared", "unpriced_nights",
   ] as const);
 
 /** Did the database DECIDE, or did we simply never hear back?
@@ -149,6 +155,21 @@ export const CONVERT_QUOTATION_UNREADABLE =
 export const CONVERT_STOP_SALE =
   "This quotation has a stop-sale night, so it was not converted and nothing was created. "
   + "Resolve the stopped night in the quotation first, then convert it.";
+
+/** QUOTEUNPRICED01 — a night in the saved quotation carries no price at all.
+ *
+ *  WRITTEN OUT HERE rather than imported, and that is deliberate. This module is pinned to exactly
+ *  one import line, and that line is TYPE-ONLY, so no sentence an operator reads can be stubbed or
+ *  swapped at runtime (see convertRemainingDigestPathsPfrAh3). A value import for one string would
+ *  have traded that guarantee for a convenience. What stops the two paths drifting instead is a
+ *  test: QUOTATION_UNPRICED_NIGHTS on the list write must open with the SAME sentence as this one,
+ *  and only the tail may differ — "created" here, because a conversion creates a booking.
+ *
+ *  A sibling of CONVERT_STOP_SALE in every way that matters: read off the stored snapshot, decided
+ *  before anything is prepared or inserted, and fixed by the operator in the quotation itself. */
+export const CONVERT_UNPRICED_NIGHTS =
+  "This quotation has unpriced hotel nights. Price every night before sending or converting it. "
+  + "Nothing was created.";
 
 /** The database ANSWERED and refused. Safe to say nothing exists, because it told us so. */
 export const CONVERT_NOT_CREATED =
@@ -230,6 +251,7 @@ export function convertQuotationMessage(result: ConvertQuotationResult, success:
     case "not_convertible": return notConvertibleText(result.status);
     case "quotation_unreadable": return CONVERT_QUOTATION_UNREADABLE;
     case "stop_sale": return CONVERT_STOP_SALE;
+    case "unpriced_nights": return CONVERT_UNPRICED_NIGHTS;
     case "not_created": return CONVERT_NOT_CREATED;
     case "creation_unconfirmed": return CONVERT_CREATION_UNCONFIRMED;
     case "converted_not_marked_won": return convertedNotMarkedWonText(result.code);
@@ -257,6 +279,7 @@ export function convertQuotationTone(result: ConvertQuotationResult): ScreenTone
     case "not_convertible": return "err";
     case "quotation_unreadable": return "err";
     case "stop_sale": return "err";
+    case "unpriced_nights": return "err";
     case "not_created": return "err";
     case "not_permitted": return "err";
     case "picks_invalid": return "err";

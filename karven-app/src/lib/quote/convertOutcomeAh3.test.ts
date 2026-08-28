@@ -41,14 +41,19 @@ const ALL: ConvertQuotationResult[] = [
   { kind: "not_permitted" },
   { kind: "picks_invalid" },
   { kind: "not_prepared" },
+  // QUOTEUNPRICED01 — the twelfth answer: a saved quotation with a hotel night nobody priced.
+  { kind: "unpriced_nights" },
 ];
 
 describe("PFR-AH3 · the union grew to cover every handled outcome", () => {
   // PFR-AH4 RESTATED — the union grew again, from eight to eleven, when the three throw sources
   // PFR-AH3 could not reach (`actionContext`, `applyPicksToSnapshot`, the preparation helpers)
   // became answers too. AH3's own eight are still here, still first, and still worded.
-  it("names all eleven kinds, with AH3's eight still first and in reading order", () => {
-    expect(CONVERT_QUOTATION_KINDS).toHaveLength(11);
+  // QUOTEUNPRICED01 RESTATED — twelve now, not eleven, since the send/convert gate gave conversion
+  // one more thing it can decide. Appended, like AH4's three before it, so the claim this test
+  // really owns is untouched: AH3's own eight are still the first eight, still in reading order.
+  it("names all twelve kinds, with AH3's eight still first and in reading order", () => {
+    expect(CONVERT_QUOTATION_KINDS).toHaveLength(12);
     expect([...CONVERT_QUOTATION_KINDS].slice(0, 8)).toEqual([
       "converted", "already_converted", "not_convertible", "quotation_unreadable",
       "stop_sale", "not_created", "creation_unconfirmed", "converted_not_marked_won",
@@ -56,7 +61,7 @@ describe("PFR-AH3 · the union grew to cover every handled outcome", () => {
     expect([...CONVERT_QUOTATION_KINDS].sort()).toEqual([
       "already_converted", "converted", "converted_not_marked_won", "creation_unconfirmed",
       "not_convertible", "not_created", "not_permitted", "not_prepared",
-      "picks_invalid", "quotation_unreadable", "stop_sale",
+      "picks_invalid", "quotation_unreadable", "stop_sale", "unpriced_nights",
     ]);
   });
   it("is frozen, so a caller cannot append at runtime", () => {

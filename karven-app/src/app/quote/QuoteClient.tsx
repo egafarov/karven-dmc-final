@@ -833,7 +833,7 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
             <b>⚠ {allWarnings.length} warning{allWarnings.length > 1 ? "s" : ""}:</b> {allWarnings.join(" · ")}
           </div>
         ) : (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">✓ Every night priced from the catalogue — no warnings.</div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">✓ Every hotel night is priced — no warnings.</div>
         )}
 
         {/* ITINERARY */}

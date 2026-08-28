@@ -37,7 +37,10 @@ const NEW_TEXT = [CONVERT_NOT_PERMITTED, CONVERT_PICKS_INVALID, CONVERT_NOT_PREP
 describe("PFR-AH4 §1 — the three pre-insert answers", () => {
   it("joined the union, after AH3's eight", () => {
     for (const k of NEW_KINDS) expect(CONVERT_QUOTATION_KINDS).toContain(k);
-    expect(CONVERT_QUOTATION_KINDS).toHaveLength(11);
+    // QUOTEUNPRICED01 RESTATED — twelve now. AH4's three are still in the union and still
+    // pre-insert; the count moved because a later slice appended one more, not because any of
+    // these three changed.
+    expect(CONVERT_QUOTATION_KINDS).toHaveLength(12);
   });
 
   it("each one is worded, and each one may promise nothing was created", () => {
@@ -103,6 +106,8 @@ const ALL: ConvertQuotationResult[] = [
   { kind: "creation_unconfirmed" },
   { kind: "converted_not_marked_won", code: "R-260810-CD34" },
   ...NEW,
+  // QUOTEUNPRICED01 — the twelfth answer, so every sweep below still covers the whole union.
+  { kind: "unpriced_nights" },
 ];
 
 describe("PFR-AH4 §2 — the tone mapping is total, and it says what the answer means", () => {
