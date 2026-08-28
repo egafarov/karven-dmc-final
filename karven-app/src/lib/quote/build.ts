@@ -58,6 +58,26 @@ export const addDaysStr = (s: string, n: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
+/** QUOTEMANUALNONE01 — is this stay an UNFINISHED ROW rather than a manual price?
+ *
+ *  D0's rule, in its own words, is that "a manual price is NOT an unpriced night — it is a real
+ *  price the operator typed". A row created by `+ Add stay` arrives carrying a manual block that
+ *  nobody typed: no catalogue hotel, no name, all three figures zero. Priced as manual it cost 0
+ *  in silence, raised no warning, and never reached `unpricedNights` — so the screen could report
+ *  "Every night priced from the catalogue — no warnings" over a night nobody had priced.
+ *
+ *  A NAMED manual stay at zero is deliberately left alone. Naming a hotel and leaving the price
+ *  at zero is something the operator said; an untouched row is not. All three conditions must
+ *  hold together — no selected hotel, no name after trim, nothing but zeros. */
+export function isBlankManualStay(stay: Stay): boolean {
+  if (stay.hotelId) return false;                          // a catalogue hotel is selected
+  if (String(stay.hotelName ?? "").trim() !== "") return false; // the operator named something
+  const m = stay.manual;
+  if (!m) return true;                                     // no manual block at all
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return n(m.single) === 0 && n(m.suppl) === 0 && n(m.exb) === 0;
+}
+
 /** Resolve every night of every stay into engine hotel rows + warnings. */
 export function buildQuoteHotels(stays: Stay[], ctx: QuoteContext): BuiltQuote {
   const hotels: Hotel[] = [];
@@ -69,6 +89,7 @@ export function buildQuoteHotels(stays: Stay[], ctx: QuoteContext): BuiltQuote {
     const stops = ctx.stopsByHotel[stay.hotelId] ?? [];
     const usedRateIds = new Set<string>();
     const label = stay.hotelName || `hotel ${si + 1}`;
+    const blank = isBlankManualStay(stay); // QUOTEMANUALNONE01 — an unfinished row, not a price
 
     for (let i = 0; i < Math.max(0, Math.floor(stay.nights)); i++) {
       const date = addDaysStr(stay.checkIn, i);
@@ -86,13 +107,15 @@ export function buildQuoteHotels(stays: Stay[], ctx: QuoteContext): BuiltQuote {
         source = "catalogue";
         rateRef = res.rate.contract_ref ?? res.rate.id;
         usedRateIds.add(res.rate.id);
-      } else if (stay.manual) {
+      } else if (stay.manual && !blank) {
         ({ single, suppl, exb, cur } = stay.manual);
         source = "manual";
         if (stay.hotelId) warnings.push(`${label}: no catalogue rate on ${date} — using manual price`);
       } else {
         source = "none";
-        warnings.push(`${label}: no rate for ${date} (missing/expired) — priced at 0`);
+        warnings.push(blank
+          ? `${label}: no hotel chosen and no price typed for ${date} — not priced yet`
+          : `${label}: no rate for ${date} (missing/expired) — priced at 0`);
       }
 
       const stop = stopSaleHit(stops, { date, market: ctx.market });
