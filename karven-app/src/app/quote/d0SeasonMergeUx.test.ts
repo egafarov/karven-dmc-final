@@ -45,7 +45,15 @@ describe("D0 - the merged range is priced by the HIGHEST departure, not by its s
     // MAJOR-1: read off the STRUCTURED per-night source, never off the warning prose - a guard a
     // reword can switch off is not a guard. Behaviour proven in lib/quote/buildUnpricedNights.test.ts.
     expect(BUILD).toContain("export function unpricedNights(built: BuiltQuote): string[]");
-    expect(BUILD).toContain('built.nights.filter((n) => n.source === "none")');
+    // QUOTEUNPRICED01 - RESTATED, not deleted. The literal moved out of `unpricedNights` into the
+    // exported predicate `isUnpricedNightRow`, because the send/convert gate has to apply the SAME
+    // rule to night rows read back out of a saved snapshot, and a second copy of the rule is how a
+    // screen badge and a write gate end up disagreeing. The guarantee this line defends is
+    // unchanged and is now asserted in three parts: the detector still reads the STRUCTURED source,
+    // it reads it through one definition, and that definition still tests the same value.
+    expect(BUILD).toContain("built.nights.filter(isUnpricedNightRow)");
+    expect(BUILD).toContain(".source === UNPRICED_NIGHT_SOURCE");
+    expect(BUILD).toContain('export const UNPRICED_NIGHT_SOURCE = "none" as const;');
     expect(CLIENT).toContain("unpricedDates: unpricedNights(b)");
     expect(CLIENT).not.toContain('w.includes("priced at 0")');
     expect(CLIENT).toContain("if (pricings.some((p) => p.unpricedDates.length > 0)) return null;");

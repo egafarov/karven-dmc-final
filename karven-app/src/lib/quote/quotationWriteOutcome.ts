@@ -119,6 +119,18 @@ export const QUOTATION_WON_ONLY_BY_CONVERT =
   "Won is only reached by converting this quotation into a reservation — use Convert on this row. "
   + "Nothing was changed, and the status list cannot set Won.";
 
+/** QUOTEUNPRICED01 — the quotation still has a hotel night nobody priced, so it must not be sent.
+ *
+ *  It refuses ABOVE the update, which is the only write in that action, so "nothing was changed"
+ *  is a fact here rather than a hope. The wording is deliberately the same sentence the conversion
+ *  path uses (CONVERT_UNPRICED_NIGHTS) with the tail this contract owns: an operator who meets the
+ *  refusal on both buttons must not have to work out whether they are two different problems.
+ *  The two are held identical by test, not by a shared import — convertOutcome is pinned to one
+ *  type-only import so none of its sentences can be swapped at runtime. */
+export const QUOTATION_UNPRICED_NIGHTS =
+  "This quotation has unpriced hotel nights. Price every night before sending or converting it. "
+  + "Nothing was changed.";
+
 /** A status this screen does not have a label for must never reach an operator as its database
  *  spelling — that is how `follow_up` and `in_operation` end up in front of a customer-facing
  *  user. Anything unknown renders as a neutral phrase instead. */

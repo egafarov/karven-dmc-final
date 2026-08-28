@@ -44,12 +44,26 @@ export interface BuiltQuote {
   warnings: string[];
 }
 
+/** QUOTEUNPRICED01 — the single value that MEANS "this night carries no price". Named once so
+ *  that a future rename of the source cannot leave a stale string literal guarding a write. */
+export const UNPRICED_NIGHT_SOURCE = "none" as const;
+
+/** QUOTEUNPRICED01 — is THIS ONE NIGHT ROW unpriced? THE definition, in one place.
+ *  Deliberately typed `unknown`: the same rule now has to judge two different kinds of row — a
+ *  freshly built `NightLine` in memory, and a plain object parsed back out of a saved snapshot —
+ *  and duplicating the test for the second kind is exactly how a send gate and a screen badge
+ *  end up disagreeing about the same night. It answers only on evidence: a row with no `source`
+ *  key at all (written before the field existed) is NOT unpriced, it is unknown, and this
+ *  predicate does not upgrade silence into a refusal. */
+export const isUnpricedNightRow = (row: unknown): boolean =>
+  !!row && typeof row === "object" && (row as { source?: unknown }).source === UNPRICED_NIGHT_SOURCE;
+
 /** D0 — the nights the engine priced at 0 because NO rate and no manual price covered them.
  *  Read off the STRUCTURED per-night `source`, never off the warning text: a warning is prose that
  *  someone will reword one day, and a price guard that a reword can silently switch off is not a
  *  guard. Returns the dates, so a caller can name them instead of saying "something is wrong". */
 export function unpricedNights(built: BuiltQuote): string[] {
-  return built.nights.filter((n) => n.source === "none").map((n) => n.date);
+  return built.nights.filter(isUnpricedNightRow).map((n) => n.date);
 }
 
 export const addDaysStr = (s: string, n: number): string => {

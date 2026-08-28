@@ -17,6 +17,13 @@ import {
   canConvert, convertQuotation,
 } from "@/lib/quote/status"; // makeReservationCode superseded by the A3 pattern renderer (default = same format)
 import { nextVersion, snapshotHasStopSale } from "@/lib/quote/snapshot";
+// QUOTEUNPRICED01 - the send/convert gate for unpriced hotel nights. It judges the SAVED snapshot,
+// so a stale tab, a hidden control or a hand-made request cannot argue with it, and a quotation
+// saved long before this slice is judged by the same rule as one saved a minute ago. It brings the
+// RULE only: each refusal SENTENCE stays in its own screen's vocabulary module below, because
+// convertOutcome is pinned to a single type-only import so none of its wording can be swapped at
+// runtime. The two sentences are held identical by test rather than by a shared constant.
+import { snapshotHasUnpricedNights } from "@/lib/quote/unpricedNightsGate";
 // PFR-AH2 — the three answers conversion can give. A TYPE-ONLY import: this module builds the
 // values, the quotations screen reads them, and neither owns the vocabulary alone.
 // PFR-AH3 also imports the VALUE `databaseAnswered` — the rule that separates a database decision
@@ -30,6 +37,7 @@ import {
   type QuotationWriteOutcome, quotationSaved, quotationRefused, quotationUnconfirmed,
   quotationTransitionRefusedText, QUOTATION_NOT_PERMITTED, QUOTATION_READ_FAILED,
   QUOTATION_NOT_FOUND, QUOTATION_WRITE_REFUSED, QUOTATION_WRITE_UNCONFIRMED,
+  QUOTATION_UNPRICED_NIGHTS,
 } from "@/lib/quote/quotationWriteOutcome";
 // PFR-RS1 — the reservations list learned the same three answers. A SIBLING module, not a reuse:
 // the shape is identical on purpose, the vocabulary is not — a reservation must never be told to
@@ -74,7 +82,7 @@ import {
   type QuotationSaveRefusal,
   QUOTATION_PARTNER_NOT_FOUND, QUOTATION_PARTNER_OTHER_OFFICE, QUOTATION_SOURCE_UNREADABLE,
   QUOTATION_SAVE_LOST_ANSWER, checkQuotationAuthor, quotationContextRefusalText,
-  classifyQuotationSaveError,
+  classifyQuotationSaveError, QUOTATION_UNPRICED_NIGHTS_SAVE,
 } from "@/lib/quote/quotationSaveOutcome";
 // A-008 QUOTE-02 — the template screen's own vocabulary. A sibling of lib/template/
 // deleteTemplateOutcome, deliberately not fused with it: see that module's header and this one's.
@@ -283,6 +291,22 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<SaveResu
     : false;
   const origins = resolveNewQuoteOrigin({ constructorVerified, templateId: input.templateId });
   const duration = deriveNewQuoteDuration({ ...input, origin: origins.origin });
+  // QUOTEUNPRICED01 ADDENDUM — THE SNAPSHOT THIS ACTION WILL PERSIST, named before it is judged.
+  // Naming it is the point: the gate has to read the object that actually lands in the row, not a
+  // near-copy of it. The three wrappers add a quote number, the tour duration and the sale-range
+  // approval stamp and none of them touches `nights` — and feeding the SAME value to both the
+  // guard and the insert is what keeps that true if one of them ever starts to.
+  const persistedSnapshot = stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() });
+  // …and the gate itself. PR #201 closed the pipeline's Send and the conversion; the builder's own
+  // Status dropdown was the third door, and it wrote `sent` and stamped `sent_at` without ever
+  // asking whether the nights were priced. This refuses ABOVE the insert — and therefore above the
+  // `sent_at` expression inside it — so "nothing was saved" is a fact rather than a hope.
+  // ONLY `sent` is refused. Draft, follow-up, revised, lost and expired are ordinary desk states
+  // for a half-built quotation and must all still save; that is the difference between a gate on
+  // the STATUS and a gate on Save, and this slice was told to build the first one.
+  if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot)) {
+    return deny("NOT_PERMITTED", QUOTATION_UNPRICED_NIGHTS_SAVE);
+  }
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
@@ -292,7 +316,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<SaveResu
     start_date: duration.startDate,
     end_date: duration.endDate,
     status: input.status ?? "draft",
-    snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
+    snapshot: persistedSnapshot,
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: origins.templateId,
@@ -350,6 +374,13 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
   // SOURCE row + the new programme; client startDate/endDate are hints only (legacy no-op
   // preservation is server-side — see persistDuration.deriveVersionDuration).
   const duration = deriveVersionDuration(input, orig);
+  // QUOTEUNPRICED01 ADDENDUM — the same two steps as the fresh save above, for the same reason: a
+  // recalculated VERSION is a new row, and a version saved as Sent leaves the desk exactly as a
+  // fresh quotation does. Named first so the guard judges the object that lands in the row.
+  const persistedSnapshot = stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() });
+  if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot)) {
+    return deny("NOT_PERMITTED", QUOTATION_UNPRICED_NIGHTS_SAVE);
+  }
 
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: orig.tenant_id, office_id: orig.office_id,
@@ -358,7 +389,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market, start_date: duration.startDate, end_date: duration.endDate,
-    status: input.status ?? "draft", snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
+    status: input.status ?? "draft", snapshot: persistedSnapshot,
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,
@@ -394,7 +425,9 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   const ctx = await safeActionContext();
   if (!ctx) return quotationRefused(QUOTATION_NOT_PERMITTED);
   const { supabase } = ctx;
-  const { data: cur, error: e1 } = await supabase.from("quotation").select("status").eq("id", id).single();
+  // QUOTEUNPRICED01 - the snapshot comes back WITH the status, in the read this action already
+  // made, because the gate below judges the saved quotation and never anything the browser sent.
+  const { data: cur, error: e1 } = await supabase.from("quotation").select("status, snapshot").eq("id", id).single();
   // A READ cannot have written anything, so this may safely promise nothing changed — and it must
   // not echo the driver's sentence, which is where the raw PostgREST text was coming from.
   if (e1 || !cur) return quotationRefused(QUOTATION_READ_FAILED);
@@ -406,6 +439,15 @@ export async function setQuotationStatus(id: string, to: QuotationStatus): Promi
   // Q_NEXT lists it as no one's target, so telling anybody to set it by hand would send them
   // hunting for a control the app does not have.
   if (!isValidQuotationTransition(from, to)) return quotationRefused(quotationTransitionRefusedText(from, to));
+  // QUOTEUNPRICED01 - SENDING is the moment a quotation leaves the desk, and `sent` is the only
+  // transition in Q_NEXT that means it (`won` is reached by conversion alone). A quotation with a
+  // night nobody priced must not reach a customer, so this refuses ABOVE the update below - the
+  // first and only write in this action - which is what lets the sentence say "nothing was changed"
+  // as a fact rather than a hope. Everything else is left alone on purpose: parking a half-built
+  // quotation as revised, lost or expired is ordinary desk work, and SAVING it is not gated at all.
+  if (to === "sent" && snapshotHasUnpricedNights((cur as { snapshot?: unknown }).snapshot)) {
+    return quotationRefused(QUOTATION_UNPRICED_NIGHTS);
+  }
   const patch: Record<string, unknown> = { status: to, updated_at: new Date().toISOString() };
   // Stamps the Baku day the quotation was LAST moved into `sent`, not the first. `from === to`
   // returns above, so re-saving an already-sent quote changes nothing - but a round trip back
@@ -482,6 +524,12 @@ export async function convertToReservation(quotationId: string, picks?: Record<n
   // PFR-AH3 — the sentence was already authored; it was the THROW that Next replaced with a digest.
   // Returned now. The guard itself, and the fact that it runs before any write, are unchanged.
   if (snapshotHasStopSale(q.snapshot)) return { kind: "stop_sale" };
+  // QUOTEUNPRICED01 - and the same for a night nobody priced. Placed HERE beside the stop-sale
+  // guard deliberately: both read the stored snapshot, both run before `applyPicksToSnapshot` and
+  // long before the reservation insert further down, so both may state that nothing was created.
+  // A zero carried into a real booking's cost sheet stops reading as a hole and starts reading as
+  // a price - and by then the fix is a credit note rather than an edit.
+  if (snapshotHasUnpricedNights(q.snapshot)) return { kind: "unpriced_nights" };
 
   // PFR-AH4 — EVERYTHING BETWEEN HERE AND THE INSERT IS PREPARATION, and every line of it used to
   // be able to leave this action as a THROW: `applyPicksToSnapshot` does so BY DESIGN on an index

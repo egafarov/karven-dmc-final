@@ -280,7 +280,14 @@ describe("QUOTEMANUALNONE01 §5 — \"Every night priced from the catalogue\" is
     const c = CODE();
     expect(c).toContain("const allWarnings = [...built.warnings, ...engineWarnings(input)];");
     expect(c).toContain("{allWarnings.length > 0 ? (");
-    expect(CLIENT()).toContain("✓ Every night priced from the catalogue — no warnings.");
+    // QUOTEUNPRICED01 - RESTATED, not deleted. QUOTEMANUALNONE01 made this banner UNREACHABLE for
+    // a blank row; this slice fixes what it SAID. "from the catalogue" was false for the ordinary
+    // case where an operator types a manual price, which is a real price - the claim the screen can
+    // actually stand behind is that every hotel night has one. The structural guarantee this line
+    // owns is untouched: the banner is still the else-branch, and a blank row still warns.
+    expect(CLIENT()).toContain("✓ Every hotel night is priced — no warnings.");
+    expect(CLIENT(), "the false claim cannot come back")
+      .not.toContain("Every night priced from the catalogue — no warnings.");
     // …and executed: a blank row produces at least one warning, so the ternary takes the other arm.
     const built = buildQuoteHotels([blankApiStay("2026-11-10")], NO_RATES);
     expect(built.warnings.length).toBeGreaterThan(0);
@@ -301,7 +308,11 @@ describe("QUOTEMANUALNONE01 §5 — \"Every night priced from the catalogue\" is
   });
 
   it("D0's structural detector is untouched — it still reads source, never prose", () => {
-    expect(BUILD()).toContain('built.nights.filter((n) => n.source === "none")');
+    // QUOTEUNPRICED01 - RESTATED, not deleted: the literal moved into the exported predicate
+    // `isUnpricedNightRow` so the send/convert gate could judge saved snapshot rows by the same one
+    // definition. Same guarantee - structured source, single definition, same value.
+    expect(BUILD()).toContain("built.nights.filter(isUnpricedNightRow)");
+    expect(BUILD()).toContain(".source === UNPRICED_NIGHT_SOURCE");
     const built = buildQuoteHotels([blankApiStay("2026-11-10")], NO_RATES);
     expect(unpricedNights({ ...built, warnings: [] }), "throw the prose away and the guard holds")
       .toEqual(["2026-11-10"]);

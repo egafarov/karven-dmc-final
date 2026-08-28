@@ -69,6 +69,28 @@ export const QUOTATION_PARTNER_OTHER_OFFICE = "That partner belongs to another o
 export const QUOTATION_SOURCE_UNREADABLE =
   "KARVEN could not open the quotation you are recalculating, so nothing was saved. Reload the quotation and try again.";
 
+/** QUOTEUNPRICED01 ADDENDUM — saving a quotation AS SENT with a hotel night nobody priced.
+ *
+ *  THE HOLE THIS CLOSES. PR #201 gated the pipeline's Send and the conversion, and both gates
+ *  hold. Neither was the only way a quotation reaches status `sent`: the builder's own Status
+ *  dropdown offers Sent, and both save actions wrote it — stamping `sent_at` — without ever
+ *  asking whether the nights were priced. A gate with a second door is not a gate.
+ *
+ *  IT REFUSES THE STATUS, NOT THE SAVE, and that distinction is the whole sentence. Saving an
+ *  unfinished quotation stays ordinary work, so the wording names the one move that works: put the
+ *  status back to Draft and the same Save succeeds with the work intact. Anything vaguer would
+ *  read as "your quotation cannot be saved", which is false and is how an operator loses an hour.
+ *
+ *  It opens with the SAME sentence the pipeline and the conversion use, so somebody who meets this
+ *  refusal on three different controls does not have to work out whether they are three different
+ *  problems. The three are held identical by an EXECUTED test rather than by a shared constant:
+ *  lib/quote/convertOutcome is pinned to a single type-only import so that none of its wording can
+ *  be swapped at runtime, and one shared string would have spent that guarantee. The tail is this
+ *  path's own — nothing was SAVED, which is a different claim from "changed" or "created". */
+export const QUOTATION_UNPRICED_NIGHTS_SAVE =
+  "This quotation has unpriced hotel nights. Price every night before sending or converting it. "
+  + "Set the status back to Draft to save it as work in progress. Nothing was saved.";
+
 /** The database ANSWERED and refused. Nothing was written, and saying so is safe because it told
  *  us. Deliberately the app-wide neutral sentence rather than a new one: see the header — nothing
  *  the database can say on this path is fit to show an operator, so the same words are used for
@@ -91,6 +113,7 @@ export const QUOTATION_CONTEXT_REFUSED_FALLBACK =
 export const QUOTATION_SAVE_MESSAGES: readonly string[] = [
   QUOTATION_FINANCE_READ_ONLY, QUOTATION_PARTNER_NOT_FOUND, QUOTATION_PARTNER_OTHER_OFFICE,
   QUOTATION_SOURCE_UNREADABLE, QUOTATION_SAVE_REFUSED, QUOTATION_CONTEXT_REFUSED_FALLBACK,
+  QUOTATION_UNPRICED_NIGHTS_SAVE,
 ] as const;
 
 /* ── THE JUDGEMENTS ───────────────────────────────────────────────────────────────────────── */
