@@ -980,7 +980,23 @@ export default function QuoteClient(props: { hotels: Hotel[]; rates: RawRate[]; 
               );
             })}
           </div>
-          <button onClick={() => { setStays((p) => [...p, { hotelId: props.hotels[0]?.id ?? MANUAL, hotelName: props.hotels[0]?.name ?? "Hotel", nights: 1, board: "any", useManual: !props.hotels[0], mCur: "USD", mSingle: 100, mSuppl: 20, mExb: 30, alts: [], orSimilar: true }]); setHotelQ((p) => [...p, ""]); }}
+          {/* QUOTEADDSTAY01 — A NEW STAY ROW STARTS BLANK. It used to open on props.hotels[0],
+              the first row of a catalogue the server orders by name, so "+ Add stay" quietly meant
+              "add Macara Sheki 4*" — and one place further down that same list sits a ZZ ALPHA TEST
+              fixture. Alphabetical position is not a choice. QUOTEDEFAULT01 removed the identical
+              default from the NEW-quotation initializer; this closes the one operator path that
+              still had it, and it was the busier of the two.
+
+              The row is created in the state the picker's OWN "— Manual / off-catalogue —" option
+              produces: MANUAL id, empty name (QUOTE-MANUAL-HOTEL-01 — an empty field asks to be
+              typed in, a filled one asks to be believed). No new model, no new sentinel.
+
+              The manual /night figures start at 0 for the same reason the name is empty: this
+              row's price is the operator's to state, and 100 / 20 / 30 was a price nobody quoted.
+              `mCur` keeps its USD default — a currency is a visible starting point, not a claim
+              about which hotel this is. `useManual` stays false so that choosing a catalogue
+              hotel next behaves exactly as it always has. */}
+          <button onClick={() => { setStays((p) => [...p, { hotelId: MANUAL, hotelName: "", nights: 1, board: "any", useManual: false, mCur: "USD", mSingle: 0, mSuppl: 0, mExb: 0, alts: [], orSimilar: true }]); setHotelQ((p) => [...p, ""]); }}
             className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7]">+ Add stay</button>
         </Card>
 
