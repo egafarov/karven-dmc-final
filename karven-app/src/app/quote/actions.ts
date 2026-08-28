@@ -82,7 +82,7 @@ import {
   type QuotationSaveRefusal,
   QUOTATION_PARTNER_NOT_FOUND, QUOTATION_PARTNER_OTHER_OFFICE, QUOTATION_SOURCE_UNREADABLE,
   QUOTATION_SAVE_LOST_ANSWER, checkQuotationAuthor, quotationContextRefusalText,
-  classifyQuotationSaveError,
+  classifyQuotationSaveError, QUOTATION_UNPRICED_NIGHTS_SAVE,
 } from "@/lib/quote/quotationSaveOutcome";
 // A-008 QUOTE-02 — the template screen's own vocabulary. A sibling of lib/template/
 // deleteTemplateOutcome, deliberately not fused with it: see that module's header and this one's.
@@ -291,6 +291,22 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<SaveResu
     : false;
   const origins = resolveNewQuoteOrigin({ constructorVerified, templateId: input.templateId });
   const duration = deriveNewQuoteDuration({ ...input, origin: origins.origin });
+  // QUOTEUNPRICED01 ADDENDUM — THE SNAPSHOT THIS ACTION WILL PERSIST, named before it is judged.
+  // Naming it is the point: the gate has to read the object that actually lands in the row, not a
+  // near-copy of it. The three wrappers add a quote number, the tour duration and the sale-range
+  // approval stamp and none of them touches `nights` — and feeding the SAME value to both the
+  // guard and the insert is what keeps that true if one of them ever starts to.
+  const persistedSnapshot = stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() });
+  // …and the gate itself. PR #201 closed the pipeline's Send and the conversion; the builder's own
+  // Status dropdown was the third door, and it wrote `sent` and stamped `sent_at` without ever
+  // asking whether the nights were priced. This refuses ABOVE the insert — and therefore above the
+  // `sent_at` expression inside it — so "nothing was saved" is a fact rather than a hope.
+  // ONLY `sent` is refused. Draft, follow-up, revised, lost and expired are ordinary desk states
+  // for a half-built quotation and must all still save; that is the difference between a gate on
+  // the STATUS and a gate on Save, and this slice was told to build the first one.
+  if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot)) {
+    return deny("NOT_PERMITTED", QUOTATION_UNPRICED_NIGHTS_SAVE);
+  }
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: tenantId, office_id: officeId,
     partner_id: input.partnerId || null,
@@ -300,7 +316,7 @@ export async function saveQuotation(input: SaveQuotationInput): Promise<SaveResu
     start_date: duration.startDate,
     end_date: duration.endDate,
     status: input.status ?? "draft",
-    snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
+    snapshot: persistedSnapshot,
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: origins.templateId,
@@ -358,6 +374,13 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
   // SOURCE row + the new programme; client startDate/endDate are hints only (legacy no-op
   // preservation is server-side — see persistDuration.deriveVersionDuration).
   const duration = deriveVersionDuration(input, orig);
+  // QUOTEUNPRICED01 ADDENDUM — the same two steps as the fresh save above, for the same reason: a
+  // recalculated VERSION is a new row, and a version saved as Sent leaves the desk exactly as a
+  // fresh quotation does. Named first so the guard judges the object that lands in the row.
+  const persistedSnapshot = stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() });
+  if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot)) {
+    return deny("NOT_PERMITTED", QUOTATION_UNPRICED_NIGHTS_SAVE);
+  }
 
   const { data, error } = await supabase.from("quotation").insert({
     tenant_id: orig.tenant_id, office_id: orig.office_id,
@@ -366,7 +389,7 @@ export async function saveQuotationVersion(parentId: string, input: SaveQuotatio
     partner_name: input.partnerName?.trim() || null,
     title: input.title?.trim() || "Untitled quotation",
     market: input.market, start_date: duration.startDate, end_date: duration.endDate,
-    status: input.status ?? "draft", snapshot: stampSaleRangesApproval(withQuoteNumber(normalizeSnapshotDuration(input.snapshot, duration.tourDuration), numbering.quotation), { userId, officeId, at: new Date().toISOString() }),
+    status: input.status ?? "draft", snapshot: persistedSnapshot,
     countries: cleanCountries(input.countries),
     halal_friendly: Boolean(input.halalFriendly),
     template_id: (orig.template_id as string | null) ?? input.templateId ?? null,

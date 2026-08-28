@@ -41,6 +41,10 @@ import {
   quotationWriteTone, quotationRefused, QUOTATION_UNPRICED_NIGHTS,
 } from "../../lib/quote/quotationWriteOutcome";
 import { QUOTATION_STATUSES, nextQuotationStatuses, canConvert } from "../../lib/quote/status";
+// ADDENDUM — the builder's own save vocabulary, where the third refusal lives.
+import {
+  QUOTATION_UNPRICED_NIGHTS_SAVE, QUOTATION_SAVE_MESSAGES,
+} from "../../lib/quote/quotationSaveOutcome";
 import { type RateRow } from "../../lib/rates/resolve";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -270,9 +274,18 @@ describe("QUOTEUNPRICED01 §3 — an unfinished quotation is still saveable", ()
     expect(c).not.toContain("unpricedNightsGate");
   });
 
-  it("neither save action gained a gate", () => {
-    expect(saveAction()).not.toContain("snapshotHasUnpricedNights");
-    expect(saveVersionAction()).not.toContain("snapshotHasUnpricedNights");
+  it("SAVING IS NOT GENERALLY GATED — only saving with requested status `sent` is refused", () => {
+    // RESTATED, not deleted. This test used to claim the save actions contained no gate at all.
+    // That claim was WRONG, and the Revisor of PR #201 caught it: the builder's own Status dropdown
+    // offers Sent, and both save actions wrote `sent` and stamped `sent_at` without ever asking
+    // whether the nights were priced — a third door into exactly what the other two gates exist to
+    // prevent. The guarantee this test really owns is unchanged and is what it now asserts: an
+    // unfinished quotation is still saveable; what it may not do is leave the desk.
+    for (const fn of [saveAction(), saveVersionAction()]) {
+      expect(fn, "the gate is on the STATUS").toContain('if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot))');
+      expect(fn, "and on nothing else — no blanket refusal of an unfinished save")
+        .not.toMatch(/if \(snapshotHasUnpricedNights\(persistedSnapshot\)\)/);
+    }
   });
 
   it("and the snapshot a save writes is exactly what the gate will later read", () => {
@@ -440,8 +453,11 @@ describe("QUOTEUNPRICED01 §6 — one refusal, two tails, no drift", () => {
   it("each sentence is written once, in the module that owns its screen's vocabulary", () => {
     const w = strip(read("lib", "quote", "quotationWriteOutcome.ts"));
     const o = strip(OUTCOME());
+    const s = strip(read("lib", "quote", "quotationSaveOutcome.ts"));
     expect(w.split("unpriced hotel nights").length - 1, "once on the list write").toBe(1);
     expect(o.split("unpriced hotel nights").length - 1, "once on the conversion").toBe(1);
+    // ADDENDUM — and once on the builder's save, in ITS vocabulary module, beside its siblings.
+    expect(s.split("unpriced hotel nights").length - 1, "once on the save").toBe(1);
     expect(GCODE(), "and never in the rule module, which owns no words at all")
       .not.toContain("unpriced hotel nights");
   });
@@ -617,14 +633,18 @@ describe("QUOTEUNPRICED01 §10 — the blast radius", () => {
     expect(convertAction()).toContain("buildTruthOnConvert");
   });
 
-  it("the gate is the only new module, and only two call sites use it", () => {
+  it("the gate is the only new module, and exactly four call sites use it", () => {
     const a = ACODE();
     expect(a).toContain('import { snapshotHasUnpricedNights } from "@/lib/quote/unpricedNightsGate";');
     expect(a).toContain("QUOTATION_UNPRICED_NIGHTS,");
-    expect(a.split("snapshotHasUnpricedNights").length - 1, "one import + two guards").toBe(3);
+    // RESTATED: the count was 3 (one import + the send and convert guards) while the save actions
+    // were still an open door. The addendum closed it, so the same rule now appears at four call
+    // sites and the claim this line owns — that nothing ELSE quietly acquired one — is unchanged.
+    expect(a.split("snapshotHasUnpricedNights").length - 1, "one import + four guards").toBe(5);
     expect(sendAction()).toContain("snapshotHasUnpricedNights");
     expect(convertAction()).toContain("snapshotHasUnpricedNights");
-    expect(saveAction()).not.toContain("snapshotHasUnpricedNights");
+    expect(saveAction()).toContain("snapshotHasUnpricedNights");
+    expect(saveVersionAction()).toContain("snapshotHasUnpricedNights");
     expect(body(ACODE(), "export async function setQuotationDates(")).not.toContain("snapshotHasUnpricedNights");
   });
 
@@ -637,5 +657,210 @@ describe("QUOTEUNPRICED01 §10 — the blast radius", () => {
     expect([...o.matchAll(/^\s*import\s/gm)], "exactly one import line").toHaveLength(1);
     expect(o).toContain('import { type ScreenMessage, type ScreenTone } from "../ui/saveOutcome";');
     expect(o, "no value import").not.toMatch(/^\s*import\s+(?!\{\s*type\s)/m);
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   11 · ADDENDUM — THE THIRD DOOR: SAVING A QUOTATION *AS SENT*
+   ────────────────────────────────────────────────────────────────────────────
+
+   THE BYPASS, as the Revisor of PR #201 found it. The two gates above are correct and hold. They
+   were not the only way a quotation reaches status `sent`: the builder's own Status dropdown
+   offers every status except Won, `onSave` puts the chosen one in the payload, and BOTH save
+   actions wrote it — and stamped `sent_at` — without ever consulting the rule. An operator could
+   pick Sent on a quotation with an unpriced night and press Save, and the row went out with a hole
+   in it. A gate with a second door is not a gate; this section is the third and last door.
+
+   WHAT IS AND IS NOT REFUSED. The gate is on the requested STATUS, never on Save itself. Draft,
+   Follow-up, Revised, Lost and Expired all still save with unpriced nights, because parking
+   unfinished work is the whole point of a draft — and a fully priced quotation still saves as
+   Sent, because there is nothing wrong with it.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** The addendum sentence, transcribed once here and pinned against the module below. */
+const SAVE_CORE = "This quotation has unpriced hotel nights. Price every night before sending or converting it.";
+
+/** Where each guard sits inside its action, by character index of the stripped body. */
+const saveOrder = (fnBody: string) => ({
+  gate: fnBody.indexOf("snapshotHasUnpricedNights"),
+  refusal: fnBody.indexOf("QUOTATION_UNPRICED_NIGHTS_SAVE"),
+  sentAt: fnBody.indexOf("sent_at:"),
+  insert: fnBody.indexOf('.from("quotation").insert('),
+  revalidate: fnBody.indexOf("revalidatePath("),
+});
+
+describe("QUOTEUNPRICED01 ADDENDUM §11a — both save actions carry the guard, in the right place", () => {
+  for (const [label, get] of [["saveQuotation", saveAction], ["saveQuotationVersion", saveVersionAction]] as const) {
+    it(`${label}: the guard exists, and reads the snapshot THIS action persists`, () => {
+      const b = get();
+      expect(b).toContain("const persistedSnapshot = stampSaleRangesApproval(");
+      expect(b).toContain('if ((input.status ?? "draft") === "sent" && snapshotHasUnpricedNights(persistedSnapshot))');
+      expect(b, "the insert writes the very object the guard judged").toContain("snapshot: persistedSnapshot,");
+    });
+
+    it(`${label}: EVALUATION ORDER — guard, then sent_at, then the insert, then revalidation`, () => {
+      const o = saveOrder(get());
+      expect(o.gate, "the guard is present").toBeGreaterThan(-1);
+      expect(o.refusal).toBeGreaterThan(o.gate);
+      expect(o.sentAt, "above the sent_at expression").toBeGreaterThan(o.refusal);
+      expect(o.insert, "above the insert").toBeGreaterThan(o.refusal);
+      expect(o.revalidate, "above any revalidation").toBeGreaterThan(o.refusal);
+      // NOTHING writes between the top of the action and the guard.
+      const above = get().slice(0, o.gate);
+      expect(above).not.toContain(".insert(");
+      expect(above).not.toContain(".update(");
+      expect(above).not.toContain(".delete(");
+      expect(above).not.toContain(".upsert(");
+      expect(above).not.toContain("revalidatePath(");
+      // …and the guard runs AFTER the normal permission/context preparation, not instead of it.
+      expect(above, "context first").toContain("quotationSaveContext(input.snapshot)");
+    });
+
+    it(`${label}: the refusal is RETURNED and red — never thrown, never amber`, () => {
+      const b = get();
+      expect(b).toContain('return deny("NOT_PERMITTED", QUOTATION_UNPRICED_NIGHTS_SAVE);');
+      // The only throw either action may still contain is the LOST-ANSWER one, which is amber by
+      // design and lives strictly below the insert.
+      const throwAt = b.indexOf("throw ");
+      if (throwAt > -1) expect(throwAt, "the only throw is the lost answer, below the insert")
+        .toBeGreaterThan(b.indexOf('.from("quotation").insert('));
+      expect(b, "no marked refusal is thrown").not.toContain("throw refuse(");
+      expect(b, "a refusal is never reported as unconfirmed").not.toContain("quotationUnconfirmed(");
+    });
+  }
+});
+
+describe("QUOTEUNPRICED01 ADDENDUM §11b — the status matrix, executed", () => {
+  /** The decision both save actions make, transcribed from the shipped line and pinned against it
+   *  in §11a. Executed here over every status the builder can actually request, so the matrix is
+   *  a result rather than a claim. */
+  const saveRefused = (status: string | undefined, snapshot: unknown) =>
+    (status ?? "draft") === "sent" && snapshotHasUnpricedNights(snapshot);
+
+  const UNPRICED = asSavedSnapshot(buildFrom([blankRow("2026-11-10")]));
+  const PRICED = asSavedSnapshot(buildFrom([cataloguePriced("2026-11-10")], WITH_RATES));
+
+  it("the builder can request every status except Won, so every one of them is tested", () => {
+    expect(CODE()).toContain('<Sel value={qStatus} options={QUOTATION_STATUSES.filter((s) => s !== "won")}');
+    expect(CODE(), "and the chosen status really is what the payload carries").toContain("status: qStatus, snapshot,");
+    expect(QUOTATION_STATUSES.filter((s) => s !== "won"))
+      .toEqual(["draft", "sent", "follow_up", "revised", "lost", "expired"]);
+  });
+
+  it("WITH unpriced nights: only Sent is refused — every work-in-progress status still saves", () => {
+    expect(saveRefused("draft", UNPRICED), "draft is work in progress").toBe(false);
+    expect(saveRefused("follow_up", UNPRICED), "follow-up is work in progress").toBe(false);
+    expect(saveRefused("revised", UNPRICED), "revised is work in progress").toBe(false);
+    expect(saveRefused("lost", UNPRICED), "lost behaviour is unchanged").toBe(false);
+    expect(saveRefused("expired", UNPRICED), "expired behaviour is unchanged").toBe(false);
+    expect(saveRefused(undefined, UNPRICED), "an omitted status defaults to draft").toBe(false);
+    expect(saveRefused("sent", UNPRICED), "THE ONE THAT IS REFUSED").toBe(true);
+  });
+
+  it("FULLY PRICED: every status saves, Sent included", () => {
+    for (const s of [...QUOTATION_STATUSES.filter((x) => x !== "won"), undefined])
+      expect(saveRefused(s, PRICED), String(s)).toBe(false);
+  });
+
+  it("a NAMED manual zero and a hotel-free quotation both still save as Sent", () => {
+    expect(saveRefused("sent", asSavedSnapshot(buildFrom([namedManualZero("2026-11-10")])))).toBe(false);
+    expect(saveRefused("sent", asSavedSnapshot(buildFrom([])))).toBe(false);
+    expect(saveRefused("sent", asSavedSnapshot(buildFrom([namedManualPriced("2026-11-10")])))).toBe(false);
+  });
+
+  it("a missing or unknown `source` stays FAIL-OPEN, exactly as the Revisor accepted", () => {
+    expect(saveRefused("sent", { nights: [{ date: "2026-11-10" }] })).toBe(false);
+    expect(saveRefused("sent", { nights: [{ date: "2026-11-10", source: null }] })).toBe(false);
+    expect(saveRefused("sent", {})).toBe(false);
+    expect(saveRefused("sent", null)).toBe(false);
+  });
+});
+
+describe("QUOTEUNPRICED01 ADDENDUM §11c — no sibling key may overrule the nights", () => {
+  it("a cached or client-supplied verdict cannot suppress proof carried by the night rows", () => {
+    // THE ATTACK THIS CLOSES, stated plainly: a snapshot is client-authored JSON. If the gate ever
+    // consulted a summary field beside the nights — `clientAllPriced`, `allPriced`, a cached
+    // verdict, a "validated" flag — then whoever writes the snapshot decides whether the gate
+    // fires, and the gate is decoration. Proof lives in the rows; a sibling key is an opinion.
+    const poisoned = {
+      nights: [{ date: "2026-11-10", source: "none" }],
+      clientAllPriced: true, allPriced: true, unpriced: false, unpricedNights: [],
+      verdict: "priced", validated: true, warnings: [],
+    };
+    expect(snapshotHasUnpricedNights(poisoned), "the nights are the evidence").toBe(true);
+    // …and the same object refuses each of the three write paths.
+    expect((("sent") === "sent") && snapshotHasUnpricedNights(poisoned), "save as Sent").toBe(true);
+  });
+
+  it("the rule module reads `nights` and consults nothing else", () => {
+    const g = GCODE();
+    expect(g).toContain('const nights = (raw as Record<string, unknown>).nights;');
+    for (const key of ["clientAllPriced", "allPriced", "unpriced", "verdict", "validated", "warnings"])
+      expect(g, `${key} must not be consulted`).not.toContain(key);
+  });
+});
+
+describe("QUOTEUNPRICED01 ADDENDUM §11d — one refusal, three tails, still no drift", () => {
+  it("THE SAVE COPY, pinned exactly", () => {
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE).toBe(
+      "This quotation has unpriced hotel nights. Price every night before sending or converting it. "
+      + "Set the status back to Draft to save it as work in progress. Nothing was saved.");
+  });
+
+  it("all THREE sentences open with the same core, and each ends in its own single tail", () => {
+    // The executed invariant that replaces a shared import — see §6. The save path adds a middle
+    // clause because it has a recovery the other two do not: change the status back and it saves.
+    for (const [label, s] of [
+      ["save", QUOTATION_UNPRICED_NIGHTS_SAVE],
+      ["list write", QUOTATION_UNPRICED_NIGHTS],
+      ["conversion", CONVERT_UNPRICED_NIGHTS],
+    ] as const) expect(s.startsWith(SAVE_CORE), label).toBe(true);
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE.endsWith(" Nothing was saved.")).toBe(true);
+    // NO TAIL DUPLICATION: exactly one "Nothing was …" clause per sentence.
+    for (const s of [QUOTATION_UNPRICED_NIGHTS_SAVE, QUOTATION_UNPRICED_NIGHTS, CONVERT_UNPRICED_NIGHTS])
+      expect(s.split("Nothing was").length - 1, s.slice(-40)).toBe(1);
+    // …and the three tails are distinct claims, because they are three different facts.
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE).not.toContain("changed");
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE).not.toContain("created");
+  });
+
+  it("it names the recovery, and carries no technical text", () => {
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE).toContain("Set the status back to Draft");
+    for (const bad of ["digest", "PGRST", "42501", "permission denied", "row-level", "constraint",
+      "KARVEN_REFUSED", "snapshot", "null", "undefined", "server", "database"])
+      expect(QUOTATION_UNPRICED_NIGHTS_SAVE.toLowerCase()).not.toContain(bad.toLowerCase());
+    expect(QUOTATION_UNPRICED_NIGHTS_SAVE).not.toMatch(/[_{}()[\]<>]/);
+  });
+
+  it("it is registered as one of the sentences this module can show", () => {
+    expect(QUOTATION_SAVE_MESSAGES).toContain(QUOTATION_UNPRICED_NIGHTS_SAVE);
+  });
+});
+
+describe("QUOTEUNPRICED01 ADDENDUM §11e — the two original gates are untouched", () => {
+  it("the pipeline Send refusal still stands, in the same place and the same words", () => {
+    const s = sendAction();
+    expect(s).toContain('if (to === "sent" && snapshotHasUnpricedNights(');
+    expect(s).toContain("return quotationRefused(QUOTATION_UNPRICED_NIGHTS);");
+    expect(s.indexOf("snapshotHasUnpricedNights")).toBeLessThan(s.indexOf(".update(patch)"));
+  });
+
+  it("the conversion refusal still stands, above every preparation step and the insert", () => {
+    const c = convertAction();
+    expect(c).toContain('return { kind: "unpriced_nights" };');
+    const gate = c.indexOf("snapshotHasUnpricedNights");
+    expect(gate).toBeLessThan(c.indexOf("applyPicksToSnapshot"));
+    expect(gate).toBeLessThan(c.indexOf('from("reservation").insert('));
+  });
+
+  it("save, pipeline Send and Convert all judge by the SAME business definition", () => {
+    // Not three readings of "unpriced" — one predicate, one module, three call sites.
+    expect(GCODE()).toContain('import { isUnpricedNightRow } from "./build";');
+    const a = ACODE();
+    expect(a.split("snapshotHasUnpricedNights(").length - 1, "four call sites, one rule").toBe(4);
+    const unpriced = asSavedSnapshot(buildFrom([blankRow("2026-11-10")]));
+    const priced = asSavedSnapshot(buildFrom([cataloguePriced("2026-11-10")], WITH_RATES));
+    expect(snapshotHasUnpricedNights(unpriced)).toBe(true);
+    expect(snapshotHasUnpricedNights(priced)).toBe(false);
   });
 });
