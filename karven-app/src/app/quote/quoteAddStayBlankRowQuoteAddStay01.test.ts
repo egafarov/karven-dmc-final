@@ -232,10 +232,16 @@ describe("QUOTEADDSTAY01 §3 — choosing a hotel, or typing one, is unchanged",
 describe("QUOTEADDSTAY01 §4 — a blank stay prices without raising anything raw", () => {
   const CTX = { market: "group" as const, ratesByHotel: {}, stopsByHotel: {} };
 
-  it("it resolves cleanly: one manual night at zero, no throw", () => {
+  // RESTATED by QUOTEMANUALNONE01. This pinned the blank row as source "manual" priced at zero,
+  // on the reading that a manual block present means a manual price. Production showed what that
+  // cost: the night priced silently at 0, no warning fired, unpricedNights stayed empty, and the
+  // banner said "Every night priced from the catalogue — no warnings" over a night nobody had
+  // priced. The row is now classified as UNPRICED. The assertion is inverted, not deleted, so the
+  // old reading cannot come back without this named test failing.
+  it("it resolves as UNPRICED, not as a manual price of zero (QUOTEMANUALNONE01)", () => {
     const built = buildQuoteHotels([toApiStay(addStay(), "2026-09-10")], CTX);
     expect(built.nights).toHaveLength(1);
-    expect(built.nights[0].source, "a manual price covers it — this is not an unresolved night").toBe("manual");
+    expect(built.nights[0].source, "nobody typed those zeros").toBe("none");
     expect(built.nights[0].single).toBe(0);
     expect(built.nights[0].suppl).toBe(0);
     expect(built.nights[0].cur).toBe("USD");
@@ -250,11 +256,16 @@ describe("QUOTEADDSTAY01 §4 — a blank stay prices without raising anything ra
     expect(built.nights[0].hotelName).not.toMatch(/Macara|Wyndham|ZZ ALPHA/);
   });
 
-  it("no warning is fabricated for it either — the operator has simply not priced it yet", () => {
+  // RESTATED by QUOTEMANUALNONE01, for the same reason as the test above. "No warning" was the
+  // defect, not the design: an unfinished row that says nothing is exactly what D0's unpriced list
+  // is for.
+  it("it warns, in words, and it DOES land in D0's unpriced list (QUOTEMANUALNONE01)", () => {
     const built = buildQuoteHotels([toApiStay(addStay(), "2026-09-10")], CTX);
-    expect(built.warnings).toEqual([]);
-    expect(unpricedNights(built), "source is `manual`, so D0's unpriced list is not the right home")
-      .toEqual([]);
+    expect(built.warnings).toHaveLength(1);
+    expect(built.warnings[0]).toContain("no hotel chosen and no price typed");
+    expect(built.warnings[0], "and it names the night").toContain("2026-09-10");
+    expect(unpricedNights(built), "the guard that stops a 0-priced night being frozen")
+      .toEqual(["2026-09-10"]);
   });
 
   it("once the operator types a price, it prices — same row, no re-add needed", () => {
