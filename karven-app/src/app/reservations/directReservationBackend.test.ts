@@ -33,7 +33,10 @@ describe("revenue priority — cancelled → invoice → direct service lines �
     const iCancelled = detailPage.indexOf("const revenueUSD = cancelled ? 0");
     const iInvoice = detailPage.indexOf(": inv ? costLineUSD(", iCancelled);
     const iDirect = detailPage.indexOf(": direct ? serviceLinesRevenueUSD(", iCancelled);
-    const iQuoted = detailPage.indexOf(": quotedRevenueUSD(snap);", iCancelled);
+    // REVTIER01 RESTATED, not deleted. The quote path is still the final fallback and still last;
+    // only the helper it calls changed name, because the old one took whichever tier had the most
+    // pax instead of the tier the partner agreed to. The claim this line owns — ORDER — is intact.
+    const iQuoted = detailPage.indexOf(": quotedRevenueUsd(quoted);", iCancelled);
     expect(iCancelled).toBeGreaterThan(-1);
     expect(iInvoice).toBeGreaterThan(iCancelled);
     expect(iDirect).toBeGreaterThan(iInvoice);   // invoice override WINS over service lines
@@ -43,7 +46,8 @@ describe("revenue priority — cancelled → invoice → direct service lines �
     const iCancelled = reportsPage.indexOf('r.status === "cancelled" ? 0');
     const iInvoice = reportsPage.indexOf(": inv ? costLineUSD(", iCancelled);
     const iDirect = reportsPage.indexOf("isDirectReservation(r)", iCancelled);
-    const iQuoted = reportsPage.indexOf(": quotedRevenueUSD(r.snapshot);", iCancelled);
+    // REVTIER01 RESTATED, same reason as the detail pin above: order unchanged, helper renamed.
+    const iQuoted = reportsPage.indexOf(": quotedRevenueUsd(quotedRevenue(r.snapshot,", iCancelled);
     expect(iCancelled).toBeGreaterThan(-1);
     expect(iInvoice).toBeGreaterThan(iCancelled);
     expect(iDirect).toBeGreaterThan(iInvoice);

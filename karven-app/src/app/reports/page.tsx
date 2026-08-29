@@ -4,8 +4,11 @@ import PageHeader from "@/components/nav/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
-import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
+import { costLineUSD, sumCostUSD, reservationPL } from "@/lib/reservation/pl";
 import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
+// REVTIER01 — reservation detail and this report answer from ONE helper, so a booking cannot show
+// two different revenues on two screens.
+import { quotedRevenue, quotedRevenueUsd } from "@/lib/reservation/quotedRevenue";
 import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
@@ -71,7 +74,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     : [];
 
   let resQuery = supabase
-    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, quotation_id, snapshot")
+    // REVTIER01 — `selected_tier_pax` is what makes the revenue the tier the partner agreed to
+    // rather than the largest one quoted. Read-only; no other column changes.
+    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, quotation_id, snapshot, selected_tier_pax")
     .gte("start_date", from).lte("start_date", to);
   if (officeIds) resQuery = resQuery.in("office_id", officeIds);
   const { data: reservations } = await resQuery.order("start_date");
@@ -114,7 +119,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
       : isDirectReservation(r)
         ? serviceLinesRevenueUSD(slBy.get(r.id) ?? [], String((r.snapshot as { saleCurrency?: string } | null)?.saleCurrency ?? "USD"), fx)
-      : quotedRevenueUSD(r.snapshot);
+      : quotedRevenueUsd(quotedRevenue(r.snapshot, (r as { selected_tier_pax?: number | null }).selected_tier_pax ?? null));
     const clientPaidUSD = myPays.filter((p) => p.kind === "client" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
     const ar = inv ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
     const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
