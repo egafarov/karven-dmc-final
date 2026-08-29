@@ -19,9 +19,14 @@ const SAMPLE = [
   row({ code: "R3", partner_name: "Beta", start_date: "2026-02-01", status: "cancelled", revenue: 0, cost: 300, commission: 0, profit: -300, ar: 0, ap: 300 }),
   row({ code: "R4", partner_name: null, start_date: "2026-02-15", status: "confirmed", revenue: 2000, cost: 900, commission: 100, profit: 1200, ar: 500, ap: 0 }),
 ];
+// REVTIER02 RESTATED, not deleted. The claim these lines own — the groups sum back to the input,
+// nothing is recalculated — is unchanged and still asserted below. Only the row TYPE moved: a row
+// whose revenue cannot be resolved now carries null instead of a zero, so this local adder skips
+// what is absent rather than adding it as nothing. Every row in SAMPLE is numeric, so every total
+// below is the same number it was before this slice.
 const total = (rs: ReportRow[]) => rs.reduce((a, r) => ({
-  revenue: a.revenue + r.revenue, cost: a.cost + r.cost, opIncome: a.opIncome + r.commission,
-  profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap,
+  revenue: a.revenue + (r.revenue ?? 0), cost: a.cost + r.cost, opIncome: a.opIncome + r.commission,
+  profit: a.profit + (r.profit ?? 0), ar: a.ar + r.ar, ap: a.ap + r.ap,
 }), { revenue: 0, cost: 0, opIncome: 0, profit: 0, ar: 0, ap: 0 });
 
 describe("grouping — sums of groups ≡ totals of input (no recalculation)", () => {
@@ -52,7 +57,17 @@ describe("grouping — sums of groups ≡ totals of input (no recalculation)", (
       expect(g).not.toHaveProperty("profit");
       expect(g).not.toHaveProperty("margin");
       expect(g).not.toHaveProperty("ap");
-      expect(Object.keys(g).sort()).toEqual(["ar", "count", "key", "revenue"]);
+      // REVTIER02 RESTATED, not deleted. The claim this line owns is UNCHANGED and is the five
+      // assertions above it: no gated finance field may exist on a non-canP group, so none can
+      // leak through the client payload. The exhaustive key list is restated because the group now
+      // also carries the revenue STATE split — confirmed / estimate / unavailable count. Those are
+      // not finance fields: `revenue` itself was always visible to this role, and splitting one
+      // visible number into the parts it was made of reveals nothing that number did not.
+      expect(g).not.toHaveProperty("confirmedProfit");
+      expect(g).not.toHaveProperty("estimateProfit");
+      expect(Object.keys(g).sort()).toEqual([
+        "ar", "confirmedRevenue", "count", "estimateRevenue", "key", "revenue", "unavailableCount",
+      ]);
     }
   });
 });

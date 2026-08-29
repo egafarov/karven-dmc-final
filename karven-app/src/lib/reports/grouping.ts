@@ -8,17 +8,24 @@
 //     by-office table cell: revenue > 0 ? round1(profit/revenue*100) : 0.
 // Tested in grouping.test.ts (incl. "sum of groups ≡ total of input rows").
 
-/** The already-computed report row shape (subset used here). */
+// REVTIER02 — the summaries below now carry the revenue STATE through, instead of adding three
+// different kinds of number into one column. `totalsByState` is the only adder.
+import { totalsByState, type RevenueState, type StateTotals } from "./revenueState";
+
+/** The already-computed report row shape (subset used here).
+ *  REVTIER02: `revenue` and `profit` are NULL — never 0 — when the row's revenue is unavailable. */
 export interface ReportRow {
   partner_name?: string | null;
   start_date?: string | null; // YYYY-MM-DD
   status?: string | null;
-  revenue: number;
+  revenue: number | null;
   cost: number;
   commission: number; // displayed as Op.income
-  profit: number;
+  profit: number | null;
   ar: number;
   ap: number;
+  /** confirmed | legacy_estimate | unavailable. The reports page sets it on every row. */
+  revenueState?: RevenueState;
 }
 
 export interface ReportFilterInput {
@@ -71,10 +78,12 @@ export function sortReportRows<T extends SortableRow>(rows: T[], key: string | u
       case "start": return String(r.start_date ?? "");
       case "end": return String(r.end_date ?? "");
       case "status": return String(r.status ?? "");
-      case "revenue": return r.revenue;
+      // REVTIER02 — a row with no revenue sorts to the bottom of an ascending sort rather than
+      // sitting among the genuine zeroes. It has no value, which is not the same as no money.
+      case "revenue": return r.revenue ?? Number.NEGATIVE_INFINITY;
       case "cost": return r.cost;
       case "opincome": return r.commission;
-      case "profit": return r.profit;
+      case "profit": return r.profit ?? Number.NEGATIVE_INFINITY;
       case "ap": return r.ap;
       case "ar": default: return r.ar;
     }
@@ -87,27 +96,40 @@ export function sortReportRows<T extends SortableRow>(rows: T[], key: string | u
   return out;
 }
 
-/** Group summary row. Finance fields are present ONLY when built with canP=true. */
+/** Group summary row. Finance fields are present ONLY when built with canP=true.
+ *  REVTIER02: `revenue` and `profit` remain the COMBINED figures, so every existing "sum of groups
+ *  equals the report total" guarantee is unchanged — but they are never displayed or exported
+ *  without `confirmedRevenue`, `estimateRevenue` and `unavailableCount` beside them, and the label
+ *  that carries them says it includes estimates. */
 export interface GroupSummary {
   key: string;
   count: number;
   revenue: number;
   ar: number;
+  confirmedRevenue: number;
+  estimateRevenue: number;
+  unavailableCount: number;
   cost?: number;
   opIncome?: number;
   profit?: number;
+  confirmedProfit?: number;
+  estimateProfit?: number;
   ap?: number;
 }
 
 function summarize(key: string, rs: ReportRow[], canP: boolean): GroupSummary {
-  const revenue = rs.reduce((a, r) => a + r.revenue, 0);
+  const t: StateTotals = totalsByState(rs);
   const ar = rs.reduce((a, r) => a + r.ar, 0);
-  if (!canP) return { key, count: rs.length, revenue, ar }; // finance fields never serialized for non-canP
+  const split = { confirmedRevenue: t.confirmedRevenue, estimateRevenue: t.estimateRevenue, unavailableCount: t.unavailableCount };
+  // finance fields never serialized for non-canP
+  if (!canP) return { key, count: rs.length, revenue: t.revenue, ar, ...split };
   const cost = rs.reduce((a, r) => a + r.cost, 0);
   const opIncome = rs.reduce((a, r) => a + r.commission, 0);
-  const profit = rs.reduce((a, r) => a + r.profit, 0);
   const ap = rs.reduce((a, r) => a + r.ap, 0);
-  return { key, count: rs.length, revenue, ar, cost, opIncome, profit, ap };
+  return {
+    key, count: rs.length, revenue: t.revenue, ar, ...split,
+    cost, opIncome, profit: t.profit, confirmedProfit: t.confirmedProfit, estimateProfit: t.estimateProfit, ap,
+  };
 }
 
 const monthKey = (startDate: string | null | undefined): string =>

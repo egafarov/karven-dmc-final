@@ -4,8 +4,18 @@ import PageHeader from "@/components/nav/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { balance } from "@/lib/payment/balance";
-import { costLineUSD, sumCostUSD, quotedRevenueUSD, reservationPL } from "@/lib/reservation/pl";
+import { costLineUSD, sumCostUSD, reservationPL } from "@/lib/reservation/pl";
 import { isDirectReservation, serviceLinesRevenueUSD } from "@/lib/reservation/direct";
+// REVTIER01 — reservation detail and this report answer from ONE helper, so a booking cannot show
+// two different revenues on two screens.
+import { quotedRevenue, quotedRevenueUsd, isRevenueUnavailable } from "@/lib/reservation/quotedRevenue";
+// REVTIER02 — three revenue states, one splitter. No total on this page adds revenue by hand any
+// more, so a confirmed sale, a legacy estimate and an unresolvable tier cannot land in one column.
+import {
+  quotedRevenueState, totalsByState, revenueBasisLabel, unavailableNotice,
+  REVENUE_BASIS_COMBINED, REVENUE_BASIS_CONFIRMED, REVENUE_BASIS_ESTIMATE, REVENUE_BASIS_UNAVAILABLE,
+  REVENUE_CELL_UNAVAILABLE, PROFIT_CELL_UNAVAILABLE, type RevenueState,
+} from "@/lib/reports/revenueState";
 import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
@@ -71,7 +81,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     : [];
 
   let resQuery = supabase
-    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, quotation_id, snapshot")
+    // REVTIER01 — `selected_tier_pax` is what makes the revenue the tier the partner agreed to
+    // rather than the largest one quoted. Read-only; no other column changes.
+    .from("reservation").select("id, code, title, partner_name, status, start_date, end_date, office_id, quotation_id, snapshot, selected_tier_pax")
     .gte("start_date", from).lte("start_date", to);
   if (officeIds) resQuery = resQuery.in("office_id", officeIds);
   const { data: reservations } = await resQuery.order("start_date");
@@ -110,32 +122,52 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const costUSD = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
     const inv = invBy.get(r.id);
     const myPays = paysBy.get(r.id) ?? [];
-    const revenue = r.status === "cancelled" ? 0
+    // REVTIER02 — the quoted branch answers with a STATE as well as a number, and an unresolvable
+    // tier answers with NO number at all. An invoice, service lines and a cancellation are facts,
+    // so they are confirmed; only a quotation can be an estimate or unresolvable. The precedence
+    // itself — cancelled, then invoice, then direct, then quoted — is untouched.
+    const quoted = quotedRevenue(r.snapshot, (r as { selected_tier_pax?: number | null }).selected_tier_pax ?? null);
+    const quotedBranch = r.status !== "cancelled" && !inv && !isDirectReservation(r);
+    const revenueState: RevenueState = quotedBranch ? quotedRevenueState(quoted) : "confirmed";
+    const revenue: number | null = r.status === "cancelled" ? 0
       : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
       : isDirectReservation(r)
         ? serviceLinesRevenueUSD(slBy.get(r.id) ?? [], String((r.snapshot as { saleCurrency?: string } | null)?.saleCurrency ?? "USD"), fx)
-      : quotedRevenueUSD(r.snapshot);
+      : isRevenueUnavailable(quoted) ? null : quotedRevenueUsd(quoted);
     const clientPaidUSD = myPays.filter((p) => p.kind === "client" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
-    const ar = inv ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
+    const ar = inv && revenue !== null ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
     const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
     const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
     const myComm = (commBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
     const commUSD = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
     const optProfit = r.status === "cancelled" ? 0 : optionalsTotals((optBy.get(r.id) ?? []) as unknown as OptionalTour[], fx).profitUSD;
-    const pl = reservationPL(revenue, costUSD, commUSD + optProfit); // optionals net profit = operational income
-    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, ar, ap };
+    // optionals net profit = operational income
+    const pl = revenue === null
+      ? { revenue: null, cost: costUSD, commission: commUSD + optProfit, profit: null }
+      : reservationPL(revenue, costUSD, commUSD + optProfit);
+    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, ar, ap, revenueState };
   });
 
-  const T = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
+  // REVTIER02 — revenue and profit come from the ONE splitter; cost, op.income, AR and AP are
+  // facts about a booking whatever its revenue state, so they still sum over every row.
+  const plain = (src: typeof rows) => ({
+    cost: src.reduce((a, r) => a + r.cost, 0),
+    commission: src.reduce((a, r) => a + r.commission, 0),
+    ar: src.reduce((a, r) => a + r.ar, 0),
+    ap: src.reduce((a, r) => a + r.ap, 0),
+  });
+  const T = { ...totalsByState(rows), ...plain(rows) };
 
   // P&L grouped by operating office (entity breakdown)
   const byOfficeOf = (src: typeof rows) => [...new Set(src.map((r) => r.office_id as string))].map((oid) => {
     const rs = src.filter((r) => r.office_id === oid);
+    const t = totalsByState(rs);
     return {
       oid, office: officeCode[oid] ?? "—", count: rs.length,
-      revenue: rs.reduce((a, r) => a + r.revenue, 0),
+      revenue: t.revenue, confirmedRevenue: t.confirmedRevenue, estimateRevenue: t.estimateRevenue,
+      unavailableCount: t.unavailableCount,
       cost: rs.reduce((a, r) => a + r.cost, 0),
-      profit: rs.reduce((a, r) => a + r.profit, 0),
+      profit: t.profit, confirmedProfit: t.confirmedProfit, estimateProfit: t.estimateProfit,
     };
   }).sort((a, b) => b.profit - a.profit);
   const byOffice = byOfficeOf(rows); // feeds the CSV — unchanged semantics (period+office only)
@@ -152,7 +184,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // D1.3.2 — gate for the filtered CSV export: real filters only, sorting alone
   // does NOT count (owner decision #3); AP counts only for canP (#4).
   const exportFiltersActive = isFilteredExportActive({ statusCount: statusFilter.length, partner: partnerFilter, arOnly, apOnly, canP });
-  const Tv = visible.reduce((a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, commission: a.commission + r.commission, profit: a.profit + r.profit, ar: a.ar + r.ar, ap: a.ap + r.ap }), { revenue: 0, cost: 0, commission: 0, profit: 0, ar: 0, ap: 0 });
+  const Tv = { ...totalsByState(visible), ...plain(visible) };
   const byOfficeV = byOfficeOf(visible);
   const byMonth = groupByMonth(visible, canP);
   const byPartner = groupByPartner(visible, canP);
@@ -196,14 +228,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     start: String(r.start_date ?? ""),
     status: RESERVATION_LABEL[r.status as ReservationStatus] ?? String(r.status),
     revenue: r.revenue,
+    revenueBasis: revenueBasisLabel(r.revenueState),
     ar: r.ar,
     ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, ap: r.ap } : {}),
   });
   const exportRows: ExportRow[] = rows.map(toExportRow);
   const exportTotals = {
-    revenue: T.revenue,
+    confirmedRevenue: T.confirmedRevenue,
+    estimateRevenue: T.estimateRevenue,
+    unavailableCount: T.unavailableCount,
     ar: T.ar,
-    ...(canP ? { cost: T.cost, opIncome: T.commission, profit: T.profit, ap: T.ap } : {}),
+    ...(canP ? { cost: T.cost, opIncome: T.commission, confirmedProfit: T.confirmedProfit, estimateProfit: T.estimateProfit, ap: T.ap } : {}),
   };
   const reportCsv = serializeReportCsv(exportRows, exportTotals, canP);
   // D1.3.2 — "Export filtered rows" payload: built ONLY when real filters are
@@ -212,9 +247,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // screen Tv ("Total (filtered)"). Nothing is recalculated.
   const filteredReportCsv = exportFiltersActive
     ? serializeReportCsv(visible.map(toExportRow), {
-        revenue: Tv.revenue,
+        confirmedRevenue: Tv.confirmedRevenue,
+        estimateRevenue: Tv.estimateRevenue,
+        unavailableCount: Tv.unavailableCount,
         ar: Tv.ar,
-        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, profit: Tv.profit, ap: Tv.ap } : {}),
+        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, confirmedProfit: Tv.confirmedProfit, estimateProfit: Tv.estimateProfit, ap: Tv.ap } : {}),
       }, canP)
     : null;
   // D1.3.3 — by-month / by-partner CSV: serialize the SAME GroupSummary objects
@@ -225,7 +262,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // By-office CSV: only for canP roles and only when the on-screen table is shown.
   const byOfficeCsv = canP && byOffice.length > 1
     ? serializeByOfficeCsv(byOffice.map((o) => ({
-        office: o.office, count: o.count, revenue: o.revenue, cost: o.cost, profit: o.profit,
+        office: o.office, count: o.count,
+        confirmedRevenue: o.confirmedRevenue, estimateRevenue: o.estimateRevenue, unavailableCount: o.unavailableCount,
+        cost: o.cost, confirmedProfit: o.confirmedProfit, estimateProfit: o.estimateProfit,
       })))
     : null;
   const officeCodeForFile = office ? officeCode[office] : undefined;
@@ -239,7 +278,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           className="no-print"
           breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Reports" }]}
           title="Reports — P&L / AR / AP"
-          description="By tour start date. Revenue from invoice if issued, else quotation. Costs in USD at each booking's FX."
+          description="By tour start date. Revenue from invoice if issued, else quotation. Confirmed revenue and legacy estimates are subtotalled separately; a reservation whose agreed tier cannot be resolved shows no figure and enters no total. Costs in USD at each booking's FX."
           actions={
             <>
             <ReportExportButton
@@ -332,13 +371,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <p className="mb-3 text-xs text-slate-500">Each operating office&apos;s share{filtersActive ? " (filtered rows)" : ""}. Use the Entity filter to combine a parent with its sub-offices, or isolate either.</p>
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
-                <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th><th className="text-right" scope="col">Revenue</th><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Profit</th></tr></thead>
+                <th className="py-1" scope="col">Office</th><th className="text-right" scope="col">Reservations</th>
+                <th className="text-right" scope="col">Confirmed</th><th className="text-right" scope="col">Estimate</th>
+                <th className="text-right" scope="col">Revenue<span className="ml-1 font-normal normal-case text-slate-400">incl. est.</span></th>
+                <th className="text-right" scope="col">Unavailable</th>
+                <th className="text-right" scope="col">Cost</th>
+                <th className="text-right" scope="col">Profit<span className="ml-1 font-normal normal-case text-slate-400">incl. est.</span></th></tr></thead>
               <tbody>
                 {byOfficeV.map((o) => (
                   <tr key={o.oid} className="border-t border-slate-100 text-slate-800">
                     <td className="py-1.5 font-semibold text-slate-700">{o.office}</td>
                     <td className="text-right tabular-nums">{o.count}</td>
+                    <td className="text-right tabular-nums">{usd(o.confirmedRevenue)}</td>
+                    <td className="text-right tabular-nums text-amber-700">{o.estimateRevenue !== 0 ? usd(o.estimateRevenue) : "—"}</td>
                     <td className="text-right tabular-nums">{usd(o.revenue)}</td>
+                    <td className="text-right tabular-nums text-slate-500">{o.unavailableCount > 0 ? o.unavailableCount : "—"}</td>
                     <td className="text-right tabular-nums">{usd(o.cost)}</td>
                     <td className={`text-right font-semibold tabular-nums ${o.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(o.profit)}</td>
                   </tr>
@@ -358,15 +405,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 <th className="py-1" scope="col">{sec.keyHead}</th><th className="text-right" scope="col">Reservations</th>
-                <th className="text-right" scope="col">Revenue</th>
-                {canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit</th></>}
+                <th className="text-right" scope="col">Confirmed</th><th className="text-right" scope="col">Estimate</th>
+                <th className="text-right" scope="col">Revenue<span className="ml-1 font-normal normal-case text-slate-400">incl. est.</span></th>
+                <th className="text-right" scope="col">Unavailable</th>
+                {canP && <><th className="text-right" scope="col">Cost</th><th className="text-right" scope="col">Op.income</th><th className="text-right" scope="col">Profit<span className="ml-1 font-normal normal-case text-slate-400">incl. est.</span></th></>}
                 <th className="text-right" scope="col">AR</th>{canP && <th className="text-right" scope="col">AP</th>}</tr></thead>
               <tbody>
                 {sec.groups.map((g) => (
                   <tr key={g.key} className="border-t border-slate-100 text-slate-800">
                     <td className="py-1.5 font-semibold text-slate-700">{g.key}</td>
                     <td className="text-right tabular-nums">{g.count}</td>
+                    <td className="text-right tabular-nums">{usd(g.confirmedRevenue)}</td>
+                    <td className="text-right tabular-nums text-amber-700">{g.estimateRevenue !== 0 ? usd(g.estimateRevenue) : "—"}</td>
                     <td className="text-right tabular-nums">{usd(g.revenue)}</td>
+                    <td className="text-right tabular-nums text-slate-500">{g.unavailableCount > 0 ? g.unavailableCount : "—"}</td>
                     {canP && <>
                       <td className="text-right tabular-nums">{usd(g.cost ?? 0)}</td>
                       <td className="text-right tabular-nums text-emerald-700">{(g.opIncome ?? 0) > 0 ? usd(g.opIncome ?? 0) : "—"}</td>
@@ -383,12 +435,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-[#1b2c46] print:text-base">Management report</h2>
-          <p className="mb-3 text-xs text-slate-500">Period {from} → {to} · {filtersActive ? `${visible.length} of ${rows.length} reservations (filtered)` : `${rows.length} reservations`}</p>
+          <p className="mb-1 text-xs text-slate-500">Period {from} → {to} · {filtersActive ? `${visible.length} of ${rows.length} reservations (filtered)` : `${rows.length} reservations`}</p>
+          {/* REVTIER02 — a reservation whose agreed tier cannot be resolved is COUNTED here. It used
+              to be reported as a booking worth zero, which is the one thing it certainly is not. */}
+          {Tv.unavailableCount > 0 && (
+            <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">{unavailableNotice(Tv.unavailableCount)}</p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-600">
                 {th("code", "Code", false, "py-2")}{th("office", "Office")}{th("partner", "Partner")}{th("start", "Start")}{th("end", "End")}{th("status", "Status")}
-                {th("revenue", "Revenue", true)}{canP && <>{th("cost", "Cost", true)}{th("opincome", "Op.income", true)}{th("profit", "Profit", true)}</>}
+                {th("revenue", "Revenue", true)}<th className="text-right" scope="col">Basis</th>{canP && <>{th("cost", "Cost", true)}{th("opincome", "Op.income", true)}{th("profit", "Profit", true)}</>}
                 {th("ar", "AR", true)}{canP && th("ap", "AP", true)}</tr></thead>
               <tbody>
                 {visible.map((r) => (
@@ -399,22 +456,42 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-xs">{r.start_date}</td>
                     <td className="text-xs">{r.end_date ?? "—"}</td>
                     <td className="text-xs">{RESERVATION_LABEL[r.status as ReservationStatus]}</td>
-                    <td className="text-right tabular-nums">{usd(r.revenue)}</td>
+                    <td className="text-right tabular-nums">{r.revenue === null ? <span className="text-slate-400">{REVENUE_CELL_UNAVAILABLE}</span> : usd(r.revenue)}</td>
+                    <td className={`text-right text-[11px] ${r.revenueState === "legacy_estimate" ? "font-semibold text-amber-700" : "text-slate-500"}`}>{revenueBasisLabel(r.revenueState)}</td>
                     {canP && <>
                       <td className="text-right tabular-nums">{usd(r.cost)}</td>
                       <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
-                      <td className={`text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(r.profit)}</td>
+                      <td className={`text-right font-semibold tabular-nums ${(r.profit ?? 0) < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{r.profit === null ? <span className="font-normal text-slate-400">{PROFIT_CELL_UNAVAILABLE}</span> : usd(r.profit)}</td>
                     </>}
                     <td className="text-right tabular-nums text-slate-600">{r.ar > 0 ? usd(r.ar) : "—"}</td>
                     {canP && <td className="text-right tabular-nums text-slate-600">{r.ap > 0 ? usd(r.ap) : "—"}</td>}
                   </tr>
                 ))}
-                {visible.length === 0 && <tr><td colSpan={canP ? 12 : 8} className="py-8 text-center text-slate-400">{rows.length === 0 ? "No reservations in this period." : "No reservations match the current filters."}</td></tr>}
+                {visible.length === 0 && <tr><td colSpan={canP ? 13 : 9} className="py-8 text-center text-slate-400">{rows.length === 0 ? "No reservations in this period." : "No reservations match the current filters."}</td></tr>}
               </tbody>
               <tfoot>
+                {/* REVTIER02 — THREE totals, in this order, and the combined one is labelled. A
+                    single "Total" row was how a legacy estimate reached the owner as agreed
+                    revenue. Cost, op.income, AR and AP are facts about a booking whatever its
+                    revenue state, so they sit on the combined line and are not split. */}
                 <tr className="border-t-2 border-slate-300 font-bold text-[#1b2c46]">
-                  <td className="py-2" colSpan={6}>Total{filtersActive ? " (filtered)" : ""}</td>
+                  <td className="py-2" colSpan={6}>Confirmed revenue{filtersActive ? " (filtered)" : ""}</td>
+                  <td className="text-right tabular-nums">{usd(Tv.confirmedRevenue)}</td>
+                  <td className="text-right text-[11px] text-slate-500">{REVENUE_BASIS_CONFIRMED}</td>
+                  {canP && <><td /><td /><td className="text-right tabular-nums">{usd(Tv.confirmedProfit)}</td></>}
+                  <td />{canP && <td />}
+                </tr>
+                <tr className="font-semibold text-amber-800">
+                  <td className="py-1.5" colSpan={6}>Legacy estimate — no tier was recorded at conversion</td>
+                  <td className="text-right tabular-nums">{usd(Tv.estimateRevenue)}</td>
+                  <td className="text-right text-[11px]">{REVENUE_BASIS_ESTIMATE}</td>
+                  {canP && <><td /><td /><td className="text-right tabular-nums">{usd(Tv.estimateProfit)}</td></>}
+                  <td />{canP && <td />}
+                </tr>
+                <tr className="border-t border-slate-300 font-bold text-[#1b2c46]">
+                  <td className="py-2" colSpan={6}>Total including estimates{filtersActive ? " (filtered)" : ""}</td>
                   <td className="text-right tabular-nums">{usd(Tv.revenue)}</td>
+                  <td className="text-right text-[11px] text-slate-500">{REVENUE_BASIS_COMBINED}</td>
                   {canP && <>
                     <td className="text-right tabular-nums">{usd(Tv.cost)}</td>
                     <td className="text-right tabular-nums">{usd(Tv.commission)}</td>
@@ -423,6 +500,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <td className="text-right tabular-nums">{usd(Tv.ar)}</td>
                   {canP && <td className="text-right tabular-nums">{usd(Tv.ap)}</td>}
                 </tr>
+                {Tv.unavailableCount > 0 && (
+                  <tr className="font-semibold text-slate-500">
+                    <td className="py-1.5" colSpan={6}>Revenue unavailable — the selected tier cannot be resolved</td>
+                    <td className="text-right tabular-nums">{Tv.unavailableCount}</td>
+                    <td className="text-right text-[11px]">{REVENUE_BASIS_UNAVAILABLE}</td>
+                    {canP && <><td /><td /><td /></>}
+                    <td />{canP && <td />}
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>
