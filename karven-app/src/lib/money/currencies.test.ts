@@ -27,6 +27,8 @@ import {
 } from "./currencies";
 
 const SIX = ["USD", "EUR", "AZN", "GEL", "TRY", "AMD"];
+/** What the five catalogue pickers offered BEFORE this work, and must still offer today. */
+const FIVE = ["USD", "EUR", "AZN", "GEL", "TRY"];
 
 describe("the three roles are three lists", () => {
   it("sale currencies are USD/EUR only — the invoice engine is single-currency", () => {
@@ -189,27 +191,22 @@ describe("reading what is already stored (display, not admission)", () => {
     expect(officeCurrencyOptions(null)).toEqual(SIX);
   });
 
-  it("currencyOptions is the supplier role under its original name (five screens import it)", () => {
-    expect(currencyOptions("USD")).toEqual(SIX);
-    expect(currencyOptions(null)).toEqual(SIX);
-    expect(currencyOptions("")).toEqual(SIX);
-  });
-
   it("an unknown legacy value stays selectable and is listed first — never silently dropped", () => {
-    expect(currencyOptions("RUB")).toEqual(["RUB", ...SIX]);
-    expect(currencyOptions("rub")).toEqual(["RUB", ...SIX]);
+    expect(currencyOptions("RUB")).toEqual(["RUB", ...FIVE]);
+    expect(currencyOptions("rub")).toEqual(["RUB", ...FIVE]);
+    expect(supplierCurrencyOptions("RUB")).toEqual(["RUB", ...SIX]);
     expect(saleCurrencyOptions("AZN")).toEqual(["AZN", "USD", "EUR"]);
   });
 
   it("a lowercase / mixed-case known code is known — no duplicate option", () => {
-    expect(currencyOptions("eur")).toEqual(SIX);
-    expect(currencyOptions("Usd")).toEqual(SIX);
-    expect(currencyOptions("amd")).toEqual(SIX);
+    expect(currencyOptions("eur")).toEqual(FIVE);
+    expect(currencyOptions("Usd")).toEqual(FIVE);
+    expect(supplierCurrencyOptions("amd")).toEqual(SIX);
   });
 
   it("surrounding whitespace is trimmed before matching (legacy free-text values)", () => {
-    expect(currencyOptions(" usd ")).toEqual(SIX);
-    expect(currencyOptions(" gbp ")).toEqual(["GBP", ...SIX]);
+    expect(currencyOptions(" usd ")).toEqual(FIVE);
+    expect(currencyOptions(" gbp ")).toEqual(["GBP", ...FIVE]);
   });
 
   it("being listed is not being accepted — an unknown option still fails its guard", () => {
@@ -240,5 +237,135 @@ describe("reading what is already stored (display, not admission)", () => {
     const before = [...SUPPLIER_CURRENCIES];
     currencyOptions("RUB"); saleCurrencyOptions("ZZZ"); officeCurrencyOptions("QQQ");
     expect([...SUPPLIER_CURRENCIES]).toEqual(before);
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   MONEYCURR-03 — AMD is in the canonical model and deliberately NOT in the live pickers yet.
+
+   Review found the ordering wrong in the first cut of this PR: `currencyOptions` aliased
+   `supplierCurrencyOptions`, so merging would have offered AMD on five live catalogue screens
+   while every operational total still valued money with `amount / (fx[currency] ?? 1)`. An
+   operator could have filed a real AMD cost that was then counted, at face value, as dollars.
+
+   The model keeps AMD. The pickers do not move until the money is safe — PR C, after the totals
+   stop using `?? 1`, server validation exists, and an unrateable amount becomes a bucket.
+   ────────────────────────────────────────────────────────────────────────────────────────── */
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { LEGACY_PICKER_CURRENCIES } from "./currencies";
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const readSrc = (rel: string): string => readFileSync(resolve(SRC, rel), "utf8").replace(/\r\n/g, "\n");
+
+/** Every screen that imports the legacy compatibility picker today. PR C migrates these. */
+const LEGACY_PICKER_SCREENS = [
+  "app/hotels/HotelsManager.tsx",
+  "app/guides/GuidesClient.tsx",
+  "app/landmarks/LandmarksClient.tsx",
+  "app/restaurants/RestaurantsClient.tsx",
+  "app/extra-services/ExtraServicesClient.tsx",
+];
+
+describe("MONEYCURR-03 — the canonical model supports AMD", () => {
+  it("AMD is in the canonical supplier list", () => {
+    expect([...SUPPLIER_CURRENCIES]).toContain("AMD");
+  });
+
+  it("AMD is in the canonical office list", () => {
+    expect([...OFFICE_CURRENCIES]).toContain("AMD");
+  });
+
+  it("the canonical supplier picker offers AMD", () => {
+    expect(supplierCurrencyOptions(null)).toContain("AMD");
+    expect(supplierCurrencyOptions("USD")).toEqual(SIX);
+  });
+
+  it("AMD passes the supplier and office guards, and is refused as a SALE currency", () => {
+    expect(isSupplierCurrency("AMD")).toBe(true);
+    expect(isOfficeCurrency("AMD")).toBe(true);
+    expect(isSaleCurrency("AMD")).toBe(false);
+  });
+});
+
+describe("MONEYCURR-03 — the LEGACY picker does not offer AMD yet", () => {
+  it("the frozen legacy list is exactly the pre-PR five", () => {
+    expect([...LEGACY_PICKER_CURRENCIES]).toEqual(FIVE);
+    expect([...LEGACY_PICKER_CURRENCIES]).not.toContain("AMD");
+  });
+
+  it("currencyOptions offers exactly those five — AMD is absent for every input", () => {
+    for (const input of ["USD", "eur", " azn ", "", null, undefined, "GEL", "TRY"]) {
+      const opts = currencyOptions(input);
+      expect(opts, JSON.stringify(input)).toEqual(FIVE);
+      expect(opts, `AMD must not reach a live picker: ${JSON.stringify(input)}`).not.toContain("AMD");
+    }
+  });
+
+  it("TRY is still offered by the legacy picker — only AMD is being held back", () => {
+    expect(currencyOptions(null)).toContain("TRY");
+    expect(currencyOptions("USD")).toContain("TRY");
+  });
+
+  it("the legacy picker is no longer the same function as the canonical one", () => {
+    expect(currencyOptions).not.toBe(supplierCurrencyOptions);
+    expect(currencyOptions(null)).not.toEqual(supplierCurrencyOptions(null));
+    expect(supplierCurrencyOptions(null).length - currencyOptions(null).length).toBe(1);
+  });
+
+  it("an unknown STORED value is still preserved and listed first by the legacy picker", () => {
+    expect(currencyOptions("RUB")).toEqual(["RUB", ...FIVE]);
+    expect(currencyOptions(" zzz ")).toEqual(["ZZZ", ...FIVE]);
+    // …and AMD, if some row already holds it, is shown rather than hidden — being displayable
+    // is not being offered.
+    expect(currencyOptions("AMD")).toEqual(["AMD", ...FIVE]);
+    expect(currencyValue("AMD")).toBe("AMD");
+  });
+
+  it("currencyValue is untouched by the deferral", () => {
+    expect(currencyValue(" eur ")).toBe("EUR");
+    expect(currencyValue("")).toBe("USD");
+    expect(currencyValue("zzz")).toBe("ZZZ");
+  });
+
+  it("INVARIANT still holds on the legacy pair: the value is always one of the options", () => {
+    for (const x of [" USD", " eur ", "azn", " gbp ", "RUB", "", null, undefined, "AMD", "try "]) {
+      expect(currencyOptions(x)).toContain(currencyValue(x));
+    }
+  });
+});
+
+describe("MONEYCURR-03 — no live screen has moved to the canonical picker", () => {
+  it("all five catalogue screens still import ONLY the legacy compatibility API", () => {
+    for (const f of LEGACY_PICKER_SCREENS) {
+      const src = readSrc(f);
+      expect(src, `${f} should still use the legacy picker`).toContain("currencyOptions");
+      expect(src, `${f} must not move to the canonical picker before PR C`)
+        .not.toContain("supplierCurrencyOptions");
+    }
+  });
+
+  it("no application file anywhere imports the canonical role pickers yet", () => {
+    for (const f of LEGACY_PICKER_SCREENS) {
+      const src = readSrc(f);
+      for (const canonical of ["supplierCurrencyOptions", "officeCurrencyOptions", "saleCurrencyOptions",
+        "parseSupplierCurrency", "supplierCurrencyRefusal", "LEGACY_PICKER_CURRENCIES"]) {
+        expect(src, `${f} must not import ${canonical} in PR A`).not.toContain(canonical);
+      }
+    }
+  });
+
+  it("the offices screen still keeps its own local list — PR C consolidates it", () => {
+    const offices = readSrc("app/offices/OfficesClient.tsx");
+    expect(offices).not.toContain("officeCurrencyOptions");
+    expect(offices).not.toContain("@/lib/money/currencies");
+  });
+
+  it("the deferral is written down where the next reader will find it", () => {
+    const mod = readSrc("lib/money/currencies.ts");
+    expect(mod).toContain("@deprecated");
+    expect(mod).toContain("LEGACY_PICKER_CURRENCIES");
+    expect(mod).toMatch(/PR C/);
   });
 });

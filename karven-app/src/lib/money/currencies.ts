@@ -136,9 +136,33 @@ export const supplierCurrencyOptions = (current: string | null | undefined): str
 export const officeCurrencyOptions = (current: string | null | undefined): string[] =>
   optionsFor(OFFICE_CURRENCIES, current);
 
-/** The supplier-role picker under its original name, kept because five catalogue screens already
- *  import it. Same behaviour as `supplierCurrencyOptions`; new call sites should say the role. */
-export const currencyOptions = supplierCurrencyOptions;
+/* ── LEGACY compatibility, deliberately frozen ───────────────────────────────────────────────
+   MONEYCURR-03. `currencyOptions` was first written to alias `supplierCurrencyOptions`, which
+   would have put AMD in front of five live catalogue screens the moment this PR merged — while
+   every operational total still values money with `amount / (fx[currency] ?? 1)`.
+   
+   That ordering is backwards. Offering a currency before the totals can carry it invites an
+   operator to file a real AMD cost that would then be counted, at face value, as dollars. The
+   canonical model keeps AMD; the LEGACY PICKER does not move until the money is safe.
+   
+   So this list is pinned to the five codes those screens offered before this PR, and their
+   behaviour is byte-for-byte what it was. PR C migrates the screens to `supplierCurrencyOptions`
+   and deletes this block — but only after the totals stop using `?? 1`, server validation
+   exists, and an unsupported or unrateable amount becomes an untranslated bucket. */
+
+/** @deprecated TEMPORARY. The five codes the catalogue pickers offered before MONEYCURR-02.
+ *  Not the canonical supplier vocabulary — see `SUPPLIER_CURRENCIES`. Removed in PR C. */
+export const LEGACY_PICKER_CURRENCIES = ["USD", "EUR", "AZN", "GEL", "TRY"] as const;
+
+/**
+ * @deprecated TEMPORARY compatibility export for the five catalogue screens that already import
+ * it (hotels ×2, guides, landmarks ×3, restaurants, extra-services). Its option list is FROZEN
+ * at the pre-MONEYCURR-02 five and deliberately does NOT offer AMD.
+ *
+ * New code must use `supplierCurrencyOptions`, which is the canonical supplier vocabulary.
+ */
+export const currencyOptions = (current: string | null | undefined): string[] =>
+  optionsFor(LEGACY_PICKER_CURRENCIES, current);
 
 /** Canonical picker VALUE for a (possibly legacy) stored currency: trim + uppercase, and a BLANK
  *  falls back to USD so a control is never left on a value none of its options carry.
