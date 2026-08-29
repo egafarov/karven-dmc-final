@@ -61,12 +61,30 @@ describe("serviceLinesRevenueUSD — Σ active sale lines at the frozen FX (roun
     expect(serviceLinesRevenueUSD(null, "USD", fx)).toBe(0);
     expect(serviceLinesRevenueUSD(undefined, "USD", fx)).toBe(0);
   });
-  it("unknown sale currency tolerated as-USD (same tolerance as pl.ts costLineUSD)", () => {
-    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "GBP", fx)).toBe(100);
+  // MONEYCURR-04 — BOTH PINS INVERTED, and the originals are quoted here rather than deleted.
+  // They read:
+  //
+  //   it("unknown sale currency tolerated as-USD (same tolerance as pl.ts costLineUSD)", …
+  //     expect(serviceLinesRevenueUSD([…], "GBP", fx)).toBe(100);
+  //   it("a zero/negative/NaN configured rate never divides … — falls back as-USD", …
+  //     expect(serviceLinesRevenueUSD([…], "EUR", { USD: 1, EUR: 0 })).toBe(100);
+  //
+  // This file held the TENTH `?? 1` — spelled `rate = … : 1` rather than `?? 1`, which is why the
+  // PR A inventory of nine missed it. Half of the second pin was right and is kept: a rate of 0 or
+  // NaN must never divide, because Infinity revenue is worse than any wrong number. What was wrong
+  // was the answer it fell back to. 100 GBP is not $100, and a sale whose currency has no rate has
+  // no dollar value — it has no value we are entitled to state. REVTIER02 already taught every
+  // consumer of this function to read `null` as "no figure, and no profit built on one", so the
+  // refusal travels the whole way to the screen and the CSV without a new vocabulary.
+  it("an unrateable sale currency yields NO revenue — not its face value in dollars", () => {
+    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "GBP", fx)).toBeNull();
   });
-  it("a zero/negative/NaN configured rate never divides (no Infinity revenue) — falls back as-USD", () => {
-    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "EUR", { USD: 1, EUR: 0 })).toBe(100);
-    expect(serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "EUR", { USD: 1, EUR: Number.NaN })).toBe(100);
+  it("a zero/negative/NaN rate still never divides — and no longer falls back to face value", () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const v = serviceLinesRevenueUSD([{ sell_qty: 1, sell_unit_price: 100, status: "active" }], "EUR", { USD: 1, EUR: bad });
+      expect(v, String(bad)).toBeNull();
+      expect(Number.isFinite(v as number), String(bad)).toBe(false); // never Infinity, as before
+    }
   });
   it("round-then-sum: each line rounded to cents before summing (ALPHA-003 basis)", () => {
     // 3 lines of 10 EUR at 0.87 → each 11.49 (11.4942… rounded), sum 34.47 (not 34.48)

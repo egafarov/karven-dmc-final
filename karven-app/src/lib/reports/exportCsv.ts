@@ -37,6 +37,21 @@
 // UTF-8 BOM prefix so Excel auto-detects the encoding (AZ/KA/TR characters).
 // Formula-injection defence: text cells starting with = + - @ get a leading '.
 
+// MONEYCURR-04 — ADDITIVE CONTRACT, and additive on purpose. Two columns are APPENDED to the end
+// of every export that shows finance columns: "Untranslated rows" and "Untranslated amounts".
+// Appending rather than inserting means a consumer reading BY POSITION keeps working for every
+// column it already knew, and a consumer reading BY NAME is unaffected. No existing header is
+// renamed, moved or removed by this slice.
+//
+// WHY THE AMOUNTS ARE ONE TEXT CELL AND NOT ONE COLUMN PER CURRENCY. The set of currencies is not
+// known when the header is written, and a header that changes shape with the data is a header no
+// consumer can parse. "ZZZ 30.00, TRY 120.00" is stable, and the count beside it is the machine-
+// readable half. A cell is EMPTY when nothing was left out — never "0", never "—", because those
+// read as figures rather than as the absence of one.
+//
+// FINANCE GATING IS PRESERVED, NOT WIDENED. These buckets are built from cost lines, supplier
+// payments, commissions and optionals — figures a non-finance role never receives — so the two
+// columns are ABSENT (not blank) whenever canP is false, exactly like Cost / Op.income / Profit.
 import { REVENUE_BASIS_COMBINED, REVENUE_BASIS_CONFIRMED, REVENUE_BASIS_ESTIMATE, REVENUE_BASIS_UNAVAILABLE } from "./revenueState";
 
 export type ExportRow = {
@@ -55,12 +70,18 @@ export type ExportRow = {
   opIncome?: number;
   profit?: number | null;
   ap?: number;
+  /** MONEYCURR-04, finance-gated: how many amounts this row could not convert, and what they are
+   *  at face value. `0` / "" mean nothing was left out. */
+  untranslatedRows?: number;
+  untranslatedAmounts?: string;
 };
 
 /** Totals are handed in ALREADY SPLIT — this module adds the two components for the combined row
  *  and does nothing else with money. There is no `revenue` field on purpose: a single total is
  *  what allowed an estimate to be exported as agreed revenue. */
 export type ExportTotals = {
+  untranslatedRows?: number;
+  untranslatedAmounts?: string;
   confirmedRevenue: number;
   estimateRevenue: number;
   unavailableCount: number;
@@ -73,6 +94,8 @@ export type ExportTotals = {
 };
 
 export type ByOfficeExportRow = {
+  untranslatedRows?: number;
+  untranslatedAmounts?: string;
   office: string;
   count: number;
   confirmedRevenue: number;
@@ -116,6 +139,11 @@ const line = (fields: (string | number)[]): string => fields.map(csvField).join(
 
 const HEAD_BASE_LEFT = ["Code", "Office", "Partner", "Start", "Status", "Revenue (USD)", "Revenue basis"] as const;
 const HEAD_FINANCE = ["Cost (USD)", "Op.income (USD)", "Profit (USD)"] as const;
+/** MONEYCURR-04 — appended LAST on every finance-gated export. */
+const HEAD_UNTRANSLATED = ["Untranslated rows", "Untranslated amounts"] as const;
+/** An empty pair of cells: nothing was left out. Never a zero and never a dash. */
+const gapCells = (g: { untranslatedRows?: number; untranslatedAmounts?: string }): (string | number)[] =>
+  (g.untranslatedRows ?? 0) > 0 ? [g.untranslatedRows as number, g.untranslatedAmounts ?? ""] : ["", ""];
 /** The summary exports' revenue block — the same four columns everywhere they appear. */
 const HEAD_SPLIT = [
   "Confirmed revenue (USD)", "Estimated revenue (USD)", "Revenue incl. estimates (USD)", "Unavailable rows",
@@ -140,7 +168,7 @@ const unavailableLabel = (n: number): string => `Unavailable (${n} ${n === 1 ? "
  */
 export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP: boolean): string {
   const header = canP
-    ? [...HEAD_BASE_LEFT, ...HEAD_FINANCE, "AR (USD)", "AP (USD)"]
+    ? [...HEAD_BASE_LEFT, ...HEAD_FINANCE, "AR (USD)", "AP (USD)", ...HEAD_UNTRANSLATED]
     : [...HEAD_BASE_LEFT, "AR (USD)"];
 
   const body = rows.map((r) =>
@@ -149,7 +177,7 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
           r.code, r.office, r.partner, r.start, r.status,
           moneyOrBlank(r.revenue), r.revenueBasis,
           money(r.cost ?? 0), money(r.opIncome ?? 0), moneyOrBlank(r.profit),
-          money(r.ar), money(r.ap ?? 0),
+          money(r.ar), money(r.ap ?? 0), ...gapCells(r),
         ])
       : line([r.code, r.office, r.partner, r.start, r.status, moneyOrBlank(r.revenue), r.revenueBasis, money(r.ar)]),
   );
@@ -164,11 +192,11 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
   const cpEp = combine(totals.confirmedProfit ?? 0, totals.estimateProfit ?? 0);
   const totalRows = canP
     ? [
-        line(["Total (confirmed)", "", "", "", "", cr, REVENUE_BASIS_CONFIRMED, "", "", cp, "", ""]),
-        line(["Total (estimated)", "", "", "", "", er, REVENUE_BASIS_ESTIMATE, "", "", ep, "", ""]),
+        line(["Total (confirmed)", "", "", "", "", cr, REVENUE_BASIS_CONFIRMED, "", "", cp, "", "", "", ""]),
+        line(["Total (estimated)", "", "", "", "", er, REVENUE_BASIS_ESTIMATE, "", "", ep, "", "", "", ""]),
         line(["Total (incl. estimates)", "", "", "", "", crEr, REVENUE_BASIS_COMBINED,
-          money(totals.cost ?? 0), money(totals.opIncome ?? 0), cpEp, money(totals.ar), money(totals.ap ?? 0)]),
-        line([unavailableLabel(totals.unavailableCount), "", "", "", "", "", REVENUE_BASIS_UNAVAILABLE, "", "", "", "", ""]),
+          money(totals.cost ?? 0), money(totals.opIncome ?? 0), cpEp, money(totals.ar), money(totals.ap ?? 0), ...gapCells(totals)]),
+        line([unavailableLabel(totals.unavailableCount), "", "", "", "", "", REVENUE_BASIS_UNAVAILABLE, "", "", "", "", "", "", ""]),
       ]
     : [
         line(["Total (confirmed)", "", "", "", "", cr, REVENUE_BASIS_CONFIRMED, ""]),
@@ -187,10 +215,10 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
  */
 export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
   const header = line(["Office", "Reservations", ...HEAD_SPLIT,
-    "Cost (USD)", "Confirmed profit (USD)", "Profit incl. estimates (USD)"]);
+    "Cost (USD)", "Confirmed profit (USD)", "Profit incl. estimates (USD)", ...HEAD_UNTRANSLATED]);
   const body = rows.map((o) => line([
     o.office, o.count, ...splitCells(o),
-    money(o.cost), money(o.confirmedProfit), combine(o.confirmedProfit, o.estimateProfit),
+    money(o.cost), money(o.confirmedProfit), combine(o.confirmedProfit, o.estimateProfit), ...gapCells(o),
   ]));
   return CSV_BOM + [header, ...body].join(CRLF) + CRLF;
 }
@@ -208,6 +236,8 @@ export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
  * REVTIER02: the revenue block is the same four columns as every other summary export.
  */
 export type GroupExportRow = {
+  untranslatedRows?: number;
+  untranslatedAmounts?: string;
   key: string;
   count: number;
   confirmedRevenue: number;
@@ -224,13 +254,13 @@ export type GroupExportRow = {
 
 export function serializeReportGroupCsv(label: "Month" | "Partner", groups: GroupExportRow[], canP: boolean): string {
   const header = canP
-    ? [label, "Reservations", ...HEAD_SPLIT, ...HEAD_FINANCE_GROUP, "AR (USD)", "AP (USD)"]
+    ? [label, "Reservations", ...HEAD_SPLIT, ...HEAD_FINANCE_GROUP, "AR (USD)", "AP (USD)", ...HEAD_UNTRANSLATED]
     : [label, "Reservations", ...HEAD_SPLIT, "AR (USD)"];
   const body = groups.map((g) =>
     canP
       ? line([g.key, g.count, ...splitCells(g), money(g.cost ?? 0), money(g.opIncome ?? 0),
           money(g.confirmedProfit ?? 0), combine(g.confirmedProfit ?? 0, g.estimateProfit ?? 0),
-          money(g.ar), money(g.ap ?? 0)])
+          money(g.ar), money(g.ap ?? 0), ...gapCells(g)])
       : line([g.key, g.count, ...splitCells(g), money(g.ar)]),
   );
   return CSV_BOM + [line([...header]), ...body].join(CRLF) + CRLF;

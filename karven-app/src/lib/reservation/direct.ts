@@ -11,6 +11,8 @@
 // a caller that forgot to select `quotation_id` falls back to the existing
 // quote-revenue path instead of silently switching revenue sources.
 
+import { rateFor } from "../money/usdTotals";
+
 export function isDirectReservation(r: { quotation_id?: unknown } | null | undefined): boolean {
   if (!r) return false;
   return r.quotation_id === null;
@@ -45,15 +47,25 @@ export const lineSellTotal = (l: Pick<ServiceLineMoney, "sell_qty" | "sell_unit_
 
 /** Direct-reservation revenue (USD): Σ of ACTIVE service-line sale totals, each line
  *  converted from the reservation's frozen sale currency at the frozen FX and rounded
- *  to cents before summing. Cancelled lines are excluded. Unknown currency → as-USD
- *  (same tolerance as pl.ts costLineUSD). */
+ *  to cents before summing. Cancelled lines are excluded.
+ *
+ *  MONEYCURR-04 — THE TENTH PATH. The PR A ledger listed nine `?? 1` fallbacks; this file held a
+ *  tenth, spelled differently and therefore missed: `rate = … : 1`, documented as "Unknown
+ *  currency → as-USD (same tolerance as pl.ts costLineUSD)". It was the same defect in different
+ *  words, and it sat on the revenue side of a direct reservation — the one kind of booking that
+ *  reaches the money screens without a quotation behind it.
+ *
+ *  It now returns `null` when the sale currency has no finite positive rate. `null` already means
+ *  "revenue unavailable" to every consumer of this function (REVTIER02 gave them that vocabulary),
+ *  so an unrateable direct reservation shows no revenue figure and builds no profit on one —
+ *  rather than reporting its sale digits as dollars. */
 export function serviceLinesRevenueUSD(
   lines: ServiceLineMoney[] | null | undefined,
   saleCurrency: string,
   fx: Record<string, number>,
-): number {
-  const raw = fx?.[saleCurrency];
-  const rate = Number.isFinite(raw) && (raw as number) > 0 ? (raw as number) : 1; // 0/NaN never divides (no Infinity revenue)
+): number | null {
+  const rate = rateFor(saleCurrency, fx);
+  if (rate === null) return null;
   const sum = (lines ?? [])
     .filter((l) => l.status !== "cancelled")
     .reduce((s, l) => s + round2(lineSellTotal(l) / rate), 0);
