@@ -191,7 +191,14 @@ describe("REVTIER01 §4 — the 31 reservations that never had a tier", () => {
   });
 
   it("it is NOT silent: the screen names it as the largest quoted tier", () => {
-    expect(REVENUE_SOURCE_LEGACY).toBe("largest quoted tier — no tier was chosen at conversion");
+    // REVTIER02 RESTATED, not deleted. The claim this line owns — the legacy figure is NAMED on
+    // the screen as the largest quoted tier with no tier chosen, never presented as the agreed
+    // sale — is unchanged. The sentence now leads with its own state, because the screen prints it
+    // whole instead of introducing it with "from", and "from largest quoted tier" read as a fact
+    // about where an agreed price came from.
+    expect(REVENUE_SOURCE_LEGACY).toBe("Estimate from largest quoted tier — no tier was recorded at conversion");
+    expect(REVENUE_SOURCE_LEGACY).toContain("largest quoted tier");
+    expect(REVENUE_SOURCE_LEGACY).toContain("no tier was recorded at conversion");
     expect(quotedRevenueSource(quotedRevenue(EIGHT_TIERS, null))).toBe(REVENUE_SOURCE_LEGACY);
   });
 

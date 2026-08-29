@@ -147,13 +147,20 @@ export const isRevenueUnavailable = (r: QuotedRevenue): boolean => r.kind === "u
 
 /* ── WHAT THE OPERATOR READS. Authored sentences; no field names, no codes. ────────────────── */
 
-export const REVENUE_SOURCE_SELECTED_TIER = "selected quotation tier";
-export const REVENUE_SOURCE_LEGACY = "largest quoted tier — no tier was chosen at conversion";
+// REVTIER02 — these are now COMPLETE sentences, printed verbatim beside the figure, because the
+// screen used to introduce them with "from …" and a state is not a source: "from largest quoted
+// tier" reads as a fact about where an agreed price came from, when it is in truth an estimate
+// nobody agreed to. Each sentence now names its own state first. The calculation above is
+// untouched — only what the operator is told about its answer changed.
+export const REVENUE_SOURCE_SELECTED_TIER = "Confirmed from selected quotation tier";
+export const REVENUE_SOURCE_LEGACY =
+  "Estimate from largest quoted tier — no tier was recorded at conversion";
 export const REVENUE_SOURCE_TIER_MISSING =
-  "the tier agreed at conversion is no longer in this quotation — revenue cannot be shown";
+  "Revenue unavailable — the tier agreed at conversion is no longer in this quotation";
 export const REVENUE_SOURCE_TIER_AMBIGUOUS =
-  "this quotation offers more than one tier of that size — revenue cannot be shown";
-export const REVENUE_SOURCE_NO_RESULTS = "quotation";
+  "Revenue unavailable — this quotation offers more than one tier of that size";
+export const REVENUE_SOURCE_NO_RESULTS =
+  "Estimate from the quotation — no priced tier was recorded";
 
 /** The one sentence the reservation screen prints beside the revenue figure. */
 export function quotedRevenueSource(r: QuotedRevenue): string {

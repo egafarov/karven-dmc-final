@@ -47,7 +47,11 @@ describe("revenue priority — cancelled → invoice → direct service lines �
     const iInvoice = reportsPage.indexOf(": inv ? costLineUSD(", iCancelled);
     const iDirect = reportsPage.indexOf("isDirectReservation(r)", iCancelled);
     // REVTIER01 RESTATED, same reason as the detail pin above: order unchanged, helper renamed.
-    const iQuoted = reportsPage.indexOf(": quotedRevenueUsd(quotedRevenue(r.snapshot,", iCancelled);
+    // REVTIER02 RESTATED AGAIN, and again only the tail of the same expression moved: the quote
+    // path is still the final fallback and still last, but it now answers with NO NUMBER when the
+    // agreed tier cannot be resolved, instead of the zero that used to enter every total. The
+    // claim this line owns — ORDER — is intact.
+    const iQuoted = reportsPage.indexOf(": isRevenueUnavailable(quoted) ? null : quotedRevenueUsd(quoted);", iCancelled);
     expect(iCancelled).toBeGreaterThan(-1);
     expect(iInvoice).toBeGreaterThan(iCancelled);
     expect(iDirect).toBeGreaterThan(iInvoice);

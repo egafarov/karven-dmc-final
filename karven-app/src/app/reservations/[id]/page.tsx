@@ -6,6 +6,9 @@ import { costLineUSD } from "@/lib/reservation/pl";
 import {
   quotedRevenue, quotedRevenueUsd, quotedRevenueSource, isRevenueUnavailable,
 } from "@/lib/reservation/quotedRevenue";
+// REVTIER02 — the same three states the report uses, so one booking cannot be "confirmed" on one
+// screen and an estimate on the other.
+import { quotedRevenueState } from "@/lib/reports/revenueState";
 import { canEditMoney } from "@/lib/reservation/phase";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { blackoutsForRange, type Blackout } from "@/lib/blackout";
@@ -236,7 +239,14 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // Only the QUOTED branch can be unknown: an invoice, service lines and a cancellation are all
   // facts. When it is, the screen shows no figure at all and no profit built on one.
   const revenueUnavailable = !cancelled && !inv && !direct && isRevenueUnavailable(quoted);
-  const revenueSource = cancelled ? "cancelled — retained charges only" : inv ? `invoice ${inv.number}` : direct ? "service lines" : quotedRevenueSource(quoted);
+  // REVTIER02 — a legacy estimate is not a confirmed sale, so the profit built on it must not be
+  // presented as one either. Only the QUOTED branch can be an estimate.
+  const revenueEstimated = !cancelled && !inv && !direct && quotedRevenueState(quoted) === "legacy_estimate";
+  // REVTIER02 — the quoted sentences now name their own state ("Confirmed from…", "Estimate from…",
+  // "Revenue unavailable —…"), so the screen prints them WHOLE. The other three branches keep the
+  // wording they had, composed here rather than in the card, so one prop carries one finished
+  // sentence and the card never has to know which branch it came from.
+  const revenueSource = cancelled ? "from cancelled — retained charges only" : inv ? `from invoice ${inv.number}` : direct ? "from service lines" : quotedRevenueSource(quoted);
 
   // ---- P0-2 operational summary header (server-computed payload) ----------
   // Operational + AR-side data only. NO profit / supplier-cost-total / margin /
@@ -433,6 +443,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       revenueUSD={showProfit ? revenueUSD : 0}
         revenueSource={revenueSource}
         revenueUnavailable={revenueUnavailable}
+        revenueEstimated={revenueEstimated}
       moneyEditable={moneyEditable}
       amf={["admin", "master", "finance"].includes((prof?.role as string) ?? "regular")}
       holds={holds ?? []}
