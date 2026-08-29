@@ -494,7 +494,15 @@ describe("ROLE-PIN-01 §6 — pages that MUST STAY VISIBLE when the hiding work 
     const page = code("app", "settings", "page.tsx");
     expect(page, "[source] two different edit rights, not one").toContain('const canEdit = ["admin", "master"].includes(');
     expect(page, "[source] Supervisor owns the blackout calendar").toContain('const canEditBlackout = ["admin", "master", "supervisor"].includes(');
-    expect(client, "[source] a read-only role is told so, in words").toContain("Read-only");
+    // SET-02 RESTATED, not deleted. The claim this line owns — a role that may not edit is TOLD
+    // so, in words — is unchanged and is now proved where the words actually live. They left the
+    // screen because the old page-wide "Read-only" was shown to a Supervisor too, who may in
+    // fact write the blackout calendar further down the same page, with no Save button to
+    // hesitate over. The sentence a Supervisor gets now says exactly that instead.
+    expect(code("lib", "settings", "permissionNotice.ts"), "[source] a read-only role is told so, in words")
+      .toContain("Read-only — ");
+    expect(client, "[source] …and the screen prints whichever sentence is true for this role")
+      .toContain("{permissionNotice && <div");
     expect(client, "[source] …and the content is still rendered behind a disabled fieldset").toContain("<fieldset disabled={!canEdit}");
     for (const useful of ["BrandsManager", "NumberingManager", "BlackoutManager", "FxDefaultsManager"])
       expect(client, `[source] ${useful} is real information a non-editor needs`).toContain(useful);

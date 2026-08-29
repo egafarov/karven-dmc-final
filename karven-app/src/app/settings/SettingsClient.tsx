@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { saveSettings } from "./actions";
 import ScreenMessageBox from "@/components/ui/ScreenMessageBox";
 import { SETTINGS_WRITE_SUBJECTS, settingsUnconfirmedMessage, settingsWriteScreenMessage } from "@/lib/settings/writeOutcome";
+// SET-02 — the banner sentence is chosen by what this operator may actually change ON THIS PAGE.
+import { settingsPermissionNotice } from "@/lib/settings/permissionNotice";
 import { type ScreenMessage } from "@/lib/ui/saveOutcome";
 
 // SET-WRITE-01 — the action ANSWERS what it decided; the catch is only for the answer that
@@ -45,6 +47,9 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<ScreenMessage | null>(null);
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
+  // SET-02 — ONE sentence, and it is chosen, not composed here: the notice module owns the words
+  // and this screen owns neither the role matrix nor the copy.
+  const permissionNotice = settingsPermissionNotice({ canEdit, canEditBlackout });
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -62,7 +67,7 @@ export default function SettingsClient({ settings, canEdit, brands, blackouts, c
         />
 
         <ScreenMessageBox message={msg} />
-        {!canEdit && <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">Read-only — only Admin/Master can edit company settings.</div>}
+        {permissionNotice && <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">{permissionNotice}</div>}
 
         <fieldset disabled={!canEdit} className="space-y-4">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
