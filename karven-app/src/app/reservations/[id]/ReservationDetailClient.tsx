@@ -291,7 +291,14 @@ type OfficeOpt = { id: string; code: string; name: string };
 const CATS = ["hotel", "transport", "restaurant", "guide", "entrance", "penalty", "other"];
 const STATUSES = ["pending", "confirmed", "cancelled"];
 
-export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string; moneyEditable?: boolean; holds?: Hold[];
+export default function ReservationDetailClient(props: { reservation: Reservation; header?: HeaderData; truth?: TruthData; tierOptions?: TierOption[]; costs: Cost[]; supplierPayments: SupPay[]; supplierNames: Record<string, string>; travelers: Trav[]; commissions: Comm[]; days: Day[]; fx: FxTable; revenueUSD: number; revenueSource: string;
+  /** REVTIER01 — true when the tier agreed at conversion cannot be resolved in the quotation.
+   *  The card then prints no revenue figure and no profit, because both would be invented. */
+  revenueUnavailable?: boolean;
+  /** REVTIER02 — true when the figure IS shown but is the historical largest-tier estimate,
+   *  because no tier was recorded at conversion. The profit built on it is labelled as such. */
+  revenueEstimated?: boolean;
+  moneyEditable?: boolean; holds?: Hold[];
   /** DFB-DIRECT-02 — does the frozen booking snapshot name a hotel the seeder could draft?
    *  Computed once on the server (the snapshot never reaches this component). REQUIRED, not
    *  optional: an optional flag would default to one answer for every screen that forgot to
@@ -1908,11 +1915,19 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Reservation P&amp;L (USD)</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Revenue" value={usd(pl.revenue)} hint={`from ${props.revenueSource}`} />
+            {/* REVTIER01 — "not shown" reads as a state, the way "Profit not calculated" already
+                does two lines down. A dash would read as zero, and zero is a claim. */}
+            {props.revenueUnavailable
+              ? <Stat label="Revenue" value="Revenue not shown" hint={props.revenueSource} />
+              : <Stat label="Revenue" value={usd(pl.revenue)} hint={props.revenueSource} hintColor={props.revenueEstimated ? "text-amber-700" : undefined} />}
             <Stat label="Supplier cost" value={usd(pl.cost)} hint={`${activeLines.length} lines`} />
             <Stat label="Commission" value={usd(pl.commission)} hintColor="text-emerald-700" />
-            {activeLines.length === 0
+            {props.revenueUnavailable
+              ? <Stat label="Profit" value="Profit not calculated" hint="revenue is not known for this reservation" />
+              : activeLines.length === 0
               ? <Stat label="Profit" value="Profit not calculated" hint="no supplier costs entered yet" />
+              : props.revenueEstimated
+              ? <Stat label="Provisional profit" value={usd(pl.profit)} hint="based on an estimated revenue — no tier was recorded at conversion" hintColor={pl.profit < 0 ? "text-red-600" : "text-amber-700"} />
               : <Stat label="Provisional profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />}
           </div>
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
