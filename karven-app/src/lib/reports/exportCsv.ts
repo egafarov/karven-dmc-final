@@ -14,10 +14,24 @@
 //     slice removes;
 //   · summary exports carry Confirmed / Estimated / Incl. estimates columns plus a count of the
 //     rows that could not be resolved, so no consumer can re-merge what the screen separated.
-// COMPATIBILITY: the column sets changed, so a spreadsheet or macro that reads these files BY
-// COLUMN POSITION must be re-pointed; one that reads by header name keeps working for every
-// column it already knew, because no existing column was renamed — only added, plus the Total row
-// which is now three labelled rows and a count.
+// COMPATIBILITY — REVTIER03 corrects this note, which previously claimed that every header-name
+// consumer keeps working. That is true of ONE export and false of three, so it is now stated per
+// export. The claim is pinned by a structural test (revenueSourceReportingRevTier02 §20).
+//
+//   ADDITIVE CONTRACT — the main management report, `serializeReportCsv`, in both the all-rows and
+//   the filtered payload. Every header it had is still present, in the same order; "Revenue basis"
+//   was inserted after "Revenue (USD)". A consumer that reads BY HEADER NAME keeps working. One
+//   that reads BY COLUMN POSITION must be re-pointed from that column onwards. Separately, its
+//   single "Total" ROW is now three labelled total rows plus a count line, so a consumer that
+//   found the total by the literal label "Total" must be updated too.
+//
+//   REPLACEMENT CONTRACT — the three summary exports: by office (`serializeByOfficeCsv`), by month
+//   and by partner (`serializeReportGroupCsv`). "Revenue (USD)" and "Profit (USD)" are GONE from
+//   these files. They are replaced by "Confirmed revenue (USD)", "Estimated revenue (USD)",
+//   "Revenue incl. estimates (USD)", "Unavailable rows", and — where finance columns are shown —
+//   "Confirmed profit (USD)" and "Profit incl. estimates (USD)". A consumer of any of these three
+//   must be updated WHETHER IT READS BY POSITION OR BY HEADER NAME: the names it looked for are no
+//   longer in the file, and a lookup that silently returns nothing is worse than one that breaks.
 //
 // Format: RFC 4180 — comma delimiter, CRLF line endings, double-quote escaping.
 // UTF-8 BOM prefix so Excel auto-detects the encoding (AZ/KA/TR characters).
@@ -83,6 +97,17 @@ export function csvField(value: string | number): string {
 
 /** Money cells: same rounding the screen uses (Math.round), plain integer, no separators. */
 const money = (x: number): number => Math.round(x);
+
+/** REVTIER03 — THE canonical way a combined figure is produced, and the only one allowed here.
+ *
+ *  THE DEFECT IT CLOSES. The main report's combined total was built as `money(a) + money(b)` —
+ *  two cells that had ALREADY been rounded, added together. The screen and the summary exports
+ *  round the SUM. For ordinary half-dollar values the two disagree: 100.50 confirmed plus 100.50
+ *  estimated is 201 everywhere except that one cell, which said 202. An owner reconciling the main
+ *  export against the by-month export would have found a dollar that exists in neither booking.
+ *
+ *  So: combine the unrounded components, then round ONCE. Never add formatted cells. */
+const combine = (a: number, b: number): number => money(a + b);
 /** A money cell that may have no money at all. EMPTY, never 0 — see the header note. */
 const moneyOrBlank = (x: number | null | undefined): string | number =>
   typeof x === "number" ? Math.round(x) : "";
@@ -99,7 +124,7 @@ const HEAD_SPLIT = [
 /** How a summary row's revenue block is written: confirmed, estimate, their sum, and the count of
  *  rows that contributed to neither. */
 const splitCells = (t: { confirmedRevenue: number; estimateRevenue: number; unavailableCount: number }): number[] =>
-  [money(t.confirmedRevenue), money(t.estimateRevenue), money(t.confirmedRevenue + t.estimateRevenue), t.unavailableCount];
+  [money(t.confirmedRevenue), money(t.estimateRevenue), combine(t.confirmedRevenue, t.estimateRevenue), t.unavailableCount];
 
 /** The label the count row carries. The count is in the words because the main export has no
  *  count column; a consumer can equally count the rows whose basis is "Unavailable". */
@@ -133,18 +158,22 @@ export function serializeReportCsv(rows: ExportRow[], totals: ExportTotals, canP
   const er = money(totals.estimateRevenue);
   const cp = money(totals.confirmedProfit ?? 0);
   const ep = money(totals.estimateProfit ?? 0);
+  // REVTIER03 — the combined cells are NOT cr + er and NOT cp + ep. Adding two already-rounded
+  // cells is what made this export disagree with the screen and with every summary export.
+  const crEr = combine(totals.confirmedRevenue, totals.estimateRevenue);
+  const cpEp = combine(totals.confirmedProfit ?? 0, totals.estimateProfit ?? 0);
   const totalRows = canP
     ? [
         line(["Total (confirmed)", "", "", "", "", cr, REVENUE_BASIS_CONFIRMED, "", "", cp, "", ""]),
         line(["Total (estimated)", "", "", "", "", er, REVENUE_BASIS_ESTIMATE, "", "", ep, "", ""]),
-        line(["Total (incl. estimates)", "", "", "", "", cr + er, REVENUE_BASIS_COMBINED,
-          money(totals.cost ?? 0), money(totals.opIncome ?? 0), cp + ep, money(totals.ar), money(totals.ap ?? 0)]),
+        line(["Total (incl. estimates)", "", "", "", "", crEr, REVENUE_BASIS_COMBINED,
+          money(totals.cost ?? 0), money(totals.opIncome ?? 0), cpEp, money(totals.ar), money(totals.ap ?? 0)]),
         line([unavailableLabel(totals.unavailableCount), "", "", "", "", "", REVENUE_BASIS_UNAVAILABLE, "", "", "", "", ""]),
       ]
     : [
         line(["Total (confirmed)", "", "", "", "", cr, REVENUE_BASIS_CONFIRMED, ""]),
         line(["Total (estimated)", "", "", "", "", er, REVENUE_BASIS_ESTIMATE, ""]),
-        line(["Total (incl. estimates)", "", "", "", "", cr + er, REVENUE_BASIS_COMBINED, money(totals.ar)]),
+        line(["Total (incl. estimates)", "", "", "", "", crEr, REVENUE_BASIS_COMBINED, money(totals.ar)]),
         line([unavailableLabel(totals.unavailableCount), "", "", "", "", "", REVENUE_BASIS_UNAVAILABLE, ""]),
       ];
 
@@ -161,7 +190,7 @@ export function serializeByOfficeCsv(rows: ByOfficeExportRow[]): string {
     "Cost (USD)", "Confirmed profit (USD)", "Profit incl. estimates (USD)"]);
   const body = rows.map((o) => line([
     o.office, o.count, ...splitCells(o),
-    money(o.cost), money(o.confirmedProfit), money(o.confirmedProfit + o.estimateProfit),
+    money(o.cost), money(o.confirmedProfit), combine(o.confirmedProfit, o.estimateProfit),
   ]));
   return CSV_BOM + [header, ...body].join(CRLF) + CRLF;
 }
@@ -200,7 +229,7 @@ export function serializeReportGroupCsv(label: "Month" | "Partner", groups: Grou
   const body = groups.map((g) =>
     canP
       ? line([g.key, g.count, ...splitCells(g), money(g.cost ?? 0), money(g.opIncome ?? 0),
-          money(g.confirmedProfit ?? 0), money((g.confirmedProfit ?? 0) + (g.estimateProfit ?? 0)),
+          money(g.confirmedProfit ?? 0), combine(g.confirmedProfit ?? 0, g.estimateProfit ?? 0),
           money(g.ar), money(g.ap ?? 0)])
       : line([g.key, g.count, ...splitCells(g), money(g.ar)]),
   );

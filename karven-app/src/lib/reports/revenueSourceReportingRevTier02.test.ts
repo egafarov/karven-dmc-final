@@ -454,3 +454,151 @@ describe("REVTIER02 §18 — REGRESSION: the old report behaviour is now impossi
     expect(p, "it asks the canonical predicate first").toContain("isRevenueUnavailable(quoted) ? null : quotedRevenueUsd(quoted)");
   });
 });
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   19 · REVTIER03 — ONE COMBINATION RULE, AND EVERY SURFACE OBEYS IT
+   ────────────────────────────────────────────────────────────────────────── */
+
+describe("REVTIER03 §19 — the combined figure is the rounded SUM, never a sum of rounded cells", () => {
+  // The Revisor's example, and the smallest case that tells the two rules apart. Rounding each
+  // half-dollar first gives 101 + 101 = 202; rounding the sum gives 201. Every surface must say 201.
+  const HALF = { confirmed: 100.5, estimate: 100.5 };
+  const rows = [
+    rr({ revenueState: "confirmed", partner_name: "P", start_date: "2026-01-05", revenue: HALF.confirmed, profit: 100.5 }),
+    rr({ revenueState: "legacy_estimate", partner_name: "P", start_date: "2026-01-06", revenue: HALF.estimate, profit: 100.5 }),
+  ];
+  const screen = totalsByState(rows);
+  const combinedCell = (csv: string, line: number, col: number) =>
+    csv.replace(CSV_BOM, "").split("\r\n")[line].split(",")[col];
+
+  it("the screen combines before rounding — 201, not 202", () => {
+    expect(screen.confirmedRevenue).toBe(100.5);
+    expect(screen.estimateRevenue).toBe(100.5);
+    expect(screen.revenue).toBe(201);
+    expect(Math.round(screen.revenue)).toBe(201);
+    expect(Math.round(screen.confirmedRevenue) + Math.round(screen.estimateRevenue), "the rule NOT used").toBe(202);
+    expect(screen.profit).toBe(201);
+  });
+
+  it("the main report CSV agrees — this is the cell the Revisor found at 202", () => {
+    const csv = serializeReportCsv(
+      [exRow({ revenue: 100.5, profit: 100.5 }), exRow({ revenue: 100.5, profit: 100.5, revenueBasis: REVENUE_BASIS_ESTIMATE })],
+      { confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, ar: 0, cost: 0, opIncome: 0, confirmedProfit: 100.5, estimateProfit: 100.5, ap: 0 },
+      true,
+    );
+    const lines = csv.replace(CSV_BOM, "").split("\r\n");
+    expect(lines[3]).toBe("Total (confirmed),,,,,101,Confirmed,,,101,,");
+    expect(lines[4]).toBe("Total (estimated),,,,,101,Estimate,,,101,,");
+    expect(lines[5], "revenue AND profit combine before rounding").toBe("Total (incl. estimates),,,,,201,Includes estimates,0,0,201,0,0");
+    expect(lines[5]).not.toContain(",202,");
+  });
+
+  it("and the by-office / by-month / by-partner exports say the same 201", () => {
+    const office = serializeByOfficeCsv([{ office: "AZ", count: 2, confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, cost: 0, confirmedProfit: 100.5, estimateProfit: 100.5 }]);
+    const group = (label: "Month" | "Partner") => serializeReportGroupCsv(label, [{ key: "k", count: 2, confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, ar: 0, cost: 0, opIncome: 0, confirmedProfit: 100.5, estimateProfit: 100.5, ap: 0 }], true);
+    // by office: Office, Reservations, Confirmed, Estimated, INCL. ESTIMATES, …
+    expect(combinedCell(office, 1, 4)).toBe("201");
+    expect(office).toContain("AZ,2,101,101,201,0,0,101,201");
+    for (const label of ["Month", "Partner"] as const) {
+      expect(combinedCell(group(label), 1, 4), label).toBe("201");
+      expect(group(label)).toContain("k,2,101,101,201,0,0,0,101,201,0,0");
+    }
+  });
+
+  it("every surface returns the SAME combined number for the same components", () => {
+    const main = serializeReportCsv([], { confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, ar: 0 }, false);
+    const office = serializeByOfficeCsv([{ office: "AZ", count: 2, confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, cost: 0, confirmedProfit: 0, estimateProfit: 0 }]);
+    const month = serializeReportGroupCsv("Month", [{ key: "k", count: 2, confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, ar: 0 }], false);
+    const partner = serializeReportGroupCsv("Partner", [{ key: "k", count: 2, confirmedRevenue: 100.5, estimateRevenue: 100.5, unavailableCount: 0, ar: 0 }], false);
+    const values = [
+      String(Math.round(screen.revenue)),                 // the screen
+      combinedCell(main, 3, 5),                           // main CSV "Total (incl. estimates)"
+      combinedCell(office, 1, 4),                         // by office
+      combinedCell(month, 1, 4),                          // by month
+      combinedCell(partner, 1, 4),                        // by partner
+    ];
+    expect(new Set(values).size, `five surfaces, one answer: ${values.join(" / ")}`).toBe(1);
+    expect(values[0]).toBe("201");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   20 · REVTIER03 — WHICH EXPORTS ARE ADDITIVE AND WHICH ARE REPLACEMENTS
+   ────────────────────────────────────────────────────────────────────────── */
+
+/** The header contracts as they stood BEFORE REVTIER02, transcribed from the shipped serializers
+ *  it replaced. They are the yardstick: an export is ADDITIVE when every one of these names is
+ *  still in the file, in the same relative order, and a REPLACEMENT when any of them is gone. */
+const OLD_CONTRACT = {
+  mainCanP: ["Code", "Office", "Partner", "Start", "Status", "Revenue (USD)", "Cost (USD)", "Op.income (USD)", "Profit (USD)", "AR (USD)", "AP (USD)"],
+  mainOps: ["Code", "Office", "Partner", "Start", "Status", "Revenue (USD)", "AR (USD)"],
+  byOffice: ["Office", "Reservations", "Revenue (USD)", "Cost (USD)", "Profit (USD)"],
+  groupCanP: ["Month", "Reservations", "Revenue (USD)", "Cost (USD)", "Op.income (USD)", "Profit (USD)", "AR (USD)", "AP (USD)"],
+  groupOps: ["Month", "Reservations", "Revenue (USD)", "AR (USD)"],
+} as const;
+
+const headerOf = (csv: string): string[] => csv.replace(CSV_BOM, "").split("\r\n")[0].split(",");
+const EMPTY_TOTALS: ExportTotals = { confirmedRevenue: 0, estimateRevenue: 0, unavailableCount: 0, ar: 0 };
+const NOW = {
+  mainCanP: headerOf(serializeReportCsv([], { ...EMPTY_TOTALS, cost: 0, opIncome: 0, confirmedProfit: 0, estimateProfit: 0, ap: 0 }, true)),
+  mainOps: headerOf(serializeReportCsv([], EMPTY_TOTALS, false)),
+  byOffice: headerOf(serializeByOfficeCsv([])),
+  groupCanP: headerOf(serializeReportGroupCsv("Month", [], true)),
+  groupOps: headerOf(serializeReportGroupCsv("Month", [], false)),
+};
+
+describe("REVTIER03 §20 — the compatibility contract, pinned per export", () => {
+  it("ADDITIVE — the main management report keeps every header it had, in order", () => {
+    for (const k of ["mainCanP", "mainOps"] as const) {
+      // `string[]`, not the literal tuple: this test asks whether a NAME is still in the file,
+      // and a union of the old names cannot be compared against a header the code produced.
+      const old: string[] = [...OLD_CONTRACT[k]], now = NOW[k];
+      for (const h of old) expect(now, `${k}: ${h}`).toContain(h);
+      expect(now.filter((h) => old.includes(h)), `${k}: same relative order`).toEqual(old);
+      expect(now.filter((h) => !old.includes(h)), `${k}: exactly one column added`).toEqual(["Revenue basis"]);
+      expect(now.indexOf("Revenue basis"), "inserted straight after the figure it describes")
+        .toBe(now.indexOf("Revenue (USD)") + 1);
+    }
+  });
+
+  it("REPLACEMENT — the three summary exports drop the headers a consumer looked for", () => {
+    const gone = {
+      byOffice: ["Revenue (USD)", "Profit (USD)"],
+      groupCanP: ["Revenue (USD)", "Profit (USD)"],
+      groupOps: ["Revenue (USD)"],
+    } as const;
+    for (const k of ["byOffice", "groupCanP", "groupOps"] as const) {
+      for (const h of gone[k]) {
+        expect(OLD_CONTRACT[k], `${k} really did have ${h}`).toContain(h);
+        expect(NOW[k], `${k}: ${h} is GONE — a header-name lookup finds nothing`).not.toContain(h);
+      }
+      expect(NOW[k]).toContain("Confirmed revenue (USD)");
+      expect(NOW[k]).toContain("Estimated revenue (USD)");
+      expect(NOW[k]).toContain("Revenue incl. estimates (USD)");
+      expect(NOW[k]).toContain("Unavailable rows");
+    }
+    for (const k of ["byOffice", "groupCanP"] as const) {
+      expect(NOW[k]).toContain("Confirmed profit (USD)");
+      expect(NOW[k]).toContain("Profit incl. estimates (USD)");
+    }
+  });
+
+  it("no summary export is additive, and the main report is not a replacement", () => {
+    const isAdditive = (k: keyof typeof NOW) => [...OLD_CONTRACT[k]].every((h) => NOW[k].includes(h));
+    expect(isAdditive("mainCanP")).toBe(true);
+    expect(isAdditive("mainOps")).toBe(true);
+    for (const k of ["byOffice", "groupCanP", "groupOps"] as const) expect(isAdditive(k), k).toBe(false);
+  });
+
+  it("and the module's own note says exactly that — the documentation cannot drift from the code", () => {
+    const src = raw("lib", "reports", "exportCsv.ts");
+    expect(src).toContain("ADDITIVE CONTRACT");
+    expect(src).toContain("REPLACEMENT CONTRACT");
+    expect(src, "the three replacement exports are named").toContain("`serializeByOfficeCsv`");
+    expect(src).toContain("`serializeReportGroupCsv`");
+    expect(src).toContain("`serializeReportCsv`");
+    expect(src, "and the false reassurance is gone")
+      .not.toContain("one that reads by header name keeps working for every");
+    expect(src).toContain("WHETHER IT READS BY POSITION OR BY HEADER NAME");
+  });
+});
