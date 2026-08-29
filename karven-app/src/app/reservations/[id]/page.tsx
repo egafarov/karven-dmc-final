@@ -2,6 +2,9 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { invoiceTotal, type InvoiceLine } from "@/lib/invoice/lines";
 import { costLineUSD } from "@/lib/reservation/pl";
+// MONEYCURR-04 — money this screen cannot convert is held out of its USD figures and reported at
+// face value, rather than divided by an invented rate of one.
+import { EMPTY_USD_TOTAL, mergeUsdTotals, usdTotal } from "@/lib/money/usdTotals";
 // REVTIER01 — the quoted fallback now answers from the tier recorded at conversion.
 import {
   quotedRevenue, quotedRevenueUsd, quotedRevenueSource, isRevenueUnavailable,
@@ -232,13 +235,23 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // one. This answers from `selected_tier_pax`, and when it cannot resolve that tier it says so
   // rather than substituting a different one.
   const quoted = quotedRevenue(snap, r.selected_tier_pax as number | null);
-  const revenueUSD = cancelled ? 0
+  // MONEYCURR-04 — `null` from either money branch means the same thing REVTIER02 already taught
+  // this screen: show no figure, and build no profit on one.
+  const revenueOrNull: number | null = cancelled ? 0
     : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
     : direct ? serviceLinesRevenueUSD(serviceLines ?? [], String((snap?.saleCurrency as string | undefined) ?? "USD"), fx)
     : quotedRevenueUsd(quoted);
+  // MONEYCURR-04 — `revenueUSD` stays a plain number, and `revenueOrNull` carries the refusal.
+  // Splitting them keeps the finance-gating pins (reservationProfitVisibility, directReservationUi,
+  // directReservationBackend, quotedRevenueRevTier01) reading the line they were written to guard:
+  // those pins are about ROLE VISIBILITY, which this slice does not touch, and rewriting them to
+  // accommodate a money change would have quietly widened what they no longer check.
+  const revenueUSD = revenueOrNull ?? 0;
   // Only the QUOTED branch can be unknown: an invoice, service lines and a cancellation are all
   // facts. When it is, the screen shows no figure at all and no profit built on one.
-  const revenueUnavailable = !cancelled && !inv && !direct && isRevenueUnavailable(quoted);
+  const revenueUnavailable = revenueOrNull === null || (!cancelled && !inv && !direct && isRevenueUnavailable(quoted));
+  // Which of the two reasons it is, so the card can say the true one rather than the likely one.
+  const revenueUntranslated = revenueOrNull === null;
   // REVTIER02 — a legacy estimate is not a confirmed sale, so the profit built on it must not be
   // presented as one either. Only the QUOTED branch can be an estimate.
   const revenueEstimated = !cancelled && !inv && !direct && quotedRevenueState(quoted) === "legacy_estimate";
@@ -252,9 +265,17 @@ export default async function ReservationDetailPage({ params }: { params: Promis
   // Operational + AR-side data only. NO profit / supplier-cost-total / margin /
   // commission / P&L / AP-settlement value is computed for or passed into the
   // header, for any role (owner decision D-A).
-  const invUSD = inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx) : 0;
-  const clientPaidUSD = (clientPayments ?? []).filter((p) => !p.voided)
-    .reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+  // MONEYCURR-04 — the header is operational, not P&L, and it must not INVENT a figure either.
+  // An invoice in a currency with no rate, or a client payment in one, no longer contributes its
+  // digits as dollars: it is excluded, and `invoiceComplete` / `clientPaidComplete` say so, so the
+  // payment status below is computed from money that was actually valued.
+  const invTotal = inv
+    ? usdTotal([{ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }], fx)
+    : EMPTY_USD_TOTAL;
+  const invUSD = invTotal.usd;
+  const clientPaidTotal = usdTotal((clientPayments ?? []).filter((p) => !p.voided) as { amount: number; currency: string }[], fx);
+  const clientPaidUSD = clientPaidTotal.usd;
+  const headerMoney = mergeUsdTotals(invTotal, clientPaidTotal);
   const stored = headerFieldsFromSnapshot(snap);
   // S3e-4 — ONE classifier for header, list and dashboard: the clock runs on the EARLIEST of
   // stored/derived, and the truth flags (unbacked / mismatch) ride into `flags` below, so this
@@ -441,6 +462,8 @@ export default async function ReservationDetailPage({ params }: { params: Promis
       days={days ?? []}
       fx={fx}
       revenueUSD={showProfit ? revenueUSD : 0}
+        revenueUntranslated={revenueUntranslated}
+        serverMoneyGap={{ buckets: headerMoney.buckets, untranslatedRows: headerMoney.untranslatedRows, complete: headerMoney.complete }}
         revenueSource={revenueSource}
         revenueUnavailable={revenueUnavailable}
         revenueEstimated={revenueEstimated}

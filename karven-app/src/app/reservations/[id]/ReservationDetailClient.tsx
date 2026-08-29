@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { tourStarted } from "@/lib/reservation/phase";
 import { sumCostUSD, reservationPL, supplierBalances, apByOffice, type FxTable } from "@/lib/reservation/pl";
+// MONEYCURR-04 — every USD cell on this screen is now a TRANSLATED figure, and a row this screen
+// cannot value says so in words instead of printing a number that is not dollars.
+import {
+  EMPTY_USD_TOTAL, mergeUsdTotals, rowUSD, untranslatedNote, untranslatedWarning, usdTotal,
+  type UntranslatedBucket, type UsdTotal,
+} from "@/lib/money/usdTotals";
 import { releaseCountdown } from "@/lib/reservation/option";
 import { HOLD_DEADLINE_HEADING, holdAlertVocabulary, holdAlertText, holdDeadlineActionable } from "@/lib/reservation/holdAlerts";
 import { holdsSummary, holdIsActive, deriveOptionRelease } from "@/lib/reservation/holds";
@@ -295,6 +301,12 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   /** REVTIER01 — true when the tier agreed at conversion cannot be resolved in the quotation.
    *  The card then prints no revenue figure and no profit, because both would be invented. */
   revenueUnavailable?: boolean;
+  /** MONEYCURR-04 — true when the revenue figure is missing because its currency has no rate,
+   *  rather than because the agreed tier could not be resolved. Two causes, two sentences. */
+  revenueUntranslated?: boolean;
+  /** What the SERVER could not translate on this reservation (the invoice total and the client
+   *  payments behind the AR figures). Merged into the P&L gap so one warning covers the screen. */
+  serverMoneyGap?: { buckets: UntranslatedBucket[]; untranslatedRows: number; complete: boolean };
   /** REVTIER02 — true when the figure IS shown but is the historical largest-tier estimate,
    *  because no tier was recorded at conversion. The profit built on it is labelled as such. */
   revenueEstimated?: boolean;
@@ -545,14 +557,21 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
     d.run();
   };
 
+  /** Lift a helper's three gap fields into the shared total shape. Declared here because the
+   *  totals above the render need it too, and one converter is the point. */
+  const asGapRaw = (g: { buckets: UntranslatedBucket[]; untranslatedRows: number; complete: boolean }): UsdTotal =>
+    ({ usd: 0, translatedRows: 0, buckets: g.buckets, untranslatedRows: g.untranslatedRows, complete: g.complete });
   const activeLines = lines.filter((l) => l.status !== "cancelled");
-  const costUSD = sumCostUSD(activeLines, props.fx);
+  // MONEYCURR-04 — the cost total is now the TRANSLATED total, and it carries what it left out.
+  const costTotal = sumCostUSD(activeLines, props.fx);
+  const costUSD = costTotal.usd;
   const coWork = (props.offices?.length ?? 0) > 1;
   const apOffices = apByOffice(activeLines, props.supplierPayments, props.fx, r.office_id);
   const recon = reconcileBySupplier(lines, props.fx);
   const reconT = reconTotals(lines, props.fx);
   const activeComm = props.commissions.filter((c) => c.status !== "cancelled");
-  const commUSD = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
+  const commTotal = sumCostUSD(activeComm as { amount: number; currency: string }[], props.fx);
+  const commUSD = commTotal.usd;
   const cancelledRes = r.status === "cancelled";
   const optionals = props.optionals ?? [];
   // D1-A - the two catalogues, and what a pick could not bring across. `pickNotes` is the whole
@@ -594,13 +613,39 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
   const [pickNote, setPickNote] = useState("");
   const optTotals = optionalsTotals(optionals, props.fx);
   const optProfitUSD = cancelledRes ? 0 : optTotals.profitUSD; // optionals' net DMC profit = operational income
-  const pl = reservationPL(props.revenueUSD, costUSD, commUSD + optProfitUSD);
+  // Everything the P&L card's three figures could not convert, merged once. The supplier-payment
+  // total is included because it is what turns a cost into an outstanding balance on this screen.
+  const supPaidTotal = usdTotal(props.supplierPayments.filter((p) => !p.voided) as { amount: number; currency: string }[], props.fx);
+  const optGap: UsdTotal = cancelledRes ? EMPTY_USD_TOTAL
+    : { usd: 0, translatedRows: 0, buckets: optTotals.buckets, untranslatedRows: optTotals.untranslatedRows, complete: optTotals.complete };
+  const serverGap: UsdTotal = props.serverMoneyGap ? asGapRaw(props.serverMoneyGap) : EMPTY_USD_TOTAL;
+  const plGap = mergeUsdTotals(costTotal, commTotal, supPaidTotal, optGap, serverGap);
+  const pl = reservationPL(props.revenueUSD, costUSD, commUSD + optProfitUSD, plGap.complete);
   const usd = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /** MONEYCURR-04 — what a USD cell says when the row has no rate. Not "$0" (a claim the line cost
+   *  nothing) and not the face value (a claim it is dollars): the words for what actually happened. */
+  const NOT_TRANSLATED_CELL = "Not translated";
+  /** One USD cell for one row: the converted integer, or the refusal. */
+  const usdCell = (amount: number, currency: string) => {
+    const v = rowUSD({ amount, currency }, props.fx);
+    return v === null
+      ? <span className="text-amber-700" title={`No exchange rate on file for ${String(currency || "").trim().toUpperCase() || "this currency"}.`}>{NOT_TRANSLATED_CELL}</span>
+      : <>{v.toLocaleString("en-US", { maximumFractionDigits: 0 })}</>;
+  };
+  /** Every helper on this screen reports its gap with the SAME three fields; this lifts them into
+   *  the shared total shape so exactly one function decides how a gap is worded. */
+  const asGap = asGapRaw;
+  /** The amber line printed under a total that left money out. */
+  const gapLine = (g: UsdTotal) => (g.complete ? null : (
+    <span className="mt-0.5 block text-[10px] font-semibold leading-tight text-amber-700">{untranslatedNote(g)}</span>
+  ));
 
   const supName = (k: string) => (k === "unassigned" ? "Unassigned" : props.supplierNames[k] ?? k.slice(0, 8));
   const balances = supplierBalances(activeLines, props.supplierPayments, props.fx);
   const supplierOptions = [...new Set(activeLines.map((l) => l.supplier_id).filter(Boolean))] as string[];
-  const totalPaidSup = props.supplierPayments.filter((p) => !p.voided).reduce((s, p) => s + Number(p.amount) / (props.fx[p.currency] ?? 1), 0);
+  // MONEYCURR-04 — was `Number(p.amount) / (props.fx[p.currency] ?? 1)`: a supplier payment in an
+  // unrateable currency was reported as having settled that many DOLLARS of a supplier balance.
+  const totalPaidSup = supPaidTotal.usd;
 
   // S3e-4 — the operational day in Baku, not the UTC day: the hold clocks and the archive
   // countdown must turn the page when Baku does, not four hours later.
@@ -1918,18 +1963,26 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
             {/* REVTIER01 — "not shown" reads as a state, the way "Profit not calculated" already
                 does two lines down. A dash would read as zero, and zero is a claim. */}
             {props.revenueUnavailable
-              ? <Stat label="Revenue" value="Revenue not shown" hint={props.revenueSource} />
+              ? <Stat label="Revenue" value="Revenue not shown" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file, so the sale cannot be valued in USD" : props.revenueSource} hintColor={props.revenueUntranslated ? "text-amber-700" : undefined} />
               : <Stat label="Revenue" value={usd(pl.revenue)} hint={props.revenueSource} hintColor={props.revenueEstimated ? "text-amber-700" : undefined} />}
-            <Stat label="Supplier cost" value={usd(pl.cost)} hint={`${activeLines.length} lines`} />
-            <Stat label="Commission" value={usd(pl.commission)} hintColor="text-emerald-700" />
+            <Stat label="Supplier cost" value={usd(pl.cost)} hint={costTotal.complete ? `${activeLines.length} lines` : `${activeLines.length} lines · ${untranslatedNote(costTotal)}`} hintColor={costTotal.complete ? undefined : "text-amber-700"} />
+            <Stat label="Commission" value={usd(pl.commission)} hint={commTotal.complete ? undefined : untranslatedNote(commTotal)} hintColor={commTotal.complete ? "text-emerald-700" : "text-amber-700"} />
             {props.revenueUnavailable
-              ? <Stat label="Profit" value="Profit not calculated" hint="revenue is not known for this reservation" />
+              ? <Stat label="Profit" value="Profit not calculated" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file" : "revenue is not known for this reservation"} />
               : activeLines.length === 0
               ? <Stat label="Profit" value="Profit not calculated" hint="no supplier costs entered yet" />
               : props.revenueEstimated
               ? <Stat label="Provisional profit" value={usd(pl.profit)} hint="based on an estimated revenue — no tier was recorded at conversion" hintColor={pl.profit < 0 ? "text-red-600" : "text-amber-700"} />
+              /* MONEYCURR-04 — a profit computed from a cost total that left money out is not the
+                 profit. It keeps its figure, because the translated part is real, and it stops
+                 presenting itself as a finished one. */
+              : !pl.complete
+              ? <Stat label="Incomplete profit" value={usd(pl.profit)} hint="some amounts have no exchange rate on file and are excluded — see the note below" hintColor="text-amber-700" />
               : <Stat label="Provisional profit" value={usd(pl.profit)} hintColor={pl.profit < 0 ? "text-red-600" : "text-emerald-700"} />}
           </div>
+          {!plGap.complete && (
+            <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">{untranslatedWarning(plGap)}</p>
+          )}
           <p className="mt-2 text-xs text-slate-500">Profit = revenue − supplier cost + commissions, in USD at the quotation&apos;s FX snapshot. Includes penalties: supplier penalty as a cost line, partner penalty/retention as an income line. Cancelled bookings show revenue 0 (retained charges only).</p>
         </section>
         )}
@@ -1994,7 +2047,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     </td>
                     <td><input type="number" step="any" value={l.amount} onChange={(e) => setField(i, { amount: parseFloat(e.target.value) || 0 })} className={inp + " w-24 text-right tabular-nums"} /></td>
                     <td><input value={l.currency} onChange={(e) => setField(i, { currency: e.target.value })} className={inp + " w-16"} /></td>
-                    <td className="text-right tabular-nums text-slate-500">{(Number(l.amount) / (props.fx[l.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
+                    <td className="text-right tabular-nums text-slate-500">{usdCell(Number(l.amount), l.currency)}</td>
                     <td><select value={l.status} onChange={(e) => setField(i, { status: e.target.value })} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="whitespace-nowrap text-right">
                       <button onClick={() => saveLine(l)} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
@@ -2020,7 +2073,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     </td>
                     <td><input type="number" step="any" value={costDraft.amount} onChange={(e) => setDraftField({ amount: e.target.value })} disabled={busy || lock} className={inp + " w-24 text-right tabular-nums"} aria-label="New cost line amount" /></td>
                     <td><input value={costDraft.currency} onChange={(e) => setDraftField({ currency: e.target.value })} disabled={busy || lock} className={inp + " w-16"} aria-label="New cost line currency" /></td>
-                    <td className="text-right tabular-nums text-slate-500">{((parseFloat(costDraft.amount) || 0) / (props.fx[costDraft.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
+                    <td className="text-right tabular-nums text-slate-500">{usdCell(parseFloat(costDraft.amount) || 0, costDraft.currency)}</td>
                     <td><select value={costDraft.status} onChange={(e) => setDraftField({ status: e.target.value })} disabled={busy || lock} className={inp + " w-28"}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="whitespace-nowrap text-right">
                       <button onClick={saveDraft} disabled={busy || lock} className="rounded px-1.5 py-0.5 text-xs font-semibold text-[#0c6f84] hover:underline disabled:opacity-50">save</button>
@@ -2030,7 +2083,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 )}
                 {lines.length === 0 && !costDraft && <tr><td colSpan={coWork ? 8 : 7} className="py-4 text-center text-slate-500">{props.directServices ? "No cost lines yet — a line appears automatically when a service above has a supplier cost; add lines manually only for internal expenses." : "No cost lines yet. Draft from the quotation or add manually."}</td></tr>}
               </tbody>
-              <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={coWork ? 5 : 4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}</td><td colSpan={2}></td></tr></tfoot>
+              <tfoot><tr className="border-t-2 border-slate-300"><td colSpan={coWork ? 5 : 4} className="py-2 text-right font-bold uppercase text-slate-500">Total cost (USD)</td><td className="py-2 text-right font-extrabold text-[#1b2c46] tabular-nums">{usd(costUSD)}{gapLine(costTotal)}</td><td colSpan={2}></td></tr></tfoot>
             </table>
           </div>
           <button onClick={add} disabled={busy || lock || costDraft !== null} title={costDraft ? "Save or discard the new cost line first." : undefined} className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-[#16a9c7] disabled:opacity-50">+ Add cost line</button>
@@ -2043,6 +2096,9 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   <div key={o.officeId} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5">
                     <div className="font-semibold text-slate-700">{officeName(o.officeId)}</div>
                     <div className="text-slate-500">cost {usd(o.cost)} · paid {usd(o.paid)} · <span className={Math.abs(o.ap) < 0.01 ? "text-slate-500" : "font-semibold text-red-600"}>AP {usd(o.ap)}</span></div>
+                    {/* MONEYCURR-04 — each office carries ONLY its own untranslatable money, so a
+                        gap on one office can never appear under another. */}
+                    {gapLine(asGap(o))}
                   </div>
                 ))}
               </div>
@@ -2066,13 +2122,16 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 {activeLines.map((l) => {
                   const i = lines.findIndex((x) => x.id === l.id);
                   const rc = lineRecon(l, props.fx);
-                  const off = Math.abs(rc.varianceUSD) >= 0.01;
+                  // MONEYCURR-04 — an untranslatable line used to reconcile to EXACTLY 0.00, because
+                  // expected and actual were both its face value. A variance of zero is a clean bill
+                  // of health, and it was being issued to money nobody could price.
+                  const off = rc.varianceUSD !== null && Math.abs(rc.varianceUSD) >= 0.01;
                   return (
                     <tr key={l.id} className="border-t border-slate-100">
                       <td className="py-1 pr-2 text-slate-700">{l.description}</td>
                       <td className="text-right"><input type="number" step="any" value={l.expected_amount} disabled={busy || lock} onChange={(e) => setField(i, { expected_amount: parseFloat(e.target.value) || 0 })} onBlur={() => saveLine(lines[i])} className={inp + " w-24 text-right tabular-nums disabled:opacity-60"} /> <span className="text-[11px] text-slate-500">{l.currency}</span></td>
                       <td className="text-right tabular-nums text-slate-600">{Number(l.amount).toLocaleString("en-US")} {l.currency}</td>
-                      <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : rc.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
+                      <td className={`text-right tabular-nums font-semibold ${!off ? "text-slate-500" : (rc.varianceUSD ?? 0) > 0 ? "text-red-600" : "text-emerald-700"}`}>{rc.varianceUSD === null ? <span className="font-normal text-amber-700">{NOT_TRANSLATED_CELL}</span> : off ? (rc.varianceUSD > 0 ? "+" : "") + rc.varianceUSD.toLocaleString("en-US") : "—"}</td>
                       <td><select value={l.variance_reason ?? "none"} disabled={busy || lock} onChange={(e) => { const prev = l.variance_reason; const next = e.target.value; const seedRow = costSeed.find((s) => s.id === l.id); const otherEdits = seedRow ? costRowDirtyFields(seedRow, l).filter((f) => f !== "variance_reason") : []; setField(i, { variance_reason: next }); withCorrectionReason(`the cost line "${(l.description || "Cost").slice(0, 60)}"`, () => { wrapMoney(async () => { const res = await updateCostLine(l.id, r.id, { variance_reason: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Variance reason saved for cost line: ${(l.description || "Cost").slice(0, 60)}.${otherEdits.length ? " " + COST_LINE_OTHER_EDITS_UNSAVED : ""}`); }).then((res) => { if (res === "refused") setField(i, { variance_reason: prev }); }); }, () => setField(i, { variance_reason: prev })); }} className={inp + " w-36 disabled:opacity-60"}>{VARIANCE_REASONS.map((rs) => <option key={rs} value={rs}>{REASON_LABEL[rs]}</option>)}</select></td>
                     </tr>
                   );
@@ -2084,7 +2143,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                   <td className="py-2">Total (USD)</td>
                   <td className="text-right tabular-nums">{usd(reconT.expectedUSD)}</td>
                   <td className="text-right tabular-nums">{usd(reconT.actualUSD)}</td>
-                  <td className={`text-right tabular-nums ${Math.abs(reconT.varianceUSD) < 0.01 ? "" : reconT.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{usd(reconT.varianceUSD)}</td>
+                  <td className={`text-right tabular-nums ${Math.abs(reconT.varianceUSD) < 0.01 ? "" : reconT.varianceUSD > 0 ? "text-red-600" : "text-emerald-700"}`}>{usd(reconT.varianceUSD)}{gapLine(asGap(reconT))}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -2119,7 +2178,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
               <tbody>
                 {balances.map((b) => (
                   <tr key={b.key} className="border-t border-slate-100">
-                    <td className="py-1.5">{supName(b.key)}</td>
+                    <td className="py-1.5">{supName(b.key)}{gapLine(asGap(b))}</td>
                     <td className="text-right tabular-nums">{usd(b.cost)}</td>
                     <td className="text-right tabular-nums text-emerald-700">{usd(b.paid)}</td>
                     <td className={`text-right font-semibold tabular-nums ${b.balance > 0 ? "text-[#1b2c46]" : "text-emerald-700"}`}>{usd(b.balance)}</td>
@@ -2199,7 +2258,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Commissions &amp; partner charges (income)</h2>
-            <span className="text-xs text-slate-500">Total: <b className="text-emerald-700">{usd(commUSD)}</b></span>
+            <span className="text-xs text-slate-500">Total: <b className="text-emerald-700">{usd(commUSD)}</b>{gapLine(commTotal)}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -2211,7 +2270,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                     <td>{c.description}</td>
                     <td className="text-right tabular-nums">{Number(c.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
                     <td>{c.currency}</td>
-                    <td className="text-right tabular-nums text-slate-500">{(Number(c.amount) / (props.fx[c.currency] ?? 1)).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td>
+                    <td className="text-right tabular-nums text-slate-500">{usdCell(Number(c.amount), c.currency)}</td>
                     <td><select defaultValue={c.status} disabled={busy || lock} onChange={(e) => { const next = e.target.value; withCorrectionReason(`the commission "${(c.description || "Commission").slice(0, 60)}"`, () => wrapMoney(async () => { const res = await updateCommission(c.id, r.id, { status: next }, correctionReason()); if (!res.ok) throw asRefusal(res.message); setMsg(`Commission status saved: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_EDIT, true)); }} className={inp + " w-28 disabled:opacity-50"}>{["expected", "received", "cancelled"].map((s) => <option key={s}>{s}</option>)}</select></td>
                     <td className="text-right"><button onClick={() => confirmWrapMoney(`Delete the commission "${(c.description || "Commission").slice(0, 60)}"?`, async () => { const res = await deleteCommission(c.id, r.id); if (!res.ok) throw asRefusal(res.message); setMsg(`Commission deleted: ${(c.description || "Commission").slice(0, 60)}.`); }, UNCONFIRMED_COMMISSION_DELETE)} disabled={busy || lock} className="text-xs text-slate-500 hover:text-red-600 disabled:opacity-50" aria-label="Remove">✕</button></td>
                   </tr>
@@ -2234,7 +2293,7 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-1 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#1b2c46]">Optional tours &amp; extras</h2>
-            {showProfit && <span className="text-xs text-slate-500">Net profit: <b className="text-emerald-700">{usd(optTotals.profitUSD)}</b></span>}
+            {showProfit && <span className="text-xs text-slate-500">Net profit: <b className="text-emerald-700">{usd(optTotals.profitUSD)}</b>{gapLine(asGap(optTotals))}</span>}
           </div>
           <p className="mb-3 text-xs text-slate-500">On-site (guide collects cash, off the partner invoice) or operator-sold (on the invoice). Net profit = sell − cost − guide/TL commission, added to this reservation&apos;s operational P&amp;L. Sells count only when uptake reaches min pax.</p>
           <div className="overflow-x-auto">
@@ -2363,7 +2422,11 @@ export default function ReservationDetailClient(props: { reservation: Reservatio
                 <div key={b.guide} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs">
                   <div className="font-semibold text-slate-700">{b.guide}</div>
                   <div className="text-slate-500">adv {usd(b.advancesUSD)} · coll {usd(b.collectionsUSD)} · exp {usd(b.expensesUSD)} · ret {usd(b.returnsUSD)}</div>
-                  <div className={Math.abs(b.heldUSD) < 0.01 ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>holds {usd(b.heldUSD)}{Math.abs(b.heldUSD) < 0.01 ? " ✓ settled" : " — to settle"}</div>
+                  <div className={Math.abs(b.heldUSD) < 0.01 ? "font-semibold text-emerald-700" : "font-semibold text-red-600"}>holds {usd(b.heldUSD)}{!b.complete ? " — not settled" : Math.abs(b.heldUSD) < 0.01 ? " ✓ settled" : " — to settle"}</div>
+                  {/* MONEYCURR-04 — a float can only be called SETTLED when every entry was valued.
+                      "0.00 ✓ settled" beside an entry nobody could convert is the worst sentence on
+                      this screen: it tells a guide to go home while the company is still owed. */}
+                  {gapLine(asGap(b))}
                 </div>
               ))}
             </div>

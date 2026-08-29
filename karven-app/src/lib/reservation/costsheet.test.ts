@@ -47,7 +47,11 @@ describe("ALPHA-003 — reconciliation reconciles to the penny with the P&L / AP
     const t = reconTotals(lines, fx3);
     const plCost = sumCostUSD(lines.map((l) => ({ amount: l.amount, currency: l.currency })), fx3);
     expect(t.actualUSD).toBe(125.87);
-    expect(t.actualUSD).toBe(plCost); // reconciliation total == P&L supplier cost, to the penny
+    // MONEYCURR-04 — `sumCostUSD` now answers with the whole total, not a bare number. The claim
+    // this test owns is unchanged and is now stated against the translated figure: reconciliation
+    // and the P&L still agree to the penny, on the same round-then-sum basis.
+    expect(t.actualUSD).toBe(plCost.usd); // reconciliation total == P&L supplier cost, to the penny
+    expect(plCost.complete).toBe(true);
   });
 
   it("reconcileBySupplier actual total for the group matches too (no 1-cent drift)", () => {

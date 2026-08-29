@@ -33,7 +33,12 @@ const totalsFull: ExportTotals = {
 const totalsOps: ExportTotals = { confirmedRevenue: 11600.4, estimateRevenue: 900, unavailableCount: 1, ar: 3400.6 };
 
 const GATED_HEADERS = ["Cost (USD)", "Op.income (USD)", "Profit (USD)", "AP (USD)"];
-const HEAD_CAN_P = "Code,Office,Partner,Start,Status,Revenue (USD),Revenue basis,Cost (USD),Op.income (USD),Profit (USD),AR (USD),AP (USD)";
+// MONEYCURR-04 — ADDITIVE, and the pin proves it. Two columns are APPENDED after AP; every header
+// this export already had is still present and still in the same position, so a consumer reading
+// by name is unaffected and one reading by position keeps working for every column it knew.
+const HEAD_CAN_P_BEFORE = "Code,Office,Partner,Start,Status,Revenue (USD),Revenue basis,Cost (USD),Op.income (USD),Profit (USD),AR (USD),AP (USD)";
+const HEAD_UNTRANSLATED = "Untranslated rows,Untranslated amounts";
+const HEAD_CAN_P = `${HEAD_CAN_P_BEFORE},${HEAD_UNTRANSLATED}`;
 const HEAD_OPS = "Code,Office,Partner,Start,Status,Revenue (USD),Revenue basis,AR (USD)";
 
 describe("csvField escaping", () => {
@@ -62,21 +67,24 @@ describe("serializeReportCsv — canP=true", () => {
 
   it("includes all finance columns in screen order, with the basis beside the figure", () => {
     expect(lines[0]).toBe(HEAD_CAN_P);
+    // The additive claim, stated as its own assertion rather than left to be inferred.
+    expect(lines[0].startsWith(HEAD_CAN_P_BEFORE + ",")).toBe(true);
+    expect(lines[0].endsWith(HEAD_UNTRANSLATED)).toBe(true);
   });
   it("serializes rows with screen rounding (Math.round money)", () => {
-    expect(lines[1]).toBe("AUD-001,AZ,WINGON,2026-11-08,Confirmed,11600,Confirmed,4002,121,7598,3401,1500");
+    expect(lines[1]).toBe("AUD-001,AZ,WINGON,2026-11-08,Confirmed,11600,Confirmed,4002,121,7598,3401,1500,,");
   });
   it("fills missing finance fields as 0 — except profit, where blank is a state and 0 is a claim", () => {
-    expect(lines[2]).toBe("AUD-002,GE,Plain Partner,2026-11-12,Option,900,Estimate,0,0,,0,0");
+    expect(lines[2]).toBe("AUD-002,GE,Plain Partner,2026-11-12,Option,900,Estimate,0,0,,0,0,,");
   });
   it("an unresolvable tier exports NO revenue and NO profit — never a zero", () => {
-    expect(lines[3]).toBe("AUD-003,AZ,P3,2026-11-20,Confirmed,,Unavailable,300,0,,0,0");
+    expect(lines[3]).toBe("AUD-003,AZ,P3,2026-11-20,Confirmed,,Unavailable,300,0,,0,0,,");
   });
   it("three labelled totals plus a count — the combined one says it includes estimates", () => {
-    expect(lines[4]).toBe("Total (confirmed),,,,,11600,Confirmed,,,7598,,");
-    expect(lines[5]).toBe("Total (estimated),,,,,900,Estimate,,,500,,");
-    expect(lines[6]).toBe("Total (incl. estimates),,,,,12500,Includes estimates,4302,121,8098,3401,1500");
-    expect(lines[7]).toBe("Unavailable (1 reservation),,,,,,Unavailable,,,,,");
+    expect(lines[4]).toBe("Total (confirmed),,,,,11600,Confirmed,,,7598,,,,");
+    expect(lines[5]).toBe("Total (estimated),,,,,900,Estimate,,,500,,,,");
+    expect(lines[6]).toBe("Total (incl. estimates),,,,,12500,Includes estimates,4302,121,8098,3401,1500,,");
+    expect(lines[7]).toBe("Unavailable (1 reservation),,,,,,Unavailable,,,,,,,");
   });
   it("totals are the passed-in ones — only the two components are added, and only for the combined row", () => {
     // 11600.4 + 900 rounds to 12500, and 7597.66 + 500 to 8098: the serializer adds the supplied
@@ -145,9 +153,9 @@ describe("serializeByOfficeCsv (canP-only payload)", () => {
   it("mirrors the on-screen by-office table, split by state (no total row)", () => {
     const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
     expect(lines).toEqual([
-      "Office,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Confirmed profit (USD),Profit incl. estimates (USD)",
-      "AZ,3,12500,900,13400,1,4002,7718,7918",
-      "GE,1,900,0,900,0,700,200,200",
+      "Office,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Confirmed profit (USD),Profit incl. estimates (USD),Untranslated rows,Untranslated amounts",
+      "AZ,3,12500,900,13400,1,4002,7718,7918,,",
+      "GE,1,900,0,900,0,700,200,200,,",
     ]);
   });
   it("has BOM + CRLF like the main export", () => {
@@ -167,14 +175,14 @@ describe("D1.3.3 serializeReportGroupCsv", () => {
   it("by-month canP header is exact and rows echo supplied group values (screen rounding, no recalculation)", () => {
     const csv = serializeReportGroupCsv("Month", [gFull], true);
     const lines = csv.replace(CSV_BOM, "").split("\r\n").filter(Boolean);
-    expect(lines[0]).toBe("Month,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Op.income (USD),Confirmed profit (USD),Profit incl. estimates (USD),AR (USD),AP (USD)");
-    expect(lines[1]).toBe("2026-11,2,11600,900,12500,1,4353,351,7598,7998,6600,3765");
+    expect(lines[0]).toBe("Month,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Op.income (USD),Confirmed profit (USD),Profit incl. estimates (USD),AR (USD),AP (USD),Untranslated rows,Untranslated amounts");
+    expect(lines[1]).toBe("2026-11,2,11600,900,12500,1,4353,351,7598,7998,6600,3765,,");
     expect(lines).toHaveLength(2); // no total row — mirrors the on-screen summary table
   });
 
   it("by-partner canP header is exact", () => {
     const csv = serializeReportGroupCsv("Partner", [{ ...gFull, key: "WINGON" }], true);
-    expect(csv.replace(CSV_BOM, "").split("\r\n")[0]).toBe("Partner,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Op.income (USD),Confirmed profit (USD),Profit incl. estimates (USD),AR (USD),AP (USD)");
+    expect(csv.replace(CSV_BOM, "").split("\r\n")[0]).toBe("Partner,Reservations,Confirmed revenue (USD),Estimated revenue (USD),Revenue incl. estimates (USD),Unavailable rows,Cost (USD),Op.income (USD),Confirmed profit (USD),Profit incl. estimates (USD),AR (USD),AP (USD),Untranslated rows,Untranslated amounts");
     expect(csv).toContain("WINGON,2,11600,900,12500,1,");
   });
 
@@ -254,8 +262,8 @@ describe("D1.3.2 filtered export", () => {
     expect(lines).toHaveLength(6); // header + 1 visible row + 3 total lines + the count line
     expect(lines[1].startsWith("AUD-001,")).toBe(true);
     expect(csv).not.toContain("AUD-002"); // non-visible rows are absent
-    expect(lines[2]).toBe("Total (confirmed),,,,,11600,Confirmed,,,7598,,");
-    expect(lines[4]).toBe("Total (incl. estimates),,,,,11600,Includes estimates,4002,121,7598,3401,1500");
+    expect(lines[2]).toBe("Total (confirmed),,,,,11600,Confirmed,,,7598,,,,");
+    expect(lines[4]).toBe("Total (incl. estimates),,,,,11600,Includes estimates,4002,121,7598,3401,1500,,");
     expect(csv.charCodeAt(0)).toBe(0xfeff); // BOM + CRLF preserved for the filtered variant
     expect(csv.endsWith("\r\n")).toBe(true);
   });

@@ -11,6 +11,17 @@
 // REVTIER02 — the summaries below now carry the revenue STATE through, instead of adding three
 // different kinds of number into one column. `totalsByState` is the only adder.
 import { totalsByState, type RevenueState, type StateTotals } from "./revenueState";
+// MONEYCURR-04 — a group summary that hides an untranslatable amount is the row-level defect one
+// level up: the operator reads a clean office subtotal and never learns that money was left out.
+import { mergeUsdTotals, type UntranslatedBucket, type UsdTotal } from "../money/usdTotals";
+
+/** Turn a row's carried gap into the shared total shape so groups merge with ONE rule.
+ *  `usd: 0` on purpose — only buckets and counts travel; the money itself is already in `cost`. */
+const gapOf = (r: { untranslatedRows?: number; buckets?: UntranslatedBucket[] }): UsdTotal => ({
+  usd: 0, translatedRows: 0,
+  buckets: r.buckets ?? [], untranslatedRows: r.untranslatedRows ?? 0,
+  complete: (r.untranslatedRows ?? 0) === 0,
+});
 
 /** The already-computed report row shape (subset used here).
  *  REVTIER02: `revenue` and `profit` are NULL — never 0 — when the row's revenue is unavailable. */
@@ -20,6 +31,10 @@ export interface ReportRow {
   status?: string | null;
   revenue: number | null;
   cost: number;
+  /** MONEYCURR-04 — money this row's USD figures could NOT convert. Absent on a legacy row, which
+   *  reads as "nothing was left out" — the state every row had before this slice. */
+  untranslatedRows?: number;
+  buckets?: UntranslatedBucket[];
   commission: number; // displayed as Op.income
   profit: number | null;
   ar: number;
@@ -110,6 +125,10 @@ export interface GroupSummary {
   estimateRevenue: number;
   unavailableCount: number;
   cost?: number;
+  /** MONEYCURR-04 — finance-gated, like every other money field here: these buckets are built from
+   *  cost lines, supplier payments, commissions and optionals, which a non-finance role never sees. */
+  untranslatedRows?: number;
+  buckets?: UntranslatedBucket[];
   opIncome?: number;
   profit?: number;
   confirmedProfit?: number;
@@ -126,9 +145,14 @@ function summarize(key: string, rs: ReportRow[], canP: boolean): GroupSummary {
   const cost = rs.reduce((a, r) => a + r.cost, 0);
   const opIncome = rs.reduce((a, r) => a + r.commission, 0);
   const ap = rs.reduce((a, r) => a + r.ap, 0);
+  // MONEYCURR-04 — one merge rule for the whole group, so a bucket cannot be counted twice and a
+  // group whose rows are all complete carries no bucket field at all.
+  const gap = mergeUsdTotals(...rs.map(gapOf));
+  const gapFields = canP ? { untranslatedRows: gap.untranslatedRows, buckets: gap.buckets } : {};
   return {
     key, count: rs.length, revenue: t.revenue, ar, ...split,
     cost, opIncome, profit: t.profit, confirmedProfit: t.confirmedProfit, estimateProfit: t.estimateProfit, ap,
+    ...gapFields,
   };
 }
 

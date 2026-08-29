@@ -317,15 +317,23 @@ describe("REVTIER01 §7 — reservation detail and the P&L report cannot disagre
   it("the card prints no figure and no profit when revenue is unknown", () => {
     const c = CARD();
     expect(c).toContain("revenueUnavailable?: boolean;");
-    expect(c).toContain('<Stat label="Revenue" value="Revenue not shown" hint={props.revenueSource} />');
-    expect(c).toContain('<Stat label="Profit" value="Profit not calculated" hint="revenue is not known for this reservation" />');
+    // MONEYCURR-04 — RESTATED. Both authored phrases are unchanged, and so is the state they
+    // describe: no figure, and no profit built on one. The hints now name WHICH of two causes
+    // applies — an unresolvable tier (this slice's subject) or a sale currency with no exchange
+    // rate. Sharing one sentence between two causes would have made this pin protect a sentence
+    // that was sometimes false.
+    expect(c).toContain('<Stat label="Revenue" value="Revenue not shown" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file, so the sale cannot be valued in USD" : props.revenueSource}');
+    expect(c).toContain('<Stat label="Profit" value="Profit not calculated" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file" : "revenue is not known for this reservation"} />');
     // the existing "no cost lines yet" state is still there, after the new one
     expect(c.indexOf('hint="revenue is not known for this reservation"'))
       .toBeLessThan(c.indexOf('hint="no supplier costs entered yet"'));
   });
 
   it("only the QUOTED branch can be unknown — an invoice or a cancellation is a fact", () => {
-    expect(DETAIL()).toContain("const revenueUnavailable = !cancelled && !inv && !direct && isRevenueUnavailable(quoted);");
+    // MONEYCURR-04 — RESTATED. The REVTIER condition is intact, character for character, and is
+    // still the only way a QUOTED reservation becomes unavailable.
+    expect(DETAIL()).toContain("const revenueUnavailable = revenueOrNull === null || (!cancelled && !inv && !direct && isRevenueUnavailable(quoted));");
+    expect(DETAIL()).toContain("!cancelled && !inv && !direct && isRevenueUnavailable(quoted)");
   });
 
   it("no reservation or snapshot data is written by either screen's revenue path", () => {

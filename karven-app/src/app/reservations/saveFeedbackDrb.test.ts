@@ -490,7 +490,16 @@ describe("DR-B · release-deadline and money semantics are untouched", () => {
   });
 
   it("P&L, supplier assignment readiness and the money wrappers' own rules are as they were", () => {
-    expect(ui).toContain("const costUSD = sumCostUSD(activeLines, props.fx);");
+    // MONEYCURR-04 — RESTATED, and the old line is quoted rather than deleted. It read
+    //     expect(ui).toContain("const costUSD = sumCostUSD(activeLines, props.fx);");
+    // DR-B owns a claim about SAVE FEEDBACK, not about money: it pinned this line to prove the
+    // save-outcome work had not disturbed the P&L. That claim is intact — the cost total is still
+    // computed from the same active lines and the same FX, in the same place. What changed is that
+    // `sumCostUSD` now answers with the whole total instead of a bare number, because a cost total
+    // that silently absorbed an unconvertible amount was the defect MONEYCURR-04 removes. Pinning
+    // the old spelling would have failed on a change DR-B never had an opinion about.
+    expect(ui).toContain("const costTotal = sumCostUSD(activeLines, props.fx);");
+    expect(ui).toContain("const costUSD = costTotal.usd;");
     expect(ui).toContain("const recon = reconcileBySupplier(lines, props.fx);");
     expect(ui).toContain("const activeLines = lines.filter((l) => l.status !== \"cancelled\");");
     // no automatic cost creation was wired to supplier assignment

@@ -270,7 +270,14 @@ describe("REVTIER02 §12 — the grand total", () => {
   });
   it("and the count of unresolvable rows is on the screen, not only in the data", () => {
     const p = REPORTS();
-    expect(p).toContain("{unavailableNotice(Tv.unavailableCount)}");
+    // MONEYCURR-04 — RESTATED. It read `{unavailableNotice(Tv.unavailableCount)}`. The SENTENCE is
+    // unchanged and still says "the tier agreed at conversion cannot be resolved", which is why the
+    // count it takes had to narrow: a row whose sale currency has no exchange rate is also missing
+    // a revenue figure, and folding it into this count would have made the REVTIER sentence state
+    // a cause that was not true of every row it described. It now gets its own sentence, and this
+    // notice keeps counting exactly the rows it was written about.
+    expect(p).toContain("{unavailableNotice(tierUnavailableCount)}");
+    expect(p).toContain("const tierUnavailableCount = visible.filter((r) => r.revenue === null && !r.revenueUntranslated).length;");
     expect(p).toContain("{Tv.unavailableCount}");
     expect(p).toContain("Revenue unavailable — the selected tier cannot be resolved");
   });
@@ -295,7 +302,9 @@ describe("REVTIER02 §13 — profit follows the state of the revenue it was buil
   });
   it("the report prints no profit figure for it, and the reservation screen calculates none", () => {
     expect(REPORTS()).toContain("{r.profit === null ? <span className=\"font-normal text-slate-400\">{PROFIT_CELL_UNAVAILABLE}</span> : usd(r.profit)}");
-    expect(CARD()).toContain('<Stat label="Profit" value="Profit not calculated" hint="revenue is not known for this reservation" />');
+    // MONEYCURR-04 — RESTATED. The card still prints "Profit not calculated" and still prints the
+    // REVTIER sentence; a second cause now has a second sentence rather than borrowing this one.
+    expect(CARD()).toContain('<Stat label="Profit" value="Profit not calculated" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file" : "revenue is not known for this reservation"} />');
   });
   it("a profit built on an ESTIMATE says so on the reservation screen", () => {
     expect(CARD()).toContain('hint="based on an estimated revenue — no tier was recorded at conversion"');
@@ -368,7 +377,7 @@ describe("REVTIER02 §15 — an unavailable revenue is never exported as 0", () 
   it("the cell is empty, and the basis says why", () => {
     const csv = serializeReportCsv([exRow({ revenue: null, profit: null, revenueBasis: REVENUE_BASIS_UNAVAILABLE })], exTotals, true);
     const row = csv.replace(CSV_BOM, "").split("\r\n")[1];
-    expect(row).toBe("R,AZ,P,2026-01-01,Confirmed,,Unavailable,10,0,,0,0");
+    expect(row).toBe("R,AZ,P,2026-01-01,Confirmed,,Unavailable,10,0,,0,0,,");
     expect(row.split(",")[5], "revenue cell").toBe("");
     expect(row.split(",")[5]).not.toBe("0");
     expect(row.split(",")[9], "profit cell").toBe("");
@@ -407,8 +416,13 @@ describe("REVTIER02 §16 — the reservation screen's wording is the owner's wor
   });
 
   it("still no figure and no profit when the tier cannot be resolved", () => {
-    expect(CARD()).toContain('<Stat label="Revenue" value="Revenue not shown" hint={props.revenueSource} />');
-    expect(DETAIL()).toContain("const revenueUnavailable = !cancelled && !inv && !direct && isRevenueUnavailable(quoted);");
+    // MONEYCURR-04 — RESTATED, same reason: the words and the state are unchanged, and the hint now
+    // tells the truth about WHICH of the two reasons produced them.
+    expect(CARD()).toContain('<Stat label="Revenue" value="Revenue not shown" hint={props.revenueUntranslated ? "the sale currency has no exchange rate on file, so the sale cannot be valued in USD" : props.revenueSource}');
+    // MONEYCURR-04 — RESTATED. The REVTIER condition is intact and still the only way a QUOTED row
+    // becomes unavailable; an unrateable sale currency is now an additional way, OR-ed in front of
+    // it rather than replacing it.
+    expect(DETAIL()).toContain("const revenueUnavailable = revenueOrNull === null || (!cancelled && !inv && !direct && isRevenueUnavailable(quoted));");
   });
 });
 
@@ -487,9 +501,9 @@ describe("REVTIER03 §19 — the combined figure is the rounded SUM, never a sum
       true,
     );
     const lines = csv.replace(CSV_BOM, "").split("\r\n");
-    expect(lines[3]).toBe("Total (confirmed),,,,,101,Confirmed,,,101,,");
-    expect(lines[4]).toBe("Total (estimated),,,,,101,Estimate,,,101,,");
-    expect(lines[5], "revenue AND profit combine before rounding").toBe("Total (incl. estimates),,,,,201,Includes estimates,0,0,201,0,0");
+    expect(lines[3]).toBe("Total (confirmed),,,,,101,Confirmed,,,101,,,,");
+    expect(lines[4]).toBe("Total (estimated),,,,,101,Estimate,,,101,,,,");
+    expect(lines[5], "revenue AND profit combine before rounding").toBe("Total (incl. estimates),,,,,201,Includes estimates,0,0,201,0,0,,");
     expect(lines[5]).not.toContain(",202,");
   });
 
@@ -555,9 +569,22 @@ describe("REVTIER03 §20 — the compatibility contract, pinned per export", () 
       const old: string[] = [...OLD_CONTRACT[k]], now = NOW[k];
       for (const h of old) expect(now, `${k}: ${h}`).toContain(h);
       expect(now.filter((h) => old.includes(h)), `${k}: same relative order`).toEqual(old);
-      expect(now.filter((h) => !old.includes(h)), `${k}: exactly one column added`).toEqual(["Revenue basis"]);
+      // MONEYCURR-04 — RESTATED. The claim this test owns is ADDITIVE COMPATIBILITY, and it still
+      // holds: every header the export had is present, in the same relative order (asserted two
+      // lines above, untouched). What changed is the arithmetic "exactly one" — REVTIER03 added
+      // one column, MONEYCURR-04 appends two more, and only on the finance-gated variant. They are
+      // APPENDED, which is stronger than merely added: a consumer reading by POSITION keeps working
+      // for every column it already knew, so that is now asserted explicitly rather than implied.
+      const added = now.filter((h) => !old.includes(h));
+      expect(added, `${k}: only the columns this slice and REVTIER03 added`)
+        .toEqual(k === "mainCanP" ? ["Revenue basis", "Untranslated rows", "Untranslated amounts"] : ["Revenue basis"]);
       expect(now.indexOf("Revenue basis"), "inserted straight after the figure it describes")
         .toBe(now.indexOf("Revenue (USD)") + 1);
+      // Everything MONEYCURR-04 added is at the END, after every pre-existing header.
+      const lastOld = Math.max(...old.map((h) => now.indexOf(h)));
+      for (const h of ["Untranslated rows", "Untranslated amounts"]) {
+        if (now.includes(h)) expect(now.indexOf(h), `${k}: ${h} is appended`).toBeGreaterThan(lastOld);
+      }
     }
   });
 

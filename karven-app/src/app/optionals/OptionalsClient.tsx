@@ -77,7 +77,10 @@ export default function OptionalsClient({ optionals, costs, canEdit, showProfit 
                         <td>{o.city ?? "—"} <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-500">{o.country ?? "—"}</span></td>
                         <td><span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{o.type}</span></td>
                         <td className="text-right font-semibold tabular-nums">{usd(Number(o.price_pp))}</td><td className="text-right tabular-nums">{o.min_pax}</td>
-                        {showProfit && <><td className="text-right tabular-nums">{usd(pl.cost)}</td><td className={`text-right font-semibold tabular-nums ${pl.net >= 0 ? "text-emerald-700" : "text-red-600"}`}>{usd(pl.net)}</td></>}
+                        {/* MONEYCURR-04 — a margin is shown only when every cost line behind it was
+                            valued. A margin computed against a partial cost looks decided and is not,
+                            which is the same failure the catalogue pick warnings exist to prevent. */}
+                        {showProfit && <><td className="text-right tabular-nums">{usd(pl.cost)}</td><td className={`text-right font-semibold tabular-nums ${pl.net === null ? "text-amber-700" : pl.net >= 0 ? "text-emerald-700" : "text-red-600"}`}>{pl.net === null ? "Not translated" : usd(pl.net)}</td></>}
                       </tr>
                     );
                   })}
@@ -203,10 +206,20 @@ function Detail({ o, costs, canEdit, showProfit, busy, wrap, onBack }: { o: O; c
               <label className="text-xs text-slate-500">override $<input type="number" value={ovr || ""} onChange={(e) => setOvr(parseFloat(e.target.value) || 0)} className={inp + " ml-1 w-20"} placeholder="—" /></label>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label="Revenue pp" v={usd(pl.revenue)} /><Stat label="Cost pp" v={usd(pl.cost)} /><Stat label="Commissions pp" v={usd(pl.comm)} /><Stat label="Net profit pp" v={usd(pl.net)} color={pl.net >= 0 ? "text-emerald-700" : "text-red-600"} hint={`× ${pax} = ${usd(pl.net * pax)}`} />
+              <Stat label="Revenue pp" v={usd(pl.revenue)} /><Stat label="Cost pp" v={usd(pl.cost)} /><Stat label="Commissions pp" v={usd(pl.comm)} />
+              {pl.net === null
+                ? <Stat label="Net profit pp" v="Not translated" color="text-amber-700" hint="a cost line is in a currency with no reference rate — it is excluded, so no margin is shown" />
+                : <Stat label="Net profit pp" v={usd(pl.net)} color={pl.net >= 0 ? "text-emerald-700" : "text-red-600"} hint={`× ${pax} = ${usd(pl.net * pax)}`} />}
             </div>
             {pax < o.min_pax && <div className="mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-800">⚠ {pax} pax is below the minimum of {o.min_pax}. Use the override $ to model the small-group price.</div>}
-            {pl.net < 0 && <div className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">⚠ Net profit is negative at this pax/price.</div>}
+            {pl.net !== null && pl.net < 0 && <div className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">⚠ Net profit is negative at this pax/price.</div>}
+            {!pl.complete && (
+              <div className="mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                ⚠ {pl.untranslatedRows === 1 ? "1 cost line is" : `${pl.untranslatedRows} cost lines are`} not included in the cost above:{" "}
+                {pl.buckets.map((b) => `${b.currency} ${b.amount.toFixed(2)}`).join(", ")}. There is no reference rate on file for
+                {pl.buckets.length === 1 ? " that currency" : " those currencies"}, so no margin is shown for this optional.
+              </div>
+            )}
           </div>
         </>
       )}

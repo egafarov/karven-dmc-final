@@ -17,6 +17,13 @@ import {
   REVENUE_CELL_UNAVAILABLE, PROFIT_CELL_UNAVAILABLE, type RevenueState,
 } from "@/lib/reports/revenueState";
 import { optionalsTotals, type OptionalTour } from "@/lib/reservation/optionals";
+// MONEYCURR-04 — the report no longer counts an amount it cannot convert. Money whose currency has
+// no finite positive rate on the booking's frozen FX table is held OUT of every USD figure on this
+// page and reported at face value, in its own currency, with a count.
+import {
+  EMPTY_USD_TOTAL, mergeUsdTotals, spellBuckets, untranslatedNote, untranslatedWarning, usdTotal,
+  type UntranslatedBucket, type UsdTotal,
+} from "@/lib/money/usdTotals";
 import { canSeeProfit } from "@/lib/finance/visibility";
 import { RESERVATION_LABEL, type ReservationStatus } from "@/lib/quote/status";
 import PrintButton from "@/components/PrintButton";
@@ -119,7 +126,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const rows = res.map((r) => {
     const fx = ((r.snapshot as { fx?: Record<string, number> } | null)?.fx) ?? { USD: 1 };
     const myCosts = (costsBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
-    const costUSD = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
+    const costTotal = sumCostUSD(myCosts as { amount: number; currency: string }[], fx);
+    const costUSD = costTotal.usd;
     const inv = invBy.get(r.id);
     const myPays = paysBy.get(r.id) ?? [];
     // REVTIER02 — the quoted branch answers with a STATE as well as a number, and an unresolvable
@@ -129,27 +137,56 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     const quoted = quotedRevenue(r.snapshot, (r as { selected_tier_pax?: number | null }).selected_tier_pax ?? null);
     const quotedBranch = r.status !== "cancelled" && !inv && !isDirectReservation(r);
     const revenueState: RevenueState = quotedBranch ? quotedRevenueState(quoted) : "confirmed";
+    // MONEYCURR-04 — an invoice or a direct sale in a currency with no rate answers `null`, and
+    // `null` already means "no figure, and no profit built on one" to every consumer on this page.
     const revenue: number | null = r.status === "cancelled" ? 0
       : inv ? costLineUSD({ amount: invoiceTotal((inv.lines as InvoiceLine[]) ?? []), currency: String(inv.currency ?? "USD") }, fx)
       : isDirectReservation(r)
         ? serviceLinesRevenueUSD(slBy.get(r.id) ?? [], String((r.snapshot as { saleCurrency?: string } | null)?.saleCurrency ?? "USD"), fx)
       : isRevenueUnavailable(quoted) ? null : quotedRevenueUsd(quoted);
-    const clientPaidUSD = myPays.filter((p) => p.kind === "client" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+    const clientPaidTotal = usdTotal(myPays.filter((p) => p.kind === "client" && !p.voided) as { amount: number; currency: string }[], fx);
+    const clientPaidUSD = clientPaidTotal.usd;
     const ar = inv && revenue !== null ? Math.max(0, balance(revenue, clientPaidUSD)) : 0;
-    const supPaidUSD = myPays.filter((p) => p.kind === "supplier" && !p.voided).reduce((s, p) => s + costLineUSD(p as { amount: number; currency: string }, fx), 0);
+    const supPaidTotal = usdTotal(myPays.filter((p) => p.kind === "supplier" && !p.voided) as { amount: number; currency: string }[], fx);
+    const supPaidUSD = supPaidTotal.usd;
     const ap = Math.max(0, Math.round((costUSD - supPaidUSD) * 100) / 100);
     const myComm = (commBy.get(r.id) ?? []).filter((c) => c.status !== "cancelled");
-    const commUSD = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
-    const optProfit = r.status === "cancelled" ? 0 : optionalsTotals((optBy.get(r.id) ?? []) as unknown as OptionalTour[], fx).profitUSD;
+    const commTotal = sumCostUSD(myComm as { amount: number; currency: string }[], fx);
+    const commUSD = commTotal.usd;
+    const optT = optionalsTotals((optBy.get(r.id) ?? []) as unknown as OptionalTour[], fx);
+    const optProfit = r.status === "cancelled" ? 0 : optT.profitUSD;
+    // A cancelled reservation's optionals contribute no income, so they contribute no gap either.
+    const optTotal: UsdTotal = r.status === "cancelled" ? EMPTY_USD_TOTAL
+      : { usd: 0, translatedRows: 0, buckets: optT.buckets, untranslatedRows: optT.untranslatedRows, complete: optT.complete };
+    // Everything this row could not convert, in one place. `usd: 0` on the optionals total is
+    // deliberate — only its buckets and counts are being merged, never a second copy of its money.
+    const untranslated = mergeUsdTotals(costTotal, clientPaidTotal, supPaidTotal, commTotal, optTotal);
+    // Revenue is the ONE figure that can be missing for a reason unrelated to currency (REVTIER02:
+    // an unresolvable tier). The two reasons are counted apart so the notice for each stays true.
+    const revenueUntranslated = revenue === null && !quotedBranch;
     // optionals net profit = operational income
     const pl = revenue === null
-      ? { revenue: null, cost: costUSD, commission: commUSD + optProfit, profit: null }
-      : reservationPL(revenue, costUSD, commUSD + optProfit);
-    return { ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, ar, ap, revenueState };
+      ? { revenue: null, cost: costUSD, commission: commUSD + optProfit, profit: null, complete: untranslated.complete }
+      : reservationPL(revenue, costUSD, commUSD + optProfit, untranslated.complete);
+    return {
+      ...r, revenue: pl.revenue, cost: pl.cost, commission: pl.commission, profit: pl.profit, ar, ap,
+      revenueState: revenue === null ? ("unavailable" as RevenueState) : revenueState,
+      untranslatedRows: untranslated.untranslatedRows, buckets: untranslated.buckets,
+      moneyComplete: untranslated.complete, revenueUntranslated,
+    };
   });
 
   // REVTIER02 — revenue and profit come from the ONE splitter; cost, op.income, AR and AP are
   // facts about a booking whatever its revenue state, so they still sum over every row.
+  // MONEYCURR-04 — ONE merge rule for every aggregate on this page, so the grand total, the office
+  // breakdown and the CSV cannot disagree about what was left out.
+  const gapOf = (r: { untranslatedRows: number; buckets: UntranslatedBucket[] }): UsdTotal =>
+    ({ usd: 0, translatedRows: 0, buckets: r.buckets, untranslatedRows: r.untranslatedRows, complete: r.untranslatedRows === 0 });
+  const gapOver = (src: readonly { untranslatedRows: number; buckets: UntranslatedBucket[] }[]): UsdTotal =>
+    mergeUsdTotals(...src.map(gapOf));
+  /** A group summary carries the same two fields, optionally — absent means nothing was left out. */
+  const gapOfGroup = (g: { untranslatedRows?: number; buckets?: UntranslatedBucket[] }): UsdTotal =>
+    gapOf({ untranslatedRows: g.untranslatedRows ?? 0, buckets: g.buckets ?? [] });
   const plain = (src: typeof rows) => ({
     cost: src.reduce((a, r) => a + r.cost, 0),
     commission: src.reduce((a, r) => a + r.commission, 0),
@@ -168,6 +205,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       unavailableCount: t.unavailableCount,
       cost: rs.reduce((a, r) => a + r.cost, 0),
       profit: t.profit, confirmedProfit: t.confirmedProfit, estimateProfit: t.estimateProfit,
+      gap: gapOver(rs),
     };
   }).sort((a, b) => b.profit - a.profit);
   const byOffice = byOfficeOf(rows); // feeds the CSV — unchanged semantics (period+office only)
@@ -185,6 +223,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   // does NOT count (owner decision #3); AP counts only for canP (#4).
   const exportFiltersActive = isFilteredExportActive({ statusCount: statusFilter.length, partner: partnerFilter, arOnly, apOnly, canP });
   const Tv = { ...totalsByState(visible), ...plain(visible) };
+  // What the WHOLE period and what the DISPLAYED rows could not convert. Two figures because the
+  // page already shows two sets of totals, and a warning that quietly describes the other one is
+  // worse than no warning at all.
+  const gapAll = gapOver(rows);
+  const gapVisible = gapOver(visible);
+  // REVTIER02 counts an unresolvable TIER. MONEYCURR-04 counts an unconvertible CURRENCY. They are
+  // different failures with different remedies, so they are counted apart and each notice names
+  // only its own rows — the REVTIER sentence stays exactly as true as it was.
+  const tierUnavailableCount = visible.filter((r) => r.revenue === null && !r.revenueUntranslated).length;
+  const revenueUntranslatedCount = visible.filter((r) => r.revenueUntranslated).length;
   const byOfficeV = byOfficeOf(visible);
   const byMonth = groupByMonth(visible, canP);
   const byPartner = groupByPartner(visible, canP);
@@ -230,7 +278,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     revenue: r.revenue,
     revenueBasis: revenueBasisLabel(r.revenueState),
     ar: r.ar,
-    ...(canP ? { cost: r.cost, opIncome: r.commission, profit: r.profit, ap: r.ap } : {}),
+    // MONEYCURR-04 — finance-gated exactly like the money it describes: for a non-canP role the
+    // spread adds nothing, so the two columns are absent from the header AND from every row.
+    ...(canP ? {
+      cost: r.cost, opIncome: r.commission, profit: r.profit, ap: r.ap,
+      untranslatedRows: r.untranslatedRows, untranslatedAmounts: spellBuckets(r.buckets),
+    } : {}),
   });
   const exportRows: ExportRow[] = rows.map(toExportRow);
   const exportTotals = {
@@ -238,7 +291,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     estimateRevenue: T.estimateRevenue,
     unavailableCount: T.unavailableCount,
     ar: T.ar,
-    ...(canP ? { cost: T.cost, opIncome: T.commission, confirmedProfit: T.confirmedProfit, estimateProfit: T.estimateProfit, ap: T.ap } : {}),
+    ...(canP ? {
+      cost: T.cost, opIncome: T.commission, confirmedProfit: T.confirmedProfit, estimateProfit: T.estimateProfit, ap: T.ap,
+      untranslatedRows: gapAll.untranslatedRows, untranslatedAmounts: spellBuckets(gapAll.buckets),
+    } : {}),
   };
   const reportCsv = serializeReportCsv(exportRows, exportTotals, canP);
   // D1.3.2 — "Export filtered rows" payload: built ONLY when real filters are
@@ -251,20 +307,28 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         estimateRevenue: Tv.estimateRevenue,
         unavailableCount: Tv.unavailableCount,
         ar: Tv.ar,
-        ...(canP ? { cost: Tv.cost, opIncome: Tv.commission, confirmedProfit: Tv.confirmedProfit, estimateProfit: Tv.estimateProfit, ap: Tv.ap } : {}),
+        ...(canP ? {
+          cost: Tv.cost, opIncome: Tv.commission, confirmedProfit: Tv.confirmedProfit, estimateProfit: Tv.estimateProfit, ap: Tv.ap,
+          untranslatedRows: gapVisible.untranslatedRows, untranslatedAmounts: spellBuckets(gapVisible.buckets),
+        } : {}),
       }, canP)
     : null;
   // D1.3.3 — by-month / by-partner CSV: serialize the SAME GroupSummary objects
   // the on-screen summaries render (built from `visible`, canP-shaped by D1.2).
   // Filenames carry `_filtered` exactly when real filters are active.
-  const byMonthCsv = byMonth.length > 0 ? serializeReportGroupCsv("Month", byMonth, canP) : null;
-  const byPartnerCsv = byPartner.length > 0 ? serializeReportGroupCsv("Partner", byPartner, canP) : null;
+  // MONEYCURR-04 — the summaries already carry their own merged buckets; only the SPELLING is
+  // added here, so the export and the screen read from the same aggregation and cannot diverge.
+  const withGap = <T extends { buckets?: UntranslatedBucket[] }>(g: T) =>
+    ({ ...g, untranslatedAmounts: spellBuckets(g.buckets ?? []) });
+  const byMonthCsv = byMonth.length > 0 ? serializeReportGroupCsv("Month", byMonth.map(withGap), canP) : null;
+  const byPartnerCsv = byPartner.length > 0 ? serializeReportGroupCsv("Partner", byPartner.map(withGap), canP) : null;
   // By-office CSV: only for canP roles and only when the on-screen table is shown.
   const byOfficeCsv = canP && byOffice.length > 1
     ? serializeByOfficeCsv(byOffice.map((o) => ({
         office: o.office, count: o.count,
         confirmedRevenue: o.confirmedRevenue, estimateRevenue: o.estimateRevenue, unavailableCount: o.unavailableCount,
         cost: o.cost, confirmedProfit: o.confirmedProfit, estimateProfit: o.estimateProfit,
+        untranslatedRows: o.gap.untranslatedRows, untranslatedAmounts: spellBuckets(o.gap.buckets),
       })))
     : null;
   const officeCodeForFile = office ? officeCode[office] : undefined;
@@ -386,7 +450,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums text-amber-700">{o.estimateRevenue !== 0 ? usd(o.estimateRevenue) : "—"}</td>
                     <td className="text-right tabular-nums">{usd(o.revenue)}</td>
                     <td className="text-right tabular-nums text-slate-500">{o.unavailableCount > 0 ? o.unavailableCount : "—"}</td>
-                    <td className="text-right tabular-nums">{usd(o.cost)}</td>
+                    <td className="text-right tabular-nums">{usd(o.cost)}{!o.gap.complete && <span className="mt-0.5 block text-[10px] font-semibold leading-tight text-amber-700">{untranslatedNote(o.gap)}</span>}</td>
                     <td className={`text-right font-semibold tabular-nums ${o.profit < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(o.profit)}</td>
                   </tr>
                 ))}
@@ -420,7 +484,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums">{usd(g.revenue)}</td>
                     <td className="text-right tabular-nums text-slate-500">{g.unavailableCount > 0 ? g.unavailableCount : "—"}</td>
                     {canP && <>
-                      <td className="text-right tabular-nums">{usd(g.cost ?? 0)}</td>
+                      <td className="text-right tabular-nums">{usd(g.cost ?? 0)}{!gapOfGroup(g).complete && <span className="mt-0.5 block text-[10px] font-semibold leading-tight text-amber-700">{untranslatedNote(gapOfGroup(g))}</span>}</td>
                       <td className="text-right tabular-nums text-emerald-700">{(g.opIncome ?? 0) > 0 ? usd(g.opIncome ?? 0) : "—"}</td>
                       <td className={`text-right font-semibold tabular-nums ${(g.profit ?? 0) < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{usd(g.profit ?? 0)}</td>
                     </>}
@@ -438,8 +502,21 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <p className="mb-1 text-xs text-slate-500">Period {from} → {to} · {filtersActive ? `${visible.length} of ${rows.length} reservations (filtered)` : `${rows.length} reservations`}</p>
           {/* REVTIER02 — a reservation whose agreed tier cannot be resolved is COUNTED here. It used
               to be reported as a booking worth zero, which is the one thing it certainly is not. */}
-          {Tv.unavailableCount > 0 && (
-            <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">{unavailableNotice(Tv.unavailableCount)}</p>
+          {tierUnavailableCount > 0 && (
+            <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">{unavailableNotice(tierUnavailableCount)}</p>
+          )}
+          {/* MONEYCURR-04 — money the USD columns could not convert, said out loud. The count is
+              here rather than in the tier notice above because the two have different causes and
+              different fixes: one needs a tier resolving, this one needs an exchange rate. */}
+          {canP && !gapVisible.complete && (
+            <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">{untranslatedWarning(gapVisible)}</p>
+          )}
+          {revenueUntranslatedCount > 0 && (
+            <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {revenueUntranslatedCount === 1
+                ? "1 reservation shows no revenue because its sale currency has no exchange rate on file. It is excluded from every revenue and profit total."
+                : `${revenueUntranslatedCount} reservations show no revenue because their sale currency has no exchange rate on file. They are excluded from every revenue and profit total.`}
+            </p>
           )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -459,7 +536,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                     <td className="text-right tabular-nums">{r.revenue === null ? <span className="text-slate-400">{REVENUE_CELL_UNAVAILABLE}</span> : usd(r.revenue)}</td>
                     <td className={`text-right text-[11px] ${r.revenueState === "legacy_estimate" ? "font-semibold text-amber-700" : "text-slate-500"}`}>{revenueBasisLabel(r.revenueState)}</td>
                     {canP && <>
-                      <td className="text-right tabular-nums">{usd(r.cost)}</td>
+                      {/* MONEYCURR-04 — the figure, and directly under it what the figure leaves
+                          out. A cost cell that stays silent is how $190 of test money became
+                          dollars in the first place. */}
+                      <td className="text-right tabular-nums">{usd(r.cost)}
+                        {!r.moneyComplete && <span className="mt-0.5 block text-[10px] font-semibold leading-tight text-amber-700">{untranslatedNote(gapOf(r))}</span>}
+                      </td>
                       <td className="text-right tabular-nums text-emerald-700">{r.commission > 0 ? usd(r.commission) : "—"}</td>
                       <td className={`text-right font-semibold tabular-nums ${(r.profit ?? 0) < 0 ? "text-red-600" : "text-[#1b2c46]"}`}>{r.profit === null ? <span className="font-normal text-slate-400">{PROFIT_CELL_UNAVAILABLE}</span> : usd(r.profit)}</td>
                     </>}
@@ -493,7 +575,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <td className="text-right tabular-nums">{usd(Tv.revenue)}</td>
                   <td className="text-right text-[11px] text-slate-500">{REVENUE_BASIS_COMBINED}</td>
                   {canP && <>
-                    <td className="text-right tabular-nums">{usd(Tv.cost)}</td>
+                    <td className="text-right tabular-nums">{usd(Tv.cost)}{!gapVisible.complete && <span className="mt-0.5 block text-[10px] font-semibold leading-tight text-amber-700">{untranslatedNote(gapVisible)}</span>}</td>
                     <td className="text-right tabular-nums">{usd(Tv.commission)}</td>
                     <td className="text-right tabular-nums">{usd(Tv.profit)}</td>
                   </>}

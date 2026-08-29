@@ -30,7 +30,13 @@ const migration = read("../../../supabase/migrations/0073_direct_reservation_ser
 
 describe("revenue priority — cancelled → invoice → direct service lines → quoted snapshot", () => {
   it("reservation detail keeps the exact priority order (quote path = final fallback, unchanged)", () => {
-    const iCancelled = detailPage.indexOf("const revenueUSD = cancelled ? 0");
+    // MONEYCURR-04 RESTATED, not deleted, and for the third time only the NAME on the left of the
+    // expression moved. The branch order this test owns is unchanged. The expression now answers
+    // into `revenueOrNull`, because an invoice or a direct sale in a currency with no exchange rate
+    // has no USD figure at all; `revenueUSD` still exists one line below as the plain number the
+    // finance-gating pins guard. Anchoring on the old name would have made this test pass by
+    // finding nothing, which is the failure mode a source pin exists to prevent.
+    const iCancelled = detailPage.indexOf("const revenueOrNull: number | null = cancelled ? 0");
     const iInvoice = detailPage.indexOf(": inv ? costLineUSD(", iCancelled);
     const iDirect = detailPage.indexOf(": direct ? serviceLinesRevenueUSD(", iCancelled);
     // REVTIER01 RESTATED, not deleted. The quote path is still the final fallback and still last;
