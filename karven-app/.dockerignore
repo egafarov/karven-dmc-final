@@ -1,0 +1,30 @@
+# Dependencies and build output (installed/built inside the image instead)
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+
+# Env files — never bake secrets into the image; pass them at build/run time instead
+.env
+.env.*
+!.env.example
+
+# VCS / editor / OS noise
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+*.log
+npm-debug.log*
+
+# Docker files themselves
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Docs and test-only files not needed to build or run the app
+*.md
+supabase/tests
